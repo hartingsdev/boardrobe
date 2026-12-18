@@ -4,6 +4,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Provider from 'oidc-provider';
+import * as client from 'openid-client';
 
 /** Der Client, den der Testdienst kennt. Die Browsertests setzen dieselben Werte in die App. */
 export const testClient = {
@@ -16,6 +17,8 @@ export interface TestOidcOptions {
 	clientId?: string;
 	clientSecret?: string;
 	redirectUris?: string[];
+	/** Empfänger (`aud`) der Zugriffstokens, Standard: die Client-ID. */
+	accessTokenAudience?: string;
 }
 
 export interface TestOidc {
@@ -36,7 +39,8 @@ function createProvider(
 	issuer: string,
 	clientId: string,
 	clientSecret: string,
-	redirectUris: string[]
+	redirectUris: string[],
+	accessTokenAudience: string
 ): Provider {
 	// Der Anbieter warnt beim Anlegen, dass Speicher und Schlüssel nur für Entwicklung taugen.
 	// Genau das ist hier gewollt; die Warnungen würden nur die Ausgabe der Tests füllen.
@@ -54,7 +58,21 @@ function createProvider(
 					token_endpoint_auth_method: 'client_secret_basic'
 				}
 			],
-			features: { devInteractions: { enabled: false } },
+			features: {
+				devInteractions: { enabled: false },
+				// Ohne Ressource wären die Zugriffstokens nicht lesbar (kein JWT).
+				resourceIndicators: {
+					enabled: true,
+					defaultResource: () => `${issuer}/api`,
+					useGrantedResource: () => true,
+					getResourceServerInfo: () => ({
+						scope: 'openid',
+						audience: accessTokenAudience,
+						accessTokenFormat: 'jwt',
+						jwt: { sign: { alg: 'RS256' } }
+					})
+				}
+			},
 			pkce: { required: () => true },
 			cookies: { keys: ['nur-fuer-tests-nicht-geheim'] },
 			findAccount: async (_ctx: unknown, id: string) => ({
@@ -75,6 +93,9 @@ function createProvider(
 					accountId: ctx.oidc.session.accountId
 				});
 				grant.addOIDCScope('openid');
+				for (const resource of Object.keys(ctx.oidc.resourceServers ?? {})) {
+					grant.addResourceScope(resource, 'openid');
+				}
 				await grant.save();
 				return grant;
 			}
@@ -87,7 +108,7 @@ function createProvider(
 /**
  * Startet den Testdienst auf `127.0.0.1:port` (0 = freier Port). `users` sind die Namen, die auf der
  * Anmeldeseite zur Wahl stehen; der Name ist zugleich der `sub`. Der Anbieter verlangt PKCE und
- * stellt Zugriffstokens und ID-Tokens mit RS256 aus.
+ * stellt Zugriffstokens (JWT) und ID-Tokens mit RS256 aus.
  */
 export async function startOidc(
 	port: number,
@@ -112,7 +133,13 @@ export async function startOidc(
 	});
 	const issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-	const provider = createProvider(issuer, clientId, clientSecret, redirectUris);
+	const provider = createProvider(
+		issuer,
+		clientId,
+		clientSecret,
+		redirectUris,
+		options.accessTokenAudience ?? clientId
+	);
 	const providerHandler = provider.callback();
 
 	async function handle(request: IncomingMessage, response: ServerResponse) {
@@ -207,4 +234,31 @@ export async function loginAtProvider(authorizationUrl: URL, user: string): Prom
 		response = await send(url);
 	}
 	throw new Error('Zu viele Weiterleitungen beim Testdienst');
+}
+
+/** Meldet `user` beim Testdienst an, wie ein KI-Programm es täte, und liefert dessen Tokens. */
+export async function tokensFor(
+	issuer: string,
+	user: string
+): Promise<{ accessToken: string; idToken: string }> {
+	const oidc = await client.discovery(
+		new URL(issuer),
+		testClient.clientId,
+		testClient.clientSecret,
+		client.ClientSecretBasic(testClient.clientSecret),
+		{ execute: [client.allowInsecureRequests] }
+	);
+	const verifier = client.randomPKCECodeVerifier();
+	const url = client.buildAuthorizationUrl(oidc, {
+		redirect_uri: testClient.redirectUris[0],
+		scope: 'openid',
+		code_challenge: await client.calculatePKCECodeChallenge(verifier),
+		code_challenge_method: 'S256'
+	});
+	const callback = await loginAtProvider(url, user);
+	const tokens = await client.authorizationCodeGrant(oidc, callback, {
+		pkceCodeVerifier: verifier,
+		idTokenExpected: true
+	});
+	return { accessToken: tokens.access_token, idToken: tokens.id_token! };
 }

@@ -19,17 +19,27 @@ export interface FakeOidc {
 	jwksStatus: number;
 	/**
 	 * Ein RS256-ID-Token. `listed` ist mit dem Schlüssel signiert, den das JWKS nennt, `unlisted`
-	 * mit einem anderen, trägt aber dieselbe `kid`.
+	 * mit einem anderen, trägt aber dieselbe `kid`. `header` ergänzt oder ersetzt Kopffelder.
 	 */
-	idToken(claims: Record<string, unknown>, key?: 'listed' | 'unlisted'): string;
+	idToken(
+		claims: Record<string, unknown>,
+		key?: 'listed' | 'unlisted',
+		header?: Record<string, unknown>
+	): string;
+	/** Die Pfade aller bisherigen Anfragen. */
+	requests: string[];
 	stop(): Promise<void>;
 }
 
 const keyPair = () => generateKeyPairSync('rsa', { modulusLength: 2048 });
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
-function signJwt(claims: Record<string, unknown>, privateKey: KeyObject): string {
-	const signingInput = `${encode({ alg: 'RS256', typ: 'JWT', kid: 'listed' })}.${encode(claims)}`;
+function signJwt(
+	claims: Record<string, unknown>,
+	privateKey: KeyObject,
+	header: Record<string, unknown>
+): string {
+	const signingInput = `${encode({ alg: 'RS256', typ: 'JWT', kid: 'listed', ...header })}.${encode(claims)}`;
 	const signature = sign('RSA-SHA256', Buffer.from(signingInput), privateKey);
 	return `${signingInput}.${signature.toString('base64url')}`;
 }
@@ -42,6 +52,7 @@ export async function startFakeOidc(): Promise<FakeOidc> {
 			response.writeHead(status, { 'content-type': contentType });
 			response.end(typeof body === 'string' ? body : JSON.stringify(body));
 		};
+		fake.requests.push(request.url ?? '');
 		if (request.url === '/.well-known/openid-configuration') {
 			reply(200, {
 				issuer: fake.issuer,
@@ -74,8 +85,9 @@ export async function startFakeOidc(): Promise<FakeOidc> {
 		issuer: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 		token: () => ({ status: 500, body: '{"error":"server_error"}' }),
 		jwksStatus: 200,
-		idToken: (claims, key = 'listed') =>
-			signJwt(claims, (key === 'listed' ? listed : unlisted).privateKey),
+		idToken: (claims, key = 'listed', header = {}) =>
+			signJwt(claims, (key === 'listed' ? listed : unlisted).privateKey, header),
+		requests: [],
 		stop: () =>
 			new Promise<void>((resolve) => {
 				server.close(() => resolve());
