@@ -68,10 +68,9 @@ for (const path of ['', '/mcp']) {
 }
 
 test('ein MCP-Client mit Schlüssel kann die Verbindung prüfen', async () => {
-	expect(await checkConnection(keyFor('anna', false))).toEqual({
-		tools: ['verbindung_pruefen'],
-		result: { ok: true, schreiben: true }
-	});
+	const { tools, result } = await checkConnection(keyFor('anna', false));
+	expect(tools).toContain('verbindung_pruefen');
+	expect(result).toEqual({ ok: true, schreiben: true });
 });
 
 test('ein Nur-lesen-Schlüssel meldet schreiben: false', async () => {

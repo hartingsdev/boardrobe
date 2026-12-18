@@ -86,7 +86,9 @@ describe('/mcp', () => {
 		const response = await call({ authorization: `Bearer ${key}` });
 		expect(response.status).toBe(200);
 		expect(response.headers.get('mcp-session-id')).toBeNull();
-		expect((await response.json()).result.tools).toHaveLength(1);
+		const { tools } = (await response.json()).result;
+		expect(tools.map((tool: { name: string }) => tool.name)).toContain('verbindung_pruefen');
+		expect(tools).toHaveLength(18);
 	});
 
 	it('erlaubt nur POST, weil es keine Sitzungen gibt', async () => {

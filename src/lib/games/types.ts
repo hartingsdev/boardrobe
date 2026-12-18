@@ -141,6 +141,9 @@ const gameObject = z.strictObject(
  */
 export const gameInputSchema: z.ZodType<GameInput> = gameObject;
 
+/** Das Objektschema hinter `gameInputSchema`, damit andere Schemas es erweitern können (MCP-Werkzeuge). */
+export const gameObjectSchema = gameObject;
+
 /** Wie `gameInputSchema`, aber mit allen Feldern optional, für Änderungen. */
 export const gameInputPatchSchema: z.ZodType<Partial<GameInput>> = gameObject.partial();
 
@@ -249,6 +252,9 @@ const playObject = z.strictObject(
  * in der Zukunft liegt, prüft die Domäne.
  */
 export const playInputSchema: z.ZodType<PlayInput> = playObject;
+
+/** Das Objektschema hinter `playInputSchema`, damit andere Schemas es erweitern können (MCP-Werkzeuge). */
+export const playObjectSchema = playObject;
 
 /** Änderung einer Partie: alle Felder optional, ohne `requestId`, die nur zum Eintragen gehört. */
 export type PlayPatch = Partial<Omit<PlayInput, 'requestId'>>;

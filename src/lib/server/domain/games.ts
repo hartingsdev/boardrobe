@@ -129,7 +129,8 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 		.immediate();
 }
 
-const searchSchema = z.strictObject(
+/** Form der Suchfilter; REST und MCP leiten ihre Eingaben daraus ab. */
+export const gameSearchSchema = z.strictObject(
 	{
 		text: z.string({ error: 'Der Suchtext muss Text sein.' }).optional(),
 		locationId: z.number({ error: 'Der Standort muss eine Nummer sein.' }).optional(),
@@ -171,7 +172,7 @@ export interface GameQuery {
  * kennt nur die gespeicherten Angaben des Spiels.
  */
 export function searchGames(db: Database, accountId: number, query: GameQuery): Game[] {
-	const q = parseInput(searchSchema, query);
+	const q = parseInput(gameSearchSchema, query);
 	if (q.locationId !== undefined) requireLocation(db, accountId, q.locationId, 'locationId');
 
 	const where = ['account_id = ?', q.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
@@ -283,12 +284,21 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 		.immediate();
 }
 
-const playedBeforeSchema = z.strictObject({
-	ids: z
-		.array(z.number().int(), { error: 'Die Spiele müssen als Liste von Nummern angegeben werden.' })
-		.max(200, 'Du kannst höchstens 200 Spiele auf einmal ändern.'),
-	value: z.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' }).nullable()
-});
+/** Form von `setPlayedBefore`; REST und MCP leiten ihre Eingaben daraus ab. */
+export const playedBeforeSchema = z.strictObject(
+	{
+		ids: z
+			.array(z.number().int(), { error: 'Die Spiele müssen als Liste von Nummern angegeben werden.' })
+			.max(200, 'Du kannst höchstens 200 Spiele auf einmal ändern.'),
+		value: z.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' }).nullable()
+	},
+	{
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
+				: 'Die Angaben müssen als Objekt angegeben werden.'
+	}
+);
 
 /** Setzt „schon vor der App gespielt“ für bis zu 200 Spiele. Alles oder nichts; liefert die Anzahl. */
 export function setPlayedBefore(

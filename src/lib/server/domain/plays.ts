@@ -203,7 +203,8 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 const MAX_LIMIT = 500;
 const LIMIT_MESSAGE = `Das Limit muss eine ganze Zahl von 1 bis ${MAX_LIMIT} sein.`;
 
-const listSchema = z.strictObject(
+/** Form der Suchfilter für Partien; REST und MCP leiten ihre Eingaben daraus ab. */
+export const playListSchema = z.strictObject(
 	{
 		gameId: z
 			.number({ error: 'Das Spiel muss eine Nummer sein.' })
@@ -241,7 +242,7 @@ export interface PlayQuery {
  * Eintragens (zuletzt eingetragen zuerst), zuletzt nach Nummer.
  */
 export function listPlays(db: Database, accountId: number, query: PlayQuery): Play[] {
-	const q = parseInput(listSchema, query);
+	const q = parseInput(playListSchema, query);
 	if (q.gameId !== undefined) requireGame(db, accountId, q.gameId);
 
 	const where = ['p.account_id = ?'];
