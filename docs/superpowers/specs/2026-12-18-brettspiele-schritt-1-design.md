@@ -65,7 +65,7 @@ Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/prototyp.html` 
 
 - **Spiele:** nach Standort gruppiert. Suche nach Titel, Filter nach Standort, Spielerzahl, Höchstdauer, Komplexität und Art. Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
 - **Tagebuch:** Partien nach Monat, neueste zuerst. Eintragen, ändern, löschen. Datum ist heute, Standort der des Spiels, Mitspieler sind optional und lassen sich direkt neu anlegen.
-- **Statistik:** am häufigsten gespielt, lange nicht gespielt (letzte Partie am längsten her), noch nie gespielt. Unter „noch nie gespielt“ stehen nur Spiele ohne Partie, die als vorher nicht gespielt markiert sind. Spiele ohne Partie mit „ja“ oder „unbekannt“ stehen unter „noch keine Partie eingetragen“. Balken sind proportional zur Anzahl. Archivierte Spiele zählen nur bei „am häufigsten gespielt“.
+- **Statistik:** am häufigsten gespielt, lange nicht gespielt (letzte Partie am längsten her), noch nie gespielt. Unter „noch nie gespielt“ stehen nur Spiele ohne Partie, die als vorher nicht gespielt markiert sind. Spiele ohne Partie mit „ja“ oder „unbekannt“ stehen unter „noch keine Partie eingetragen“. Balken sind proportional zur Anzahl. Die Anzahl steht neben dem Balken. Archivierte Spiele zählen nur bei „am häufigsten gespielt“.
 - **Mehr:** Standorte, Mitspieler, Zugänge für KI und API, Export der eigenen Daten als JSON, Abmelden.
 
 Beim ersten Start führt ein leerer Zustand zum Anlegen des ersten Standorts und danach des ersten Spiels.

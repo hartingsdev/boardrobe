@@ -76,6 +76,8 @@ nav .brand{display:none}
 
 .bars{display:grid;gap:2px;margin:var(--s3) 0 var(--s6)}
 .bars .box{width:var(--w)}
+.bars .count{position:relative;width:calc(var(--w)*.84)}
+.bars .count span{position:absolute;left:calc(100% + 8px);color:var(--ink);font-weight:600}
 .cols{display:grid;gap:var(--s5)}
 
 /* Blatt: am Handy von unten, am Desktop als Dialog */
@@ -139,7 +141,7 @@ const views={
   <div class="filters"><input class="field" type="search" aria-label="Spiel suchen" placeholder="Spiel suchen" value="${q}"><div class="chips"><button class="chip" data-f="vier" aria-pressed="${vier}">Zu viert</button><button class="chip" data-f="kurz" aria-pressed="${kurz}">Bis 1 Std.</button><button class="chip" data-soon="Weitere Filter">Mehr Filter</button></div></div>
   <div class="shelves">${shelves()}</div>`,
  Tagebuch:()=>`<div class="head"><h1>Tagebuch</h1>${add}</div>${['Dez.','Nov.'].map(m=>`<h2>${m=='Dez.'?'Dezember':'November'} 2026</h2><ul class="log">${P.filter(p=>p[0].endsWith(m)).map(p=>`<li><time>${p[0]}</time><div><b ${c(S[p[1]])}>${S[p[1]].t}</b><span class="muted">${ORTE[p[2]]}${p[3]?', mit '+p[3]:''}</span></div></li>`).join('')}</ul>`).join('')}`,
- Statistik:()=>{const top=[...S].sort((a,b)=>b.n-a.n).slice(0,5),nie=S.filter(g=>!g.n);return `<div class="head"><h1>Statistik</h1></div><div class="cols"><section><h2>Am häufigsten gespielt</h2><div class="bars">${top.map(g=>`<button class="box ${dk(g)}" data-game="${g.id}" style="--c:var(--box-${g.f});--w:${100*g.n/top[0].n}%"><b>${g.t}</b><span>${g.n}-mal</span></button>`).join('')}</div></section><section><h2>Noch nie gespielt</h2><div class="bars">${nie.map(box).join('')||'<p>Alle Spiele waren schon auf dem Tisch.</p>'}</div></section></div>`},
+ Statistik:()=>{const top=[...S].sort((a,b)=>b.n-a.n).slice(0,5),nie=S.filter(g=>!g.n);return `<div class="head"><h1>Statistik</h1></div><div class="cols"><section><h2>Am häufigsten gespielt</h2><div class="bars">${top.map(g=>`<button class="box count ${dk(g)}" data-game="${g.id}" style="--c:var(--box-${g.f});--w:${100*g.n/top[0].n}%"><b>${g.t}</b><span>${g.n}-mal</span></button>`).join('')}</div></section><section><h2>Noch nie gespielt</h2><div class="bars">${nie.map(box).join('')||'<p>Alle Spiele waren schon auf dem Tisch.</p>'}</div></section></div>`},
  Mehr:()=>`<div class="head"><h1>Mehr</h1></div><div class="block">${['Standorte','Mitspieler','Zugänge für KI und API','Daten exportieren','Abmelden'].map(x=>`<button class="btn" style="text-align:left" data-soon="${x}">${x}</button>`).join('')}</div>`};
 
 const detail=g=>`<div class="cover ${dk(g)}" ${c(g)} id="sheet-title">${g.t}</div>
