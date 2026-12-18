@@ -131,6 +131,13 @@ describe('gameInputSchema', () => {
 		expect(gameInputSchema.safeParse({ ...minimal, [field]: value }).success).toBe(true);
 	});
 
+	it('begrenzt die rohe Liste estimated auf 50 Einträge', () => {
+		const entries = (n: number) => Array.from({ length: n }, () => 'tags');
+		expect(gameInputSchema.safeParse({ ...minimal, estimated: entries(50) }).success).toBe(true);
+		fails({ ...minimal, estimated: entries(51) }, 'estimated');
+		expect(gameInputPatchSchema.safeParse({ estimated: entries(51) }).success).toBe(false);
+	});
+
 	it('lässt doppelte Einträge in estimated weg, bevor die Länge zählt', () => {
 		const many = Array.from({ length: 50 }, (_, i) => (i % 2 ? 'tags' : 'minPlayers'));
 		expect(gameInputSchema.parse({ ...minimal, estimated: many }).estimated).toEqual(['minPlayers', 'tags']);

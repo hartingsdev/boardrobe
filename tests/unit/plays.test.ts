@@ -1,12 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Game } from '#lib/games/types.js';
+import type { Game, PlayPatch } from '#lib/games/types.js';
 import { archiveGame, createGame, getGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
 import {
 	createPlay,
 	deletePlay,
 	listPlays,
-	todayInBerlin,
 	updatePlay,
 	type Play,
 	type PlayInput
@@ -39,24 +38,6 @@ const playerNames = (account = fx.a) => listPlayers(fx.db, account).map((player)
 const count = (table: string) =>
 	(fx.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 
-describe('todayInBerlin', () => {
-	it('rechnet nach Berliner Zeit, im Winter und im Sommer', () => {
-		expect(todayInBerlin(new Date('2026-12-18T23:30:00Z'))).toBe('2026-12-19');
-		expect(todayInBerlin(new Date('2026-07-01T22:30:00Z'))).toBe('2026-07-02');
-	});
-
-	it('wechselt genau um Mitternacht in Berlin', () => {
-		expect(todayInBerlin(new Date('2026-12-18T22:59:59Z'))).toBe('2026-12-18');
-		expect(todayInBerlin(new Date('2026-12-18T23:00:00Z'))).toBe('2026-12-19');
-		expect(todayInBerlin(new Date('2026-07-01T21:59:59Z'))).toBe('2026-07-01');
-		expect(todayInBerlin(new Date('2026-07-01T22:00:00Z'))).toBe('2026-07-02');
-	});
-
-	it('liefert Jahr, Monat und Tag mit führenden Nullen', () => {
-		expect(todayInBerlin(new Date('2026-01-05T09:00:00Z'))).toBe('2026-01-05');
-	});
-});
-
 describe('createPlay', () => {
 	it('nimmt heute und den Standort des Spiels, wenn beides fehlt', () => {
 		const created = play();
@@ -64,6 +45,7 @@ describe('createPlay', () => {
 			id: expect.any(Number),
 			game: { id: azul.id, title: 'Azul' },
 			playedOn: '2026-12-18',
+			locationId: home,
 			locationName: 'Zuhause',
 			players: [],
 			note: null
@@ -76,8 +58,10 @@ describe('createPlay', () => {
 	});
 
 	it('lässt den Standort leer bei locationId null und nimmt einen genannten Standort', () => {
-		expect(play({ locationId: null }).locationName).toBeNull();
-		expect(play({ locationId: cellar }).locationName).toBe('Keller');
+		const none = play({ locationId: null });
+		expect([none.locationId, none.locationName]).toEqual([null, null]);
+		const named = play({ locationId: cellar });
+		expect([named.locationId, named.locationName]).toEqual([cellar, 'Keller']);
 	});
 
 	it('speichert Datum und Notiz', () => {
@@ -180,7 +164,7 @@ describe('createPlay', () => {
 		expect(archived.locationId).toBeNull();
 		const created = play();
 		expect(created.game).toEqual({ id: azul.id, title: 'Azul' });
-		expect(created.locationName).toBeNull();
+		expect([created.locationId, created.locationName]).toEqual([null, null]);
 		expect(play({ locationId: cellar }).locationName).toBe('Keller');
 	});
 
@@ -285,13 +269,15 @@ describe('createPlay', () => {
 			expect(play().locationName).toBe('Keller');
 		});
 
-		it('bleibt in alten Partien, wenn der Standort gelöscht wird', () => {
+		it('bleibt in alten Partien, wenn der Standort gelöscht wird; die Nummer entfällt', () => {
 			const moved = createGame(fx.db, fx.a, { title: 'Catan', locationId: cellar });
 			const old = play({ gameId: moved.id });
-			expect(old.locationName).toBe('Keller');
+			expect([old.locationId, old.locationName]).toEqual([cellar, 'Keller']);
 			updateGame(fx.db, fx.a, moved.id, { locationId: home });
 			deleteLocation(fx.db, fx.a, cellar);
-			expect(listPlays(fx.db, fx.a, { gameId: moved.id })).toEqual([old]);
+			const [after] = listPlays(fx.db, fx.a, { gameId: moved.id });
+			expect(after).toEqual({ ...old, locationId: null });
+			expect(after.locationName).toBe('Keller');
 		});
 	});
 });
@@ -398,13 +384,21 @@ describe('updatePlay', () => {
 
 	it('prüft das Datum wie beim Eintragen', () => {
 		const created = play();
-		expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { playedOn: '2026-12-19' }), 'invalid', 'playedOn');
-		expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { playedOn: '2026-02-30' }), 'invalid', 'playedOn');
+		const change = (playedOn: string, now = NOW) =>
+			updatePlay(fx.db, fx.a, created.id, { playedOn }, now);
+		expectDomainError(() => change('2026-12-19'), 'invalid', 'playedOn');
+		expectDomainError(() => change('2026-02-30'), 'invalid', 'playedOn');
 		expect(listPlays(fx.db, fx.a, {})[0].playedOn).toBe('2026-12-18');
-		expect(
-			updatePlay(fx.db, fx.a, created.id, { playedOn: '2026-12-19' }, new Date('2026-12-18T23:30:00Z'))
-				.playedOn
-		).toBe('2026-12-19');
+		expect(change('2026-12-19', new Date('2026-12-18T23:30:00Z')).playedOn).toBe('2026-12-19');
+	});
+
+	it('nimmt ohne Angabe die jetzige Uhrzeit als Maßstab für „heute“', () => {
+		const created = play({ playedOn: '2026-01-01' });
+		expectDomainError(
+			() => updatePlay(fx.db, fx.a, created.id, { playedOn: '2999-01-01' }),
+			'invalid',
+			'playedOn'
+		);
 	});
 
 	describe('Mitspieler', () => {
@@ -451,27 +445,51 @@ describe('updatePlay', () => {
 	});
 
 	describe('Standort', () => {
-		it('übernimmt beim Wechsel den aktuellen Namen des neuen Standorts', () => {
+		it('übernimmt beim Wechsel Nummer und aktuellen Namen des neuen Standorts', () => {
 			const created = play();
-			expect(updatePlay(fx.db, fx.a, created.id, { locationId: cellar }).locationName).toBe('Keller');
-			expect(updatePlay(fx.db, fx.a, created.id, { locationId: null }).locationName).toBeNull();
+			const moved = updatePlay(fx.db, fx.a, created.id, { locationId: cellar });
+			expect([moved.locationId, moved.locationName]).toEqual([cellar, 'Keller']);
+			const cleared = updatePlay(fx.db, fx.a, created.id, { locationId: null });
+			expect([cleared.locationId, cleared.locationName]).toEqual([null, null]);
 			renameLocation(fx.db, fx.a, home, 'Wohnzimmer');
-			expect(updatePlay(fx.db, fx.a, created.id, { locationId: home }).locationName).toBe('Wohnzimmer');
+			const back = updatePlay(fx.db, fx.a, created.id, { locationId: home });
+			expect([back.locationId, back.locationName]).toEqual([home, 'Wohnzimmer']);
 		});
 
 		it('behält den alten Namen, solange der Standort nicht wechselt', () => {
 			const created = play();
 			renameLocation(fx.db, fx.a, home, 'Wohnzimmer');
 			expect(updatePlay(fx.db, fx.a, created.id, { note: 'x' }).locationName).toBe('Zuhause');
-			expect(updatePlay(fx.db, fx.a, created.id, { locationId: home }).locationName).toBe('Zuhause');
+			const same = updatePlay(fx.db, fx.a, created.id, { locationId: home });
+			expect([same.locationId, same.locationName]).toEqual([home, 'Zuhause']);
 		});
 
-		it('behält den Namen eines gelöschten Standorts, auch wenn locationId null mitkommt', () => {
-			const moved = createGame(fx.db, fx.a, { title: 'Catan', locationId: cellar });
-			const created = play({ gameId: moved.id });
-			updateGame(fx.db, fx.a, moved.id, { locationId: home });
-			deleteLocation(fx.db, fx.a, cellar);
-			expect(updatePlay(fx.db, fx.a, created.id, { locationId: null, note: 'x' }).locationName).toBe('Keller');
+		describe('nach dem Löschen des Standorts', () => {
+			let created: Play;
+			beforeEach(() => {
+				const moved = createGame(fx.db, fx.a, { title: 'Catan', locationId: cellar });
+				created = play({ gameId: moved.id });
+				updateGame(fx.db, fx.a, moved.id, { locationId: home });
+				deleteLocation(fx.db, fx.a, cellar);
+			});
+
+			it('ändert eine Änderung ohne locationId weder Nummer noch Namen', () => {
+				const updated = updatePlay(fx.db, fx.a, created.id, { note: 'x' });
+				expect([updated.locationId, updated.locationName]).toEqual([null, 'Keller']);
+				expect(updatePlay(fx.db, fx.a, created.id, {}).locationName).toBe('Keller');
+				expect(updatePlay(fx.db, fx.a, created.id, { locationId: undefined }).locationName).toBe('Keller');
+			});
+
+			it('leert locationId: null auch den Namen', () => {
+				const updated = updatePlay(fx.db, fx.a, created.id, { locationId: null });
+				expect([updated.locationId, updated.locationName]).toEqual([null, null]);
+				expect(listPlays(fx.db, fx.a, {})[0].locationName).toBeNull();
+			});
+
+			it('ersetzt ein neuer Standort den alten Namen', () => {
+				const updated = updatePlay(fx.db, fx.a, created.id, { locationId: home });
+				expect([updated.locationId, updated.locationName]).toEqual([home, 'Zuhause']);
+			});
 		});
 
 		it('nimmt nur Standorte des eigenen Kontos', () => {
@@ -494,9 +512,13 @@ describe('updatePlay', () => {
 
 	it('lehnt unbekannte Angaben und die requestId ab', () => {
 		const created = play({ requestId: 'anfrage-1' });
-		expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { requestId: 'anfrage-2' }), 'invalid', 'requestId');
 		expectDomainError(
-			() => updatePlay(fx.db, fx.a, created.id, { nope: 1 } as unknown as Partial<PlayInput>),
+			() => updatePlay(fx.db, fx.a, created.id, { requestId: 'anfrage-2' } as unknown as PlayPatch),
+			'invalid',
+			'requestId'
+		);
+		expectDomainError(
+			() => updatePlay(fx.db, fx.a, created.id, { nope: 1 } as unknown as PlayPatch),
 			'invalid',
 			'nope'
 		);

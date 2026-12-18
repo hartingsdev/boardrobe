@@ -81,7 +81,12 @@ export function statistics(db: Database, accountId: number, today: string): Stat
 	const longestAgo = shelf
 		.filter((game) => byGame.has(game.id))
 		.map((game) => ({ game, lastPlayed: (byGame.get(game.id) as Totals).lastPlayed }))
-		.sort((a, b) => (a.lastPlayed < b.lastPlayed ? -1 : a.lastPlayed > b.lastPlayed ? 1 : 0));
+		.sort(
+			(a, b) =>
+				(a.lastPlayed < b.lastPlayed ? -1 : a.lastPlayed > b.lastPlayed ? 1 : 0) ||
+				collator.compare(a.game.title, b.game.title) ||
+				a.game.id - b.game.id
+		);
 	const longestAgoRanks = ranks(longestAgo, (entry) => entry.lastPlayed);
 
 	const unplayed = shelf.filter((game) => !byGame.has(game.id));

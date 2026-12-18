@@ -165,7 +165,10 @@ export interface GameQuery {
 /**
  * Sucht Spiele des Kontos, deutsch nach Titel sortiert. Wer `players` oder `maxMinutes` angibt,
  * bekommt keine Spiele, deren Angabe dazu unbekannt ist. Bei `players` müssen beide Grenzen bekannt
- * sein und die Zahl einschließen, wie beim Regalfilter.
+ * sein und die Zahl einschließen. Das gleiche Urteil fällt der Regalfilter (`buildShelves`), mit
+ * zwei Unterschieden: Er zeigt Spiele mit unbekannter Angabe unter „Angaben fehlen“, statt sie
+ * wegzulassen, und er rechnet mit den wirksamen Werten, also auch mit denen von BGG. Diese Suche
+ * kennt nur die gespeicherten Angaben des Spiels.
  */
 export function searchGames(db: Database, accountId: number, query: GameQuery): Game[] {
 	const q = parseInput(searchSchema, query);

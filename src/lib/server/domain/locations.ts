@@ -10,18 +10,20 @@ export interface LocationSummary {
 	gameCount: number;
 }
 
-/** Wirft `not_found`, wenn der Standort nicht zum Konto gehört oder es ihn nicht gibt. */
+/** Liefert den Namen des Standorts; wirft `not_found`, wenn er nicht zum Konto gehört oder fehlt. */
 export function requireLocation(
 	db: Database,
 	accountId: number,
 	id: number,
 	field?: string
-): void {
-	const found =
-		Number.isSafeInteger(id) &&
-		db.prepare('SELECT 1 FROM locations WHERE id = ? AND account_id = ?').get(id, accountId) !==
-			undefined;
-	if (!found) throw new DomainError('not_found', 'Diesen Standort gibt es nicht.', field);
+): string {
+	const row = Number.isSafeInteger(id)
+		? (db.prepare('SELECT name FROM locations WHERE id = ? AND account_id = ?').get(id, accountId) as
+				| { name: string }
+				| undefined)
+		: undefined;
+	if (!row) throw new DomainError('not_found', 'Diesen Standort gibt es nicht.', field);
+	return row.name;
 }
 
 function assertNameFree(db: Database, accountId: number, name: string, exceptId: number): void {

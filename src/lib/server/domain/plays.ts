@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { todayInBerlin } from '#lib/games/dates.js';
 import {
 	MAX_PLAYERS_PER_PLAY,
 	dateSchema,
@@ -6,40 +7,28 @@ import {
 	playInputSchema,
 	textKey,
 	type Play,
-	type PlayInput
+	type PlayInput,
+	type PlayPatch
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, requirePlayer } from '#lib/server/domain/players.js';
 
-export type { Play, PlayInput };
-
-const berlinDay = new Intl.DateTimeFormat('en-CA', {
-	timeZone: 'Europe/Berlin',
-	year: 'numeric',
-	month: '2-digit',
-	day: '2-digit'
-});
-
-/** Der Kalendertag `JJJJ-MM-TT` in Europe/Berlin zu diesem Zeitpunkt. */
-export function todayInBerlin(now: Date): string {
-	const parts = berlinDay.formatToParts(now);
-	const part = (type: string) => parts.find((p) => p.type === type)?.value;
-	return `${part('year')}-${part('month')}-${part('day')}`;
-}
+export type { Play, PlayInput, PlayPatch };
 
 interface PlayRow {
 	id: number;
 	gameId: number;
 	title: string;
 	playedOn: string;
+	locationId: number | null;
 	locationName: string | null;
 	note: string | null;
 }
 
 const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS playedOn,
-	p.location_name AS locationName, p.note
+	p.location_id AS locationId, p.location_name AS locationName, p.note
 	FROM plays p JOIN games g ON g.id = p.game_id AND g.account_id = p.account_id`;
 
 /** Hängt die Mitspieler an, deutsch nach Namen sortiert. */
@@ -56,16 +45,22 @@ function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		id: number;
 		name: string;
 	}[];
+	const byPlay = new Map<number, { id: number; name: string }[]>();
+	for (const { playId, id, name } of links) {
+		const list = byPlay.get(playId);
+		if (list) list.push({ id, name });
+		else byPlay.set(playId, [{ id, name }]);
+	}
 	const collator = new Intl.Collator('de');
 	return rows.map((row) => ({
 		id: row.id,
 		game: { id: row.gameId, title: row.title },
 		playedOn: row.playedOn,
+		locationId: row.locationId,
 		locationName: row.locationName,
-		players: links
-			.filter((link) => link.playId === row.id)
-			.map(({ id, name }) => ({ id, name }))
-			.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id),
+		players: (byPlay.get(row.id) ?? []).sort(
+			(a, b) => collator.compare(a.name, b.name) || a.id - b.id
+		),
 		note: row.note
 	}));
 }
@@ -97,11 +92,7 @@ function resolveLocation(
 	id: number | null
 ): { id: number | null; name: string | null } {
 	if (id === null) return { id: null, name: null };
-	requireLocation(db, accountId, id, 'locationId');
-	const row = db
-		.prepare('SELECT name FROM locations WHERE id = ? AND account_id = ?')
-		.get(id, accountId) as { name: string };
-	return { id, name: row.name };
+	return { id, name: requireLocation(db, accountId, id, 'locationId') };
 }
 
 function assertNotFuture(playedOn: string, now: Date): void {
@@ -278,15 +269,17 @@ export function listPlays(db: Database, accountId: number, query: PlayQuery): Pl
 
 /**
  * Ändert die genannten Angaben einer Partie. Nennt die Änderung `playerIds` oder `newPlayers`, ist
- * ihre Vereinigung die vollständige neue Liste der Mitspieler. Der Standortname wird nur neu
- * festgehalten, wenn der Standort wechselt; bleibt er gleich, bleibt auch der alte Name. Die
- * `requestId` gehört nur zum Eintragen und lässt sich nicht ändern.
+ * ihre Vereinigung die vollständige neue Liste der Mitspieler. Ohne `locationId` bleiben Standort
+ * und Name. Mit `locationId: null` werden beide geleert, auch wenn der Standort schon gelöscht ist
+ * und nur der Name geblieben war. Eine andere Nummer hält den jetzigen Namen des neuen Standorts
+ * fest; dieselbe Nummer lässt den alten Namen stehen. Die `requestId` gehört nur zum Eintragen und
+ * lässt sich nicht ändern.
  */
 export function updatePlay(
 	db: Database,
 	accountId: number,
 	id: number,
-	patch: Partial<PlayInput>,
+	patch: PlayPatch,
 	now: Date = new Date()
 ): Play {
 	return db
@@ -309,8 +302,9 @@ export function updatePlay(
 				set.push('played_on = ?');
 				params.push(data.playedOn);
 			}
-			if (data.locationId !== undefined && data.locationId !== current.locationId) {
-				const location = resolveLocation(db, accountId, data.locationId);
+			const { locationId } = data;
+			if (locationId !== undefined && (locationId === null || locationId !== current.locationId)) {
+				const location = resolveLocation(db, accountId, locationId);
 				set.push('location_id = ?', 'location_name = ?');
 				params.push(location.id, location.name);
 			}

@@ -80,6 +80,13 @@ const tagSchema = z
 	.min(1, 'Ein Schlagwort darf nicht leer sein.')
 	.max(40, 'Ein Schlagwort darf höchstens 40 Zeichen haben.');
 
+/** Notiz zu einem Spiel oder einer Partie: Text bis 2000 Zeichen, optional und leerbar. */
+const noteSchema = z
+	.string({ error: 'Die Notiz muss Text sein.' })
+	.max(2000, 'Die Notiz ist zu lang (höchstens 2000 Zeichen).')
+	.nullable()
+	.optional();
+
 const ESTIMATED_MESSAGE =
 	'Geschätzt sein können nur Spielerzahl, Dauer, Komplexität und Schlagwörter (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, tags).';
 
@@ -99,11 +106,7 @@ const gameObject = z.strictObject(
 			.array(tagSchema, { error: 'Die Schlagwörter müssen eine Liste sein.' })
 			.max(20, 'Es sind höchstens 20 Schlagwörter möglich.')
 			.optional(),
-		note: z
-			.string({ error: 'Die Notiz muss Text sein.' })
-			.max(2000, 'Die Notiz ist zu lang (höchstens 2000 Zeichen).')
-			.nullable()
-			.optional(),
+		note: noteSchema,
 		color: whole('Die Farbe muss eine Zahl von 1 bis 6 sein.', 1, 6).nullable().optional(),
 		playedBefore: z
 			.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' })
@@ -115,9 +118,11 @@ const gameObject = z.strictObject(
 			.positive('Die BGG-Kennung muss eine positive ganze Zahl sein.')
 			.nullable()
 			.optional(),
-		// Doppelte Einträge entfallen; danach sind es höchstens so viele wie schätzbare Felder.
+		// Die rohe Liste ist begrenzt; doppelte Einträge entfallen, danach sind es höchstens so viele
+		// wie schätzbare Felder.
 		estimated: z
 			.array(z.enum(ESTIMABLE, { error: ESTIMATED_MESSAGE }), { error: ESTIMATED_MESSAGE })
+			.max(50, 'Die Liste der geschätzten Felder ist zu lang (höchstens 50 Einträge).')
 			.transform((fields) => [...new Set(fields)])
 			.optional()
 	},
@@ -157,6 +162,8 @@ export interface Play {
 	id: number;
 	game: { id: number; title: string };
 	playedOn: string;
+	/** Der Standort der Partie; `null` ohne Standort oder nachdem er gelöscht wurde. */
+	locationId: number | null;
 	/** Name des Standorts beim Eintragen; bleibt, auch wenn der Standort umbenannt oder gelöscht wird. */
 	locationName: string | null;
 	players: { id: number; name: string }[];
@@ -213,11 +220,7 @@ const playObject = z.strictObject(
 			.array(nameSchema, { error: 'Die neuen Mitspieler müssen als Liste von Namen angegeben werden.' })
 			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
 			.optional(),
-		note: z
-			.string({ error: 'Die Notiz muss Text sein.' })
-			.max(2000, 'Die Notiz ist zu lang (höchstens 2000 Zeichen).')
-			.nullable()
-			.optional(),
+		note: noteSchema,
 		requestId: z
 			.string({ error: 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.' })
 			.min(8, 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.')
@@ -239,7 +242,10 @@ const playObject = z.strictObject(
  */
 export const playInputSchema: z.ZodType<PlayInput> = playObject;
 
-/** Änderung einer Partie: alle Felder optional, die `requestId` gehört nur zum Eintragen. */
-export const playInputPatchSchema: z.ZodType<Partial<Omit<PlayInput, 'requestId'>>> = playObject
+/** Änderung einer Partie: alle Felder optional, ohne `requestId`, die nur zum Eintragen gehört. */
+export type PlayPatch = Partial<Omit<PlayInput, 'requestId'>>;
+
+/** Wie `playInputSchema`, aber mit allen Feldern optional und ohne `requestId`. */
+export const playInputPatchSchema: z.ZodType<PlayPatch> = playObject
 	.omit({ requestId: true })
 	.partial();

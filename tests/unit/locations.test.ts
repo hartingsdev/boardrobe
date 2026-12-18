@@ -4,6 +4,7 @@ import {
 	deleteLocation,
 	listLocations,
 	renameLocation,
+	requireLocation,
 	setMainLocation
 } from '#lib/server/domain/locations.js';
 import { archiveGame, createGame, getGame, restoreGame } from '#lib/server/domain/games.js';
@@ -257,5 +258,23 @@ describe('fremde Standorte', () => {
 		const before = JSON.stringify([listLocations(db, a), listLocations(db, b)]);
 		expectDomainError(() => call(db, b, mine), 'not_found');
 		expect(JSON.stringify([listLocations(db, a), listLocations(db, b)])).toBe(before);
+	});
+});
+
+describe('requireLocation', () => {
+	it('liefert den aktuellen Namen des Standorts', () => {
+		const { db, a } = fx;
+		const home = createLocation(db, a, 'Zuhause');
+		expect(requireLocation(db, a, home)).toBe('Zuhause');
+		renameLocation(db, a, home, 'Wohnzimmer');
+		expect(requireLocation(db, a, home)).toBe('Wohnzimmer');
+	});
+
+	it('wirft not_found für fremde und unbekannte Standorte, mit dem Feld', () => {
+		const { db, a, b } = fx;
+		const other = createLocation(db, b, 'Zuhause');
+		expectDomainError(() => requireLocation(db, a, other, 'locationId'), 'not_found', 'locationId');
+		expectDomainError(() => requireLocation(db, a, 99999), 'not_found');
+		expectDomainError(() => requireLocation(db, a, 1.5), 'not_found');
 	});
 });

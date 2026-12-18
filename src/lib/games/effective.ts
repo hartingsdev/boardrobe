@@ -24,41 +24,65 @@ export interface Effective {
 	source: Record<Estimable, Source>;
 }
 
-/** BGG-Gewicht unter 2,0 ist leicht, unter 3,0 mittel, sonst schwer. */
-function complexityFromWeight(weight: number): Complexity {
+/**
+ * BGG-Gewicht unter 2,0 ist leicht, unter 3,0 mittel, sonst schwer. Ein Gewicht von 0 heißt auf BGG
+ * „noch nicht bewertet“ und gilt als unbekannt.
+ */
+function complexityFromWeight(weight: number | null): Complexity | null {
+	if (weight === null || !(weight > 0)) return null;
 	return weight < 2 ? 'leicht' : weight < 3 ? 'mittel' : 'schwer';
+}
+
+interface Picked<T> {
+	value: T | null;
+	source: Source;
 }
 
 /**
  * Wählt den Wert in der Reihenfolge eigene Angabe, BGG, Schätzung. Eine Angabe ist geschätzt, wenn
  * ihr Feld in `game.estimated` steht, sonst ist sie eigen.
  */
-function pick<T>(
-	own: T | null,
-	estimated: boolean,
-	bgg: T | null
-): { value: T | null; source: Source } {
+function pick<T>(own: T | null, estimated: boolean, bgg: T | null): Picked<T> {
 	if (own !== null && !estimated) return { value: own, source: 'own' };
 	if (bgg !== null) return { value: bgg, source: 'bgg' };
 	if (own !== null) return { value: own, source: 'estimate' };
 	return { value: null, source: null };
 }
 
+const PRIORITY = { own: 0, bgg: 1, estimate: 2 } as const;
+
 /**
- * Die Angaben, mit denen Regal und Filter rechnen: eigene Angaben vor BGG, BGG vor Schätzungen.
- * Schlagwörter kommen nie von BGG; hier gibt es dafür nur die Quelle.
+ * Widersprechen sich Untergrenze und Obergrenze (Untergrenze über der Obergrenze) und stammen sie
+ * aus verschiedenen Quellen, entfällt die Angabe mit der niedrigeren Rangfolge ganz, mit Wert und
+ * Quelle. Aus derselben Quelle bleibt beides, wie es ist.
+ */
+function reconcile(min: Picked<number>, max: Picked<number>): [Picked<number>, Picked<number>] {
+	const none: Picked<number> = { value: null, source: null };
+	if (min.value === null || max.value === null || min.value <= max.value) return [min, max];
+	if (min.source === null || max.source === null || min.source === max.source) return [min, max];
+	return PRIORITY[min.source] < PRIORITY[max.source] ? [min, none] : [none, max];
+}
+
+/**
+ * Die Angaben, mit denen Regal und Filter rechnen: eigene Angaben vor BGG, BGG vor Schätzungen,
+ * je Feld. Widerspricht eine Untergrenze einer Obergrenze aus anderer Quelle, zählt die mit der
+ * niedrigeren Rangfolge nicht (Spielerzahl und Dauer je für sich). Schlagwörter kommen nie von BGG;
+ * hier gibt es dafür nur die Quelle.
  */
 export function effective(game: Game, bgg: BggValues | null): Effective {
 	const estimated = (field: Estimable) => game.estimated.includes(field);
-	const minPlayers = pick(game.minPlayers, estimated('minPlayers'), bgg?.minPlayers ?? null);
-	const maxPlayers = pick(game.maxPlayers, estimated('maxPlayers'), bgg?.maxPlayers ?? null);
-	const minMinutes = pick(game.minMinutes, estimated('minMinutes'), bgg?.minMinutes ?? null);
-	const maxMinutes = pick(game.maxMinutes, estimated('maxMinutes'), bgg?.maxMinutes ?? null);
-	const weight = bgg?.averageWeight ?? null;
+	const [minPlayers, maxPlayers] = reconcile(
+		pick(game.minPlayers, estimated('minPlayers'), bgg?.minPlayers ?? null),
+		pick(game.maxPlayers, estimated('maxPlayers'), bgg?.maxPlayers ?? null)
+	);
+	const [minMinutes, maxMinutes] = reconcile(
+		pick(game.minMinutes, estimated('minMinutes'), bgg?.minMinutes ?? null),
+		pick(game.maxMinutes, estimated('maxMinutes'), bgg?.maxMinutes ?? null)
+	);
 	const complexity = pick(
 		game.complexity,
 		estimated('complexity'),
-		weight === null ? null : complexityFromWeight(weight)
+		complexityFromWeight(bgg?.averageWeight ?? null)
 	);
 	const tags: Source = game.tags.length === 0 ? null : estimated('tags') ? 'estimate' : 'own';
 	return {

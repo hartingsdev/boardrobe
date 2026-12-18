@@ -139,6 +139,73 @@ describe('effective', () => {
 		expect(complexity(null)).toBeNull();
 	});
 
+	it('zählt ein BGG-Gewicht von 0 (noch nicht bewertet) als unbekannt', () => {
+		const unrated = effective(game('Azul'), bgg({ averageWeight: 0 }));
+		expect(unrated.complexity).toBeNull();
+		expect(unrated.source.complexity).toBeNull();
+		const own = effective(game('Azul', { complexity: 'schwer' }), bgg({ averageWeight: 0 }));
+		expect([own.complexity, own.source.complexity]).toEqual(['schwer', 'own']);
+		const estimated = effective(
+			game('Azul', { complexity: 'mittel', estimated: ['complexity'] }),
+			bgg({ averageWeight: 0 })
+		);
+		expect([estimated.complexity, estimated.source.complexity]).toEqual(['mittel', 'estimate']);
+		expect(effective(game('Azul'), bgg({ averageWeight: 0.01 })).complexity).toBe('leicht');
+	});
+
+	describe('widersprüchliche Bereiche aus verschiedenen Quellen', () => {
+		const range = (min: number | null, max: number | null, minMinutes = false) => {
+			const [lo, hi] = minMinutes ? ['minMinutes', 'maxMinutes'] : ['minPlayers', 'maxPlayers'];
+			return { [lo]: min, [hi]: max };
+		};
+
+		it.each([
+			['Spielerzahl', false],
+			['Dauer', true]
+		])('lässt bei %s die Angabe niedrigerer Rangfolge weg', (_, minutes) => {
+			const [lo, hi] = minutes ? (['minMinutes', 'maxMinutes'] as const) : (['minPlayers', 'maxPlayers'] as const);
+			// Eigenes Minimum 6, BGG-Maximum 5: BGG steht niedriger, das Maximum entfällt.
+			const ownMin = effective(game('Azul', range(6, null, minutes)), bgg(range(null, 5, minutes)));
+			expect([ownMin[lo], ownMin.source[lo]]).toEqual([6, 'own']);
+			expect([ownMin[hi], ownMin.source[hi]]).toEqual([null, null]);
+			// Eigenes Maximum 3, BGG-Minimum 4: das Minimum entfällt.
+			const ownMax = effective(game('Azul', range(null, 3, minutes)), bgg(range(4, null, minutes)));
+			expect([ownMax[lo], ownMax.source[lo]]).toEqual([null, null]);
+			expect([ownMax[hi], ownMax.source[hi]]).toEqual([3, 'own']);
+			// Geschätztes Minimum 6, BGG-Maximum 5: die Schätzung steht niedriger.
+			const estimate = effective(
+				game('Azul', { ...range(6, null, minutes), estimated: [lo] }),
+				bgg(range(null, 5, minutes))
+			);
+			expect([estimate[lo], estimate.source[lo]]).toEqual([null, null]);
+			expect([estimate[hi], estimate.source[hi]]).toEqual([5, 'bgg']);
+			// Eigenes Maximum 3, geschätztes Minimum 4: die Schätzung entfällt.
+			const ownVsEstimate = effective(
+				game('Azul', { ...range(4, 3, minutes), estimated: [lo] }),
+				null
+			);
+			expect([ownVsEstimate[lo], ownVsEstimate.source[lo]]).toEqual([null, null]);
+			expect([ownVsEstimate[hi], ownVsEstimate.source[hi]]).toEqual([3, 'own']);
+		});
+
+		it('lässt Bereiche, die sich nicht widersprechen, und gleiche Quellen unberührt', () => {
+			const fine = effective(game('Azul', { minPlayers: 2 }), bgg({ maxPlayers: 4 }));
+			expect(fine).toMatchObject({ minPlayers: 2, maxPlayers: 4 });
+			const equal = effective(game('Azul', { minPlayers: 4 }), bgg({ maxPlayers: 4 }));
+			expect(equal).toMatchObject({ minPlayers: 4, maxPlayers: 4 });
+			// Beides von BGG: BGG selbst widerspricht sich, wir ändern daran nichts.
+			const same = effective(game('Azul'), bgg({ minPlayers: 5, maxPlayers: 3 }));
+			expect(same).toMatchObject({ minPlayers: 5, maxPlayers: 3 });
+		});
+
+		it('wirkt auf die Regale: das widersprüchliche Maximum zählt nicht mehr', () => {
+			// Eigenes „ab 6“, BGG „bis 5“: ohne das BGG-Maximum ist die Obergrenze unbekannt.
+			const entry = item('Azul', { minPlayers: 6, maxMinutes: 20 }, bgg({ maxPlayers: 5 }));
+			expect(entry.eff.maxPlayers).toBeNull();
+			expect(shelf(shelves([entry], { players: 7 }), 'unbekannt')).toEqual(['Azul']);
+		});
+	});
+
 	it('lässt eigene Angaben vor BGG gelten, auch wenn BGG etwas anderes sagt', () => {
 		const eff = effective(
 			game('Azul', { minPlayers: 3, maxMinutes: 90, complexity: 'schwer' }),

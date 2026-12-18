@@ -56,7 +56,8 @@ const RANK: Record<Rating | 'none', number> = { best: 0, recommended: 1, none: 1
  * Filtert die Spiele und ordnet sie nach Dauer auf Bretter, jeweils alphabetisch (deutsch), bei
  * gewählter Personenzahl zuerst nach Empfehlung. Spiele, deren Dauer oder, bei gewählter
  * Personenzahl, deren Spielerzahl nicht bekannt ist, stehen unter „Angaben fehlen“. Leere Bretter
- * entfallen.
+ * entfallen. Archivierte Spiele filtert die Funktion nicht; wer sie aufruft, übergibt nur Spiele
+ * im Regal.
  */
 export function buildShelves(games: ShelfGame[], f: ShelfFilter): Shelf[] {
 	const text = textKey(f.text);
