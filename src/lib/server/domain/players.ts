@@ -7,12 +7,13 @@ export interface Player {
 	name: string;
 }
 
-function requirePlayer(db: Database, accountId: number, id: number): void {
+/** Wirft `not_found`, wenn der Mitspieler nicht zum Konto gehört oder es ihn nicht gibt. */
+export function requirePlayer(db: Database, accountId: number, id: number, field?: string): void {
 	const found =
 		Number.isSafeInteger(id) &&
 		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, accountId) !==
 			undefined;
-	if (!found) throw new DomainError('not_found', 'Diesen Mitspieler gibt es nicht.');
+	if (!found) throw new DomainError('not_found', 'Diesen Mitspieler gibt es nicht.', field);
 }
 
 function assertNameFree(db: Database, accountId: number, name: string, exceptId: number): void {
@@ -63,7 +64,12 @@ export function renamePlayer(db: Database, accountId: number, id: number, name: 
 export function deletePlayer(db: Database, accountId: number, id: number): void {
 	db.transaction(() => {
 		requirePlayer(db, accountId, id);
-		const played = db.prepare('SELECT 1 FROM play_players WHERE player_id = ? LIMIT 1').get(id);
+		const played = db
+			.prepare(
+				`SELECT 1 FROM play_players pp JOIN plays p ON p.id = pp.play_id
+				 WHERE pp.player_id = ? AND p.account_id = ? LIMIT 1`
+			)
+			.get(id, accountId);
 		if (played) {
 			throw new DomainError(
 				'conflict',

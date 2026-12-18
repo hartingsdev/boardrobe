@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createLocation } from '#lib/server/domain/locations.js';
+import { createLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
 	createPlayer,
 	deletePlayer,
 	listPlayers,
-	renamePlayer
+	renamePlayer,
+	requirePlayer
 } from '#lib/server/domain/players.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { testDb } from '../support/db.js';
@@ -20,7 +21,7 @@ const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 /** Legt eine Partie mit dem Mitspieler direkt per SQL an; Partien haben noch kein Modul. */
 function addPlay(accountId: number, playerId: number): void {
 	const { db } = fx;
-	const location = createLocation(db, accountId, `Ort ${Math.random()}`);
+	const location = listLocations(db, accountId)[0]?.id ?? createLocation(db, accountId, 'Zuhause');
 	const game = createGame(db, accountId, { title: 'Azul', locationId: location });
 	const play = db
 		.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')")
@@ -124,6 +125,17 @@ describe('deletePlayer', () => {
 
 	it('kennt unbekannte Mitspieler nicht', () => {
 		expectDomainError(() => deletePlayer(fx.db, fx.a, 9999), 'not_found');
+	});
+});
+
+describe('requirePlayer', () => {
+	it('lässt eigene Mitspieler durch und ergibt sonst not_found', () => {
+		const { db, a, b } = fx;
+		const mine = createPlayer(db, a, 'Anna');
+		expect(() => requirePlayer(db, a, mine)).not.toThrow();
+		expectDomainError(() => requirePlayer(db, b, mine), 'not_found');
+		expectDomainError(() => requirePlayer(db, a, 9999), 'not_found');
+		expectDomainError(() => requirePlayer(db, b, mine, 'playerIds'), 'not_found', 'playerIds');
 	});
 });
 

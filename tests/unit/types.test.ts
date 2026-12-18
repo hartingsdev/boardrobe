@@ -129,6 +129,12 @@ describe('gameInputSchema', () => {
 		expect(gameInputSchema.safeParse({ ...minimal, [field]: value }).success).toBe(true);
 	});
 
+	it('lässt doppelte Einträge in estimated weg, bevor die Länge zählt', () => {
+		const many = Array.from({ length: 50 }, (_, i) => (i % 2 ? 'tags' : 'minPlayers'));
+		expect(gameInputSchema.parse({ ...minimal, estimated: many }).estimated).toEqual(['minPlayers', 'tags']);
+		expect(gameInputPatchSchema.parse({ estimated: ['tags', 'tags'] })).toEqual({ estimated: ['tags'] });
+	});
+
 	it('prüft die Reihenfolge von Mindest- und Höchstwerten nicht; das ist Sache der Domäne', () => {
 		expect(gameInputSchema.safeParse({ ...minimal, minPlayers: 5, maxPlayers: 2 }).success).toBe(true);
 	});

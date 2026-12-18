@@ -115,9 +115,10 @@ const gameObject = z.strictObject(
 			.positive('Die BGG-Kennung muss eine positive ganze Zahl sein.')
 			.nullable()
 			.optional(),
+		// Doppelte Einträge entfallen; danach sind es höchstens so viele wie schätzbare Felder.
 		estimated: z
 			.array(z.enum(ESTIMABLE, { error: ESTIMATED_MESSAGE }), { error: ESTIMATED_MESSAGE })
-			.max(ESTIMABLE.length, ESTIMATED_MESSAGE)
+			.transform((fields) => [...new Set(fields)])
 			.optional()
 	},
 	{

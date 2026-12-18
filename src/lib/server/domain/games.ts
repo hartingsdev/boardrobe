@@ -151,7 +151,7 @@ export interface GameQuery {
 	/** Teil des Titels, ohne Beachtung von Groß- und Kleinschreibung. */
 	text?: string;
 	locationId?: number;
-	/** Spiele, deren bekannter Bereich diese Personenzahl enthält. */
+	/** Spiele, deren Bereich diese Personenzahl enthält; ohne beide Grenzen fällt ein Spiel weg. */
 	players?: number;
 	/** Spiele, die höchstens so lange dauern (längste Dauer, sonst kürzeste). */
 	maxMinutes?: number;
@@ -164,8 +164,8 @@ export interface GameQuery {
 
 /**
  * Sucht Spiele des Kontos, deutsch nach Titel sortiert. Wer `players` oder `maxMinutes` angibt,
- * bekommt keine Spiele, deren Angabe dazu unbekannt ist. Bei `players` genügt eine bekannte Grenze,
- * solange sie die Zahl nicht ausschließt.
+ * bekommt keine Spiele, deren Angabe dazu unbekannt ist. Bei `players` müssen beide Grenzen bekannt
+ * sein und die Zahl einschließen, wie beim Regalfilter.
  */
 export function searchGames(db: Database, accountId: number, query: GameQuery): Game[] {
 	const q = parseInput(searchSchema, query);
@@ -184,11 +184,8 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
 		params.push(q.locationId);
 	}
 	if (q.players !== undefined) {
-		where.push(
-			'(min_players IS NOT NULL OR max_players IS NOT NULL)',
-			'(min_players IS NULL OR min_players <= ?)',
-			'(max_players IS NULL OR max_players >= ?)'
-		);
+		// Beide Grenzen müssen bekannt sein; NULL fällt aus dem Vergleich und damit aus der Auswahl.
+		where.push('min_players <= ?', 'max_players >= ?');
 		params.push(q.players, q.players);
 	}
 	if (q.maxMinutes !== undefined) {
@@ -211,10 +208,12 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
 }
 
 /**
- * Ändert die genannten Felder. Ein geändertes schätzbares Feld verliert seine Markierung „geschätzt“,
- * außer der Patch führt es in `estimated` auf. `estimated` im Patch ist die ganze neue Liste,
- * ein Patch nur mit `estimated` kann also Markierungen entfernen. Markierungen an Feldern ohne Wert
- * entfallen. Archivierte Spiele haben keinen Standort und bekommen auch keinen.
+ * Ändert die genannten Felder. Ändert der Patch schätzbare Felder, bestimmt `estimated` nur über
+ * diese: sie behalten oder bekommen die Markierung „geschätzt“, wenn der Patch sie dort aufführt,
+ * sonst verlieren sie sie; Markierungen an allen anderen Feldern bleiben, und ein dort genanntes,
+ * nicht geändertes Feld wird nicht markiert. Ändert der Patch kein schätzbares Feld, ersetzt
+ * `estimated` die ganze Liste („Stimmt so“ entfernt so Markierungen). Markierungen an Feldern ohne
+ * Wert entfallen. Archivierte Spiele haben keinen Standort und bekommen auch keinen.
  */
 export function updateGame(db: Database, accountId: number, id: number, patch: Partial<GameInput>): Game {
 	return db
@@ -242,8 +241,14 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 			if (['minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes'].some((key) => key in fields)) {
 				checkRanges(next);
 			}
+			const patched = ESTIMABLE.filter((field) => field in fields);
 			next.estimated = markEstimated(
-				listed ?? current.estimated.filter((field) => !(field in fields)),
+				patched.length === 0
+					? (listed ?? current.estimated)
+					: [
+							...current.estimated.filter((field) => !patched.includes(field)),
+							...patched.filter((field) => listed?.includes(field))
+						],
 				next
 			);
 

@@ -273,7 +273,7 @@ describe('searchGames', () => {
 		expectDomainError(() => searchGames(fx.db, fx.a, { locationId: 9999 }), 'not_found', 'locationId');
 	});
 
-	it('behält bei players Spiele, deren bekannter Bereich die Zahl enthält', () => {
+	it('behält bei players nur Spiele, deren bekannter Bereich die Zahl enthält', () => {
 		make('2 bis 4', { minPlayers: 2, maxPlayers: 4 });
 		make('5 bis 8', { minPlayers: 5, maxPlayers: 8 });
 		make('genau 4', { minPlayers: 4, maxPlayers: 4 });
@@ -282,13 +282,18 @@ describe('searchGames', () => {
 		make('nur ab 2', { minPlayers: 2 });
 		make('nur bis 6', { maxPlayers: 6 });
 		make('nur ab 5', { minPlayers: 5 });
-		expect(titles(searchGames(fx.db, fx.a, { players: 4 }))).toEqual([
-			'2 bis 4',
-			'genau 4',
-			'nur ab 2',
-			'nur bis 6'
-		]);
-		expect(titles(searchGames(fx.db, fx.a, { players: 1 }))).toEqual(['nur bis 3', 'nur bis 6']);
+		expect(titles(searchGames(fx.db, fx.a, { players: 4 }))).toEqual(['2 bis 4', 'genau 4']);
+		expect(titles(searchGames(fx.db, fx.a, { players: 2 }))).toEqual(['2 bis 4']);
+		expect(titles(searchGames(fx.db, fx.a, { players: 8 }))).toEqual(['5 bis 8']);
+		expect(searchGames(fx.db, fx.a, { players: 1 })).toEqual([]);
+	});
+
+	it('lässt bei players ein Spiel mit nur einer bekannten Grenze weg, auch wenn sie die Zahl nicht ausschließt', () => {
+		make('nur ab 2', { minPlayers: 2 });
+		make('nur bis 6', { maxPlayers: 6 });
+		expect(searchGames(fx.db, fx.a, { players: 4 })).toEqual([]);
+		expect(searchGames(fx.db, fx.a, { players: 1 })).toEqual([]);
+		expect(searchGames(fx.db, fx.a, { players: 7 })).toEqual([]);
 	});
 
 	it('vergleicht maxMinutes mit der längsten Dauer, sonst der kürzesten, und lässt Unbekanntes weg', () => {
@@ -456,24 +461,58 @@ describe('updateGame', () => {
 			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
 		});
 
-		it('behält die Markierung, wenn der Patch das Feld in estimated nennt', () => {
+		it('behält die Markierung, wenn der Patch das Feld in estimated nennt; die übrigen bleiben', () => {
+			const game = estimatedGame();
+			expect(
+				updateGame(fx.db, fx.a, game.id, { maxPlayers: 4, estimated: ['maxPlayers'] }).estimated
+			).toEqual(['minPlayers', 'maxPlayers', 'complexity', 'tags']);
+		});
+
+		it('nimmt mit estimated nur geänderte Felder in die Hand: ungenannte verlieren, andere Markierungen bleiben', () => {
 			const game = estimatedGame();
 			const updated = updateGame(fx.db, fx.a, game.id, {
 				maxPlayers: 4,
-				estimated: ['minPlayers', 'maxPlayers', 'complexity', 'tags']
+				complexity: 'schwer',
+				estimated: ['complexity']
 			});
-			expect(updated.estimated).toEqual(['minPlayers', 'maxPlayers', 'complexity', 'tags']);
+			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
+			const other = estimatedGame();
+			expect(updateGame(fx.db, fx.a, other.id, { minPlayers: 1, estimated: [] }).estimated).toEqual([
+				'maxPlayers',
+				'complexity',
+				'tags'
+			]);
 		});
 
-		it('ersetzt mit estimated die ganze Liste, sodass ein Patch nur mit estimated Markierungen entfernt', () => {
+		it('markiert ein geändertes, bisher unmarkiertes Feld, wenn der Patch es in estimated nennt', () => {
+			const game = make('Azul', { minPlayers: 2, maxPlayers: 4, estimated: ['maxPlayers'] });
+			const updated = updateGame(fx.db, fx.a, game.id, { minPlayers: 3, estimated: ['minPlayers'] });
+			expect(updated.estimated).toEqual(['minPlayers', 'maxPlayers']);
+		});
+
+		it('markiert nichts, wenn estimated ein Feld nennt, das der Patch nicht ändert', () => {
+			const game = make('Azul', { minPlayers: 2, maxPlayers: 4, complexity: 'leicht', estimated: ['minPlayers'] });
+			const updated = updateGame(fx.db, fx.a, game.id, {
+				maxPlayers: 5,
+				estimated: ['complexity', 'maxPlayers']
+			});
+			expect(updated.estimated).toEqual(['minPlayers', 'maxPlayers']);
+			const other = updateGame(fx.db, fx.a, game.id, { maxPlayers: 6, estimated: ['complexity'] });
+			expect(other.estimated).toEqual(['minPlayers']);
+		});
+
+		it('ersetzt bei einem Patch ohne markierbares Feld mit estimated die ganze Liste, sodass „Stimmt so“ Markierungen entfernt', () => {
 			const game = estimatedGame();
 			const updated = updateGame(fx.db, fx.a, game.id, { estimated: ['minPlayers', 'tags'] });
 			expect(updated.estimated).toEqual(['minPlayers', 'tags']);
 			expect(updated).toEqual({ ...game, estimated: ['minPlayers', 'tags'] });
 			expect(updateGame(fx.db, fx.a, game.id, { estimated: [] }).estimated).toEqual([]);
+			expect(updateGame(fx.db, fx.a, game.id, { note: 'x', estimated: ['complexity'] }).estimated).toEqual([
+				'complexity'
+			]);
 		});
 
-		it('lässt Markierungen bei Patches ohne markierbare Felder stehen', () => {
+		it('lässt Markierungen bei Patches ohne markierbare Felder und ohne estimated stehen', () => {
 			const game = estimatedGame();
 			expect(updateGame(fx.db, fx.a, game.id, { note: 'x', title: 'Neu', color: 3 }).estimated).toEqual(
 				game.estimated
@@ -491,7 +530,7 @@ describe('updateGame', () => {
 			expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: 3 }).estimated).not.toContain('maxPlayers');
 		});
 
-		it('kann ein Feld über estimated neu markieren', () => {
+		it('kann ein Feld mit einem Patch nur aus estimated neu markieren', () => {
 			const game = make('Azul', { maxPlayers: 4 });
 			expect(updateGame(fx.db, fx.a, game.id, { estimated: ['maxPlayers'] }).estimated).toEqual([
 				'maxPlayers'
@@ -502,14 +541,14 @@ describe('updateGame', () => {
 			const game = estimatedGame();
 			const cleared = updateGame(fx.db, fx.a, game.id, {
 				maxPlayers: null,
-				estimated: ['minPlayers', 'maxPlayers', 'complexity']
+				estimated: ['maxPlayers']
 			});
-			expect(cleared.estimated).toEqual(['minPlayers', 'complexity']);
-			const tagless = updateGame(fx.db, fx.a, game.id, { tags: [], estimated: ['tags', 'minPlayers'] });
-			expect(tagless.estimated).toEqual(['minPlayers']);
-			expect(updateGame(fx.db, fx.a, game.id, { estimated: ['minMinutes', 'complexity'] }).estimated).toEqual([
-				'complexity'
-			]);
+			expect(cleared.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
+			const tagless = updateGame(fx.db, fx.a, estimatedGame().id, { tags: [], estimated: ['tags'] });
+			expect(tagless.estimated).toEqual(['minPlayers', 'maxPlayers', 'complexity']);
+			expect(
+				updateGame(fx.db, fx.a, estimatedGame().id, { estimated: ['minMinutes', 'complexity'] }).estimated
+			).toEqual(['complexity']);
 		});
 
 		it('ordnet estimated immer gleich, ohne Dopplung', () => {
