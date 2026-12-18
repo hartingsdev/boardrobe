@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Game, GameInput } from '#lib/games/types.js';
-import { createLocation, listLocations } from '#lib/server/domain/locations.js';
+import { createLocation, deleteLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
 	archiveGame,
 	createGame,
@@ -563,8 +563,14 @@ describe('updateGame', () => {
 		const game = make('Azul');
 		archiveGame(fx.db, fx.a, game.id);
 		expect(updateGame(fx.db, fx.a, game.id, { note: 'x' }).note).toBe('x');
-		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { locationId: cellarA }), 'invalid', 'locationId');
-		expect(getGame(fx.db, fx.a, game.id).locationId).toBeNull();
+		const error = expectDomainError(
+			() => updateGame(fx.db, fx.a, game.id, { locationId: cellarA }),
+			'invalid',
+			'locationId'
+		);
+		expect(error.message).toBe('Ein archiviertes Spiel lässt sich nicht umziehen. Stelle es zuerst wieder her.');
+		// Der Standort bleibt, wo er beim Archivieren war.
+		expect(getGame(fx.db, fx.a, game.id).locationId).toBe(homeA);
 	});
 });
 
@@ -612,15 +618,23 @@ describe('setPlayedBefore', () => {
 		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [game.id], undefined as never), 'invalid', 'value');
 		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [1.5], true), 'invalid', 'ids');
 		expectDomainError(() => setPlayedBefore(fx.db, fx.a, 'x' as never, true), 'invalid', 'ids');
+		// Auch ein falscher Elementtyp bekommt die deutsche Meldung, nicht die englische von zod.
+		for (const ids of [[game.id, 'a'], [null], [{}], [game.id, 1.5], [true]]) {
+			const error = expectDomainError(() => setPlayedBefore(fx.db, fx.a, ids as never, true), 'invalid', 'ids');
+			expect(error.message).toBe('Die Spiele müssen als Liste von Nummern angegeben werden.');
+		}
 		expect(getGame(fx.db, fx.a, game.id).playedBefore).toBeNull();
 	});
 });
 
 describe('archiveGame und restoreGame', () => {
-	it('archiviert: Zeitpunkt gesetzt, Standort leer, Spiel nicht mehr im Regal', () => {
+	it('archiviert: Zeitpunkt gesetzt, Standort bleibt, Spiel nicht mehr im Regal', () => {
 		const game = make('Azul');
 		const archived = archiveGame(fx.db, fx.a, game.id);
-		expect(archived).toEqual({ ...game, locationId: null, archivedAt: expect.any(String) });
+		expect(archived).toEqual({ ...game, locationId: homeA, archivedAt: expect.any(String) });
+		expect(getGame(fx.db, fx.a, game.id).locationId).toBe(homeA);
+		// Im Archiv findet die Suche es weiter an seinem Standort.
+		expect(titles(searchGames(fx.db, fx.a, { archived: true, locationId: homeA }))).toEqual(['Azul']);
 		expect(archived.archivedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u);
 		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
 		expect(listLocations(fx.db, fx.a)[0].gameCount).toBe(0);
@@ -639,12 +653,22 @@ describe('archiveGame und restoreGame', () => {
 		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Azul']);
 	});
 
-	it('verlangt beim Wiederherstellen einen Standort', () => {
+	it('stellt ohne Angabe am alten Standort wieder her', () => {
 		const game = make('Azul');
 		archiveGame(fx.db, fx.a, game.id);
+		expect(restoreGame(fx.db, fx.a, game.id)).toEqual(game);
+		expect(titles(searchGames(fx.db, fx.a, { locationId: homeA }))).toEqual(['Azul']);
+	});
+
+	it('verlangt beim Wiederherstellen einen Standort, wenn der alte gelöscht wurde', () => {
+		const game = make('Azul', {}, fx.a, cellarA);
+		archiveGame(fx.db, fx.a, game.id);
+		deleteLocation(fx.db, fx.a, cellarA);
+		expect(getGame(fx.db, fx.a, game.id).locationId).toBeNull();
 		const error = expectDomainError(() => restoreGame(fx.db, fx.a, game.id), 'invalid', 'locationId');
 		expect(error.message).toBe('Wähle einen Standort, an dem das Spiel wieder stehen soll.');
 		expect(getGame(fx.db, fx.a, game.id).archivedAt).not.toBeNull();
+		expect(restoreGame(fx.db, fx.a, game.id, homeA)).toEqual({ ...game, locationId: homeA, archivedAt: null });
 	});
 
 	it('ergibt beim Wiederherstellen not_found für fremde oder unbekannte Standorte', () => {

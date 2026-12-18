@@ -5,20 +5,11 @@ import { z } from 'zod';
 import { todayInBerlin } from '#lib/games/dates.js';
 import { nameSchema, type Game } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
-import { DomainError } from '#lib/server/domain/errors.js';
+import { DomainError, strict } from '#lib/server/domain/errors.js';
 import { createLocation, listLocations, type LocationSummary } from '#lib/server/domain/locations.js';
 import { createPlayer, listPlayers, type Player } from '#lib/server/domain/players.js';
+import { countPlays, listPlays, type Play, type PlayQuery } from '#lib/server/domain/plays.js';
 import { statistics, type Statistics } from '#lib/server/domain/stats.js';
-
-/** Ein strenges Objekt mit deutschen Meldungen für unbekannte Angaben. */
-export function strict<T extends z.core.$ZodShape>(shape: T) {
-	return z.strictObject(shape, {
-		error: (issue) =>
-			issue.code === 'unrecognized_keys'
-				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
-				: 'Die Angaben müssen als Objekt angegeben werden.'
-	});
-}
 
 const recordId = (message: string) => z.number({ error: message }).int(message).positive(message);
 
@@ -52,7 +43,7 @@ export const limitSchema = z
 	.min(1, LIMIT_MESSAGE)
 	.max(LIST_LIMIT.max, LIMIT_MESSAGE);
 
-/** Ein Spiel in Listen: genug zum Auswählen und Filtern, ohne Notiz, Farbe, Bild und Markierungen. */
+/** Ein Spiel in Listen: genug zum Auswählen, Filtern und Ergänzen von Kennungen, ohne Notiz, Farbe, Bild und Markierungen. */
 export interface CompactGame {
 	id: number;
 	title: string;
@@ -64,6 +55,7 @@ export interface CompactGame {
 	complexity: Game['complexity'];
 	tags: string[];
 	playedBefore: boolean | null;
+	bggId: number | null;
 }
 
 export function compactGame(game: Game): CompactGame {
@@ -77,7 +69,8 @@ export function compactGame(game: Game): CompactGame {
 		maxMinutes: game.maxMinutes,
 		complexity: game.complexity,
 		tags: game.tags,
-		playedBefore: game.playedBefore
+		playedBefore: game.playedBefore,
+		bggId: game.bggId
 	};
 }
 
@@ -118,4 +111,17 @@ export function statisticsToday(
 ): Statistics & { today: string } {
 	const today = todayInBerlin(now);
 	return { today, ...statistics(db, accountId, today) };
+}
+
+/** Die Partien zu den Filtern und in `total` die Zahl aller passenden, auch wenn `limit` die Liste kürzt. */
+export function playsPage(
+	db: Database,
+	accountId: number,
+	filters: PlayQuery
+): { plays: Play[]; total: number } {
+	// Eine Transaktion, damit Liste und Zahl denselben Stand sehen.
+	return db.transaction(() => ({
+		plays: listPlays(db, accountId, filters),
+		total: countPlays(db, accountId, filters)
+	}))();
 }

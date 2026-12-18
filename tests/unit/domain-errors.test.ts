@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
 
 describe('DomainError', () => {
 	it('ist ein Error mit Code, Meldung und optionalem Feld', () => {
@@ -36,6 +36,33 @@ describe('parseInput', () => {
 	it('nennt bei unbekannten Feldern das erste als Feld', () => {
 		expect(() => parseInput(schema, { name: 'x', extra: 1, more: 2 })).toThrow(
 			expect.objectContaining({ code: 'invalid', field: 'extra' })
+		);
+	});
+});
+
+describe('strict', () => {
+	const schema = strict({ name: z.string({ error: 'Der Name muss Text sein.' }) });
+
+	it('prüft wie ein strenges Objekt', () => {
+		expect(parseInput(schema, { name: 'x' })).toEqual({ name: 'x' });
+		expect(() => parseInput(schema, { name: 3 })).toThrow(
+			expect.objectContaining({ code: 'invalid', field: 'name', message: 'Der Name muss Text sein.' })
+		);
+	});
+
+	it('nennt unbekannte Angaben auf Deutsch, mit dem ersten als Feld', () => {
+		expect(() => parseInput(schema, { name: 'x', extra: 1, more: 2 })).toThrow(
+			expect.objectContaining({
+				code: 'invalid',
+				field: 'extra',
+				message: 'Unbekannte Angabe: extra, more.'
+			})
+		);
+	});
+
+	it.each([[null], ['x'], [5], [[]]])('verlangt ein Objekt, nicht %j', (value) => {
+		expect(() => parseInput(schema, value)).toThrow(
+			expect.objectContaining({ code: 'invalid', message: 'Die Angaben müssen als Objekt angegeben werden.' })
 		);
 	});
 });

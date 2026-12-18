@@ -10,7 +10,7 @@ import { gameObjectSchema, importRowSchema, playObjectSchema } from '#lib/games/
 import type { Caller } from '#lib/server/auth/bearer.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
-import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
 import {
 	archiveGame,
 	createGame,
@@ -25,13 +25,7 @@ import {
 import { importGames } from '#lib/server/domain/import.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
-import {
-	createPlay,
-	deletePlay,
-	listPlays,
-	playListSchema,
-	updatePlay
-} from '#lib/server/domain/plays.js';
+import { createPlay, deletePlay, playListSchema, updatePlay } from '#lib/server/domain/plays.js';
 import {
 	LIST_LIMIT,
 	addLocation,
@@ -42,9 +36,9 @@ import {
 	limitSchema,
 	nameBodySchema,
 	playIdSchema,
+	playsPage,
 	restoreBodySchema,
-	statisticsToday,
-	strict
+	statisticsToday
 } from '#lib/server/operations.js';
 
 // Die Werkzeuge haben deutsche Namen und Beschreibungen, ihre Eingaben dieselben (englischen)
@@ -100,7 +94,7 @@ const TOOLS: Tool[] = [
 			'Sucht Spiele im Regal, mit archived: true die archivierten. Alle Filter sind optional und gelten zusammen: ' +
 			'text (Teil des Titels), locationId, players (Spiele, die zu dieser Personenzahl passen), maxMinutes (höchstens so lange), ' +
 			'complexity (leicht, mittel, schwer) und tag (ganzes Schlagwort). Wer nach players oder maxMinutes filtert, bekommt keine Spiele, ' +
-			'bei denen diese Angabe fehlt. Die Antwort enthält kompakte Spiele (ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
+			'bei denen diese Angabe fehlt. Die Antwort enthält kompakte Spiele (mit bggId, ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
 			`limit begrenzt die Liste (Standard ${LIST_LIMIT.default}, höchstens ${LIST_LIMIT.max}). Alles zu einem Spiel liefert spiel_lesen.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
@@ -144,14 +138,16 @@ const TOOLS: Tool[] = [
 		title: 'Spiel ändern oder umziehen',
 		description:
 			'Ändert die genannten Angaben eines Spiels; alles andere bleibt. Mit locationId ziehst du das Spiel an einen anderen Standort um. ' +
-			'Ein Feld auf null zu setzen leert es. Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast. ' +
+			'Ein Feld auf null zu setzen leert es (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, playedBefore, bggId). ' +
+			'Ausnahmen: title und locationId lassen sich nicht leeren, tags leerst du mit [], und estimated ist eine Liste (siehe unten). ' +
+			'Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast. ' +
 			'Ändert die Anfrage schätzbare Felder (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, tags), gilt estimated nur für diese; ' +
 			'die Markierungen an den anderen Feldern bleiben. Ändert sie keines davon, ersetzt estimated die ganze Liste: ' +
 			'Mit estimated: [] bestätigst du alle Schätzungen, zum Beispiel wenn der Nutzer sagt, dass sie stimmen. ' +
-			'Archivierte Spiele lassen sich nicht umziehen; stelle sie mit spiel_wiederherstellen wieder her.',
+			'Archivierte Spiele lassen sich nicht umziehen; stelle sie mit spiel_wiederherstellen und einem Standort wieder her.',
 		input: gameObjectSchema.partial().extend({ id: gameIdSchema }),
 		write: true,
-		destructive: false,
+		destructive: true,
 		run: ({ id, ...patch }, { db, accountId }) => updateGame(db, accountId, id, patch)
 	}),
 
@@ -159,11 +155,12 @@ const TOOLS: Tool[] = [
 		name: 'spiel_archivieren',
 		title: 'Spiel archivieren',
 		description:
-			'Legt ein Spiel ins Archiv. Es verliert dabei seinen Standort, seine Partien bleiben. ' +
+			'Legt ein Spiel ins Archiv. Es behält seinen Standort, steht dort aber nicht mehr im Regal und zählt nicht mehr in gameCount; seine Partien bleiben. ' +
+			'Erst wenn der Standort in der App gelöscht wird, hat ein archiviertes Spiel keinen mehr. ' +
 			'Mit spiel_wiederherstellen holst du es zurück. Endgültig löschen lässt sich ein Spiel nur in der App.',
 		input: strict({ id: gameIdSchema }),
 		write: true,
-		destructive: false,
+		destructive: true,
 		idempotent: true,
 		run: ({ id }, { db, accountId }) => archiveGame(db, accountId, id)
 	}),
@@ -172,8 +169,8 @@ const TOOLS: Tool[] = [
 		name: 'spiel_wiederherstellen',
 		title: 'Spiel wiederherstellen',
 		description:
-			'Holt ein archiviertes Spiel an einen Standort zurück. Gib locationId an, denn archivierte Spiele haben keinen Standort mehr. ' +
-			'Ein Spiel im Regal bleibt, wo es ist.',
+			'Holt ein archiviertes Spiel zurück ins Regal: ohne locationId an seinen alten Standort, mit locationId an diesen. ' +
+			'Hat das Spiel keinen Standort mehr, weil er gelöscht wurde, ist locationId Pflicht. Ein Spiel im Regal bleibt, wo es ist.',
 		input: restoreBodySchema.extend({ id: gameIdSchema }),
 		write: true,
 		destructive: false,
@@ -189,7 +186,7 @@ const TOOLS: Tool[] = [
 			'Alles oder nichts: Gehört eines der Spiele nicht dazu, ändert sich keines. Antwort: updated, die Zahl der geänderten Spiele.',
 		input: playedBeforeSchema,
 		write: true,
-		destructive: false,
+		destructive: true,
 		idempotent: true,
 		run: ({ ids, value }, { db, accountId }) => ({
 			updated: setPlayedBefore(db, accountId, ids, value)
@@ -271,10 +268,11 @@ const TOOLS: Tool[] = [
 		title: 'Partien auflisten',
 		description:
 			'Listet Partien, die neuesten zuerst. Filter (alle optional): gameId, from und to (Tage JJJJ-MM-TT, eingeschlossen) und limit ' +
-			'(Standard 100, höchstens 500). Jede Partie nennt Spiel, Tag, Standort (locationId und der beim Eintragen festgehaltene locationName), Mitspieler und Notiz.',
+			'(Standard 100, höchstens 500). Jede Partie nennt Spiel, Tag, Standort (locationId und der beim Eintragen festgehaltene locationName), Mitspieler und Notiz. ' +
+			'In total steht die Zahl aller Partien, die zu den Filtern passen; ist sie größer als die Liste, hat limit sie gekürzt.',
 		input: playListSchema,
 		write: false,
-		run: (filters, { db, accountId }) => ({ plays: listPlays(db, accountId, filters) })
+		run: (filters, { db, accountId }) => playsPage(db, accountId, filters)
 	}),
 
 	tool({
@@ -302,7 +300,7 @@ const TOOLS: Tool[] = [
 			'note: null leert die Notiz.',
 		input: playObjectSchema.omit({ requestId: true }).partial().extend({ id: playIdSchema }),
 		write: true,
-		destructive: false,
+		destructive: true,
 		run: ({ id, ...patch }, { db, accountId, now }) => updatePlay(db, accountId, id, patch, now)
 	}),
 

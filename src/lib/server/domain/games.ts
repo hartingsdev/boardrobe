@@ -13,7 +13,7 @@ import {
 	type GameInput
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
-import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
@@ -217,7 +217,7 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
  * sonst verlieren sie sie; Markierungen an allen anderen Feldern bleiben, und ein dort genanntes,
  * nicht geändertes Feld wird nicht markiert. Ändert der Patch kein schätzbares Feld, ersetzt
  * `estimated` die ganze Liste („Stimmt so“ entfernt so Markierungen). Markierungen an Feldern ohne
- * Wert entfallen. Archivierte Spiele haben keinen Standort und bekommen auch keinen.
+ * Wert entfallen. Archivierte Spiele lassen sich nicht umziehen, dafür gibt es `restoreGame`.
  */
 export function updateGame(db: Database, accountId: number, id: number, patch: Partial<GameInput>): Game {
 	return db
@@ -233,7 +233,7 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 				if (current.archivedAt !== null) {
 					throw new DomainError(
 						'invalid',
-						'Ein archiviertes Spiel hat keinen Standort. Stelle es zuerst wieder her.',
+						'Ein archiviertes Spiel lässt sich nicht umziehen. Stelle es zuerst wieder her.',
 						'locationId'
 					);
 				}
@@ -284,21 +284,15 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 		.immediate();
 }
 
+const IDS_MESSAGE = 'Die Spiele müssen als Liste von Nummern angegeben werden.';
+
 /** Form von `setPlayedBefore`; REST und MCP leiten ihre Eingaben daraus ab. */
-export const playedBeforeSchema = z.strictObject(
-	{
-		ids: z
-			.array(z.number().int(), { error: 'Die Spiele müssen als Liste von Nummern angegeben werden.' })
-			.max(200, 'Du kannst höchstens 200 Spiele auf einmal ändern.'),
-		value: z.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' }).nullable()
-	},
-	{
-		error: (issue) =>
-			issue.code === 'unrecognized_keys'
-				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
-				: 'Die Angaben müssen als Objekt angegeben werden.'
-	}
-);
+export const playedBeforeSchema = strict({
+	ids: z
+		.array(z.number({ error: IDS_MESSAGE }).int(IDS_MESSAGE), { error: IDS_MESSAGE })
+		.max(200, 'Du kannst höchstens 200 Spiele auf einmal ändern.'),
+	value: z.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' }).nullable()
+});
 
 /** Setzt „schon vor der App gespielt“ für bis zu 200 Spiele. Alles oder nichts; liefert die Anzahl. */
 export function setPlayedBefore(
@@ -328,14 +322,17 @@ export function setPlayedBefore(
 		.immediate();
 }
 
-/** Archiviert ein Spiel; es verliert dabei seinen Standort. Ein archiviertes bleibt unverändert. */
+/**
+ * Archiviert ein Spiel. Es behält seinen Standort, steht dort aber nicht mehr im Regal; erst das
+ * Löschen des Standorts leert ihn. Ein archiviertes Spiel bleibt unverändert.
+ */
 export function archiveGame(db: Database, accountId: number, id: number): Game {
 	return db
 		.transaction(() => {
 			const game = getGame(db, accountId, id);
 			if (game.archivedAt !== null) return game;
 			db.prepare(
-				`UPDATE games SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), location_id = NULL
+				`UPDATE games SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 				 WHERE id = ? AND account_id = ?`
 			).run(id, accountId);
 			return getGame(db, accountId, id);
@@ -343,7 +340,10 @@ export function archiveGame(db: Database, accountId: number, id: number): Game {
 		.immediate();
 }
 
-/** Stellt ein archiviertes Spiel an einem Standort wieder her. Ein Spiel im Regal bleibt, wo es ist. */
+/**
+ * Stellt ein archiviertes Spiel wieder her, am angegebenen Standort, sonst an seinem alten. Hat es
+ * keinen mehr (der Standort wurde gelöscht), ist `locationId` Pflicht. Ein Spiel im Regal bleibt, wo es ist.
+ */
 export function restoreGame(db: Database, accountId: number, id: number, locationId?: number): Game {
 	return db
 		.transaction(() => {

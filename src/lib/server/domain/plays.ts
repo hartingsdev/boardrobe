@@ -237,11 +237,12 @@ export interface PlayQuery {
 	limit?: number;
 }
 
-/**
- * Die Partien des Kontos, neueste zuerst: nach Datum, am selben Tag nach dem Zeitpunkt des
- * Eintragens (zuletzt eingetragen zuerst), zuletzt nach Nummer.
- */
-export function listPlays(db: Database, accountId: number, query: PlayQuery): Play[] {
+/** Prüft die Filter und baut daraus die Bedingung, die `listPlays` und `countPlays` gemeinsam brauchen. */
+function playFilter(
+	db: Database,
+	accountId: number,
+	query: PlayQuery
+): { limit: number | undefined; where: string; params: (string | number)[] } {
 	const q = parseInput(playListSchema, query);
 	if (q.gameId !== undefined) requireGame(db, accountId, q.gameId);
 
@@ -259,13 +260,32 @@ export function listPlays(db: Database, accountId: number, query: PlayQuery): Pl
 		where.push('p.played_on <= ?');
 		params.push(q.to);
 	}
+	return { limit: q.limit, where: where.join(' AND '), params };
+}
+
+/**
+ * Die Partien des Kontos, neueste zuerst: nach Datum, am selben Tag nach dem Zeitpunkt des
+ * Eintragens (zuletzt eingetragen zuerst), zuletzt nach Nummer. `countPlays` zählt dazu, wie viele
+ * es ohne das Limit wären.
+ */
+export function listPlays(db: Database, accountId: number, query: PlayQuery): Play[] {
+	const { limit, where, params } = playFilter(db, accountId, query);
 	const rows = db
 		.prepare(
-			`${SELECT} WHERE ${where.join(' AND ')}
+			`${SELECT} WHERE ${where}
 			 ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC LIMIT ?`
 		)
-		.all(...params, q.limit ?? 100) as PlayRow[];
+		.all(...params, limit ?? 100) as PlayRow[];
 	return withPlayers(db, accountId, rows);
+}
+
+/** Wie viele Partien zu den Filtern von `listPlays` passen, ohne Rücksicht auf das Limit. */
+export function countPlays(db: Database, accountId: number, query: PlayQuery): number {
+	const { where, params } = playFilter(db, accountId, query);
+	const row = db
+		.prepare(`SELECT COUNT(*) AS n FROM plays p WHERE ${where}`)
+		.get(...params) as { n: number };
+	return row.n;
 }
 
 /**

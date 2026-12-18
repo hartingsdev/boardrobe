@@ -145,7 +145,12 @@ const ROWS: Row[] = [
 		write: true,
 		foreign: (o) => expect(o.isError).toBe(false)
 	},
-	{ tool: 'partien_auflisten', args: () => ({}), write: false, foreign: empty('plays') },
+	{
+		tool: 'partien_auflisten',
+		args: () => ({}),
+		write: false,
+		foreign: (o) => expect(o.data).toEqual({ plays: [], total: 0 })
+	},
 	{ tool: 'partie_eintragen', args: (f) => ({ gameId: f.game }), write: true, foreign: notThere },
 	{ tool: 'partie_aendern', args: (f) => ({ id: f.play, note: 'fremd' }), write: true, foreign: notThere },
 	{ tool: 'partie_loeschen', args: (f) => ({ id: f.play }), write: true, foreign: notThere },
@@ -206,7 +211,16 @@ test.describe('Zugang je Werkzeug', () => {
 	});
 });
 
-test('lesende Werkzeuge tragen readOnlyHint, partie_loeschen destructiveHint', async () => {
+// Überschreiben oder löschen Daten; nur Anlegen, Importieren und Wiederherstellen tun das nicht.
+const DESTRUCTIVE = [
+	'spiel_aendern',
+	'spiel_archivieren',
+	'vorher_gespielt_setzen',
+	'partie_aendern',
+	'partie_loeschen'
+];
+
+test('lesende Werkzeuge tragen readOnlyHint, die überschreibenden und löschenden destructiveHint', async () => {
 	const client = await connect(fx.a);
 	try {
 		const { tools } = await client.listTools();
@@ -214,7 +228,7 @@ test('lesende Werkzeuge tragen readOnlyHint, partie_loeschen destructiveHint', a
 		for (const tool of tools) {
 			expect(tool.annotations?.readOnlyHint, tool.name).toBe(READING.includes(tool.name));
 			if (!READING.includes(tool.name)) {
-				expect(tool.annotations?.destructiveHint, tool.name).toBe(tool.name === 'partie_loeschen');
+				expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.includes(tool.name));
 			}
 		}
 	} finally {
@@ -298,6 +312,7 @@ test('spiele_suchen liefert kompakte Spiele mit Gesamtzahl und Limit', async () 
 	expect(result.data.total).toBe(5);
 	expect(result.data.games).toHaveLength(3);
 	expect(Object.keys(result.data.games[0]).sort()).toEqual([
+		'bggId',
 		'complexity',
 		'id',
 		'locationId',

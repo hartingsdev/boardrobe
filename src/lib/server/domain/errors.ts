@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 export type DomainErrorCode = 'not_found' | 'invalid' | 'conflict';
 
@@ -29,4 +29,17 @@ export function parseInput<T>(schema: z.ZodType<T>, value: unknown, rootField?: 
 	const issue = result.error.issues[0];
 	const first = issue.code === 'unrecognized_keys' ? issue.keys[0] : issue.path[0];
 	throw new DomainError('invalid', issue.message, first === undefined ? rootField : String(first));
+}
+
+/**
+ * Ein strenges Objektschema mit deutschen Meldungen: unbekannte Angaben werden benannt, alles, was
+ * kein Objekt ist, ergibt „Die Angaben müssen als Objekt angegeben werden.“.
+ */
+export function strict<T extends z.core.$ZodShape>(shape: T) {
+	return z.strictObject(shape, {
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
+				: 'Die Angaben müssen als Objekt angegeben werden.'
+	});
 }

@@ -39,7 +39,7 @@ export interface GameInput {
 
 export interface Game extends Required<Omit<GameInput, 'locationId'>> {
 	id: number;
-	/** `null` bei archivierten Spielen. */
+	/** `null` nur bei archivierten Spielen, deren Standort gelöscht wurde. */
 	locationId: number | null;
 	imageId: string | null;
 	archivedAt: string | null;

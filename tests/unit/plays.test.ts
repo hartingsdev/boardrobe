@@ -3,6 +3,7 @@ import type { Game, PlayPatch } from '#lib/games/types.js';
 import { archiveGame, createGame, getGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
 import {
+	countPlays,
 	createPlay,
 	deletePlay,
 	listPlays,
@@ -159,13 +160,22 @@ describe('createPlay', () => {
 		});
 	});
 
-	it('erlaubt Partien für archivierte Spiele, ohne Standort', () => {
+	it('erlaubt Partien für archivierte Spiele, am Standort, den sie behalten haben', () => {
 		const archived = archiveGame(fx.db, fx.a, azul.id);
-		expect(archived.locationId).toBeNull();
+		expect(archived.locationId).toBe(home);
 		const created = play();
 		expect(created.game).toEqual({ id: azul.id, title: 'Azul' });
-		expect([created.locationId, created.locationName]).toEqual([null, null]);
+		expect([created.locationId, created.locationName]).toEqual([home, 'Zuhause']);
 		expect(play({ locationId: cellar }).locationName).toBe('Keller');
+	});
+
+	it('trägt für ein archiviertes Spiel, dessen Standort gelöscht wurde, keinen Standort ein', () => {
+		const stored = createGame(fx.db, fx.a, { title: 'Catan', locationId: cellar });
+		archiveGame(fx.db, fx.a, stored.id);
+		deleteLocation(fx.db, fx.a, cellar);
+		expect(getGame(fx.db, fx.a, stored.id).locationId).toBeNull();
+		const created = play({ gameId: stored.id });
+		expect([created.locationId, created.locationName]).toEqual([null, null]);
 	});
 
 	describe('Mitspieler', () => {
@@ -359,6 +369,47 @@ describe('listPlays', () => {
 			'invalid',
 			'nope'
 		);
+	});
+});
+
+describe('countPlays', () => {
+	it('zählt alle Partien, die zu den Filtern passen, unabhängig vom Limit', () => {
+		const catan = createGame(fx.db, fx.a, { title: 'Catan', locationId: home });
+		for (const day of ['2026-11-30', '2026-12-01', '2026-12-10', '2026-12-11']) play({ playedOn: day });
+		play({ gameId: catan.id, playedOn: '2026-12-05' });
+		expect(countPlays(fx.db, fx.a, {})).toBe(5);
+		expect(countPlays(fx.db, fx.a, { gameId: azul.id })).toBe(4);
+		expect(countPlays(fx.db, fx.a, { gameId: catan.id })).toBe(1);
+		expect(countPlays(fx.db, fx.a, { from: '2026-12-01', to: '2026-12-10' })).toBe(3);
+		expect(countPlays(fx.db, fx.a, { from: '2026-12-10', to: '2026-12-01' })).toBe(0);
+		expect(countPlays(fx.db, fx.a, { gameId: azul.id, from: '2026-12-10' })).toBe(2);
+		// Das Limit kürzt die Liste, nicht die Zählung.
+		expect(countPlays(fx.db, fx.a, { limit: 2 })).toBe(5);
+		expect(listPlays(fx.db, fx.a, { limit: 2 })).toHaveLength(2);
+	});
+
+	it('zählt mehr als der Standard von 100 Partien', () => {
+		for (let i = 0; i < 101; i++) play();
+		expect(listPlays(fx.db, fx.a, {})).toHaveLength(100);
+		expect(countPlays(fx.db, fx.a, {})).toBe(101);
+	});
+
+	it('zählt dieselben Partien, die listPlays mit einem großen Limit liefert', () => {
+		for (const day of ['2026-11-30', '2026-12-01', '2026-12-10']) play({ playedOn: day });
+		for (const query of [{}, { from: '2026-12-01' }, { to: '2026-12-01' }, { gameId: azul.id, from: '2026-12-10' }]) {
+			expect(countPlays(fx.db, fx.a, query)).toBe(listPlays(fx.db, fx.a, { ...query, limit: 500 }).length);
+		}
+	});
+
+	it('prüft die Filter wie listPlays und sieht nur das eigene Konto', () => {
+		play();
+		play({ gameId: azul.id }, fx.a);
+		expect(countPlays(fx.db, fx.b, {})).toBe(0);
+		expectDomainError(() => countPlays(fx.db, fx.a, { gameId: gameB.id }), 'not_found', 'gameId');
+		expectDomainError(() => countPlays(fx.db, fx.a, { gameId: 9999 }), 'not_found', 'gameId');
+		expectDomainError(() => countPlays(fx.db, fx.a, { from: 'gestern' }), 'invalid', 'from');
+		expectDomainError(() => countPlays(fx.db, fx.a, { limit: 501 }), 'invalid', 'limit');
+		expectDomainError(() => countPlays(fx.db, fx.a, { bogus: 1 } as never), 'invalid', 'bogus');
 	});
 });
 

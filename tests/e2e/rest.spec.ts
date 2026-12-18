@@ -178,7 +178,16 @@ const ROWS: Row[] = [
 		write: true,
 		foreign: (reply) => expect(reply.status).toBe(201)
 	},
-	{ name: 'GET /plays', method: 'GET', path: () => '/plays', write: false, foreign: emptyList('plays') },
+	{
+		name: 'GET /plays',
+		method: 'GET',
+		path: () => '/plays',
+		write: false,
+		foreign: (reply) => {
+			emptyList('plays')(reply);
+			expect(reply.body.total).toBe(0);
+		}
+	},
 	{
 		name: 'POST /plays',
 		method: 'POST',
@@ -467,20 +476,26 @@ test.describe('Spiele', () => {
 		expect(await find(`?locationId=${second}`)).toEqual([id]);
 		expect((await restOk(token, 'GET', `/games/${id}`)).locationId).toBe(second);
 
+		// Archivieren behält den Standort; das Spiel steht dort nur nicht mehr im Regal.
 		const archived = await restOk(token, 'POST', `/games/${id}/archive`, {});
-		expect(archived.locationId).toBeNull();
+		expect(archived.locationId).toBe(second);
 		expect(archived.archivedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 		expect(await find(`?locationId=${second}`)).toEqual([]);
-		expect(await find('?archived=true&text=' + encodeURIComponent(title))).toEqual([id]);
+		expect(await find(`?archived=true&locationId=${second}&text=${encodeURIComponent(title)}`)).toEqual([id]);
 
-		const noPlace = await rest(token, 'POST', `/games/${id}/restore`, {});
-		expect(noPlace.status).toBe(400);
-		expect(noPlace.body.error.field).toBe('locationId');
-		const restored = await restOk(token, 'POST', `/games/${id}/restore`, { locationId: first });
-		expect(restored).toMatchObject({ locationId: first, archivedAt: null });
+		// Ohne Angabe kehrt es an seinen alten Standort zurück, mit Standort zieht es um.
+		const back = await restOk(token, 'POST', `/games/${id}/restore`, {});
+		expect(back).toMatchObject({ locationId: second, archivedAt: null });
 		// Ohne Body ist das Archivieren genauso gültig.
 		const again = await rest(token, 'POST', `/games/${id}/archive`);
 		expect(again.status).toBe(200);
+		const restored = await restOk(token, 'POST', `/games/${id}/restore`, { locationId: first });
+		expect(restored).toMatchObject({ locationId: first, archivedAt: null });
+		expect(await find(`?locationId=${first}`)).toEqual([id]);
+
+		const wrong = await rest(token, 'POST', `/games/${id}/restore`, { locationId: 'eins' });
+		expect(wrong.status).toBe(400);
+		expect(wrong.body.error.field).toBe('locationId');
 	});
 
 	test('Änderungen werden geprüft', async () => {
@@ -514,6 +529,13 @@ test.describe('Spiele', () => {
 		const bad = await rest(token, 'POST', '/games/played-before', { ids: [one.id], value: 'ja' });
 		expect(bad.status).toBe(400);
 		expect(bad.body.error.field).toBe('value');
+		const notNumbers = await rest(token, 'POST', '/games/played-before', { ids: [one.id, 'a'], value: true });
+		expect(notNumbers.status).toBe(400);
+		expect(notNumbers.body.error).toEqual({
+			code: 'invalid',
+			message: 'Die Spiele müssen als Liste von Nummern angegeben werden.',
+			field: 'ids'
+		});
 		const extra = await rest(token, 'POST', '/games/played-before', { ids: [], value: null, mehr: 1 });
 		expect(extra.status).toBe(400);
 		expect(extra.body.error.field).toBe('mehr');
@@ -683,6 +705,12 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		expect(await ids('?to=2026-02-15')).toEqual(['2026-02-01']);
 		expect(await ids('?limit=1')).toEqual(['2026-03-01']);
 		expect(await ids(`?gameId=${other.id}`)).toEqual(['2026-02-01']);
+		// total zählt alle passenden Partien, auch wenn limit die Liste kürzt.
+		const total = async (query: string) => (await restOk(token, 'GET', `/plays${query}`)).total;
+		expect(await total('')).toBe(2);
+		expect(await total('?limit=1')).toBe(2);
+		expect(await total('?from=2026-02-15&limit=1')).toBe(1);
+		expect(await total(`?gameId=${game.id}`)).toBe(1);
 
 		// Ohne locationId bleibt der Ort, mit null verschwindet er samt Namen.
 		const edited = await restOk(token, 'PATCH', `/plays/${created.id}`, { note: null, playerIds: [] });
@@ -695,6 +723,17 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		expect(response.body).toBeNull();
 		expect((await rest(token, 'DELETE', `/plays/${created.id}`)).status).toBe(404);
 		expect(await ids('')).toEqual(['2026-02-01']);
+		expect(await total('')).toBe(1);
+	});
+
+	test('GET /plays kürzt bei 100 und nennt in total alle Partien', async () => {
+		const token = keyFor('rest-many-plays');
+		const game = await newGame(token, await newLocation(token));
+		for (let i = 0; i < 101; i++) await restOk(token, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-01' }, 201);
+		const standard = await restOk(token, 'GET', '/plays');
+		expect([standard.plays.length, standard.total]).toEqual([100, 101]);
+		const all = await restOk(token, 'GET', '/plays?limit=500');
+		expect([all.plays.length, all.total]).toEqual([101, 101]);
 	});
 
 	test('Partien werden geprüft', async () => {

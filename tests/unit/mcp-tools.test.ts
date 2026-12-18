@@ -5,7 +5,8 @@ import type { Caller } from '#lib/server/auth/bearer.js';
 import { loadConfig } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { createGame } from '#lib/server/domain/games.js';
-import { createLocation } from '#lib/server/domain/locations.js';
+import { createLocation, deleteLocation } from '#lib/server/domain/locations.js';
+import { createPlay } from '#lib/server/domain/plays.js';
 import { buildMcpServer } from '#lib/server/mcp.js';
 import { testDb } from '../support/db';
 
@@ -27,6 +28,14 @@ const READING = [
 	'mitspieler_auflisten',
 	'partien_auflisten',
 	'statistik'
+];
+// Überschreiben oder löschen Daten; nur Anlegen, Importieren und Wiederherstellen tun das nicht.
+const DESTRUCTIVE = [
+	'spiel_aendern',
+	'spiel_archivieren',
+	'vorher_gespielt_setzen',
+	'partie_aendern',
+	'partie_loeschen'
 ];
 const WRITING = [
 	'spiel_anlegen',
@@ -112,13 +121,13 @@ describe('Werkzeugliste', () => {
 		expect((await reader.listTools()).tools.map((tool) => tool.name).sort()).toEqual([...READING].sort());
 	});
 
-	it('kennzeichnet lesende Werkzeuge mit readOnlyHint und nur partie_loeschen als zerstörend', async () => {
+	it('kennzeichnet lesende Werkzeuge mit readOnlyHint und alle, die Daten überschreiben oder löschen, als zerstörend', async () => {
 		const { tools } = await (await connect(fixture.a)).listTools();
 		for (const tool of tools) {
 			expect(tool.annotations?.readOnlyHint, tool.name).toBe(READING.includes(tool.name));
 			expect(tool.annotations?.openWorldHint, tool.name).toBe(false);
 			if (!READING.includes(tool.name)) {
-				expect(tool.annotations?.destructiveHint, tool.name).toBe(tool.name === 'partie_loeschen');
+				expect(tool.annotations?.destructiveHint, tool.name).toBe(DESTRUCTIVE.includes(tool.name));
 			}
 			expect(tool.title, tool.name).toMatch(/\S/);
 			expect(tool.description, tool.name).toMatch(/[äöüß]|\b(der|die|das|und|oder|mit)\b/);
@@ -161,6 +170,15 @@ describe('Werkzeugliste', () => {
 		}
 		expect(text('spiele_importieren')).toContain('500 KB');
 		expect(text('spiel_aendern')).toMatch(/estimated[^]*geschätzt/);
+		// Was „null leert das Feld“ nicht gilt: Titel, Standort, Schlagwörter (mit []) und estimated.
+		expect(text('spiel_aendern')).toMatch(/null[^]*leert/);
+		expect(text('spiel_aendern')).toMatch(/Ausnahmen[^]*title[^]*locationId[^]*tags[^]*\[\][^]*estimated/);
+		expect(text('spiele_suchen')).toContain('bggId');
+		// Archivieren behält den Standort; nur das Löschen des Standorts leert ihn.
+		expect(text('spiel_archivieren')).toMatch(/behält[^]*Standort/);
+		expect(text('spiel_archivieren')).not.toMatch(/verliert/);
+		expect(text('spiel_wiederherstellen')).toMatch(/alten Standort/);
+		expect(text('partien_auflisten')).toMatch(/total[^]*limit|limit[^]*total/);
 		expect(text('spiel_anlegen')).toContain('estimated');
 		expect(text('partie_aendern')).toMatch(/locationId[^]*weglassen/);
 		expect(text('partie_aendern')).toContain('null');
@@ -318,7 +336,7 @@ describe('Konten', () => {
 		expect(lists[0]).toEqual({ total: 0, games: [] });
 		expect(lists[1]).toEqual({ locations: [] });
 		expect(lists[2]).toEqual({ players: [] });
-		expect(lists[3]).toEqual({ plays: [] });
+		expect(lists[3]).toEqual({ plays: [], total: 0 });
 		expect(lists[4]).toMatchObject({ mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [] });
 
 		const imported = await ok(b, 'spiele_importieren', {
@@ -337,6 +355,7 @@ describe('Spiele', () => {
 		const wohn = place('Wohnzimmer');
 		const keller = place('Keller');
 		const azul = game(wohn, 'Azul', {
+			bggId: 4711,
 			minPlayers: 2,
 			maxPlayers: 4,
 			maxMinutes: 45,
@@ -362,9 +381,10 @@ describe('Spiele', () => {
 				maxMinutes: 45,
 				complexity: 'mittel',
 				tags: ['Legespiel'],
-				playedBefore: true
+				playedBefore: true,
+				bggId: 4711
 			},
-			expect.objectContaining({ title: 'Catan' })
+			expect.objectContaining({ title: 'Catan', bggId: null })
 		]);
 		const titles = async (args: Record<string, unknown>) =>
 			(await ok(client, 'spiele_suchen', args)).games.map((g: { title: string }) => g.title);
@@ -445,14 +465,29 @@ describe('Spiele', () => {
 		const changed = await ok(client, 'spiel_aendern', { id: created.id, maxPlayers: 5, estimated: ['maxPlayers'] });
 		expect(changed).toMatchObject({ maxPlayers: 5, estimated: ['maxPlayers', 'tags'] });
 
+		// Archivieren behält den Standort; ohne Angabe kehrt das Spiel dorthin zurück.
 		const archived = await ok(client, 'spiel_archivieren', { id: created.id });
-		expect(archived).toMatchObject({ locationId: null });
+		expect(archived).toMatchObject({ locationId: second });
 		expect(archived.archivedAt).toEqual(expect.any(String));
+		expect((await ok(client, 'spiele_suchen')).total).toBe(0);
+		expect((await ok(client, 'spiele_suchen', { archived: true, locationId: second })).total).toBe(1);
+		const back = await ok(client, 'spiel_wiederherstellen', { id: created.id });
+		expect(back).toMatchObject({ locationId: second, archivedAt: null });
+
+		// Mit Standort zieht es beim Wiederherstellen um.
+		await ok(client, 'spiel_archivieren', { id: created.id });
+		const restored = await ok(client, 'spiel_wiederherstellen', { id: created.id, locationId: first });
+		expect(restored).toMatchObject({ locationId: first, archivedAt: null });
+
+		// Erst das Löschen des Standorts leert ihn; dann ist beim Wiederherstellen einer Pflicht.
+		await ok(client, 'spiel_archivieren', { id: created.id });
+		deleteLocation(fixture.db, fixture.a, first);
+		expect(await ok(client, 'spiel_lesen', { id: created.id })).toMatchObject({ locationId: null });
 		const noPlace = await call(client, 'spiel_wiederherstellen', { id: created.id });
 		expect(noPlace).toMatchObject({ isError: true });
 		expect(noPlace.text).toContain('Wähle einen Standort');
-		const restored = await ok(client, 'spiel_wiederherstellen', { id: created.id, locationId: first });
-		expect(restored).toMatchObject({ locationId: first, archivedAt: null });
+		const again = await ok(client, 'spiel_wiederherstellen', { id: created.id, locationId: second });
+		expect(again).toMatchObject({ locationId: second, archivedAt: null });
 	});
 
 	it('vorher_gespielt_setzen ändert mehrere Spiele oder keines', async () => {
@@ -556,6 +591,12 @@ describe('Standorte, Mitspieler, Partien und Statistik', () => {
 		await ok(client, 'partie_eintragen', { gameId: target.id, playedOn: '2026-02-01' });
 		expect((await ok(client, 'partien_auflisten', { from: '2026-02-15' })).plays).toHaveLength(1);
 		expect((await ok(client, 'partien_auflisten', { limit: 1 })).plays).toHaveLength(1);
+		// total zählt alle Partien zu den Filtern, auch wenn limit die Liste kürzt.
+		const cut = await ok(client, 'partien_auflisten', { limit: 1 });
+		expect([cut.plays.length, cut.total]).toEqual([1, 2]);
+		const filtered = await ok(client, 'partien_auflisten', { from: '2026-02-15', limit: 1 });
+		expect([filtered.plays.length, filtered.total]).toEqual([1, 1]);
+		expect((await ok(client, 'partien_auflisten')).total).toBe(2);
 
 		// Ohne locationId bleibt der Ort der Partie, mit null verschwindet er samt Namen.
 		const kept = await ok(client, 'partie_aendern', { id: created.id, note: null });
@@ -568,6 +609,22 @@ describe('Standorte, Mitspieler, Partien und Statistik', () => {
 		expect(await ok(client, 'partie_loeschen', { id: created.id })).toEqual({ deleted: true, id: created.id });
 		expect((await call(client, 'partie_loeschen', { id: created.id })).text).toBe('Diese Partie gibt es nicht.');
 		expect((await ok(client, 'partien_auflisten')).plays).toHaveLength(1);
+	});
+
+	it('partien_auflisten kürzt wie angegeben und nennt in total die Zahl aller passenden Partien', async () => {
+		const client = await connect(fixture.a);
+		const target = game(place(), 'Azul');
+		const now = new Date('2026-12-18T12:00:00Z');
+		fixture.db.transaction(() => {
+			for (let i = 0; i < 120; i++) createPlay(fixture.db, fixture.a, { gameId: target.id, playedOn: '2026-12-01' }, now);
+		})();
+		const standard = await ok(client, 'partien_auflisten');
+		expect([standard.plays.length, standard.total]).toEqual([100, 120]);
+		const few = await ok(client, 'partien_auflisten', { limit: 5 });
+		expect([few.plays.length, few.total]).toEqual([5, 120]);
+		const all = await ok(client, 'partien_auflisten', { limit: 500 });
+		expect([all.plays.length, all.total]).toEqual([120, 120]);
+		expect((await ok(client, 'partien_auflisten', { from: '2026-12-02' }))).toEqual({ plays: [], total: 0 });
 	});
 
 	it('statistik liefert alle vier Listen mit Gesamtzahlen und kurzen Spielen', async () => {
