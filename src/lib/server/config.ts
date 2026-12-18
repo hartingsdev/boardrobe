@@ -1,0 +1,77 @@
+export interface Config {
+	origin: URL;
+	dataDir: string;
+	oidcIssuer: URL;
+	oidcClientId: string;
+	oidcClientSecret: string;
+	mcpAudiences: string[];
+	sessionSecret: string;
+	bggToken: string | null;
+	bggAiAllowed: boolean;
+	backupDir: string;
+}
+
+const MIN_SESSION_SECRET_LENGTH = 32;
+
+/**
+ * Liest die Konfiguration aus Umgebungsvariablen. Bei Fehlern wirft sie einen Error, der alle
+ * fehlerhaften Variablen nennt, aber keine Werte.
+ */
+export function loadConfig(env: Record<string, string | undefined>): Config {
+	const problems: string[] = [];
+
+	const text = (name: string): string | undefined => env[name]?.trim() || undefined;
+
+	const required = (name: string): string | undefined => {
+		const value = text(name);
+		if (value === undefined) problems.push(`${name} fehlt`);
+		return value;
+	};
+
+	const webUrl = (name: string): URL | undefined => {
+		const value = required(name);
+		if (value === undefined) return undefined;
+		try {
+			const url = new URL(value);
+			if (url.protocol === 'http:' || url.protocol === 'https:') return url;
+		} catch {
+			// fällt auf die Meldung unten durch
+		}
+		problems.push(`${name} muss eine http- oder https-Adresse sein`);
+		return undefined;
+	};
+
+	const origin = webUrl('ORIGIN');
+	const dataDir = required('DATA_DIR');
+	const oidcIssuer = webUrl('OIDC_ISSUER');
+	const oidcClientId = required('OIDC_CLIENT_ID');
+	const oidcClientSecret = required('OIDC_CLIENT_SECRET');
+	const sessionSecret = required('SESSION_SECRET');
+	const backupDir = required('BACKUP_DIR');
+
+	if (sessionSecret !== undefined && sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
+		problems.push(`SESSION_SECRET muss mindestens ${MIN_SESSION_SECRET_LENGTH} Zeichen lang sein`);
+	}
+
+	if (problems.length > 0) {
+		throw new Error(`Konfiguration fehlerhaft: ${problems.join('; ')}`);
+	}
+
+	const audiences = (text('MCP_AUDIENCES') ?? '')
+		.split(',')
+		.map((audience) => audience.trim())
+		.filter((audience) => audience !== '');
+
+	return {
+		origin: origin!,
+		dataDir: dataDir!,
+		oidcIssuer: oidcIssuer!,
+		oidcClientId: oidcClientId!,
+		oidcClientSecret: oidcClientSecret!,
+		mcpAudiences: audiences.length > 0 ? audiences : [oidcClientId!],
+		sessionSecret: sessionSecret!,
+		bggToken: text('BGG_TOKEN') ?? null,
+		bggAiAllowed: text('BGG_AI_ALLOWED') === 'true',
+		backupDir: backupDir!
+	};
+}

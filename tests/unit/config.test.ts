@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { loadConfig } from '#lib/server/config.js';
+
+const valid = {
+	ORIGIN: 'https://spiele.example.org',
+	DATA_DIR: '/data',
+	OIDC_ISSUER: 'https://id.example.org/application/o/spiele/',
+	OIDC_CLIENT_ID: 'client-1',
+	OIDC_CLIENT_SECRET: 'geheim',
+	SESSION_SECRET: 'x'.repeat(32),
+	BACKUP_DIR: '/backup'
+};
+
+describe('loadConfig', () => {
+	it('wirft bei leerer Umgebung und nennt alle fehlenden Namen', () => {
+		expect(() => loadConfig({})).toThrow(/ORIGIN/);
+		expect(() => loadConfig({})).toThrow(/OIDC_ISSUER/);
+		expect(() => loadConfig({})).toThrow(/SESSION_SECRET/);
+		for (const name of Object.keys(valid)) {
+			expect(() => loadConfig({})).toThrow(name);
+		}
+	});
+
+	it('behandelt leere und nur aus Leerraum bestehende Werte als fehlend', () => {
+		expect(() => loadConfig({ ...valid, OIDC_CLIENT_ID: '   ', DATA_DIR: '' })).toThrow(
+			/OIDC_CLIENT_ID.*DATA_DIR|DATA_DIR.*OIDC_CLIENT_ID/
+		);
+	});
+
+	it('liefert Standardwerte für die optionalen Variablen', () => {
+		const config = loadConfig(valid);
+		expect(config.origin).toEqual(new URL('https://spiele.example.org'));
+		expect(config.oidcIssuer).toEqual(new URL('https://id.example.org/application/o/spiele/'));
+		expect(config.oidcClientId).toBe('client-1');
+		expect(config.oidcClientSecret).toBe('geheim');
+		expect(config.dataDir).toBe('/data');
+		expect(config.backupDir).toBe('/backup');
+		expect(config.mcpAudiences).toEqual(['client-1']);
+		expect(config.bggToken).toBeNull();
+		expect(config.bggAiAllowed).toBe(false);
+	});
+
+	it('liest MCP_AUDIENCES kommagetrennt und ohne Leerraum', () => {
+		const config = loadConfig({ ...valid, MCP_AUDIENCES: ' a , b,,c ' });
+		expect(config.mcpAudiences).toEqual(['a', 'b', 'c']);
+	});
+
+	it('nimmt die Client-ID als Empfänger, wenn MCP_AUDIENCES leer ist', () => {
+		expect(loadConfig({ ...valid, MCP_AUDIENCES: ' , ' }).mcpAudiences).toEqual(['client-1']);
+	});
+
+	it('verlangt ein Sitzungsgeheimnis mit mindestens 32 Zeichen und verrät es nicht', () => {
+		const short = 'kurz-und-geheim';
+		let message = '';
+		try {
+			loadConfig({ ...valid, SESSION_SECRET: short });
+		} catch (error) {
+			message = (error as Error).message;
+		}
+		expect(message).toMatch(/SESSION_SECRET/);
+		expect(message).toMatch(/32/);
+		expect(message).not.toContain(short);
+		expect(() => loadConfig({ ...valid, SESSION_SECRET: 'x'.repeat(31) })).toThrow(/SESSION_SECRET/);
+	});
+
+	it('lehnt Adressen ab, die keine http(s)-Adressen sind', () => {
+		expect(() => loadConfig({ ...valid, ORIGIN: 'spiele.example.org' })).toThrow(/ORIGIN/);
+		expect(() => loadConfig({ ...valid, OIDC_ISSUER: 'ftp://id.example.org' })).toThrow(
+			/OIDC_ISSUER/
+		);
+	});
+
+	it('übernimmt BGG_TOKEN und schaltet BGG_AI_ALLOWED nur bei genau „true“ ein', () => {
+		expect(loadConfig({ ...valid, BGG_TOKEN: ' tok ' }).bggToken).toBe('tok');
+		expect(loadConfig({ ...valid, BGG_TOKEN: '  ' }).bggToken).toBeNull();
+		expect(loadConfig({ ...valid, BGG_AI_ALLOWED: 'true' }).bggAiAllowed).toBe(true);
+		for (const value of ['false', '1', 'yes', 'TRUE', '']) {
+			expect(loadConfig({ ...valid, BGG_AI_ALLOWED: value }).bggAiAllowed).toBe(false);
+		}
+	});
+});
