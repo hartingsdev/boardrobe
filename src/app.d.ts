@@ -3,7 +3,10 @@
 declare global {
 	namespace App {
 		// interface Error {}
-		// interface Locals {}
+		interface Locals {
+			/** Das Konto der Sitzung oder `null`, wenn niemand angemeldet ist. */
+			accountId: number | null;
+		}
 		// interface PageData {}
 		// interface PageState {}
 		// interface Platform {}

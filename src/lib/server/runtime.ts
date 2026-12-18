@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as env from '$app/env/private';
-import { loadConfig, type Config } from './config';
-import { openDb, type Database } from './db';
+import { loadConfig, type Config } from '#lib/server/config.js';
+import { openDb, type Database } from '#lib/server/db.js';
 
 export interface Runtime {
 	config: Config;

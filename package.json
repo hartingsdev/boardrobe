@@ -19,10 +19,13 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test:unit": "vitest",
 		"test": "npm run test:unit -- --run && npm run test:e2e",
-		"test:e2e": "playwright install chromium && playwright test"
+		"test:e2e": "playwright test",
+		"test:e2e:setup": "playwright install chromium",
+		"dev:oidc": "node scripts/dev-oidc.ts"
 	},
 	"dependencies": {
-		"better-sqlite3": "^13.2.0"
+		"better-sqlite3": "^13.2.0",
+		"openid-client": "^6.9.1"
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.65.1",
@@ -31,6 +34,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@types/better-sqlite3": "^9.6.0",
 		"@types/node": "^24",
+		"oidc-provider": "^9.16.1",
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
 		"typescript": "^6.0.3",
