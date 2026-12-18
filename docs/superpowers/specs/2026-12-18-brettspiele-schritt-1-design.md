@@ -8,7 +8,7 @@ Kennzeichnung: **[Auftrag]** hat der Auftraggeber so entschieden. **[Vorschlag]*
 
 Vor Spieleabenden wird lange diskutiert, was gespielt wird. Am Ende soll die App diese Diskussion mit einem passenden Vorschlag beenden. Dafür muss sie wissen, welche Spiele es gibt, wo sie stehen und was wann gespielt wurde. Schritt 1 schafft diese Grundlage und ist auch allein nützlich.
 
-Ausgangslage: etwa 100 Spiele an drei Standorten, bisher nirgends erfasst. Ein Spiel an einem anderen Standort ist am Abend nicht erreichbar.
+Ausgangslage: etwa 100 Spiele, bisher nirgends erfasst. Vermutlich gibt es zwei Standorte, 99 % der Spiele stehen an einem davon. Ein Spiel am anderen Standort ist am Abend nicht erreichbar.
 
 ## Ziele
 
@@ -51,7 +51,7 @@ Jeder Datensatz gehört genau einem Konto. Jeder Zugriff wird serverseitig darau
 Regeln [Vorschlag]:
 
 - Ein Eintrag steht für ein Exemplar. Wer ein Spiel doppelt besitzt, legt es zweimal an.
-- Nur Titel und Standort sind Pflicht. Fehlende Angaben werden als unbekannt gezeigt. Filtert man danach, erscheinen diese Spiele getrennt unter „Angaben fehlen“.
+- Nur Titel und Standort sind Pflicht. Fehlende Angaben werden als unbekannt gezeigt. Passt deshalb die Einordnung oder die Auswahl der Personenzahl nicht, erscheinen diese Spiele getrennt unter „Angaben fehlen“.
 - Von der KI geschätzte Angaben tragen pro Feld die Markierung „geschätzt“. Sie verschwindet, sobald man das Feld in der Oberfläche speichert oder bestätigt.
 - Spiele mit Partien werden archiviert statt gelöscht, damit das Tagebuch vollständig bleibt. Spiele ohne Partien lassen sich löschen.
 - Ein Standort lässt sich erst löschen, wenn dort kein Spiel mehr steht. Frühere Partien behalten seinen Namen.
@@ -63,9 +63,9 @@ Regeln [Vorschlag]:
 
 Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/prototyp.html` zeigt Aussehen und Aufbau; sein Code ist Wegwerfcode.
 
-- **Spiele:** nach Standort gruppiert. Suche nach Titel, Filter nach Standort, Spielerzahl, Höchstdauer, Komplexität und Art. Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
+- **Spiele:** nach Dauer gegliedert: bis 30 min, über 30 bis 60 min, über 1 Stunde, zuletzt „Angaben fehlen“. Maßgeblich ist die längste angegebene Dauer. Innerhalb eines Bretts alphabetisch. Dazu gibt es nur die Suche nach Titel, die Auswahl „Wie viele seid ihr?“ und einen Schalter für Spiele am Hauptstandort. Der Schalter erscheint erst ab zwei Standorten; welcher der Hauptstandort ist, legt man unter „Mehr“ fest. Spiele an anderen Standorten tragen den Ort auf der Schachtel. Filter nach Komplexität und Art entfallen in der Oberfläche, die Schnittstellen unterstützen sie. [Vorschlag nach Kritik an der ersten Filterlogik] Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
 - **Tagebuch:** Partien nach Monat, neueste zuerst. Eintragen, ändern, löschen. Datum ist heute, Standort der des Spiels, Mitspieler sind optional und lassen sich direkt neu anlegen.
-- **Statistik:** am häufigsten gespielt, lange nicht gespielt (letzte Partie am längsten her), noch nie gespielt. Unter „noch nie gespielt“ stehen nur Spiele ohne Partie, die als vorher nicht gespielt markiert sind. Spiele ohne Partie mit „ja“ oder „unbekannt“ stehen unter „noch keine Partie eingetragen“. Balken sind proportional zur Anzahl. Die Anzahl steht neben dem Balken. Archivierte Spiele zählen nur bei „am häufigsten gespielt“.
+- **Statistik:** Jede Statistik zeigt die konkreten Spiele, zunächst die ersten fünf, auf Wunsch alle. Ein Tipp öffnet das Spiel. [Auftrag] Davor steht der Platz, außer bei nie gespielten Spielen; bei gleicher Anzahl teilen sich Spiele einen Platz. Die Detailansicht nennt den Platz nach Partien. Wer eine Partie gewonnen hat, wird nicht erfasst. [Vorschlag] Die Listen sind: am häufigsten gespielt, lange nicht gespielt (letzte Partie am längsten her), noch nie gespielt. Unter „noch nie gespielt“ stehen nur Spiele ohne Partie, die als vorher nicht gespielt markiert sind. Spiele ohne Partie mit „ja“ oder „unbekannt“ stehen unter „noch keine Partie eingetragen“. Balken sind proportional zur Anzahl. Titel und Wert stehen über dem Balken. Archivierte Spiele zählen nur bei „am häufigsten gespielt“.
 - **Mehr:** Standorte, Mitspieler, Zugänge für KI und API, Export der eigenen Daten als JSON, Abmelden.
 
 Beim ersten Start führt ein leerer Zustand zum Anlegen des ersten Standorts und danach des ersten Spiels.
@@ -82,7 +82,7 @@ Auftrag ist ein Theme und Layout, das „immer“ nutzbar ist. Annahme: für all
 
 Ein eigenes Paket oder Repository entsteht erst, wenn ein zweites Projekt es braucht.
 
-**Leitidee:** Spiele liegen als farbige Schachteln gestapelt im Regal, ein Regalbrett je Standort. Schwerere Spiele haben dickere Schachteln. Alles andere bleibt ruhig.
+**Leitidee:** Spiele liegen als farbige Schachteln gestapelt im Regal, ein Regalbrett je Spieldauer. Schwerere Spiele haben dickere Schachteln. Alles andere bleibt ruhig.
 
 **Schrift:** Archivo, eine Familie; schmal geschnitten auf den Schachteln, normal im Text. Sie wird mit der App ausgeliefert und nicht von Google geladen.
 

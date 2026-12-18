@@ -48,7 +48,14 @@ nav .brand{display:none}
 .chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .chip{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--surface);font-size:15px}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.filters{display:grid;gap:var(--s3);margin-bottom:var(--s5)}
+.filters{display:grid;gap:var(--s3);margin-bottom:var(--s5);justify-items:start}
+.filters fieldset{width:100%;min-width:0}
+.seg{display:grid;grid-template-columns:1.5fr repeat(7,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-control);overflow:hidden}
+.seg button{min-height:46px;text-align:center;font-weight:600;border-left:1px solid var(--line)}
+.seg button:first-child{border-left:0}
+.seg button:focus-visible{outline-offset:-3px}
+.seg [aria-pressed=true]{background:var(--action);color:var(--on-action)}
+.box small{display:block;font-size:13px;font-weight:500;font-stretch:100%;margin-top:2px}
 
 /* Das Markenzeichen: Spiele liegen als Schachteln gestapelt im Regal */
 .shelves{display:grid;gap:var(--s5)}
@@ -74,10 +81,13 @@ nav .brand{display:none}
 .log b{display:block;border-left:6px solid var(--c);padding-left:var(--s2)}
 .log .muted{padding-left:14px}
 
-.bars{display:grid;gap:2px;margin:var(--s3) 0 var(--s6)}
-.bars .box{width:var(--w)}
-.bars .count{position:relative;width:calc(var(--w)*.84)}
-.bars .count span{position:absolute;left:calc(100% + 8px);color:var(--ink);font-weight:600}
+.rank{list-style:none;padding:0;display:grid;gap:3px;margin:var(--s3) 0}
+.rank li{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:center}
+.pos{font-weight:700;font-variant-numeric:tabular-nums}
+.rank button{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px var(--s3);width:100%;min-height:46px;padding:5px 0}
+.rank b{flex:1;font-size:19px;line-height:1.15;font-weight:700;font-stretch:75%}
+.rank button span{font-size:15px;font-variant-numeric:tabular-nums}
+.rank i{flex-basis:100%;height:10px;border-radius:2px;background:linear-gradient(var(--c) 0 0) 0/var(--w) 100% no-repeat}
 .cols{display:grid;gap:var(--s5)}
 
 /* Blatt: am Handy von unten, am Desktop als Dialog */
@@ -97,7 +107,7 @@ fieldset{border:0;padding:0}legend{font-weight:600;margin-bottom:6px;padding:0}
   nav .brand{display:block;font-size:22px;font-weight:800;font-stretch:75%;padding:0 var(--s4) var(--s4)}
   nav button{flex:none;min-height:46px;text-align:left;padding:0 var(--s4);font-size:16px;border:0;border-left:4px solid transparent}
   nav button[aria-current=page]{border-left-color:var(--action)}
-  .filters{grid-template-columns:minmax(200px,320px) 1fr}
+  .filters{grid-template-columns:minmax(200px,1fr) minmax(330px,1.2fr);align-items:end}
   .shelves{grid-template-columns:repeat(auto-fit,minmax(250px,1fr));align-items:end}
   .cols{grid-template-columns:1fr 1fr}
   dialog{width:460px;margin:auto;border-radius:var(--r-sheet);padding:var(--s5)}
@@ -119,33 +129,42 @@ fieldset{border:0;padding:0}legend{font-weight:600;margin-bottom:6px;padding:0}
 <div class="toast" role="status"></div>
 
 <script>
-const ORTE=['Zuhause','Standort 2','Standort 3'], LEUTE=['Anna','Ben','Cem','Dana'];
+const ORTE=['Zuhause','Standort 2'], LEUTE=['Anna','Ben','Cem','Dana'];
 // [Titel, Ort, min, max, Minuten, Gewicht 1-3, Farbe, Partien, Art]
 const S=[['Azul',0,2,4,45,1,4,6,'Legespiel'],['Flügelschlag',0,1,5,70,2,6,4,'Kartenspiel'],['Die Crew',0,2,5,20,1,5,9,'Stichspiel, kooperativ'],['Terraforming Mars',0,1,5,120,3,1,3,'Aufbauspiel'],
-['Cascadia',1,1,4,45,1,3,5,'Legespiel'],['Catan',1,3,4,75,2,2,2,'Aufbauspiel'],['Pandemie',1,2,4,45,2,4,3,'Kooperativ'],
-['Codenames',2,2,8,15,1,1,7,'Wortspiel'],['Brass: Birmingham',2,2,4,120,3,5,0,'Wirtschaftsspiel'],['Heckmeck am Bratwurmeck',2,2,7,20,1,2,0,'Würfelspiel']]
+['Cascadia',0,1,4,45,1,3,5,'Legespiel'],['Catan',0,3,4,75,2,2,2,'Aufbauspiel'],['Pandemie',0,2,4,45,2,4,3,'Kooperativ'],
+['Codenames',1,2,8,15,1,1,7,'Wortspiel'],['Brass: Birmingham',0,2,4,120,3,5,0,'Wirtschaftsspiel'],['Heckmeck am Bratwurmeck',0,2,7,20,1,2,0,'Würfelspiel'],
+['Carcassonne',0,2,5,45,1,3,4,'Legespiel'],['7 Wonders',0,3,7,30,2,2,3,'Kartenspiel'],['Dominion',0,2,4,30,2,4,2,'Kartenspiel'],['Kingdomino',0,2,4,20,1,6,3,'Legespiel'],['Just One',0,3,7,20,1,3,4,'Wortspiel'],['Everdell',0,1,4,80,2,3,1,'Aufbauspiel'],['Scythe',0,1,5,115,3,4,1,'Strategiespiel'],['Die Quacksalber von Quedlinburg',0,2,4,45,2,5,2,'Glücksspiel']]
 .map(([t,o,min,max,d,w,f,n,art],id)=>({id,t,o,min,max,d,w,f,n,art}));
-const P=[['14. Dez.',2,0,'Anna, Ben, Cem'],['6. Dez.',7,2,'Anna, Ben, Dana'],['29. Nov.',4,1,'Cem'],['15. Nov.',1,0,'Anna, Dana']];
+const P=[['14. Dez.',2,0,'Anna, Ben, Cem'],['6. Dez.',7,1,'Anna, Ben, Dana'],['29. Nov.',4,0,'Cem'],['15. Nov.',1,0,'Anna, Dana']];
 const $=q=>document.querySelector(q), app=$('.app'), main=$('#main'), sheet=$('#sheet');
-let tab='Spiele', sel=0, q='', vier=false, kurz=false;
+let tab='Spiele', sel=0, q='', pers=0, hier=false;
 const c=g=>`style="--c:var(--box-${g.f})"`, dk=g=>g.f==2?'dark':'';
-const box=g=>`<button class="box w${g.w} ${dk(g)}" ${c(g)} data-game="${g.id}" aria-current="${tab=='Spiele'&&g.id==sel&&innerWidth>=1100}"><b>${g.t}</b><span>${g.min}–${g.max} Pers.</span><span>${g.d} min</span></button>`;
+const box=g=>`<button class="box w${g.w} ${dk(g)}" ${c(g)} data-game="${g.id}" aria-current="${tab=='Spiele'&&g.id==sel&&innerWidth>=1100}"><b>${g.t}${g.o?`<small>Steht hier: ${ORTE[g.o]}</small>`:''}</b><span>${g.min}–${g.max} Pers.</span><span>${g.d} min</span></button>`;
 const add='<button class="btn main" data-play>Partie eintragen</button>';
 
+const BRETTER=[['Bis 30 min',0,30],['30 bis 60 min',30,60],['Über 1 Stunde',60,1e9]];
 function shelves(){
-  const l=S.filter(g=>g.t.toLowerCase().includes(q.toLowerCase())&&(!vier||g.min<=4&&g.max>=4)&&(!kurz||g.d<=60));
-  return ORTE.map((o,i)=>{const x=l.filter(g=>g.o==i);return x.length?`<section class="shelf"><h2>${o}<span class="muted">${x.length} ${x.length==1?'Spiel':'Spiele'}</span></h2><div class="stack">${x.map(box).join('')}</div></section>`:''}).join('')||'<p>Kein Spiel passt zu diesen Filtern. Nimm einen Filter heraus, um mehr zu sehen.</p>';
+  const l=S.filter(g=>g.t.toLowerCase().includes(q.toLowerCase())&&(!pers||g.min<=pers&&g.max>=pers)&&(!hier||!g.o));
+  return BRETTER.map(([n,a,b])=>{const x=l.filter(g=>g.d>a&&g.d<=b).sort((x,y)=>x.t.localeCompare(y.t,'de'));return x.length?`<section class="shelf"><h2>${n}<span class="muted">${x.length} ${x.length==1?'Spiel':'Spiele'}</span></h2><div class="stack">${x.map(box).join('')}</div></section>`:''}).join('')||'<p>Dazu passt kein Spiel. Ändere die Personenzahl oder die Suche.</p>';
 }
+const platz=g=>1+S.filter(x=>x.n>g.n).length;
+const HER=[34,33,4,75,19,61,120,12,0,0,48,90,150,27,40,210,260,55]; // Tage seit der letzten Partie
+const LISTEN={
+ oft:['Am häufigsten gespielt',()=>S.filter(g=>g.n).sort((a,b)=>b.n-a.n),g=>[platz(g),g.n+'-mal',g.n/Math.max(...S.map(x=>x.n))]],
+ lange:['Lange nicht gespielt',()=>S.filter(g=>g.n).sort((a,b)=>HER[b.id]-HER[a.id]),(g,i)=>[i+1,HER[g.id]+' Tage',HER[g.id]/260]],
+ nie:['Noch nie gespielt',()=>S.filter(g=>!g.n),()=>['','',1]]};
+const rang=(x,f)=>x.length?`<ul class="rank">${x.map((g,i)=>{const [p,t,w]=f(g,i);return `<li><span class="pos">${p&&p+'.'}</span><button data-game="${g.id}" style="--c:var(--box-${g.f});--w:${100*w}%"><b>${g.t}</b><span>${t}</span><i></i></button></li>`}).join('')}</ul>`:'<p>Alle Spiele waren schon auf dem Tisch.</p>';
 const views={
  Spiele:()=>`<div class="head"><h1>Spiele</h1><button class="btn" data-soon="Spiel hinzufügen">Spiel hinzufügen</button></div>
-  <div class="filters"><input class="field" type="search" aria-label="Spiel suchen" placeholder="Spiel suchen" value="${q}"><div class="chips"><button class="chip" data-f="vier" aria-pressed="${vier}">Zu viert</button><button class="chip" data-f="kurz" aria-pressed="${kurz}">Bis 1 Std.</button><button class="chip" data-soon="Weitere Filter">Mehr Filter</button></div></div>
+  <div class="filters"><input class="field" type="search" aria-label="Spiel suchen" placeholder="Spiel suchen" value="${q}"><fieldset><legend>Wie viele seid ihr?</legend><div class="seg">${[0,1,2,3,4,5,6,7].map(n=>`<button data-pers="${n}" aria-pressed="${pers==n}">${n||'Alle'}</button>`).join('')}</div></fieldset><button class="chip" data-hier aria-pressed="${hier}">Nur Spiele, die zuhause stehen</button></div>
   <div class="shelves">${shelves()}</div>`,
  Tagebuch:()=>`<div class="head"><h1>Tagebuch</h1>${add}</div>${['Dez.','Nov.'].map(m=>`<h2>${m=='Dez.'?'Dezember':'November'} 2026</h2><ul class="log">${P.filter(p=>p[0].endsWith(m)).map(p=>`<li><time>${p[0]}</time><div><b ${c(S[p[1]])}>${S[p[1]].t}</b><span class="muted">${ORTE[p[2]]}${p[3]?', mit '+p[3]:''}</span></div></li>`).join('')}</ul>`).join('')}`,
- Statistik:()=>{const top=[...S].sort((a,b)=>b.n-a.n).slice(0,5),nie=S.filter(g=>!g.n);return `<div class="head"><h1>Statistik</h1></div><div class="cols"><section><h2>Am häufigsten gespielt</h2><div class="bars">${top.map(g=>`<button class="box count ${dk(g)}" data-game="${g.id}" style="--c:var(--box-${g.f});--w:${100*g.n/top[0].n}%"><b>${g.t}</b><span>${g.n}-mal</span></button>`).join('')}</div></section><section><h2>Noch nie gespielt</h2><div class="bars">${nie.map(box).join('')||'<p>Alle Spiele waren schon auf dem Tisch.</p>'}</div></section></div>`},
+ Statistik:()=>`<div class="head"><h1>Statistik</h1></div><div class="cols">${Object.keys(LISTEN).map(k=>{const [t,l,f]=LISTEN[k],x=l();return `<section><h2>${t}</h2>${rang(x.slice(0,5),f)}${x.length>5?`<button class="btn" data-all="${k}">Alle ${x.length} Spiele anzeigen</button>`:''}</section>`}).join('')}</div>`,
  Mehr:()=>`<div class="head"><h1>Mehr</h1></div><div class="block">${['Standorte','Mitspieler','Zugänge für KI und API','Daten exportieren','Abmelden'].map(x=>`<button class="btn" style="text-align:left" data-soon="${x}">${x}</button>`).join('')}</div>`};
 
 const detail=g=>`<div class="cover ${dk(g)}" ${c(g)} id="sheet-title">${g.t}</div>
- <dl class="facts"><dt>Personen</dt><dd>${g.min}–${g.max}</dd><dt>Dauer</dt><dd>${g.d} min</dd><dt>Komplexität</dt><dd>${['Leicht','Mittel','Schwer'][g.w-1]}</dd><dt>Art</dt><dd>${g.art}</dd><dt>Gespielt</dt><dd>${g.n?g.n+'-mal':'Noch nie'}</dd></dl>
+ <dl class="facts"><dt>Personen</dt><dd>${g.min}–${g.max}</dd><dt>Dauer</dt><dd>${g.d} min</dd><dt>Komplexität</dt><dd>${['Leicht','Mittel','Schwer'][g.w-1]}</dd><dt>Art</dt><dd>${g.art}</dd><dt>Gespielt</dt><dd>${g.n?`${g.n}-mal, Platz ${platz(g)} von ${S.length}`:'Noch nie'}</dd></dl>
  <div class="block"><button class="btn main" data-play="${g.id}">Partie eintragen</button></div>
  <div class="block"><h2>Steht hier</h2><div class="chips">${ORTE.map((o,i)=>`<button class="chip" data-move="${i}" aria-pressed="${g.o==i}">${o}</button>`).join('')}</div></div>`;
 const close='<div class="block"><button class="btn" data-close>Schließen</button></div>';
@@ -161,9 +180,11 @@ function play(id){const g=S[id]||S[0];open(`<form><h2 id="sheet-title">Partie ei
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.tab){tab=d.tab;draw();scrollTo(0,0)}
  else if('game' in d){sel=+d.game;if(tab=='Spiele'&&innerWidth>=1100)draw();else open(detail(S[sel])+close)}
+ else if(d.all){const [t,l,f]=LISTEN[d.all];open(`<h2 id="sheet-title">${t}</h2>${rang(l(),f)}${close}`)}
  else if('play' in d)play(d.play);
  else if('move' in d){S[sel].o=+d.move;draw();if(sheet.open)open(detail(S[sel])+close);toast(`${S[sel].t} steht jetzt hier: ${ORTE[+d.move]}`)}
- else if(d.f){d.f=='vier'?vier=!vier:kurz=!kurz;draw()}
+ else if(d.pers){pers=+d.pers;draw()}
+ else if('hier' in d){hier=!hier;draw()}
  else if('toggle' in d)b.setAttribute('aria-pressed',b.ariaPressed!='true');
  else if('close' in d)sheet.close();
  else if(d.soon)toast(`„${d.soon}“ ist im Prototyp noch leer`)});
