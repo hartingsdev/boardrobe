@@ -30,7 +30,7 @@ Punkte, die der Entwurf offen lässt:
 
 1. **Ein OIDC-Client für Web und Claude**, mit zwei Redirect-Adressen. Bei getrennten Clients können Anbieter verschiedene Aussteller oder `sub`-Werte liefern, und dieselbe Person bekäme zwei Konten. Es gibt genau einen Anbieter je Installation. Für Claude muss er Zugriffstokens als JWT ausstellen; sonst funktioniert die Web-Anmeldung, und KI-Programme nutzen Schlüssel.
 2. **BGG und KI:** Solange `BGG_AI_ALLOWED` nicht `true` ist, liefern MCP und REST weder BGG-Werte noch BGG-Suchtreffer. REST ist eingeschlossen, weil auch darüber eine KI zugreifen kann. Eine Kennung setzen darf die KI. Der Entwurf nennt die Treffersuche durch die KI und zugleich das Verbot; das Verbot geht vor.
-3. **Archivierte Spiele** dürfen keinen Standort haben, damit sich Standorte löschen lassen. Wiederherstellen verlangt dann einen Standort.
+3. **Archivierte Spiele** behalten ihren Standort. Wird dieser gelöscht, bleiben sie ohne Standort, und erst dann verlangt das Wiederherstellen einen neuen.
 4. **Hauptstandort** ist zunächst der zuerst angelegte, nach dessen Löschung der älteste verbliebene.
 5. **Mitspieler mit Partien** lassen sich umbenennen, aber nicht löschen.
 6. **Rang:** „Platz 3 von 16“ zählt nur Spiele mit mindestens einer Partie.
