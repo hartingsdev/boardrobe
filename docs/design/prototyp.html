@@ -54,6 +54,7 @@ nav .brand{display:none}
 .filters{display:grid;gap:var(--s3);margin-bottom:var(--s5);justify-items:start}
 .filters fieldset{width:100%;min-width:0}
 .seg{display:grid;grid-template-columns:1.5fr repeat(7,1fr);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-control);overflow:hidden}
+.seg.four{grid-template-columns:repeat(4,1fr)}
 .seg button{min-height:46px;text-align:center;font-weight:600;border-left:1px solid var(--line)}
 .seg button:first-child{border-left:0}
 .seg button:focus-visible{outline-offset:-3px}
@@ -75,6 +76,10 @@ nav .brand{display:none}
 .facts{display:grid;grid-template-columns:auto 1fr;gap:6px var(--s4);margin:var(--s4) 0}
 .facts dt{color:var(--muted)}.facts dd{font-weight:600}
 .cover{background:var(--c);color:#fff;min-height:132px;display:flex;align-items:flex-end;padding:var(--s4);border-radius:4px;font-size:36px;line-height:1;font-weight:800;font-stretch:75%}
+.cover{position:relative;overflow:hidden;min-height:164px}.cover span{position:relative}
+.cover .art{position:absolute;right:14px;top:14px;width:176px;opacity:.6}
+.box .art{flex:none;width:50px;opacity:.75}
+.box .num{text-align:right;line-height:1.25}
 .cover.dark{color:#15293a}
 .block{margin-top:var(--s5);display:grid;gap:var(--s2)}
 
@@ -139,17 +144,34 @@ const S=[['Azul',0,2,4,45,1,4,6,'Legespiel'],['Flügelschlag',0,1,5,70,2,6,4,'Ka
 ['Codenames',1,2,8,15,1,1,7,'Wortspiel'],['Brass: Birmingham',0,2,4,120,3,5,0,'Wirtschaftsspiel'],['Heckmeck am Bratwurmeck',0,2,7,20,1,2,0,'Würfelspiel'],
 ['Carcassonne',0,2,5,45,1,3,4,'Legespiel'],['7 Wonders',0,3,7,30,2,2,3,'Kartenspiel'],['Dominion',0,2,4,30,2,4,2,'Kartenspiel'],['Kingdomino',0,2,4,20,1,6,3,'Legespiel'],['Just One',0,3,7,20,1,3,4,'Wortspiel'],['Everdell',0,1,4,80,2,3,1,'Aufbauspiel'],['Scythe',0,1,5,115,3,4,1,'Strategiespiel'],['Die Quacksalber von Quedlinburg',0,2,4,45,2,5,2,'Glücksspiel']]
 .map(([t,o,min,max,d,w,f,n,art],id)=>({id,t,o,min,max,d,w,f,n,art}));
+// Beispielwerte, keine echten BGG-Daten: [am besten mit, eher nicht mit]
+const EMPF=[[[2],[]],[[3],[5]],[[4],[2]],[[3],[5]],[[2],[]],[[4],[]],[[4],[]],[[6,7],[2,3]],[[4],[2]],[[4,5],[2]],[[2],[5]],[[4,5],[]],[[3],[]],[[4],[]],[[6],[3]],[[3],[1]],[[4],[1,2]],[[4],[]]];
+const ZU=['','Allein','Zu zweit','Zu dritt','Zu viert','Zu fünft','Zu sechst','Zu siebt'];
+const rat=g=>!pers?0:EMPF[g.id][0].includes(pers)?1:EMPF[g.id][1].includes(pers)?-1:0;
+const ratText=g=>({1:`${ZU[pers]} am besten`,0:'','-1':`${ZU[pers]} eher nicht`})[rat(g)];
+// Motive je Spielart, gezeichnet auf 80x40
+const M={
+ Legespiel:'<path d="M4 4h14v14H4zM22 4h14v14H22zM22 22h14v14H22zM40 22h14v14H40zM58 4h14v14H58zM58 22h14v14H58z"/>',
+ Kartenspiel:'<g><rect x="12" y="6" width="20" height="30" rx="3" transform="rotate(-18 22 36)"/><rect x="28" y="4" width="20" height="30" rx="3"/><rect x="44" y="6" width="20" height="30" rx="3" transform="rotate(18 54 36)"/></g>',
+ Kooperativ:'<circle cx="24" cy="20" r="13"/><circle cx="40" cy="20" r="13"/><circle cx="56" cy="20" r="13"/>',
+ Aufbauspiel:'<path d="M20 4l12 7v14l-12 7-12-7V11zM44 4l12 7v14l-12 7-12-7V11zM68 4l12 7v14l-12 7-12-7V11z"/>',
+ Wortspiel:'<path d="M6 5h32v20H20l-8 8v-8H6zM46 12h28v18h-5v7l-7-7H46z"/>',
+ Wirtschaftsspiel:'<path d="M6 36V24h12v12zM24 36V16h12v20zM42 36V20h12v16zM60 36V6h12v30z"/>',
+ Würfelspiel:'<path d="M8 8h24v24H8zM44 8h24v24H44z"/><circle cx="20" cy="20" r="3"/><circle cx="50" cy="14" r="3"/><circle cx="62" cy="26" r="3"/>',
+ Strategiespiel:'<path d="M10 38V4l22 8-22 8M42 38V4l22 8-22 8"/>',
+ Glücksspiel:'<path d="M14 4h12M17 4v10L8 34h24l-9-20V4M54 4h12M57 4v10l-9 20h24l-9-20V4"/>'};
+const art=g=>{const k=Object.keys(M).find(k=>g.art.startsWith(k))||(g.art.startsWith('Stich')?'Kartenspiel':'Legespiel');return `<svg class="art" viewBox="0 0 80 40" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" aria-hidden="true">${M[k]}</svg>`};
 const P=[['14. Dez.',2,0,'Anna, Ben, Cem'],['6. Dez.',7,1,'Anna, Ben, Dana'],['29. Nov.',4,0,'Cem'],['15. Nov.',1,0,'Anna, Dana']];
 const $=q=>document.querySelector(q), app=$('.app'), main=$('#main'), sheet=$('#sheet');
-let tab='Spiele', sel=0, q='', pers=0, hier=false;
+let tab='Spiele', sel=0, q='', pers=0, zeit=0, hier=false;
 const c=g=>`style="--c:var(--box-${g.f})"`, dk=g=>g.f==2?'dark':'';
-const box=g=>`<button class="box w${g.w} ${dk(g)}" ${c(g)} data-game="${g.id}" aria-current="${tab=='Spiele'&&g.id==sel&&innerWidth>=1100}"><b>${g.t}${g.o?`<small>Steht hier: ${ORTE[g.o]}</small>`:''}</b><span>${g.min}–${g.max} Pers.</span><span>${g.d} min</span></button>`;
+const box=g=>`<button class="box w${g.w} ${dk(g)}" ${c(g)} data-game="${g.id}" aria-current="${tab=='Spiele'&&g.id==sel&&innerWidth>=1100}">${art(g)}<b>${g.t}${ratText(g)?`<small>${ratText(g)}</small>`:''}${g.o?`<small>Steht hier: ${ORTE[g.o]}</small>`:''}</b><span class="num">${g.min}–${g.max} Pers.<br>${g.d} min</span></button>`;
 const add='<button class="btn main" data-play>Partie eintragen</button>';
 
 const BRETTER=[['Bis 30 min',0,30],['30 bis 60 min',30,60],['Über 1 Stunde',60,1e9]];
 function shelves(){
-  const l=S.filter(g=>g.t.toLowerCase().includes(q.toLowerCase())&&(!pers||g.min<=pers&&g.max>=pers)&&(!hier||!g.o));
-  return BRETTER.map(([n,a,b])=>{const x=l.filter(g=>g.d>a&&g.d<=b).sort((x,y)=>x.t.localeCompare(y.t,'de'));return x.length?`<section class="shelf"><h2>${n}<span class="muted">${x.length} ${x.length==1?'Spiel':'Spiele'}</span></h2><div class="stack">${x.map(box).join('')}</div></section>`:''}).join('')||'<p>Dazu passt kein Spiel. Ändere die Personenzahl oder die Suche.</p>';
+  const l=S.filter(g=>g.t.toLowerCase().includes(q.toLowerCase())&&(!pers||g.min<=pers&&g.max>=pers)&&(!zeit||g.d<=zeit)&&(!hier||!g.o));
+  return BRETTER.map(([n,a,b])=>{const x=l.filter(g=>g.d>a&&g.d<=b).sort((x,y)=>rat(y)-rat(x)||x.t.localeCompare(y.t,'de'));return x.length?`<section class="shelf"><h2>${n}<span class="muted">${x.length} ${x.length==1?'Spiel':'Spiele'}</span></h2><div class="stack">${x.map(box).join('')}</div></section>`:''}).join('')||'<p>Dazu passt kein Spiel. Ändere Personenzahl, Zeit oder Suche.</p>';
 }
 const platz=g=>1+S.filter(x=>x.n>g.n).length;
 const HER=[34,33,4,75,19,61,120,12,0,0,48,90,150,27,40,210,260,55]; // Tage seit der letzten Partie
@@ -160,14 +182,14 @@ const LISTEN={
 const rang=(x,f)=>x.length?`<ul class="rank">${x.map((g,i)=>{const [p,t,w]=f(g,i);return `<li><span class="pos">${p&&p+'.'}</span><button data-game="${g.id}" style="--c:var(--box-${g.f});--w:${100*w}%"><b>${g.t}</b><span>${t}</span><i></i></button></li>`}).join('')}</ul>`:'<p>Alle Spiele waren schon auf dem Tisch.</p>';
 const views={
  Spiele:()=>`<div class="head"><h1>Spiele</h1><button class="btn ask" data-ask><svg width="20" height="20" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h16v11H10l-4 4v-4H3z"/></svg>Was spielen wir?</button></div>
-  <div class="filters"><input class="field" type="search" aria-label="Spiel suchen" placeholder="Spiel suchen" value="${q}"><fieldset><legend>Wie viele seid ihr?</legend><div class="seg">${[0,1,2,3,4,5,6,7].map(n=>`<button data-pers="${n}" aria-pressed="${pers==n}">${n||'Alle'}</button>`).join('')}</div></fieldset><button class="chip" data-hier aria-pressed="${hier}">Nur Spiele, die zuhause stehen</button></div>
+  <div class="filters"><input class="field" type="search" aria-label="Spiel suchen" placeholder="Spiel suchen" value="${q}"><fieldset><legend>Wie viele seid ihr?</legend><div class="seg">${[0,1,2,3,4,5,6,7].map(n=>`<button data-pers="${n}" aria-pressed="${pers==n}">${n||'Alle'}</button>`).join('')}</div></fieldset><fieldset><legend>Wie viel Zeit habt ihr?</legend><div class="seg four">${[[0,'Egal'],[30,'30 min'],[60,'1 Std.'],[120,'2 Std.']].map(([n,t])=>`<button data-zeit="${n}" aria-pressed="${zeit==n}">${t}</button>`).join('')}</div></fieldset><button class="chip" data-hier aria-pressed="${hier}">Nur Spiele, die zuhause stehen</button></div>
   <div class="shelves">${shelves()}</div>`,
  Tagebuch:()=>`<div class="head"><h1>Tagebuch</h1>${add}</div>${['Dez.','Nov.'].map(m=>`<h2>${m=='Dez.'?'Dezember':'November'} 2026</h2><ul class="log">${P.filter(p=>p[0].endsWith(m)).map(p=>`<li><time>${p[0]}</time><div><b ${c(S[p[1]])}>${S[p[1]].t}</b><span class="muted">${ORTE[p[2]]}${p[3]?', mit '+p[3]:''}</span></div></li>`).join('')}</ul>`).join('')}`,
  Statistik:()=>`<div class="head"><h1>Statistik</h1></div><div class="cols">${Object.keys(LISTEN).map(k=>{const [t,l,f]=LISTEN[k],x=l();return `<section><h2>${t}</h2>${rang(x.slice(0,5),f)}${x.length>5?`<button class="btn" data-all="${k}">Alle ${x.length} Spiele anzeigen</button>`:''}</section>`}).join('')}</div>`,
  Mehr:()=>`<div class="head"><h1>Mehr</h1></div><div class="block">${['Spiel hinzufügen','Standorte','Mitspieler','Zugänge für KI und API','Daten exportieren','Abmelden'].map(x=>`<button class="btn" style="text-align:left" data-soon="${x}">${x}</button>`).join('')}</div>`};
 
-const detail=g=>`<div class="cover ${dk(g)}" ${c(g)} id="sheet-title">${g.t}</div>
- <dl class="facts"><dt>Personen</dt><dd>${g.min}–${g.max}</dd><dt>Dauer</dt><dd>${g.d} min</dd><dt>Komplexität</dt><dd>${['Leicht','Mittel','Schwer'][g.w-1]}</dd><dt>Art</dt><dd>${g.art}</dd><dt>Gespielt</dt><dd>${g.n?`${g.n}-mal, Platz ${platz(g)} von ${S.length}`:'Noch nie'}</dd></dl>
+const detail=g=>`<div class="cover ${dk(g)}" ${c(g)} id="sheet-title">${art(g)}<span>${g.t}</span></div>
+ <dl class="facts"><dt>Personen</dt><dd>${g.min}–${g.max}, am besten ${EMPF[g.id][0].join(' oder ')}</dd><dt>Dauer</dt><dd>${g.d} min</dd><dt>Komplexität</dt><dd>${['Leicht','Mittel','Schwer'][g.w-1]}</dd><dt>Art</dt><dd>${g.art}</dd><dt>Gespielt</dt><dd>${g.n?`${g.n}-mal, Platz ${platz(g)} von ${S.length}`:'Noch nie'}</dd></dl>
  <div class="block"><button class="btn main" data-play="${g.id}">Partie eintragen</button></div>
  <div class="block"><h2>Steht hier</h2><div class="chips">${ORTE.map((o,i)=>`<button class="chip" data-move="${i}" aria-pressed="${g.o==i}">${o}</button>`).join('')}</div></div>`;
 const close='<div class="block"><button class="btn" data-close>Schließen</button></div>';
@@ -190,6 +212,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if('play' in d)play(d.play);
  else if('move' in d){S[sel].o=+d.move;draw();if(sheet.open)open(detail(S[sel])+close);toast(`${S[sel].t} steht jetzt hier: ${ORTE[+d.move]}`)}
  else if(d.pers){pers=+d.pers;draw()}
+ else if(d.zeit){zeit=+d.zeit;draw()}
  else if('hier' in d){hier=!hier;draw()}
  else if('toggle' in d)b.setAttribute('aria-pressed',b.ariaPressed!='true');
  else if('close' in d)sheet.close();
