@@ -138,3 +138,108 @@ export const gameInputSchema: z.ZodType<GameInput> = gameObject;
 
 /** Wie `gameInputSchema`, aber mit allen Feldern optional, für Änderungen. */
 export const gameInputPatchSchema: z.ZodType<Partial<GameInput>> = gameObject.partial();
+
+export interface PlayInput {
+	gameId: number;
+	/** Kalendertag `JJJJ-MM-TT` in Europe/Berlin; ohne Angabe heute. */
+	playedOn?: string;
+	/** Ohne Angabe der Standort des Spiels, `null` für keinen. */
+	locationId?: number | null;
+	playerIds?: number[];
+	/** Namen, die zu bestehenden Mitspielern passen oder neu angelegt werden. */
+	newPlayers?: string[];
+	note?: string | null;
+	/** Vom Client vergebene Kennung: dieselbe Kennung ergibt dieselbe Partie. */
+	requestId?: string;
+}
+
+export interface Play {
+	id: number;
+	game: { id: number; title: string };
+	playedOn: string;
+	/** Name des Standorts beim Eintragen; bleibt, auch wenn der Standort umbenannt oder gelöscht wird. */
+	locationName: string | null;
+	players: { id: number; name: string }[];
+	note: string | null;
+}
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Ist `value` ein Kalendertag der Form `JJJJ-MM-TT` (gregorianisch, mit Schaltjahren)? */
+export function isCalendarDate(value: string): boolean {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+	if (!match) return false;
+	const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+	if (month < 1 || month > 12 || day < 1) return false;
+	const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+	return day <= (month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]);
+}
+
+const DATE_MESSAGE = 'Das Datum muss ein gültiger Tag im Format JJJJ-MM-TT sein.';
+
+/** Kalendertag `JJJJ-MM-TT`; ob er in der Zukunft liegt, prüft die Domäne. */
+export const dateSchema = z
+	.string({ error: DATE_MESSAGE })
+	.refine(isCalendarDate, { error: DATE_MESSAGE });
+
+/** So viele Mitspieler hat eine Partie höchstens. */
+export const MAX_PLAYERS_PER_PLAY = 50;
+const PLAYERS_MESSAGE = `Eine Partie hat höchstens ${MAX_PLAYERS_PER_PLAY} Mitspieler.`;
+
+const playObject = z.strictObject(
+	{
+		gameId: z
+			.number({ error: 'Wähle ein Spiel.' })
+			.int('Wähle ein Spiel.')
+			.positive('Wähle ein Spiel.'),
+		playedOn: dateSchema.optional(),
+		locationId: z
+			.number({ error: 'Der Standort muss eine Nummer oder leer sein.' })
+			.int('Der Standort muss eine Nummer oder leer sein.')
+			.positive('Der Standort muss eine Nummer oder leer sein.')
+			.nullable()
+			.optional(),
+		playerIds: z
+			.array(
+				z
+					.number({ error: 'Ein Mitspieler muss als Nummer angegeben werden.' })
+					.int('Ein Mitspieler muss als Nummer angegeben werden.')
+					.positive('Ein Mitspieler muss als Nummer angegeben werden.'),
+				{ error: 'Die Mitspieler müssen als Liste von Nummern angegeben werden.' }
+			)
+			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
+			.optional(),
+		newPlayers: z
+			.array(nameSchema, { error: 'Die neuen Mitspieler müssen als Liste von Namen angegeben werden.' })
+			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
+			.optional(),
+		note: z
+			.string({ error: 'Die Notiz muss Text sein.' })
+			.max(2000, 'Die Notiz ist zu lang (höchstens 2000 Zeichen).')
+			.nullable()
+			.optional(),
+		requestId: z
+			.string({ error: 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.' })
+			.min(8, 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.')
+			.max(100, 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.')
+			.optional()
+	},
+	{
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
+				: 'Die Partie muss als Objekt angegeben werden.'
+	}
+);
+
+/**
+ * Form und Grenzen einer Partie, gemeinsam für Formular, REST und MCP, ebenso streng wie
+ * `gameInputSchema`. Ob Spiel, Standort und Mitspieler zum Konto gehören und ob das Datum nicht
+ * in der Zukunft liegt, prüft die Domäne.
+ */
+export const playInputSchema: z.ZodType<PlayInput> = playObject;
+
+/** Änderung einer Partie: alle Felder optional, die `requestId` gehört nur zum Eintragen. */
+export const playInputPatchSchema: z.ZodType<Partial<Omit<PlayInput, 'requestId'>>> = playObject
+	.omit({ requestId: true })
+	.partial();

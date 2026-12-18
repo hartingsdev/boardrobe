@@ -4,6 +4,8 @@ import {
 	gameInputPatchSchema,
 	gameInputSchema,
 	nameSchema,
+	playInputPatchSchema,
+	playInputSchema,
 	textKey
 } from '#lib/games/types.js';
 
@@ -170,5 +172,121 @@ describe('nameSchema', () => {
 		expect(nameSchema.safeParse('x'.repeat(201)).success).toBe(false);
 		expect(nameSchema.safeParse(4).success).toBe(false);
 		expect(nameSchema.safeParse('x'.repeat(200)).success).toBe(true);
+	});
+});
+
+describe('playInputSchema', () => {
+	const minimal = { gameId: 1 };
+	const fails = (value: unknown, field: string) => {
+		const result = playInputSchema.safeParse(value);
+		expect(result.success).toBe(false);
+		if (!result.success) {
+			const issue = result.error.issues[0];
+			expect(issue.code === 'unrecognized_keys' ? issue.keys[0] : issue.path[0]).toBe(field);
+		}
+	};
+
+	it('nimmt das Spiel als Mindestangabe', () => {
+		expect(playInputSchema.parse(minimal)).toEqual(minimal);
+	});
+
+	it('nimmt volle Angaben an', () => {
+		const full = {
+			gameId: 3,
+			playedOn: '2026-02-28',
+			locationId: null,
+			playerIds: [1, 2],
+			newPlayers: ['Zoë'],
+			note: 'Knapp',
+			requestId: 'abcdefgh'
+		};
+		expect(playInputSchema.parse(full)).toEqual(full);
+	});
+
+	it('kürzt neue Mitspieler um Leerraum', () => {
+		expect(playInputSchema.parse({ ...minimal, newPlayers: ['  Anna '] }).newPlayers).toEqual(['Anna']);
+	});
+
+	it('lehnt unbekannte Felder ab', () => {
+		fails({ ...minimal, locationName: 'Keller' }, 'locationName');
+		fails({ ...minimal, id: 4 }, 'id');
+	});
+
+	it('verlangt das Spiel', () => {
+		fails({}, 'gameId');
+		expect(playInputSchema.safeParse(null).success).toBe(false);
+	});
+
+	it.each([
+		['gameId', 0],
+		['gameId', 1.5],
+		['gameId', '1'],
+		['playedOn', '2026-02-30'],
+		['playedOn', '2026-13-01'],
+		['playedOn', '2026-00-10'],
+		['playedOn', '2026-01-00'],
+		['playedOn', '2025-02-29'],
+		['playedOn', '2026-1-5'],
+		['playedOn', '05.01.2026'],
+		['playedOn', '2026-01-05T10:00:00Z'],
+		['playedOn', ' 2026-01-05'],
+		['playedOn', 20260105],
+		['locationId', 0],
+		['locationId', 'Keller'],
+		['playerIds', 1],
+		['playerIds', ['1']],
+		['playerIds', [0]],
+		['playerIds', Array.from({ length: 51 }, (_, i) => i + 1)],
+		['newPlayers', 'Anna'],
+		['newPlayers', ['']],
+		['newPlayers', ['x'.repeat(201)]],
+		['newPlayers', Array.from({ length: 51 }, (_, i) => `P${i}`)],
+		['note', 'x'.repeat(2001)],
+		['note', 5],
+		['requestId', 'kurz'],
+		['requestId', 'x'.repeat(101)],
+		['requestId', 12345678]
+	])('lehnt %s = %j ab', (field, value) => {
+		fails({ ...minimal, [field]: value }, field);
+	});
+
+	it.each([
+		['playedOn', '2024-02-29'],
+		['playedOn', '2026-12-31'],
+		['locationId', null],
+		['playerIds', []],
+		['playerIds', Array.from({ length: 50 }, (_, i) => i + 1)],
+		['newPlayers', Array.from({ length: 50 }, (_, i) => `P${i}`)],
+		['note', 'x'.repeat(2000)],
+		['note', null],
+		['requestId', 'x'.repeat(8)],
+		['requestId', 'x'.repeat(100)]
+	])('nimmt %s = %j an', (field, value) => {
+		expect(playInputSchema.safeParse({ ...minimal, [field]: value }).success).toBe(true);
+	});
+
+	it('trägt deutsche Meldungen', () => {
+		const message = (value: unknown) => {
+			const result = playInputSchema.safeParse(value);
+			return result.success ? '' : result.error.issues[0].message;
+		};
+		expect(message({})).toBe('Wähle ein Spiel.');
+		expect(message({ ...minimal, playedOn: '2026-02-30' })).toMatch(/JJJJ-MM-TT/u);
+		expect(message({ ...minimal, note: 'x'.repeat(2001) })).toBe(
+			'Die Notiz ist zu lang (höchstens 2000 Zeichen).'
+		);
+		expect(message({ ...minimal, requestId: 'kurz' })).toMatch(/8 bis 100/u);
+		expect(message({ ...minimal, extra: 1 })).toMatch(/extra/u);
+	});
+});
+
+describe('playInputPatchSchema', () => {
+	it('macht alle Felder optional, lehnt unbekannte ab und kennt keine requestId', () => {
+		expect(playInputPatchSchema.parse({})).toEqual({});
+		expect(playInputPatchSchema.parse({ note: null })).toEqual({ note: null });
+		expect(playInputPatchSchema.parse({ playedOn: '2026-01-05' })).toEqual({ playedOn: '2026-01-05' });
+		expect(playInputPatchSchema.safeParse({ nope: 1 }).success).toBe(false);
+		expect(playInputPatchSchema.safeParse({ gameId: 0 }).success).toBe(false);
+		expect(playInputPatchSchema.safeParse({ requestId: 'abcdefgh' }).success).toBe(false);
 	});
 });

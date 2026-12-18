@@ -8,6 +8,7 @@ import {
 	requirePlayer
 } from '#lib/server/domain/players.js';
 import { createGame } from '#lib/server/domain/games.js';
+import { createPlay } from '#lib/server/domain/plays.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -18,18 +19,12 @@ beforeEach(() => {
 
 const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 
-/** Legt eine Partie mit dem Mitspieler direkt per SQL an; Partien haben noch kein Modul. */
+/** Trägt eine Partie mit dem Mitspieler ein. */
 function addPlay(accountId: number, playerId: number): void {
 	const { db } = fx;
 	const location = listLocations(db, accountId)[0]?.id ?? createLocation(db, accountId, 'Zuhause');
 	const game = createGame(db, accountId, { title: 'Azul', locationId: location });
-	const play = db
-		.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')")
-		.run(accountId, game.id);
-	db.prepare('INSERT INTO play_players(play_id, player_id) VALUES (?, ?)').run(
-		play.lastInsertRowid,
-		playerId
-	);
+	createPlay(db, accountId, { gameId: game.id, playerIds: [playerId] }, new Date());
 }
 
 describe('createPlayer und listPlayers', () => {
