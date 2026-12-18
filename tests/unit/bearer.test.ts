@@ -208,6 +208,16 @@ describe('JWT-Prüfung', () => {
 		expect(await check(token)).not.toBeNull();
 	});
 
+	it('nimmt standardmäßig auch die Adresse des MCP-Zugangs als Empfänger an', async () => {
+		const token = fake.idToken(claims({ aud: 'http://127.0.0.1:4173/mcp' }), 'listed', {
+			typ: 'at+jwt'
+		});
+		expect(await check(token)).not.toBeNull();
+		// Mit eigener Liste gilt nur diese.
+		config = configFor(fake.issuer, { MCP_AUDIENCES: testClient.clientId });
+		expect(await check(token)).toBeNull();
+	});
+
 	it.each<[string, () => Record<string, unknown>]>([
 		['falscher Aussteller', () => ({ iss: 'https://evil.example' })],
 		['Aussteller mit zusätzlichem Schrägstrich', () => ({ iss: `${fake.issuer}/` })],

@@ -36,12 +36,15 @@ export const OPTIONS: RequestHandler = () =>
 		}
 	});
 
-/** Der Aussteller, wie der Anbieter ihn schreibt; ersatzweise der konfigurierte. */
+/**
+ * Der Aussteller, wie der Anbieter ihn schreibt; ersatzweise `OIDC_ISSUER` im Wortlaut (nicht als
+ * `URL`, die einen Schrägstrich anhängen kann).
+ */
 async function issuerOf(config: Config): Promise<string> {
 	try {
 		return (await getOidcConfiguration(config)).serverMetadata().issuer;
 	} catch (problem) {
-		if (problem instanceof ProviderError) return config.oidcIssuer.href;
+		if (problem instanceof ProviderError) return config.oidcIssuerText;
 		throw problem;
 	}
 }

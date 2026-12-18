@@ -41,15 +41,35 @@ const handler: RequestHandler = async ({ request }) => {
 		return json({ message: 'Nur POST ist erlaubt.' }, { status: 405, headers: { allow: 'POST' } });
 	}
 
+	// Sammelanfragen (JSON-Arrays) kennt das Protokoll seit 2025-06-18 nicht mehr. Ohnehin bliebe
+	// eine Anfrage, die im selben Aufruf per `notifications/cancelled` abgebrochen wird, ohne Antwort.
+	// Ungültiges JSON beantwortet der Transport selbst.
+	const body: unknown = await request.clone().json().catch(() => undefined);
+	if (Array.isArray(body)) {
+		return json(
+			{
+				jsonrpc: '2.0',
+				error: { code: -32600, message: 'Sammelanfragen werden nicht unterstützt.' },
+				id: null
+			},
+			{ status: 400 }
+		);
+	}
+
 	const server = buildMcpServer(db, config, caller);
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true
 	});
+	// Bricht der Aufrufer ab, soll die Arbeit enden: Der Server bricht laufende Werkzeuge ab und
+	// räumt auf, statt für eine Antwort weiterzuarbeiten, die niemand mehr abholt.
+	const abandon = () => void server.close();
+	request.signal.addEventListener('abort', abandon, { once: true });
 	try {
 		await server.connect(transport);
 		return await transport.handleRequest(request);
 	} finally {
+		request.signal.removeEventListener('abort', abandon);
 		await server.close();
 	}
 };

@@ -105,3 +105,21 @@ test('eine Sitzung im Browser öffnet /mcp nicht', async ({ page }) => {
 	});
 	expect(response.status()).toBe(401);
 });
+
+test('eine Sammelanfrage mit Abbruch derselben Anfrage ergibt 400, statt zu hängen', async ({
+	request
+}) => {
+	const response = await request.post('/mcp', {
+		headers: {
+			authorization: `Bearer ${keyFor('anna', false)}`,
+			accept: 'application/json, text/event-stream'
+		},
+		data: [
+			{ jsonrpc: '2.0', id: 1, method: 'tools/list' },
+			{ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } }
+		],
+		timeout: 5_000
+	});
+	expect(response.status()).toBe(400);
+	expect((await response.json()).error.code).toBe(-32600);
+});

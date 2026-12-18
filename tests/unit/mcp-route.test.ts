@@ -40,9 +40,12 @@ afterEach(async () => {
 
 const handlers = { POST, GET, DELETE };
 
+const listTools = { jsonrpc: '2.0', id: 1, method: 'tools/list' };
+
 async function call(
 	headers: Record<string, string> = {},
-	method: keyof typeof handlers = 'POST'
+	method: keyof typeof handlers = 'POST',
+	body: string = JSON.stringify(listTools)
 ): Promise<Response> {
 	const request = new Request(`${origin}/mcp`, {
 		method,
@@ -51,8 +54,7 @@ async function call(
 			accept: 'application/json, text/event-stream',
 			...headers
 		},
-		body:
-			method === 'POST' ? JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) : undefined
+		body: method === 'POST' ? body : undefined
 	});
 	// Eine Sitzung in locals darf nichts bewirken.
 	const locals = { accountId: fixture.a };
@@ -93,6 +95,46 @@ describe('/mcp', () => {
 			expect(response.status).toBe(405);
 			expect(response.headers.get('allow')).toBe('POST');
 		}
+	});
+
+	describe('Sammelanfragen', () => {
+		const cancelled = {
+			jsonrpc: '2.0',
+			method: 'notifications/cancelled',
+			params: { requestId: 1, reason: 'Abbruch' }
+		};
+		const authorized = () => ({ authorization: `Bearer ${key}` });
+
+		// Eine Anfrage, die im selben Aufruf abgebrochen wird, bekäme nie eine Antwort.
+		it.each([
+			['Anfrage mit Abbruch derselben Anfrage', [listTools, cancelled]],
+			['mehrere Anfragen', [listTools, { ...listTools, id: 2 }]],
+			['eine einzelne Anfrage in einer Liste', [listTools]],
+			['eine leere Liste', []]
+		])('lehnt %s mit 400 ab', async (_name, batch) => {
+			const response = await call(authorized(), 'POST', JSON.stringify(batch));
+			expect(response.status).toBe(400);
+			const body = await response.json();
+			expect(body.jsonrpc).toBe('2.0');
+			expect(body.id).toBeNull();
+			expect(body.error.code).toBe(-32600);
+		});
+
+		it('prüft zuerst den Zugang: ohne Token bleibt es bei 401', async () => {
+			const response = await call({}, 'POST', JSON.stringify([listTools]));
+			expect(response.status).toBe(401);
+		});
+
+		it('beantwortet einzelne Meldungen weiterhin, auch ohne Anfrage', async () => {
+			const response = await call(authorized(), 'POST', JSON.stringify(cancelled));
+			expect(response.status).toBe(202);
+		});
+
+		it('meldet ungültiges JSON wie bisher mit 400', async () => {
+			const response = await call(authorized(), 'POST', '[{"jsonrpc"');
+			expect(response.status).toBe(400);
+			expect((await response.json()).error.code).toBe(-32700);
+		});
 	});
 
 	it.each([[origin], ['https://claude.ai']])('lässt Anfragen von %s zu', async (from) => {
@@ -141,7 +183,10 @@ describe('/.well-known/oauth-protected-resource', () => {
 		await fake.stop();
 		const response = await get('mcp');
 		expect(response.status).toBe(200);
-		expect((await response.json()).authorization_servers).toEqual([`${fake.issuer}/`]);
+		// Genau der Text aus OIDC_ISSUER: `new URL(...).href` hängt einen Schrägstrich an, den der
+		// Anbieter vielleicht nicht schreibt, und Claude vergleicht den Aussteller buchstäblich.
+		expect((await response.json()).authorization_servers).toEqual([fake.issuer]);
+		expect(fake.issuer.endsWith('/')).toBe(false);
 	});
 
 	it('kennt keine anderen Ressourcen', async () => {

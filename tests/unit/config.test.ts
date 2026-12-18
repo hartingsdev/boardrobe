@@ -35,7 +35,7 @@ describe('loadConfig', () => {
 		expect(config.oidcClientSecret).toBe('geheim');
 		expect(config.dataDir).toBe('/data');
 		expect(config.backupDir).toBe('/backup');
-		expect(config.mcpAudiences).toEqual(['client-1']);
+		expect(config.mcpAudiences).toEqual(['client-1', 'https://spiele.example.org/mcp']);
 		expect(config.bggToken).toBeNull();
 		expect(config.bggAiAllowed).toBe(false);
 	});
@@ -45,8 +45,33 @@ describe('loadConfig', () => {
 		expect(config.mcpAudiences).toEqual(['a', 'b', 'c']);
 	});
 
-	it('nimmt die Client-ID als Empfänger, wenn MCP_AUDIENCES leer ist', () => {
-		expect(loadConfig({ ...valid, MCP_AUDIENCES: ' , ' }).mcpAudiences).toEqual(['client-1']);
+	it('nimmt Client-ID und Adresse des MCP-Zugangs als Empfänger, wenn MCP_AUDIENCES leer ist', () => {
+		const expected = ['client-1', 'https://spiele.example.org/mcp'];
+		expect(loadConfig({ ...valid, MCP_AUDIENCES: ' , ' }).mcpAudiences).toEqual(expected);
+		expect(loadConfig({ ...valid, MCP_AUDIENCES: undefined }).mcpAudiences).toEqual(expected);
+	});
+
+	it('bildet die Adresse des MCP-Zugangs wie die geschützte Ressource aus ORIGIN', () => {
+		for (const origin of ['https://spiele.example.org/', 'https://spiele.example.org:8443/pfad?x=1']) {
+			const config = loadConfig({ ...valid, ORIGIN: origin });
+			expect(config.mcpAudiences).toEqual(['client-1', new URL('/mcp', origin).href]);
+		}
+		expect(loadConfig({ ...valid, ORIGIN: 'http://localhost:5173' }).mcpAudiences[1]).toBe(
+			'http://localhost:5173/mcp'
+		);
+	});
+
+	it('ersetzt die Standardempfänger vollständig, sobald MCP_AUDIENCES gesetzt ist', () => {
+		expect(loadConfig({ ...valid, MCP_AUDIENCES: 'nur-dieser' }).mcpAudiences).toEqual([
+			'nur-dieser'
+		]);
+	});
+
+	it('behält den Aussteller so, wie er in OIDC_ISSUER steht', () => {
+		const config = loadConfig({ ...valid, OIDC_ISSUER: ' https://id.example.org ' });
+		expect(config.oidcIssuer.href).toBe('https://id.example.org/');
+		expect(config.oidcIssuerText).toBe('https://id.example.org');
+		expect(loadConfig(valid).oidcIssuerText).toBe('https://id.example.org/application/o/spiele/');
 	});
 
 	it('verlangt ein Sitzungsgeheimnis mit mindestens 32 Zeichen und verrät es nicht', () => {

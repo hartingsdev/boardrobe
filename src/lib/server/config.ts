@@ -2,8 +2,15 @@ export interface Config {
 	origin: URL;
 	dataDir: string;
 	oidcIssuer: URL;
+	/**
+	 * `OIDC_ISSUER` genau so, wie er dort steht (ohne Leerraum am Rand). `oidcIssuer.href` hängt
+	 * bei Adressen ohne Pfad einen Schrägstrich an, den der Anbieter vielleicht nicht schreibt; der
+	 * Aussteller wird aber buchstäblich verglichen.
+	 */
+	oidcIssuerText: string;
 	oidcClientId: string;
 	oidcClientSecret: string;
+	/** Erlaubte Empfänger (`aud`) von Zugriffstokens; Standard: Client-ID und `<ORIGIN>/mcp`. */
 	mcpAudiences: string[];
 	sessionSecret: string;
 	bggToken: string | null;
@@ -77,9 +84,13 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		origin: origin!,
 		dataDir: dataDir!,
 		oidcIssuer: oidcIssuer!,
+		oidcIssuerText: text('OIDC_ISSUER')!,
 		oidcClientId: oidcClientId!,
 		oidcClientSecret: oidcClientSecret!,
-		mcpAudiences: audiences.length > 0 ? audiences : [oidcClientId!],
+		// Ein Anbieter, der Resource Indicators (RFC 8707) kennt, setzt die Adresse der geschützten
+		// Ressource als Empfänger; sonst ist es meist die Client-ID.
+		mcpAudiences:
+			audiences.length > 0 ? audiences : [oidcClientId!, new URL('/mcp', origin!).href],
 		sessionSecret: sessionSecret!,
 		bggToken: text('BGG_TOKEN') ?? null,
 		bggAiAllowed: text('BGG_AI_ALLOWED') === 'true',
