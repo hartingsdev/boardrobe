@@ -30,8 +30,8 @@ Misslungen wäre die App, wenn das Erfassen oder Eintragen lästig ist oder wenn
 ## Nutzer und Anmeldung
 
 - Es gibt zunächst zwei Konten, den Auftraggeber und einen Freund mit eigener Sammlung. [Auftrag]
-- Die Anmeldung läuft über OpenID Connect mit dem vorhandenen authentik. [Auftrag] Verwendet wird Authorization Code mit PKCE.
-- Der Freund erhält einen Zugang in authentik. Wer die App nutzen darf, wird nur dort geregelt. [Vorschlag]
+- Die Anmeldung läuft über Standard-OpenID-Connect und ist nicht auf einen Anbieter zugeschnitten. Der Auftraggeber nutzt dafür sein vorhandenes authentik. [Auftrag] Verwendet wird Authorization Code mit PKCE.
+- Der Freund erhält einen Zugang beim selben Anbieter, hier authentik. Wer die App nutzen darf, wird nur dort geregelt. [Vorschlag]
 - Beim ersten Login entsteht das Konto automatisch. Schlüssel sind `issuer` und `sub`, nicht die E-Mail-Adresse. [Vorschlag]
 - Mitspieler sind Namen im jeweiligen Konto und brauchen keinen Zugang. [Auftrag]
 - Rollen und Verwaltungsoberfläche gibt es nicht.
@@ -134,7 +134,7 @@ Typischer Ablauf: Die KI bekommt ein Regalfoto, erkennt Titel, ergänzt Angaben,
 
 **Zugang:**
 
-- **Claude (Web, Desktop, Handy):** MCP über HTTP mit OAuth über authentik. In authentik wird dafür ein Client fest angelegt und seine Client-ID in Claude eingetragen. Automatische Registrierung wird nicht vorausgesetzt, weil ihre Verfügbarkeit in der freien authentik-Version unklar ist. Die App prüft Aussteller, Empfänger und Ablauf des Tokens und ordnet es über `sub` dem Konto zu.
+- **Claude (Web, Desktop, Handy):** MCP über HTTP mit OAuth über denselben OIDC-Anbieter. Dort ist ein Client fest angelegt, dessen Zugangsdaten in Claude eingetragen werden. Automatische Registrierung wird nicht vorausgesetzt, weil ihre Verfügbarkeit in der freien authentik-Version unklar ist. Die App prüft Aussteller, Empfänger und Ablauf des Tokens und ordnet es über `sub` dem Konto zu.
 - **REST, Skripte und MCP-Programme mit festem Schlüssel:** persönliche Schlüssel, erzeugt unter „Mehr“. Sie werden einmal angezeigt, nur als Hash gespeichert, sind benennbar, widerrufbar und wahlweise nur lesend.
 
 Die Verbindung Claude, authentik und App ist das größte technische Risiko. Sie wird als Erstes mit einer minimalen Funktion ohne echte Daten erprobt. Dafür müssen App und authentik aus dem Internet erreichbar sein, denn Claude verbindet sich aus der Cloud. Scheitert sie oder ist die Erreichbarkeit nicht gewünscht, bleibt der Weg mit persönlichem Schlüssel über Claude Code. Der Foto-Import am Handy entfällt dann.
@@ -146,7 +146,7 @@ Der Auftraggeber wollte eine eigenständige Überlegung ohne Blick in seine vorh
 - eine Anwendung in TypeScript mit SvelteKit für Oberfläche, REST und MCP
 - SQLite mit versionierten Migrationen
 - Auslieferung als ein Container hinter dem vorhandenen HTTPS-Zugang, Datenbank auf einem dauerhaften Volume
-- Konfiguration über Umgebungsvariablen: öffentliche Adresse, authentik-Aussteller, Client-Daten, erlaubte Token-Empfänger, BGG-Token (optional), Sitzungsgeheimnis
+- Konfiguration über Umgebungsvariablen: öffentliche Adresse, OIDC-Aussteller, Client-Daten, erlaubte Token-Empfänger, BGG-Token (optional), Sitzungsgeheimnis
 - tägliche konsistente Datenbanksicherung in ein konfiguriertes Verzeichnis; der Abtransport gehört zur Server-Infrastruktur
 - Endpunkt für Zustandsprüfung; Protokolle ohne Tokens, Namen und Notizen
 
@@ -154,7 +154,7 @@ Der Auftraggeber wollte eine eigenständige Überlegung ohne Blick in seine vorh
 
 ## Fertig, wenn
 
-1. Anmeldung über authentik funktioniert und zwei Konten nachweislich über Oberfläche, REST und MCP getrennt sind.
+1. Anmeldung über OpenID Connect funktioniert, erprobt mit authentik, und zwei Konten nachweislich über Oberfläche, REST und MCP getrennt sind.
 2. Ein echtes Regalfoto mit Claude zu importierten Spielen am richtigen Standort führt.
 3. Eine Partie ohne Mitspieler aus der Spielansicht mit höchstens drei Tipps eingetragen ist.
 4. Die vier Bereiche bei 320, 390, 768 und 1280 px in Hell und Dunkel geprüft sind.

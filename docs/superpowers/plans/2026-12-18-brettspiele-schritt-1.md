@@ -20,14 +20,15 @@
 - Farben, Schrift, Abstände und Radien nur über CSS-Variablen aus `src/lib/ui/theme.css`.
 - `src/lib/ui/` enthält keine Brettspielbegriffe und importiert nichts aus `src/lib/games/` oder `src/lib/server/`.
 - Protokolle ohne Tokens, Namen und Notizen.
-- Keine Anfragen an fremde Dienste zur Laufzeit außer authentik und BGG. Schrift wird mit ausgeliefert.
+- Anmeldung nur über Standard-OpenID-Connect: alles Nötige kommt aus `OIDC_ISSUER` und dessen Discovery-Dokument. Kein Code, keine Variable und kein Oberflächentext ist auf einen Anbieter zugeschnitten. authentik ist nur die erste Installation und kommt ausschließlich in `docs/betrieb.md` vor.
+- Keine Anfragen an fremde Dienste zur Laufzeit außer dem OIDC-Anbieter und BGG. Schrift wird mit ausgeliefert.
 - Kein Zugriff auf andere Projekte unter `~/projects`. Änderungen an authentik oder am Server nur nach ausdrücklicher Zustimmung des Auftraggebers.
 
 ## Festlegungen dieses Plans
 
 Punkte, die der Entwurf offen lässt:
 
-1. **Ein authentik-Client für Web und Claude**, mit zwei Redirect-Adressen. Bei getrennten Clients hätte authentik je nach Einstellung verschiedene Aussteller, und dieselbe Person bekäme zwei Konten.
+1. **Ein OIDC-Client für Web und Claude**, mit zwei Redirect-Adressen. Bei getrennten Clients können Anbieter verschiedene Aussteller oder `sub`-Werte liefern, und dieselbe Person bekäme zwei Konten. Es gibt genau einen Anbieter je Installation. Für Claude muss er Zugriffstokens als JWT ausstellen; sonst funktioniert die Web-Anmeldung, und KI-Programme nutzen Schlüssel.
 2. **BGG und KI:** Solange `BGG_AI_ALLOWED` nicht `true` ist, liefern MCP und REST weder BGG-Werte noch BGG-Suchtreffer. REST ist eingeschlossen, weil auch darüber eine KI zugreifen kann. Eine Kennung setzen darf die KI. Der Entwurf nennt die Treffersuche durch die KI und zugleich das Verbot; das Verbot geht vor.
 3. **Archivierte Spiele** dürfen keinen Standort haben, damit sich Standorte löschen lassen. Wiederherstellen verlangt dann einen Standort.
 4. **Hauptstandort** ist zunächst der zuerst angelegte, nach dessen Löschung der älteste verbliebene.
@@ -145,6 +146,7 @@ buildMcpServer(db, config, caller: Caller): McpServer
 - [ ] **Step 1:** Fehlschlagende Tests für `authenticateBearer`:
   - gültiger Schlüssel ergibt sein Konto; widerrufen, unbekannt oder leer ergibt `null`; `key_hash` enthält nicht das Geheimnis.
   - Gültiges JWT des Testdienstes ergibt dasselbe Konto wie der Web-Login. Falscher Aussteller, falscher Empfänger, abgelaufen, fremde Signatur und `alg: none` ergeben je `null`.
+  - Ein nicht als JWT lesbares Token ergibt `null`, keinen Serverfehler.
   - `POST /mcp` ohne Token: 401 mit `WWW-Authenticate: Bearer resource_metadata="<ORIGIN>/.well-known/oauth-protected-resource/mcp"`.
   - Dieses Dokument enthält `resource: "<ORIGIN>/mcp"` und `authorization_servers: ["<OIDC_ISSUER>"]`.
   - Ein MCP-Client mit Schlüssel sieht `verbindung_pruefen`; der Aufruf ergibt `{ ok: true, schreiben: true }`, beim Nur-lesen-Schlüssel `schreiben: false`.
@@ -157,9 +159,9 @@ buildMcpServer(db, config, caller: Caller): McpServer
 **Files:** Create: `Dockerfile`, `.dockerignore`, `docs/betrieb.md`
 
 - [ ] **Step 1:** Mehrstufiges Image auf Node-24-Basis, Nutzer ohne Root-Rechte, Volume `/data`, Port 3000, Healthcheck auf `/healthz`. Auf dem Entwicklungsrechner gibt es kein Docker: Build in einer Umgebung mit Docker prüfen, sonst als offen melden. Ersatzweise muss `npm run build && node build` mit gesetzten Variablen `200` auf `/healthz` liefern.
-- [ ] **Step 2:** `docs/betrieb.md` beschreibt Variablen, Volume und den authentik-Client: vertraulich, Scopes `openid offline_access`, RS256-Signatur, Redirect-Adressen `<ORIGIN>/auth/callback` und `https://claude.ai/api/mcp/auth_callback`.
+- [ ] **Step 2:** `docs/betrieb.md` beschreibt Variablen, Volume und die Anforderungen an einen beliebigen OIDC-Client, dazu authentik als Beispiel: vertraulich, Zugriffstoken als JWT, Scopes `openid offline_access`, RS256-Signatur, Redirect-Adressen `<ORIGIN>/auth/callback` und `https://claude.ai/api/mcp/auth_callback`.
 - [ ] **Step 3:** Commit `feat: Container und Betriebsanleitung`.
-- [ ] **Step 4 – nur mit dem Auftraggeber:** Adresse und Erreichbarkeit von authentik erfragen, Zustimmung zur Auslieferung einholen. Danach in Claude den Connector `<ORIGIN>/mcp` mit Client-ID und Geheimnis eintragen und `verbindung_pruefen` in Web und Handy-App aufrufen. Erwartet: `ok: true`. Ergebnis in `docs/betrieb.md` festhalten.
+- [ ] **Step 4 – nur mit dem Auftraggeber:** Adresse und Erreichbarkeit von authentik erfragen, Zustimmung zur Auslieferung einholen. Danach in Claude den Connector `<ORIGIN>/mcp` mit Client-ID und Geheimnis eintragen und `verbindung_pruefen` in Web und Handy-App aufrufen. Erwartet: `ok: true` und dasselbe Konto wie im Web. Ergebnis in `docs/betrieb.md` festhalten.
 
 Fehlt die Adresse noch, mit Task 5 weitermachen und die Probe als offen führen. Scheitert die Probe, den Auftraggeber fragen; der Weg über Schlüssel und Claude Code bleibt.
 
