@@ -64,10 +64,11 @@ Regeln [Vorschlag]:
 Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/prototyp.html` zeigt Aussehen und Aufbau; sein Code ist Wegwerfcode.
 
 - **Spiele:** nach Dauer gegliedert: bis 30 min, über 30 bis 60 min, über 1 Stunde, zuletzt „Angaben fehlen“. Maßgeblich ist die längste angegebene Dauer. Innerhalb eines Bretts alphabetisch. Dazu gibt es nur die Suche nach Titel, die Auswahl „Wie viele seid ihr?“ und einen Schalter für Spiele am Hauptstandort. Der Schalter erscheint erst ab zwei Standorten; welcher der Hauptstandort ist, legt man unter „Mehr“ fest. Spiele an anderen Standorten tragen den Ort auf der Schachtel. Filter nach Komplexität und Art entfallen in der Oberfläche, die Schnittstellen unterstützen sie. [Vorschlag nach Kritik an der ersten Filterlogik] Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
-- **Spiel hinzufügen:** ein unauffälliges Plus neben der Überschrift, weil es nach dem ersten Import selten gebraucht wird. [Auftrag: weniger dominant] Nur bei leerer Sammlung ist es die Hauptaktion.
+- **Was spielen wir?:** Knopf oben in der Spieleansicht als Einstieg zur KI-Befragung. [Auftrag: schon jetzt vorsehen] In Schritt 1 öffnet er nur ein Blatt mit dem Hinweis, dass die Vorschläge mit Schritt 2 kommen; Schritt 2 ersetzt den Inhalt durch das Gespräch. [Vorschlag]
+- **Spiel hinzufügen:** steht unter „Mehr“. [Auftrag] Nur bei leerer Sammlung bietet die Spieleansicht es direkt an. [Vorschlag]
 - **Tagebuch:** Partien nach Monat, neueste zuerst. Eintragen, ändern, löschen. Datum ist heute, Standort der des Spiels, Mitspieler sind optional und lassen sich direkt neu anlegen.
 - **Statistik:** Jede Statistik zeigt die konkreten Spiele, zunächst die ersten fünf, auf Wunsch alle. Ein Tipp öffnet das Spiel. [Auftrag] Davor steht der Platz, außer bei nie gespielten Spielen; bei gleicher Anzahl teilen sich Spiele einen Platz. Die Detailansicht nennt den Platz nach Partien. Wer eine Partie gewonnen hat, wird nicht erfasst. [Vorschlag] Die Listen sind: am häufigsten gespielt, lange nicht gespielt (letzte Partie am längsten her), noch nie gespielt. Unter „noch nie gespielt“ stehen nur Spiele ohne Partie, die als vorher nicht gespielt markiert sind. Spiele ohne Partie mit „ja“ oder „unbekannt“ stehen unter „noch keine Partie eingetragen“. Balken sind proportional zur Anzahl. Titel und Wert stehen über dem Balken. Archivierte Spiele zählen nur bei „am häufigsten gespielt“.
-- **Mehr:** Standorte, Mitspieler, Zugänge für KI und API, Export der eigenen Daten als JSON, Abmelden.
+- **Mehr:** Spiel hinzufügen, Standorte, Mitspieler, Zugänge für KI und API, Export der eigenen Daten als JSON, Abmelden.
 
 Beim ersten Start führt ein leerer Zustand zum Anlegen des ersten Standorts und danach des ersten Spiels.
 
@@ -143,4 +144,4 @@ Der Auftraggeber wollte eine eigenständige Überlegung ohne Blick in seine vorh
 
 ## Ausblick auf Schritt 2
 
-Ein Gespräch in der App schlägt jeweils genau ein Spiel vor. [Auftrag] Regeln filtern nach Standort, Runde und Zeit, die KI wählt und begründet. Ablehnungen mit oder ohne Grund gelten für den Abend und fließen in eine Statistik ein. Schritt 1 legt dafür keine ungenutzten Tabellen oder Menüpunkte an; die strukturierten Spieldaten und das Tagebuch reichen als Grundlage.
+Ein Gespräch in der App schlägt jeweils genau ein Spiel vor. [Auftrag] Regeln filtern nach Standort, Runde und Zeit, die KI wählt und begründet. Ablehnungen mit oder ohne Grund gelten für den Abend und fließen in eine Statistik ein. Schritt 1 enthält dafür nur den Einstiegsknopf, aber keine ungenutzten Tabellen; die strukturierten Spieldaten und das Tagebuch reichen als Grundlage.

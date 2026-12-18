@@ -44,8 +44,9 @@ nav .brand{display:none}
 /* 4. Bausteine */
 .btn{min-height:46px;padding:0 var(--s4);border-radius:var(--r-control);font-weight:650;border:1px solid var(--line);background:var(--surface);text-align:center}
 .btn.main{background:var(--action);color:var(--on-action);border-color:var(--action)}
-.icon{width:44px;height:44px;margin-right:-11px;display:grid;place-items:center;color:var(--muted);border-radius:var(--r-control)}
-.icon:hover{color:var(--ink)}
+.ask{display:inline-flex;align-items:center;gap:6px;padding:0 10px;white-space:nowrap;color:var(--action);border-color:var(--action)}
+.say{padding:var(--s3) var(--s4);border-radius:14px 14px 14px 3px;background:var(--surface);max-width:88%}
+.say.me{justify-self:end;background:var(--action);color:var(--on-action);border-radius:14px 14px 3px 14px}
 .field{width:100%;min-height:46px;padding:0 var(--s3);border:1px solid var(--line);border-radius:var(--r-control);background:var(--surface)}
 .chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
 .chip{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--surface);font-size:15px}
@@ -158,12 +159,12 @@ const LISTEN={
  nie:['Noch nie gespielt',()=>S.filter(g=>!g.n),()=>['','',1]]};
 const rang=(x,f)=>x.length?`<ul class="rank">${x.map((g,i)=>{const [p,t,w]=f(g,i);return `<li><span class="pos">${p&&p+'.'}</span><button data-game="${g.id}" style="--c:var(--box-${g.f});--w:${100*w}%"><b>${g.t}</b><span>${t}</span><i></i></button></li>`}).join('')}</ul>`:'<p>Alle Spiele waren schon auf dem Tisch.</p>';
 const views={
- Spiele:()=>`<div class="head"><h1>Spiele</h1><button class="icon" data-soon="Spiel hinzufügen" aria-label="Spiel hinzufügen" title="Spiel hinzufügen"><svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M11 4v14M4 11h14"/></svg></button></div>
+ Spiele:()=>`<div class="head"><h1>Spiele</h1><button class="btn ask" data-ask><svg width="20" height="20" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h16v11H10l-4 4v-4H3z"/></svg>Was spielen wir?</button></div>
   <div class="filters"><input class="field" type="search" aria-label="Spiel suchen" placeholder="Spiel suchen" value="${q}"><fieldset><legend>Wie viele seid ihr?</legend><div class="seg">${[0,1,2,3,4,5,6,7].map(n=>`<button data-pers="${n}" aria-pressed="${pers==n}">${n||'Alle'}</button>`).join('')}</div></fieldset><button class="chip" data-hier aria-pressed="${hier}">Nur Spiele, die zuhause stehen</button></div>
   <div class="shelves">${shelves()}</div>`,
  Tagebuch:()=>`<div class="head"><h1>Tagebuch</h1>${add}</div>${['Dez.','Nov.'].map(m=>`<h2>${m=='Dez.'?'Dezember':'November'} 2026</h2><ul class="log">${P.filter(p=>p[0].endsWith(m)).map(p=>`<li><time>${p[0]}</time><div><b ${c(S[p[1]])}>${S[p[1]].t}</b><span class="muted">${ORTE[p[2]]}${p[3]?', mit '+p[3]:''}</span></div></li>`).join('')}</ul>`).join('')}`,
  Statistik:()=>`<div class="head"><h1>Statistik</h1></div><div class="cols">${Object.keys(LISTEN).map(k=>{const [t,l,f]=LISTEN[k],x=l();return `<section><h2>${t}</h2>${rang(x.slice(0,5),f)}${x.length>5?`<button class="btn" data-all="${k}">Alle ${x.length} Spiele anzeigen</button>`:''}</section>`}).join('')}</div>`,
- Mehr:()=>`<div class="head"><h1>Mehr</h1></div><div class="block">${['Standorte','Mitspieler','Zugänge für KI und API','Daten exportieren','Abmelden'].map(x=>`<button class="btn" style="text-align:left" data-soon="${x}">${x}</button>`).join('')}</div>`};
+ Mehr:()=>`<div class="head"><h1>Mehr</h1></div><div class="block">${['Spiel hinzufügen','Standorte','Mitspieler','Zugänge für KI und API','Daten exportieren','Abmelden'].map(x=>`<button class="btn" style="text-align:left" data-soon="${x}">${x}</button>`).join('')}</div>`};
 
 const detail=g=>`<div class="cover ${dk(g)}" ${c(g)} id="sheet-title">${g.t}</div>
  <dl class="facts"><dt>Personen</dt><dd>${g.min}–${g.max}</dd><dt>Dauer</dt><dd>${g.d} min</dd><dt>Komplexität</dt><dd>${['Leicht','Mittel','Schwer'][g.w-1]}</dd><dt>Art</dt><dd>${g.art}</dd><dt>Gespielt</dt><dd>${g.n?`${g.n}-mal, Platz ${platz(g)} von ${S.length}`:'Noch nie'}</dd></dl>
@@ -175,14 +176,17 @@ function draw(){
   $('nav').insertAdjacentHTML('beforeend',Object.keys(views).map(v=>`<button data-tab="${v}" ${v==tab?'aria-current="page"':''}>${v}</button>`).join(''));
   main.innerHTML=views[tab](); app.classList.toggle('with-detail',tab=='Spiele'); $('#detail').innerHTML=innerWidth>=1100?detail(S[sel]):'';
 }
-function open(html){sheet.innerHTML=html; if(!sheet.open)sheet.showModal(); sheet.scrollTop=0}
-let timer; function toast(t){$('.toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('.toast').textContent='',2600)}
+const toastEl=$('.toast');
+function open(html){document.body.append(toastEl);sheet.innerHTML=html; if(!sheet.open)sheet.showModal(); sheet.scrollTop=0}
+let timer; function toast(t){(sheet.open?sheet:document.body).append($('.toast'));$('.toast').textContent=t;clearTimeout(timer);timer=setTimeout(()=>$('.toast').textContent='',2600)}
 function play(id){const g=S[id]||S[0];open(`<form><h2 id="sheet-title">Partie eintragen</h2><label>Spiel<select class="field" name="g">${S.map(x=>`<option value="${x.id}" ${x==g?'selected':''}>${x.t}</option>`).join('')}</select></label><label>Datum<input class="field" type="date" value="2026-12-18"></label><label>Ort<select class="field" name="o">${ORTE.map((o,i)=>`<option value="${i}" ${i==g.o?'selected':''}>${o}</option>`).join('')}</select></label><fieldset><legend>Wer war dabei? (optional)</legend><div class="chips">${LEUTE.map(l=>`<button type="button" class="chip" data-toggle aria-pressed="false">${l}</button>`).join('')}</div></fieldset><button class="btn main">Partie eintragen</button><button type="button" class="btn" data-close>Abbrechen</button></form>`)}
 
+function ask(){open(`<div class="block" style="margin-top:0"><h2 id="sheet-title">Was spielen wir?</h2><p class="muted">Beispiel für Schritt 2, noch ohne Funktion.</p><p class="say">Wer ist dabei, und worauf habt ihr Lust?</p><p class="say me">Anna, Ben und Cem. Eine Stunde, was Lockeres.</p><p class="say"><b>Azul</b><br>Passt zu viert, dauert 45 min und ist schnell erklärt.</p><div class="chips"><button class="chip" data-play="0">Spielen wir!</button><button class="chip" data-soon="Nächster Vorschlag">Nein, weiter</button></div><input class="field" aria-label="Nachricht" placeholder="Oder sag, was nicht passt"></div>${close}`)}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.tab){tab=d.tab;draw();scrollTo(0,0)}
  else if('game' in d){sel=+d.game;if(tab=='Spiele'&&innerWidth>=1100)draw();else open(detail(S[sel])+close)}
  else if(d.all){const [t,l,f]=LISTEN[d.all];open(`<h2 id="sheet-title">${t}</h2>${rang(l(),f)}${close}`)}
+ else if('ask' in d)ask()
  else if('play' in d)play(d.play);
  else if('move' in d){S[sel].o=+d.move;draw();if(sheet.open)open(detail(S[sel])+close);toast(`${S[sel].t} steht jetzt hier: ${ORTE[+d.move]}`)}
  else if(d.pers){pers=+d.pers;draw()}
