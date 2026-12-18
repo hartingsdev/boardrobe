@@ -1,0 +1,29 @@
+# Nur was der Bau braucht, kommt in den Build-Kontext: package.json, package-lock.json, .npmrc,
+# vite.config.ts, tsconfig.json, src/, static/ und migrations/.
+**/node_modules
+.git
+.gitignore
+
+# Ergebnisse und lokale Daten
+build
+.svelte-kit
+.output
+data
+.e2e-data
+test-results
+
+# Geheimnisse
+.env
+.env.*
+
+# Entwicklung, Tests und Dokumentation
+.superpowers
+docs
+tests
+scripts
+playwright.config.ts
+*.md
+
+# Das Dockerfile selbst muss nicht ins Image
+Dockerfile
+.dockerignore
