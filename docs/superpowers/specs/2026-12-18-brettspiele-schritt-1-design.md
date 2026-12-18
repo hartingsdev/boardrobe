@@ -1,6 +1,6 @@
 # Brettspiele, Schritt 1: Sammlung und Tagebuch
 
-Stand: 18.12.2026, Entwurf zur Freigabe.
+Stand: 18.12.2026, vom Auftraggeber freigegeben.
 
 Kennzeichnung: **[Auftrag]** hat der Auftraggeber so entschieden. **[Vorschlag]** ist eine Festlegung von Claude, der noch niemand ausdrücklich zugestimmt hat.
 
