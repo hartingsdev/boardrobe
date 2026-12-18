@@ -38,51 +38,75 @@ interface Picked<T> {
 	source: Source;
 }
 
-/**
- * Wählt den Wert in der Reihenfolge eigene Angabe, BGG, Schätzung. Eine Angabe ist geschätzt, wenn
- * ihr Feld in `game.estimated` steht, sonst ist sie eigen.
- */
-function pick<T>(own: T | null, estimated: boolean, bgg: T | null): Picked<T> {
-	if (own !== null && !estimated) return { value: own, source: 'own' };
-	if (bgg !== null) return { value: bgg, source: 'bgg' };
-	if (own !== null) return { value: own, source: 'estimate' };
-	return { value: null, source: null };
+/** Ein Wert mit seiner Quelle; `Source` ohne `null`. */
+interface Candidate<T> {
+	value: T;
+	source: 'own' | 'bgg' | 'estimate';
 }
+
+/**
+ * Die Werte in der Reihenfolge eigene Angabe, BGG, Schätzung. Eine Angabe ist geschätzt, wenn ihr
+ * Feld in `game.estimated` steht, sonst ist sie eigen.
+ */
+function candidates<T>(own: T | null, estimated: boolean, bgg: T | null): Candidate<T>[] {
+	const list: Candidate<T>[] = [];
+	if (own !== null && !estimated) list.push({ value: own, source: 'own' });
+	if (bgg !== null) list.push({ value: bgg, source: 'bgg' });
+	if (own !== null && estimated) list.push({ value: own, source: 'estimate' });
+	return list;
+}
+
+const NONE = { value: null, source: null } as const;
+
+const first = <T>(list: Candidate<T>[]): Picked<T> => list[0] ?? NONE;
 
 const PRIORITY = { own: 0, bgg: 1, estimate: 2 } as const;
 
 /**
  * Widersprechen sich Untergrenze und Obergrenze (Untergrenze über der Obergrenze) und stammen sie
- * aus verschiedenen Quellen, entfällt die Angabe mit der niedrigeren Rangfolge ganz, mit Wert und
- * Quelle. Aus derselben Quelle bleibt beides, wie es ist.
+ * aus verschiedenen Quellen, entfällt die Angabe mit der niedrigeren Rangfolge, mit Wert und
+ * Quelle. An ihre Stelle tritt die nächste Angabe in der Rangfolge, die nicht widerspricht; gibt es
+ * keine, bleibt das Feld leer. Aus derselben Quelle bleibt beides, wie es ist.
  */
-function reconcile(min: Picked<number>, max: Picked<number>): [Picked<number>, Picked<number>] {
-	const none: Picked<number> = { value: null, source: null };
+function reconcile(
+	minCandidates: Candidate<number>[],
+	maxCandidates: Candidate<number>[]
+): [Picked<number>, Picked<number>] {
+	const min = first(minCandidates);
+	const max = first(maxCandidates);
 	if (min.value === null || max.value === null || min.value <= max.value) return [min, max];
 	if (min.source === null || max.source === null || min.source === max.source) return [min, max];
-	return PRIORITY[min.source] < PRIORITY[max.source] ? [min, none] : [none, max];
+	if (PRIORITY[min.source] < PRIORITY[max.source]) {
+		const lowerBound = min.value;
+		return [min, maxCandidates.find((candidate) => candidate.value >= lowerBound) ?? NONE];
+	}
+	const upperBound = max.value;
+	return [minCandidates.find((candidate) => candidate.value <= upperBound) ?? NONE, max];
 }
 
 /**
  * Die Angaben, mit denen Regal und Filter rechnen: eigene Angaben vor BGG, BGG vor Schätzungen,
  * je Feld. Widerspricht eine Untergrenze einer Obergrenze aus anderer Quelle, zählt die mit der
- * niedrigeren Rangfolge nicht (Spielerzahl und Dauer je für sich). Schlagwörter kommen nie von BGG;
+ * niedrigeren Rangfolge nicht, sondern die nächste, die nicht widerspricht (Spielerzahl und Dauer
+ * je für sich). Schlagwörter kommen nie von BGG;
  * hier gibt es dafür nur die Quelle.
  */
 export function effective(game: Game, bgg: BggValues | null): Effective {
 	const estimated = (field: Estimable) => game.estimated.includes(field);
 	const [minPlayers, maxPlayers] = reconcile(
-		pick(game.minPlayers, estimated('minPlayers'), bgg?.minPlayers ?? null),
-		pick(game.maxPlayers, estimated('maxPlayers'), bgg?.maxPlayers ?? null)
+		candidates(game.minPlayers, estimated('minPlayers'), bgg?.minPlayers ?? null),
+		candidates(game.maxPlayers, estimated('maxPlayers'), bgg?.maxPlayers ?? null)
 	);
 	const [minMinutes, maxMinutes] = reconcile(
-		pick(game.minMinutes, estimated('minMinutes'), bgg?.minMinutes ?? null),
-		pick(game.maxMinutes, estimated('maxMinutes'), bgg?.maxMinutes ?? null)
+		candidates(game.minMinutes, estimated('minMinutes'), bgg?.minMinutes ?? null),
+		candidates(game.maxMinutes, estimated('maxMinutes'), bgg?.maxMinutes ?? null)
 	);
-	const complexity = pick(
-		game.complexity,
-		estimated('complexity'),
-		complexityFromWeight(bgg?.averageWeight ?? null)
+	const complexity = first(
+		candidates(
+			game.complexity,
+			estimated('complexity'),
+			complexityFromWeight(bgg?.averageWeight ?? null)
+		)
 	);
 	const tags: Source = game.tags.length === 0 ? null : estimated('tags') ? 'estimate' : 'own';
 	return {

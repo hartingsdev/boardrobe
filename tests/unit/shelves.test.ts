@@ -188,6 +188,40 @@ describe('effective', () => {
 			expect([ownVsEstimate[hi], ownVsEstimate.source[hi]]).toEqual([3, 'own']);
 		});
 
+		it.each([
+			['Spielerzahl', false],
+			['Dauer', true]
+		])('fällt bei %s auf die nächste Angabe zurück, die nicht widerspricht', (_, minutes) => {
+			const [lo, hi] = minutes ? (['minMinutes', 'maxMinutes'] as const) : (['minPlayers', 'maxPlayers'] as const);
+			// Eigenes Minimum 4, BGG-Maximum 3, geschätztes Maximum 6: BGG entfällt, die Schätzung gilt.
+			const maxFallback = effective(
+				game('Azul', { ...range(4, 6, minutes), estimated: [hi] }),
+				bgg(range(null, 3, minutes))
+			);
+			expect([maxFallback[lo], maxFallback.source[lo]]).toEqual([4, 'own']);
+			expect([maxFallback[hi], maxFallback.source[hi]]).toEqual([6, 'estimate']);
+			// Eigenes Maximum 3, BGG-Minimum 4, geschätztes Minimum 2: BGG entfällt, die Schätzung gilt.
+			const minFallback = effective(
+				game('Azul', { ...range(2, 3, minutes), estimated: [lo] }),
+				bgg(range(4, null, minutes))
+			);
+			expect([minFallback[lo], minFallback.source[lo]]).toEqual([2, 'estimate']);
+			expect([minFallback[hi], minFallback.source[hi]]).toEqual([3, 'own']);
+			// Auch die Schätzung widerspricht: dann bleibt die Angabe leer.
+			const none = effective(
+				game('Azul', { ...range(6, 4, minutes), estimated: [hi] }),
+				bgg(range(null, 5, minutes))
+			);
+			expect([none[lo], none.source[lo]]).toEqual([6, 'own']);
+			expect([none[hi], none.source[hi]]).toEqual([null, null]);
+			// Gleich ist kein Widerspruch: das geschätzte Maximum 4 passt zum eigenen Minimum 4.
+			const equal = effective(
+				game('Azul', { ...range(4, 4, minutes), estimated: [hi] }),
+				bgg(range(null, 3, minutes))
+			);
+			expect([equal[hi], equal.source[hi]]).toEqual([4, 'estimate']);
+		});
+
 		it('lässt Bereiche, die sich nicht widersprechen, und gleiche Quellen unberührt', () => {
 			const fine = effective(game('Azul', { minPlayers: 2 }), bgg({ maxPlayers: 4 }));
 			expect(fine).toMatchObject({ minPlayers: 2, maxPlayers: 4 });
