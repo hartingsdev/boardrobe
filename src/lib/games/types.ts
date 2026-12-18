@@ -144,6 +144,14 @@ export const gameInputSchema: z.ZodType<GameInput> = gameObject;
 /** Wie `gameInputSchema`, aber mit allen Feldern optional, für Änderungen. */
 export const gameInputPatchSchema: z.ZodType<Partial<GameInput>> = gameObject.partial();
 
+/** Eine Zeile des Sammelimports: wie ein Spiel, aber mit dem Namen des Standorts statt seiner Nummer. */
+export type ImportRow = Omit<GameInput, 'locationId'> & { location: string };
+
+/** Wie `gameInputSchema`, mit `location` (Name, über `textKey` zugeordnet) statt `locationId`. */
+export const importRowSchema: z.ZodType<ImportRow> = gameObject
+	.omit({ locationId: true })
+	.extend({ location: text('Standort', 'Der', 200, 'Gib den Namen des Standorts an.') });
+
 export interface PlayInput {
 	gameId: number;
 	/** Kalendertag `JJJJ-MM-TT` in Europe/Berlin; ohne Angabe heute. */

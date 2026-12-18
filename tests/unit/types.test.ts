@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	gameInputPatchSchema,
 	gameInputSchema,
+	importRowSchema,
 	nameSchema,
 	playInputPatchSchema,
 	playInputSchema,
@@ -295,5 +296,34 @@ describe('playInputPatchSchema', () => {
 		expect(playInputPatchSchema.safeParse({ nope: 1 }).success).toBe(false);
 		expect(playInputPatchSchema.safeParse({ gameId: 0 }).success).toBe(false);
 		expect(playInputPatchSchema.safeParse({ requestId: 'abcdefgh' }).success).toBe(false);
+	});
+});
+
+describe('importRowSchema', () => {
+	const minimal = { title: 'Azul', location: 'Zuhause' };
+
+	it('nimmt wie ein Spiel alle Angaben, aber den Standort als Namen', () => {
+		expect(importRowSchema.parse(minimal)).toEqual(minimal);
+		expect(importRowSchema.parse({ title: ' Azul ', location: ' Keller ', minPlayers: 2 })).toEqual({
+			title: 'Azul',
+			location: 'Keller',
+			minPlayers: 2
+		});
+	});
+
+	it('verlangt Titel und Standort und kennt keine locationId', () => {
+		expect(importRowSchema.safeParse({ title: 'Azul' }).success).toBe(false);
+		expect(importRowSchema.safeParse({ location: 'Zuhause' }).success).toBe(false);
+		expect(importRowSchema.safeParse({ ...minimal, location: '  ' }).success).toBe(false);
+		expect(importRowSchema.safeParse({ ...minimal, location: 3 }).success).toBe(false);
+		expect(importRowSchema.safeParse({ ...minimal, locationId: 3 }).success).toBe(false);
+		expect(importRowSchema.safeParse({ ...minimal, nope: 1 }).success).toBe(false);
+	});
+
+	it('hat dieselben Grenzen wie das Spiel', () => {
+		for (const extra of [{ minPlayers: 0 }, { title: 'x'.repeat(201) }, { estimated: ['title'] }]) {
+			expect(importRowSchema.safeParse({ ...minimal, ...extra }).success).toBe(false);
+		}
+		expect(importRowSchema.safeParse({ ...minimal, location: 'x'.repeat(201) }).success).toBe(false);
 	});
 });
