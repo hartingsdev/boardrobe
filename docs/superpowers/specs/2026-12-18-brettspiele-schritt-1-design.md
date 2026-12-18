@@ -1,0 +1,145 @@
+# Brettspiele, Schritt 1: Sammlung und Tagebuch
+
+Stand: 18.12.2026, Entwurf zur Freigabe.
+
+Kennzeichnung: **[Auftrag]** hat der Auftraggeber so entschieden. **[Vorschlag]** ist eine Festlegung von Claude, der noch niemand ausdrücklich zugestimmt hat.
+
+## Wozu
+
+Vor Spieleabenden wird lange diskutiert, was gespielt wird. Am Ende soll die App diese Diskussion mit einem passenden Vorschlag beenden. Dafür muss sie wissen, welche Spiele es gibt, wo sie stehen und was wann gespielt wurde. Schritt 1 schafft diese Grundlage und ist auch allein nützlich.
+
+Ausgangslage: etwa 100 Spiele an drei Standorten, bisher nirgends erfasst. Ein Spiel an einem anderen Standort ist am Abend nicht erreichbar.
+
+## Ziele
+
+- Die Sammlung lässt sich mit Hilfe einer KI über eine Schnittstelle erfassen, statt 100 Spiele abzutippen. [Auftrag]
+- Am Handy ist schnell zu sehen, welche Spiele an einem Standort stehen und zur Runde passen.
+- Eine Partie ist in wenigen Sekunden eingetragen.
+- Das Design funktioniert zuerst am Handy und ist wiederverwendbar. [Auftrag]
+
+## Nicht in Schritt 1
+
+- Vorschläge, Chat, Ablehnungen und deren Statistik: Schritt 2 [Auftrag]
+- Bilderkennung in der App: Das übernimmt die KI, die über die Schnittstelle zugreift. [Auftrag]
+- Geteilte Sammlungen: Konten bleiben vorerst getrennt. [Auftrag]
+- Eigene KI oder KI-Schlüssel in der App
+- Anbindung an BoardGameGeek: Die Schnittstelle verlangt laut Recherche eine Registrierung und hat eigene Nutzungsbedingungen. [Vorschlag]
+- Coverbilder, Punktestände, Erweiterungen als eigener Typ, Offline-Betrieb [Vorschlag]
+
+Misslungen wäre die App, wenn das Erfassen oder Eintragen lästig ist oder wenn ein Konto Daten eines anderen sieht.
+
+## Nutzer und Anmeldung
+
+- Es gibt zunächst zwei Konten, den Auftraggeber und einen Freund mit eigener Sammlung. [Auftrag]
+- Die Anmeldung läuft über OpenID Connect mit dem vorhandenen authentik. [Auftrag] Verwendet wird Authorization Code mit PKCE.
+- Der Freund erhält einen Zugang in authentik. Wer die App nutzen darf, wird nur dort geregelt. [Vorschlag]
+- Beim ersten Login entsteht das Konto automatisch. Schlüssel sind `issuer` und `sub`, nicht die E-Mail-Adresse. [Vorschlag]
+- Mitspieler sind Namen im jeweiligen Konto und brauchen keinen Zugang. [Auftrag]
+- Rollen und Verwaltungsoberfläche gibt es nicht.
+
+## Daten
+
+Jeder Datensatz gehört genau einem Konto. Jeder Zugriff wird serverseitig darauf eingeschränkt; fremde Datensätze verhalten sich wie nicht vorhandene.
+
+| Objekt | Pflicht | Optional |
+|---|---|---|
+| Standort | Name (eindeutig im Konto) | |
+| Spiel | Titel, Standort | Spieler min/max, Dauer min/max in Minuten, Komplexität (leicht, mittel, schwer), Art als mehrere Schlagwörter, Notiz, Schachtelfarbe (sonst automatisch), schon vor der App gespielt (ja, nein, unbekannt) |
+| Mitspieler | Name (eindeutig im Konto) | |
+| Partie | Spiel, Datum | Standort (vorbelegt mit dem des Spiels), Mitspieler, Notiz |
+
+Regeln [Vorschlag]:
+
+- Ein Eintrag steht für ein Exemplar. Wer ein Spiel doppelt besitzt, legt es zweimal an.
+- Nur Titel und Standort sind Pflicht. Fehlende Angaben werden als unbekannt gezeigt. Filtert man danach, erscheinen diese Spiele getrennt unter „Angaben fehlen“.
+- Von der KI geschätzte Angaben tragen pro Feld die Markierung „geschätzt“. Sie verschwindet, sobald man das Feld in der Oberfläche speichert oder bestätigt.
+- Spiele mit Partien werden archiviert statt gelöscht, damit das Tagebuch vollständig bleibt. Spiele ohne Partien lassen sich löschen.
+- Ein Standort lässt sich erst löschen, wenn dort kein Spiel mehr steht. Frühere Partien behalten seinen Namen.
+- „Schon vor der App gespielt“ ist ohne Angabe unbekannt. Es lässt sich im Formular, im Import und über die Schnittstellen setzen, auch für viele Spiele auf einmal. Einzelne frühere Partien müssen nicht nachgetragen werden.
+- Ein Umzug ändert nur den aktuellen Standort, nicht frühere Partien.
+- Eine Partie hat ein Datum ohne Uhrzeit, in der Zeitzone Europe/Berlin. Mehrere Partien am selben Tag sind möglich. Den Zeitpunkt der Eingabe speichert die App zusätzlich.
+
+## Oberfläche
+
+Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/prototyp.html` zeigt Aussehen und Aufbau; sein Code ist Wegwerfcode.
+
+- **Spiele:** nach Standort gruppiert. Suche nach Titel, Filter nach Standort, Spielerzahl, Höchstdauer, Komplexität und Art. Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
+- **Tagebuch:** Partien nach Monat, neueste zuerst. Eintragen, ändern, löschen. Datum ist heute, Standort der des Spiels, Mitspieler sind optional und lassen sich direkt neu anlegen.
+- **Statistik:** am häufigsten gespielt, lange nicht gespielt (letzte Partie am längsten her), noch nie gespielt. Unter „noch nie gespielt“ stehen nur Spiele ohne Partie, die als vorher nicht gespielt markiert sind. Spiele ohne Partie mit „ja“ oder „unbekannt“ stehen unter „noch keine Partie eingetragen“. Balken sind proportional zur Anzahl. Archivierte Spiele zählen nur bei „am häufigsten gespielt“.
+- **Mehr:** Standorte, Mitspieler, Zugänge für KI und API, Export der eigenen Daten als JSON, Abmelden.
+
+Beim ersten Start führt ein leerer Zustand zum Anlegen des ersten Standorts und danach des ersten Spiels.
+
+## Theme und Layout
+
+Auftrag ist ein Theme und Layout, das „immer“ nutzbar ist. Annahme: für alle weiteren Schritte dieser App und übertragbar auf andere eigene Projekte. [Vorschlag]
+
+**Drei getrennte Ebenen:**
+
+1. **Theme:** Farben, Schrift, Abstände und Radien als CSS-Variablen in einer Datei, mit heller und dunkler Variante nach Systemeinstellung. Für ein anderes Projekt ändert man nur diese Datei.
+2. **Allgemeine Bausteine:** App-Rahmen, Schaltfläche, Feld, Filterknopf, Blatt/Dialog, Meldung, Leerzustand. Sie enthalten keine Brettspielbegriffe und kein festes Aussehen außerhalb des Themes.
+3. **Brettspielspezifisch:** der Schachtelstapel.
+
+Ein eigenes Paket oder Repository entsteht erst, wenn ein zweites Projekt es braucht.
+
+**Leitidee:** Spiele liegen als farbige Schachteln gestapelt im Regal, ein Regalbrett je Standort. Schwerere Spiele haben dickere Schachteln. Alles andere bleibt ruhig.
+
+**Schrift:** Archivo, eine Familie; schmal geschnitten auf den Schachteln, normal im Text. Sie wird mit der App ausgeliefert und nicht von Google geladen.
+
+**Layout nach Breite:**
+
+| Breite | Navigation | Inhalt | Details und Formulare |
+|---|---|---|---|
+| bis 719 px | Leiste unten | eine Spalte | Blatt von unten |
+| ab 720 px | Leiste links | Regale nebeneinander | Dialog |
+| ab 1100 px | Leiste links | Regale nebeneinander | Spieldetails als feste rechte Spalte, Formulare als Dialog |
+
+**Qualität:** ab 320 px ohne seitliches Scrollen, Tippflächen mindestens 44 px, Kontrast nach WCAG AA, vollständig per Tastatur bedienbar, reduzierte Bewegung wird respektiert. Farbe ist nie der einzige Informationsträger. Die App lässt sich auf den Startbildschirm legen.
+
+## Schnittstellen
+
+REST und MCP nutzen dieselbe Fachlogik wie die Oberfläche, mit denselben Prüfungen und Kontogrenzen. [Auftrag: Schnittstelle für KI; Ausgestaltung Vorschlag]
+
+**Funktionen:** Spiele suchen, anlegen, ändern, umziehen, archivieren; Spiele gesammelt importieren; Standorte und Mitspieler auflisten und anlegen; Partien auflisten, eintragen, ändern, löschen; Statistik abfragen. Endgültiges Löschen von Spielen und Standorten geht nur in der Oberfläche.
+
+**Sammelimport:**
+
+- bis zu 200 Spiele je Aufruf, Standort und geschätzte Felder je Spiel
+- Probelauf, der nur das Ergebnis zeigt und nichts speichert
+- Gleicher Titel ohne Beachtung von Groß- und Kleinschreibung am selben Standort gilt als Dublette und wird übersprungen; am anderen Standort wird er angelegt und gemeldet.
+- Fehlerhafte Zeilen werden gemeldet; gespeichert wird entweder alles Gültige oder bei einem technischen Fehler nichts.
+
+Typischer Ablauf: Die KI bekommt ein Regalfoto, erkennt Titel, ergänzt Angaben, zeigt die Liste, startet nach Zustimmung den Import.
+
+**Zugang:**
+
+- **Claude (Web, Desktop, Handy):** MCP über HTTP mit OAuth über authentik. In authentik wird dafür ein Client fest angelegt und seine Client-ID in Claude eingetragen. Automatische Registrierung wird nicht vorausgesetzt, weil ihre Verfügbarkeit in der freien authentik-Version unklar ist. Die App prüft Aussteller, Empfänger und Ablauf des Tokens und ordnet es über `sub` dem Konto zu.
+- **REST, Skripte und MCP-Programme mit festem Schlüssel:** persönliche Schlüssel, erzeugt unter „Mehr“. Sie werden einmal angezeigt, nur als Hash gespeichert, sind benennbar, widerrufbar und wahlweise nur lesend.
+
+Die Verbindung Claude, authentik und App ist das größte technische Risiko. Sie wird als Erstes mit einer minimalen Funktion ohne echte Daten erprobt. Dafür müssen App und authentik aus dem Internet erreichbar sein, denn Claude verbindet sich aus der Cloud. Scheitert sie oder ist die Erreichbarkeit nicht gewünscht, bleibt der Weg mit persönlichem Schlüssel über Claude Code. Der Foto-Import am Handy entfällt dann.
+
+## Technik und Betrieb
+
+Der Auftraggeber wollte eine eigenständige Überlegung ohne Blick in seine vorhandenen Repos. Alles hier ist [Vorschlag]:
+
+- eine Anwendung in TypeScript mit SvelteKit für Oberfläche, REST und MCP
+- SQLite mit versionierten Migrationen
+- Auslieferung als ein Container hinter dem vorhandenen HTTPS-Zugang, Datenbank auf einem dauerhaften Volume
+- Konfiguration über Umgebungsvariablen: öffentliche Adresse, authentik-Aussteller, Client-Daten, erlaubte Token-Empfänger, Sitzungsgeheimnis
+- tägliche konsistente Datenbanksicherung in ein konfiguriertes Verzeichnis; der Abtransport gehört zur Server-Infrastruktur
+- Endpunkt für Zustandsprüfung; Protokolle ohne Tokens, Namen und Notizen
+
+**Offen, Entscheidung des Auftraggebers:** unter welcher öffentlichen Adresse die App laufen soll und ob authentik aus dem Internet erreichbar ist. Beides braucht schon die Verbindungsprobe am Anfang. Die übrige Entwicklung läuft lokal mit einem Test-Anmeldedienst. Änderungen an authentik und am Server erfolgen nur nach ausdrücklicher Zustimmung.
+
+## Fertig, wenn
+
+1. Anmeldung über authentik funktioniert und zwei Konten nachweislich über Oberfläche, REST und MCP getrennt sind.
+2. Ein echtes Regalfoto mit Claude zu importierten Spielen am richtigen Standort führt.
+3. Eine Partie ohne Mitspieler aus der Spielansicht mit höchstens drei Tipps eingetragen ist.
+4. Die vier Bereiche bei 320, 390, 768 und 1280 px in Hell und Dunkel geprüft sind.
+5. Fachregeln, Import und Kontotrennung durch automatische Tests abgedeckt sind; der Weg Anmelden, Spiel anlegen, umziehen, Partie eintragen durch einen Browsertest.
+6. Eine Datensicherung einmal erfolgreich zurückgespielt wurde.
+
+## Ausblick auf Schritt 2
+
+Ein Gespräch in der App schlägt jeweils genau ein Spiel vor. [Auftrag] Regeln filtern nach Standort, Runde und Zeit, die KI wählt und begründet. Ablehnungen mit oder ohne Grund gelten für den Abend und fließen in eine Statistik ein. Schritt 1 legt dafür keine ungenutzten Tabellen oder Menüpunkte an; die strukturierten Spieldaten und das Tagebuch reichen als Grundlage.
