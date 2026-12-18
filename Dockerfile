@@ -29,8 +29,8 @@ ENV NODE_ENV=production \
     DATA_DIR=/data \
     BACKUP_DIR=/data/backup
 # ORIGIN, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET und SESSION_SECRET gibt es mit Absicht
-# nicht als Standard: ohne sie meldet /healthz einen Fehler. PROTOCOL_HEADER und HOST_HEADER bleiben
-# ungesetzt; mit ORIGIN legt allein ORIGIN die öffentliche Adresse fest.
+# nicht als Standard: Ohne sie startet die App nicht (Fehlercode beim Start). PROTOCOL_HEADER und
+# HOST_HEADER bleiben ungesetzt; mit ORIGIN legt allein ORIGIN die öffentliche Adresse fest.
 
 # package.json braucht Node, um build/*.js als ES-Module zu lesen ("type": "module").
 COPY package.json ./
@@ -49,8 +49,9 @@ VOLUME /data
 USER node
 EXPOSE 3000
 
-# /healthz fragt die Datenbank ab: Ein fehlendes better-sqlite3, eine unbeschreibbare /data oder eine
-# fehlerhafte Konfiguration ergeben 503 und damit „unhealthy“. Node, weil das Image kein curl enthält.
+# Eine fehlerhafte Konfiguration, ein fehlendes better-sqlite3 oder eine unbrauchbare Datenbank
+# beenden die App schon beim Start. Der Healthcheck fängt, was danach ausfällt: /healthz fragt die
+# Datenbank ab und antwortet sonst mit 503, also „unhealthy“. Node, weil das Image kein curl enthält.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.PORT ?? 3000}/healthz`, { signal: AbortSignal.timeout(4000) }).then((response) => process.exit(response.ok ? 0 : 1), () => process.exit(1))"]
 

@@ -1,6 +1,19 @@
-import type { Handle } from '@sveltejs/kit/hooks';
+import { building } from '$app/env';
+import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { getRuntime } from '#lib/server/runtime.js';
+
+/**
+ * Läuft einmal beim Start des Servers. Konfiguration und Datenbank (samt Migrationen) werden hier
+ * geöffnet, nicht erst bei der ersten Anfrage: Ist etwas fehlerhaft, startet der Server nicht. Der
+ * Prozess endet mit Fehlercode, und die Meldung nennt die fehlerhaften Variablen (nie Werte). Beim
+ * Bauen gibt es weder Konfiguration noch Datenbank. Im Entwicklungsserver meldet SvelteKit den
+ * Fehler bei jeder Anfrage, statt zu beenden.
+ */
+export const init: ServerInit = async () => {
+	if (building) return;
+	getRuntime();
+};
 
 /**
  * Lädt die Sitzung nach `event.locals.accountId` und schützt alle Seiten unter `(app)`.
@@ -9,8 +22,10 @@ import { getRuntime } from '#lib/server/runtime.js';
  */
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.accountId = null;
-	// Bei fehlerhafter Konfiguration kennt niemand eine Sitzung. Seiten unter (app) leiten dann zur
-	// Anmeldung, die den Fehler meldet; /healthz meldet ihn selbst (503).
+	// Der Produktionsserver startet mit fehlerhafter Konfiguration gar nicht (siehe `init`). Im
+	// Entwicklungsserver und bei einer Datenbank, die später ausfällt, kennt niemand eine Sitzung.
+	// Seiten unter (app) leiten dann zur Anmeldung, die den Fehler meldet; /healthz meldet ihn
+	// selbst (503).
 	const runtime = tryRuntime();
 	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
 	if (runtime && token) {

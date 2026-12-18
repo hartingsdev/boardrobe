@@ -86,6 +86,33 @@ describe('/mcp bei abgebrochener Anfrage', () => {
 		expect(toolSignal.aborted).toBe(true);
 	});
 
+	it('meldet, wenn sich der Server nach dem Abbruch nicht schließen lässt, statt abzustürzen', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const unhandled = vi.fn();
+		process.on('unhandledRejection', unhandled);
+		try {
+			const client = new AbortController();
+			void hangingCall(client.signal);
+			await started.promise;
+			close.mockRejectedValue(new Error('geheime Einzelheit'));
+			client.abort();
+
+			await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
+			// Ohne Einzelheiten aus dem Fehler: Meldungen können Namen und Notizen enthalten.
+			expect(JSON.stringify(log.mock.calls)).not.toContain('geheime Einzelheit');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			expect(unhandled).not.toHaveBeenCalled();
+		} finally {
+			process.off('unhandledRejection', unhandled);
+		}
+	});
+
+	it('beginnt gar nicht erst, wenn die Anfrage schon abgebrochen ist', async () => {
+		const response = await hangingCall(AbortSignal.abort());
+		expect(response.status).toBe(499);
+		expect(buildMcpServer).not.toHaveBeenCalled();
+	});
+
 	it('lässt den Server offen, solange der Aufrufer wartet', async () => {
 		const client = new AbortController();
 		void hangingCall(client.signal);

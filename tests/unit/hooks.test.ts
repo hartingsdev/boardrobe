@@ -16,9 +16,16 @@ const configFor = (origin: string) =>
 	});
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
+// `building` ist beim Bauen wahr; hier lässt es sich je Test umschalten.
+const environment = vi.hoisted(() => ({ building: false }));
+vi.mock('$app/env', () => ({
+	get building() {
+		return environment.building;
+	}
+}));
 
 import { getRuntime } from '#lib/server/runtime.js';
-import { handle } from '../../src/hooks.server';
+import { handle, init } from '../../src/hooks.server';
 
 function call(options: {
 	routeId: string | null;
@@ -147,5 +154,38 @@ describe('handle', () => {
 		const { response, locals } = call({ routeId: '/healthz' });
 		expect((await response).status).toBe(200);
 		expect(locals.accountId).toBeNull();
+	});
+});
+
+describe('init', () => {
+	beforeEach(() => {
+		environment.building = false;
+		vi.mocked(getRuntime).mockReset();
+	});
+
+	it('öffnet beim Start Konfiguration und Datenbank', async () => {
+		vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
+		await init();
+		expect(getRuntime).toHaveBeenCalledOnce();
+	});
+
+	it('lässt den Start scheitern, wenn die Konfiguration fehlerhaft ist', async () => {
+		vi.mocked(getRuntime).mockImplementation(() => {
+			throw new Error('Konfiguration fehlerhaft: SESSION_SECRET fehlt');
+		});
+		await expect(init()).rejects.toThrow('Konfiguration fehlerhaft: SESSION_SECRET fehlt');
+	});
+
+	it('lässt den Start scheitern, wenn eine Migration fehlschlägt', async () => {
+		vi.mocked(getRuntime).mockImplementation(() => {
+			throw new Error('Migration 0002_x: no such table');
+		});
+		await expect(init()).rejects.toThrow(/Migration 0002_x/);
+	});
+
+	it('rührt beim Bauen weder Konfiguration noch Datenbank an', async () => {
+		environment.building = true;
+		await init();
+		expect(getRuntime).not.toHaveBeenCalled();
 	});
 });

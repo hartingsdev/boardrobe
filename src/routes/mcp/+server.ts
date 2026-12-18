@@ -56,14 +56,24 @@ const handler: RequestHandler = async ({ request }) => {
 		);
 	}
 
+	// Der Aufrufer ist schon weg (Abbruch, während Anmeldung und Body geprüft wurden): nichts tun.
+	// Ein Listener auf ein bereits abgebrochenes Signal würde nie ausgelöst.
+	if (request.signal.aborted) return new Response(null, { status: 499 });
+
 	const server = buildMcpServer(db, config, caller);
 	const transport = new WebStandardStreamableHTTPServerTransport({
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true
 	});
-	// Bricht der Aufrufer ab, soll die Arbeit enden: Der Server bricht laufende Werkzeuge ab und
-	// räumt auf, statt für eine Antwort weiterzuarbeiten, die niemand mehr abholt.
-	const abandon = () => void server.close();
+	// Bricht der Aufrufer ab, schließt der Server: Das SDK setzt dann `extra.signal` laufender
+	// Werkzeuge und schickt keine Antwort mehr. `handleRequest` kehrt in diesem Fall nie zurück; das
+	// ist harmlos, denn niemand wartet mehr, und nach dem Schließen hält nichts mehr daran fest. Das
+	// `finally` unten läuft deshalb nur, wenn die Anfrage zu Ende geführt wird.
+	const abandon = () => {
+		server.close().catch((error: unknown) => {
+			console.error('MCP: Server ließ sich nach Abbruch nicht schließen:', (error as Error)?.name);
+		});
+	};
 	request.signal.addEventListener('abort', abandon, { once: true });
 	try {
 		await server.connect(transport);
