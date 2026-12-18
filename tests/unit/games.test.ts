@@ -1,0 +1,691 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { Game, GameInput } from '#lib/games/types.js';
+import { createLocation, listLocations } from '#lib/server/domain/locations.js';
+import {
+	archiveGame,
+	createGame,
+	deleteGame,
+	getGame,
+	restoreGame,
+	searchGames,
+	setPlayedBefore,
+	updateGame
+} from '#lib/server/domain/games.js';
+import { testDb } from '../support/db.js';
+import { expectDomainError } from '../support/domain.js';
+
+let fx: ReturnType<typeof testDb>;
+let homeA: number;
+let cellarA: number;
+let homeB: number;
+beforeEach(() => {
+	fx = testDb();
+	homeA = createLocation(fx.db, fx.a, 'Zuhause');
+	cellarA = createLocation(fx.db, fx.a, 'Keller');
+	homeB = createLocation(fx.db, fx.b, 'Zuhause');
+});
+
+const make = (title: string, extra: Partial<GameInput> = {}, account = fx.a, locationId = homeA) =>
+	createGame(fx.db, account, { title, locationId, ...extra });
+const titles = (games: Game[]) => games.map((game) => game.title);
+const addPlay = (gameId: number, account = fx.a) =>
+	fx.db
+		.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')")
+		.run(account, gameId);
+
+describe('createGame', () => {
+	it('legt ein Spiel mit nur Titel und Standort an; alles andere ist unbekannt oder leer', () => {
+		const game = make('Azul');
+		expect(game).toEqual({
+			id: expect.any(Number),
+			title: 'Azul',
+			locationId: homeA,
+			minPlayers: null,
+			maxPlayers: null,
+			minMinutes: null,
+			maxMinutes: null,
+			complexity: null,
+			tags: [],
+			estimated: [],
+			note: null,
+			color: null,
+			playedBefore: null,
+			bggId: null,
+			imageId: null,
+			archivedAt: null
+		});
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+	});
+
+	it('speichert alle Angaben', () => {
+		const input: GameInput = {
+			title: 'Azul',
+			locationId: cellarA,
+			minPlayers: 2,
+			maxPlayers: 4,
+			minMinutes: 30,
+			maxMinutes: 45,
+			complexity: 'mittel',
+			tags: ['Legespiel', 'Familie'],
+			note: 'Mit Erweiterung',
+			color: 3,
+			playedBefore: true,
+			bggId: 230802,
+			estimated: ['maxPlayers', 'complexity']
+		};
+		const { id, imageId, archivedAt, ...stored } = createGame(fx.db, fx.a, input) as Game;
+		expect(stored).toEqual(input);
+		expect(imageId).toBeNull();
+		expect(archivedAt).toBeNull();
+		expect(id).toBeGreaterThan(0);
+	});
+
+	it('speichert playedBefore false und null unterscheidbar', () => {
+		expect(make('A', { playedBefore: false }).playedBefore).toBe(false);
+		expect(make('B', { playedBefore: null }).playedBefore).toBeNull();
+	});
+
+	it('kürzt den Titel und die Schlagwörter und lässt doppelte Schlagwörter weg', () => {
+		const game = make('  Azul  ', { tags: [' Legespiel ', 'legespiel', 'Familie'] });
+		expect(game.title).toBe('Azul');
+		expect(game.tags).toEqual(['Legespiel', 'Familie']);
+	});
+
+	it('lässt zwei Spiele mit gleichem Titel zu; Dubletten prüft der Import', () => {
+		make('Azul');
+		expect(make('azul').id).not.toBe(make('Azul').id);
+	});
+
+	it.each([
+		['title', '', 'title'],
+		['title', 'x'.repeat(201), 'title'],
+		['minPlayers', 0, 'minPlayers'],
+		['maxPlayers', 100, 'maxPlayers'],
+		['minMinutes', 0, 'minMinutes'],
+		['maxMinutes', 6001, 'maxMinutes'],
+		['complexity', 'extrem', 'complexity'],
+		['tags', ['x'.repeat(41)], 'tags'],
+		['note', 'x'.repeat(2001), 'note'],
+		['color', 7, 'color'],
+		['bggId', -1, 'bggId'],
+		['estimated', ['title'], 'estimated'],
+		['id', 5, 'id'],
+		['archivedAt', 'x', 'archivedAt']
+	])('weist %s = %j mit Feld %s ab', (key, value, field) => {
+		expectDomainError(() => make('Azul', { [key]: value }), 'invalid', field);
+		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+	});
+
+	it('weist einen fehlenden oder falschen Titel ab', () => {
+		expectDomainError(
+			() => createGame(fx.db, fx.a, { locationId: homeA } as GameInput),
+			'invalid',
+			'title'
+		);
+		expectDomainError(() => createGame(fx.db, fx.a, null as unknown as GameInput), 'invalid');
+	});
+
+	it('weist umgekehrte Bereiche ab: Spieler mit Feld maxPlayers, Minuten mit Feld maxMinutes', () => {
+		const players = expectDomainError(
+			() => make('Azul', { minPlayers: 5, maxPlayers: 2 }),
+			'invalid',
+			'maxPlayers'
+		);
+		expect(players.message).toBe('Die höchste Spielerzahl (2) darf nicht unter der niedrigsten (5) liegen.');
+		const minutes = expectDomainError(
+			() => make('Azul', { minMinutes: 90, maxMinutes: 30 }),
+			'invalid',
+			'maxMinutes'
+		);
+		expect(minutes.message).toBe('Die längste Dauer (30 min) darf nicht unter der kürzesten (90 min) liegen.');
+		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+	});
+
+	it('nimmt gleiche Grenzen und Bereiche mit nur einer Seite an', () => {
+		expect(make('A', { minPlayers: 3, maxPlayers: 3, minMinutes: 20, maxMinutes: 20 }).id).toBeGreaterThan(0);
+		expect(make('B', { minPlayers: 5 }).maxPlayers).toBeNull();
+		expect(make('C', { maxMinutes: 5 }).minMinutes).toBeNull();
+	});
+
+	it('ergibt not_found bei einem Standort eines anderen Kontos und legt nichts an', () => {
+		const error = expectDomainError(() => make('Azul', {}, fx.b, homeA), 'not_found', 'locationId');
+		expect(error.message).toBe('Diesen Standort gibt es nicht.');
+		expect(searchGames(fx.db, fx.b, {})).toEqual([]);
+		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+	});
+
+	it('ergibt not_found bei einem unbekannten Standort', () => {
+		expectDomainError(() => make('Azul', {}, fx.a, 9999), 'not_found', 'locationId');
+	});
+
+	it('nimmt Markierungen nur für Felder mit Wert und ohne Dopplung', () => {
+		const game = make('Azul', {
+			minPlayers: 2,
+			tags: ['Familie'],
+			estimated: ['tags', 'minPlayers', 'maxPlayers', 'complexity', 'minPlayers']
+		});
+		expect(game.estimated).toEqual(['minPlayers', 'tags']);
+		expect(make('Leer', { tags: [], estimated: ['tags'] }).estimated).toEqual([]);
+	});
+});
+
+describe('in einer äußeren Transaktion', () => {
+	it('läuft mit und wird mit ihr zurückgerollt', () => {
+		const outer = fx.db.transaction(() => {
+			make('Azul');
+			make('Wingspan');
+			throw new Error('Abbruch');
+		});
+		expect(() => outer()).toThrow('Abbruch');
+		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+	});
+
+	it('lässt die äußere Transaktion weiterlaufen, wenn ein Aufruf einen Fehler wirft und er abgefangen wird', () => {
+		fx.db.transaction(() => {
+			make('Azul');
+			expectDomainError(() => make('Fremd', {}, fx.a, homeB), 'not_found', 'locationId');
+			make('Wingspan');
+		})();
+		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Azul', 'Wingspan']);
+	});
+});
+
+describe('getGame', () => {
+	it('liest auch archivierte Spiele', () => {
+		const game = make('Azul');
+		archiveGame(fx.db, fx.a, game.id);
+		expect(getGame(fx.db, fx.a, game.id).archivedAt).toEqual(expect.any(String));
+	});
+
+	it('ergibt not_found für Unbekanntes und Fremdes', () => {
+		const game = make('Azul');
+		const error = expectDomainError(() => getGame(fx.db, fx.b, game.id), 'not_found');
+		expect(error.message).toBe('Dieses Spiel gibt es nicht.');
+		expectDomainError(() => getGame(fx.db, fx.a, 9999), 'not_found');
+		expectDomainError(() => getGame(fx.db, fx.a, 1.5), 'not_found');
+	});
+});
+
+describe('searchGames', () => {
+	it('liefert ohne Filter alle nicht archivierten Spiele des Kontos, deutsch sortiert', () => {
+		make('Zug um Zug');
+		make('Azul');
+		make('Ärgere dich nicht');
+		make('apfel', {}, fx.a, cellarA);
+		make('Fremd', {}, fx.b, homeB);
+		const old = make('Archiv');
+		archiveGame(fx.db, fx.a, old.id);
+		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual([
+			'apfel',
+			'Ärgere dich nicht',
+			'Azul',
+			'Zug um Zug'
+		]);
+	});
+
+	it('zeigt archivierte Spiele nur mit archived: true', () => {
+		make('Azul');
+		const old = make('Archiv');
+		archiveGame(fx.db, fx.a, old.id);
+		expect(titles(searchGames(fx.db, fx.a, { archived: true }))).toEqual(['Archiv']);
+		expect(titles(searchGames(fx.db, fx.a, { archived: false }))).toEqual(['Azul']);
+	});
+
+	it('findet Text überall im Titel, ohne Beachtung von Groß- und Kleinschreibung', () => {
+		make('Flügelschlag');
+		make('Azul');
+		expect(titles(searchGames(fx.db, fx.a, { text: 'GEL' }))).toEqual(['Flügelschlag']);
+		expect(titles(searchGames(fx.db, fx.a, { text: ' flügel ' }))).toEqual(['Flügelschlag']);
+		expect(titles(searchGames(fx.db, fx.a, { text: 'FLU\u0308GEL' }))).toEqual(['Flügelschlag']);
+		expect(titles(searchGames(fx.db, fx.a, { text: 'zul' }))).toEqual(['Azul']);
+		expect(searchGames(fx.db, fx.a, { text: 'nichts' })).toEqual([]);
+	});
+
+	it('fasst Leerraum im Suchtext zusammen und ignoriert einen leeren Text', () => {
+		make('Zug um Zug');
+		make('Azul');
+		expect(titles(searchGames(fx.db, fx.a, { text: 'zug   um' }))).toEqual(['Zug um Zug']);
+		expect(searchGames(fx.db, fx.a, { text: '   ' })).toHaveLength(2);
+		expect(searchGames(fx.db, fx.a, { text: '' })).toHaveLength(2);
+	});
+
+	it('nimmt % und _ im Suchtext wörtlich', () => {
+		make('100% Wissen');
+		make('a_c');
+		make('abc');
+		make('Azul');
+		expect(titles(searchGames(fx.db, fx.a, { text: '%' }))).toEqual(['100% Wissen']);
+		expect(titles(searchGames(fx.db, fx.a, { text: '_' }))).toEqual(['a_c']);
+		expect(titles(searchGames(fx.db, fx.a, { text: 'a_c' }))).toEqual(['a_c']);
+		expect(titles(searchGames(fx.db, fx.a, { text: '\\' }))).toEqual([]);
+	});
+
+	it('filtert nach Standort', () => {
+		make('Azul');
+		make('Keller-Spiel', {}, fx.a, cellarA);
+		expect(titles(searchGames(fx.db, fx.a, { locationId: cellarA }))).toEqual(['Keller-Spiel']);
+		expect(titles(searchGames(fx.db, fx.a, { locationId: homeA }))).toEqual(['Azul']);
+	});
+
+	it('ergibt not_found für einen unbekannten oder fremden Standort im Filter', () => {
+		make('Azul');
+		expectDomainError(() => searchGames(fx.db, fx.b, { locationId: homeA }), 'not_found', 'locationId');
+		expectDomainError(() => searchGames(fx.db, fx.a, { locationId: 9999 }), 'not_found', 'locationId');
+	});
+
+	it('behält bei players Spiele, deren bekannter Bereich die Zahl enthält', () => {
+		make('2 bis 4', { minPlayers: 2, maxPlayers: 4 });
+		make('5 bis 8', { minPlayers: 5, maxPlayers: 8 });
+		make('genau 4', { minPlayers: 4, maxPlayers: 4 });
+		make('unbekannt');
+		make('nur bis 3', { maxPlayers: 3 });
+		make('nur ab 2', { minPlayers: 2 });
+		make('nur bis 6', { maxPlayers: 6 });
+		make('nur ab 5', { minPlayers: 5 });
+		expect(titles(searchGames(fx.db, fx.a, { players: 4 }))).toEqual([
+			'2 bis 4',
+			'genau 4',
+			'nur ab 2',
+			'nur bis 6'
+		]);
+		expect(titles(searchGames(fx.db, fx.a, { players: 1 }))).toEqual(['nur bis 3', 'nur bis 6']);
+	});
+
+	it('vergleicht maxMinutes mit der längsten Dauer, sonst der kürzesten, und lässt Unbekanntes weg', () => {
+		make('30 bis 60', { minMinutes: 30, maxMinutes: 60 });
+		make('nur 20', { minMinutes: 20 });
+		make('nur 90', { maxMinutes: 90 });
+		make('unbekannt');
+		expect(titles(searchGames(fx.db, fx.a, { maxMinutes: 60 }))).toEqual(['30 bis 60', 'nur 20']);
+		expect(titles(searchGames(fx.db, fx.a, { maxMinutes: 59 }))).toEqual(['nur 20']);
+		expect(titles(searchGames(fx.db, fx.a, { maxMinutes: 90 }))).toEqual([
+			'30 bis 60',
+			'nur 20',
+			'nur 90'
+		]);
+	});
+
+	it('filtert nach Komplexität und Schlagwort (ganz, ohne Groß- und Kleinschreibung)', () => {
+		make('Leicht', { complexity: 'leicht', tags: ['Familie', 'Legespiel'] });
+		make('Schwer', { complexity: 'schwer', tags: ['Strategie'] });
+		make('Ohne');
+		expect(titles(searchGames(fx.db, fx.a, { complexity: 'schwer' }))).toEqual(['Schwer']);
+		expect(titles(searchGames(fx.db, fx.a, { tag: 'legespiel' }))).toEqual(['Leicht']);
+		expect(titles(searchGames(fx.db, fx.a, { tag: ' STRATEGIE ' }))).toEqual(['Schwer']);
+		expect(searchGames(fx.db, fx.a, { tag: 'Lege' })).toEqual([]);
+	});
+
+	it('verbindet Filter', () => {
+		make('Passt', { minPlayers: 2, maxPlayers: 4, maxMinutes: 30, complexity: 'leicht', tags: ['x'] });
+		make('Zu lang', { minPlayers: 2, maxPlayers: 4, maxMinutes: 90, complexity: 'leicht', tags: ['x'] });
+		make('Zu schwer', { minPlayers: 2, maxPlayers: 4, maxMinutes: 30, complexity: 'schwer', tags: ['x'] });
+		expect(
+			titles(
+				searchGames(fx.db, fx.a, {
+					text: 'pass',
+					locationId: homeA,
+					players: 3,
+					maxMinutes: 45,
+					complexity: 'leicht',
+					tag: 'x',
+					archived: false
+				})
+			)
+		).toEqual(['Passt']);
+	});
+
+	it('weist ungültige Filter mit dem Feld ab', () => {
+		const call = (q: object) => () => searchGames(fx.db, fx.a, q);
+		expectDomainError(call({ players: 0 }), 'invalid', 'players');
+		expectDomainError(call({ players: 2.5 }), 'invalid', 'players');
+		expectDomainError(call({ maxMinutes: 0 }), 'invalid', 'maxMinutes');
+		expectDomainError(call({ complexity: 'extrem' }), 'invalid', 'complexity');
+		expectDomainError(call({ archived: 'ja' }), 'invalid', 'archived');
+		expectDomainError(call({ text: 5 }), 'invalid', 'text');
+		expectDomainError(call({ nope: 1 }), 'invalid');
+	});
+
+	it('ordnet gleiche Titel stabil nach Nummer', () => {
+		const first = make('Azul');
+		const second = make('Azul');
+		expect(searchGames(fx.db, fx.a, {}).map((game) => game.id)).toEqual([first.id, second.id]);
+	});
+});
+
+describe('updateGame', () => {
+	it('ändert nur die genannten Felder', () => {
+		const game = make('Azul', { minPlayers: 2, maxPlayers: 4, note: 'alt', tags: ['a'] });
+		const updated = updateGame(fx.db, fx.a, game.id, { note: 'neu', complexity: 'leicht' });
+		expect(updated).toEqual({ ...game, note: 'neu', complexity: 'leicht' });
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(updated);
+	});
+
+	it('kürzt den Titel und findet das Spiel danach unter dem neuen Titel', () => {
+		const game = make('Azul');
+		updateGame(fx.db, fx.a, game.id, { title: '  Flügelschlag ' });
+		expect(titles(searchGames(fx.db, fx.a, { text: 'FLÜGEL' }))).toEqual(['Flügelschlag']);
+		expect(searchGames(fx.db, fx.a, { text: 'azul' })).toEqual([]);
+	});
+
+	it('lässt Angaben auf null setzen und mit leerem Patch alles stehen', () => {
+		const game = make('Azul', { maxPlayers: 4, note: 'x', color: 2, playedBefore: true, bggId: 5 });
+		const cleared = updateGame(fx.db, fx.a, game.id, {
+			maxPlayers: null,
+			note: null,
+			color: null,
+			playedBefore: null,
+			bggId: null
+		});
+		expect(cleared).toEqual({ ...game, maxPlayers: null, note: null, color: null, playedBefore: null, bggId: null });
+		expect(updateGame(fx.db, fx.a, game.id, {})).toEqual(cleared);
+	});
+
+	it('zieht um, wenn der neue Standort dem Konto gehört', () => {
+		const game = make('Azul');
+		expect(updateGame(fx.db, fx.a, game.id, { locationId: cellarA }).locationId).toBe(cellarA);
+		expect(listLocations(fx.db, fx.a).map((row) => row.gameCount)).toEqual([0, 1]);
+	});
+
+	it('ergibt not_found für fremde Standorte und ändert dann nichts', () => {
+		const game = make('Azul');
+		expectDomainError(
+			() => updateGame(fx.db, fx.a, game.id, { locationId: homeB, note: 'x' }),
+			'not_found',
+			'locationId'
+		);
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+	});
+
+	it('ergibt not_found für Unbekanntes und Fremdes, auch bei ungültigem Patch', () => {
+		const game = make('Azul');
+		expectDomainError(() => updateGame(fx.db, fx.b, game.id, { note: 'x' }), 'not_found');
+		expectDomainError(() => updateGame(fx.db, fx.b, game.id, { title: '' }), 'not_found');
+		expectDomainError(() => updateGame(fx.db, fx.a, 9999, {}), 'not_found');
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+	});
+
+	it('weist ungültige Patches ab und ändert nichts', () => {
+		const game = make('Azul');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { title: ' ' }), 'invalid', 'title');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { minPlayers: 0 }), 'invalid', 'minPlayers');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { locationId: null } as never), 'invalid', 'locationId');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { id: 5 } as never), 'invalid', 'id');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { imageId: 'x' } as never), 'invalid', 'imageId');
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+	});
+
+	it('prüft den Bereich gegen gespeicherte Werte, wenn ein Patch nur eine Seite ändert', () => {
+		const game = make('Azul', { minPlayers: 2, maxPlayers: 4, minMinutes: 30, maxMinutes: 60 });
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { minPlayers: 5 }), 'invalid', 'maxPlayers');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { maxPlayers: 1 }), 'invalid', 'maxPlayers');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { minMinutes: 90 }), 'invalid', 'maxMinutes');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { maxMinutes: 10 }), 'invalid', 'maxMinutes');
+		expectDomainError(
+			() => updateGame(fx.db, fx.a, game.id, { minPlayers: 5, maxPlayers: 2 }),
+			'invalid',
+			'maxPlayers'
+		);
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+		expect(updateGame(fx.db, fx.a, game.id, { minPlayers: 4 }).minPlayers).toBe(4);
+		expect(updateGame(fx.db, fx.a, game.id, { minPlayers: 1, maxPlayers: 9 })).toMatchObject({
+			minPlayers: 1,
+			maxPlayers: 9
+		});
+	});
+
+	it('lässt ein Spiel mit einseitigem Bereich um die andere Seite ergänzen, wenn sie passt', () => {
+		const game = make('Azul', { minPlayers: 3 });
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { maxPlayers: 2 }), 'invalid', 'maxPlayers');
+		expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: 3 }).maxPlayers).toBe(3);
+	});
+
+	describe('Markierung „geschätzt“', () => {
+		const estimatedGame = () =>
+			make('Azul', {
+				minPlayers: 2,
+				maxPlayers: 3,
+				complexity: 'mittel',
+				tags: ['Familie'],
+				estimated: ['minPlayers', 'maxPlayers', 'complexity', 'tags']
+			});
+
+		it('nimmt ein geändertes Feld aus estimated; andere Markierungen bleiben', () => {
+			const game = estimatedGame();
+			const updated = updateGame(fx.db, fx.a, game.id, { maxPlayers: 4 });
+			expect(updated.maxPlayers).toBe(4);
+			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
+		});
+
+		it('behält die Markierung, wenn der Patch das Feld in estimated nennt', () => {
+			const game = estimatedGame();
+			const updated = updateGame(fx.db, fx.a, game.id, {
+				maxPlayers: 4,
+				estimated: ['minPlayers', 'maxPlayers', 'complexity', 'tags']
+			});
+			expect(updated.estimated).toEqual(['minPlayers', 'maxPlayers', 'complexity', 'tags']);
+		});
+
+		it('ersetzt mit estimated die ganze Liste, sodass ein Patch nur mit estimated Markierungen entfernt', () => {
+			const game = estimatedGame();
+			const updated = updateGame(fx.db, fx.a, game.id, { estimated: ['minPlayers', 'tags'] });
+			expect(updated.estimated).toEqual(['minPlayers', 'tags']);
+			expect(updated).toEqual({ ...game, estimated: ['minPlayers', 'tags'] });
+			expect(updateGame(fx.db, fx.a, game.id, { estimated: [] }).estimated).toEqual([]);
+		});
+
+		it('lässt Markierungen bei Patches ohne markierbare Felder stehen', () => {
+			const game = estimatedGame();
+			expect(updateGame(fx.db, fx.a, game.id, { note: 'x', title: 'Neu', color: 3 }).estimated).toEqual(
+				game.estimated
+			);
+		});
+
+		it('nimmt jedes geänderte markierbare Feld heraus, auch Schlagwörter und Komplexität', () => {
+			const game = estimatedGame();
+			const updated = updateGame(fx.db, fx.a, game.id, { complexity: 'schwer', tags: ['Neu'] });
+			expect(updated.estimated).toEqual(['minPlayers', 'maxPlayers']);
+		});
+
+		it('nimmt ein Feld auch heraus, wenn der Patch denselben Wert schreibt', () => {
+			const game = estimatedGame();
+			expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: 3 }).estimated).not.toContain('maxPlayers');
+		});
+
+		it('kann ein Feld über estimated neu markieren', () => {
+			const game = make('Azul', { maxPlayers: 4 });
+			expect(updateGame(fx.db, fx.a, game.id, { estimated: ['maxPlayers'] }).estimated).toEqual([
+				'maxPlayers'
+			]);
+		});
+
+		it('wirft Markierungen für Felder ohne Wert weg', () => {
+			const game = estimatedGame();
+			const cleared = updateGame(fx.db, fx.a, game.id, {
+				maxPlayers: null,
+				estimated: ['minPlayers', 'maxPlayers', 'complexity']
+			});
+			expect(cleared.estimated).toEqual(['minPlayers', 'complexity']);
+			const tagless = updateGame(fx.db, fx.a, game.id, { tags: [], estimated: ['tags', 'minPlayers'] });
+			expect(tagless.estimated).toEqual(['minPlayers']);
+			expect(updateGame(fx.db, fx.a, game.id, { estimated: ['minMinutes', 'complexity'] }).estimated).toEqual([
+				'complexity'
+			]);
+		});
+
+		it('ordnet estimated immer gleich, ohne Dopplung', () => {
+			const game = make('Azul', { minPlayers: 2, tags: ['a'], complexity: 'leicht' });
+			expect(
+				updateGame(fx.db, fx.a, game.id, { estimated: ['tags', 'complexity', 'minPlayers', 'tags'] }).estimated
+			).toEqual(['minPlayers', 'complexity', 'tags']);
+		});
+	});
+
+	it('ändert bei archivierten Spielen Angaben, aber keinen Standort', () => {
+		const game = make('Azul');
+		archiveGame(fx.db, fx.a, game.id);
+		expect(updateGame(fx.db, fx.a, game.id, { note: 'x' }).note).toBe('x');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { locationId: cellarA }), 'invalid', 'locationId');
+		expect(getGame(fx.db, fx.a, game.id).locationId).toBeNull();
+	});
+});
+
+describe('setPlayedBefore', () => {
+	it('setzt den Wert für alle genannten Spiele und liefert die Anzahl', () => {
+		const one = make('A');
+		const two = make('B');
+		const three = make('C');
+		expect(setPlayedBefore(fx.db, fx.a, [one.id, two.id], false)).toBe(2);
+		expect(getGame(fx.db, fx.a, one.id).playedBefore).toBe(false);
+		expect(getGame(fx.db, fx.a, two.id).playedBefore).toBe(false);
+		expect(getGame(fx.db, fx.a, three.id).playedBefore).toBeNull();
+		expect(setPlayedBefore(fx.db, fx.a, [one.id], true)).toBe(1);
+		expect(getGame(fx.db, fx.a, one.id).playedBefore).toBe(true);
+		expect(setPlayedBefore(fx.db, fx.a, [one.id, two.id], null)).toBe(2);
+		expect(getGame(fx.db, fx.a, two.id).playedBefore).toBeNull();
+	});
+
+	it('zählt doppelt genannte Spiele einmal und gibt bei keinem Spiel 0 zurück', () => {
+		const one = make('A');
+		expect(setPlayedBefore(fx.db, fx.a, [one.id, one.id], true)).toBe(1);
+		expect(setPlayedBefore(fx.db, fx.a, [], true)).toBe(0);
+	});
+
+	it('ergibt bei einer fremden ID not_found und ändert kein Spiel', () => {
+		const mine = make('A');
+		const theirs = make('B', { playedBefore: null }, fx.b, homeB);
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [mine.id, theirs.id], true), 'not_found');
+		expect(getGame(fx.db, fx.a, mine.id).playedBefore).toBeNull();
+		expect(getGame(fx.db, fx.b, theirs.id).playedBefore).toBeNull();
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [mine.id, 9999], true), 'not_found');
+		expect(getGame(fx.db, fx.a, mine.id).playedBefore).toBeNull();
+	});
+
+	it('nimmt bis zu 200 Spiele und weist mehr ab', () => {
+		const ids = Array.from({ length: 201 }, (_, i) => make(`Spiel ${i}`).id);
+		expect(setPlayedBefore(fx.db, fx.a, ids.slice(0, 200), true)).toBe(200);
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, ids, false), 'invalid', 'ids');
+		expect(getGame(fx.db, fx.a, ids[0]).playedBefore).toBe(true);
+	});
+
+	it('weist ungültige Eingaben ab', () => {
+		const game = make('A');
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [game.id], 'ja' as never), 'invalid', 'value');
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [game.id], undefined as never), 'invalid', 'value');
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, [1.5], true), 'invalid', 'ids');
+		expectDomainError(() => setPlayedBefore(fx.db, fx.a, 'x' as never, true), 'invalid', 'ids');
+		expect(getGame(fx.db, fx.a, game.id).playedBefore).toBeNull();
+	});
+});
+
+describe('archiveGame und restoreGame', () => {
+	it('archiviert: Zeitpunkt gesetzt, Standort leer, Spiel nicht mehr im Regal', () => {
+		const game = make('Azul');
+		const archived = archiveGame(fx.db, fx.a, game.id);
+		expect(archived).toEqual({ ...game, locationId: null, archivedAt: expect.any(String) });
+		expect(archived.archivedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/u);
+		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+		expect(listLocations(fx.db, fx.a)[0].gameCount).toBe(0);
+	});
+
+	it('archiviert ein archiviertes Spiel folgenlos noch einmal', () => {
+		const game = make('Azul');
+		const first = archiveGame(fx.db, fx.a, game.id);
+		expect(archiveGame(fx.db, fx.a, game.id)).toEqual(first);
+	});
+
+	it('stellt mit Standort wieder her', () => {
+		const game = make('Azul');
+		archiveGame(fx.db, fx.a, game.id);
+		expect(restoreGame(fx.db, fx.a, game.id, cellarA)).toEqual({ ...game, locationId: cellarA });
+		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Azul']);
+	});
+
+	it('verlangt beim Wiederherstellen einen Standort', () => {
+		const game = make('Azul');
+		archiveGame(fx.db, fx.a, game.id);
+		const error = expectDomainError(() => restoreGame(fx.db, fx.a, game.id), 'invalid', 'locationId');
+		expect(error.message).toBe('Wähle einen Standort, an dem das Spiel wieder stehen soll.');
+		expect(getGame(fx.db, fx.a, game.id).archivedAt).not.toBeNull();
+	});
+
+	it('ergibt beim Wiederherstellen not_found für fremde oder unbekannte Standorte', () => {
+		const game = make('Azul');
+		archiveGame(fx.db, fx.a, game.id);
+		expectDomainError(() => restoreGame(fx.db, fx.a, game.id, homeB), 'not_found', 'locationId');
+		expectDomainError(() => restoreGame(fx.db, fx.a, game.id, 9999), 'not_found', 'locationId');
+		expect(getGame(fx.db, fx.a, game.id).archivedAt).not.toBeNull();
+	});
+
+	it('stellt ein Spiel, das nicht archiviert ist, folgenlos wieder her und zieht es nicht um', () => {
+		const game = make('Azul');
+		expect(restoreGame(fx.db, fx.a, game.id)).toEqual(game);
+		expect(restoreGame(fx.db, fx.a, game.id, cellarA)).toEqual(game);
+		expect(getGame(fx.db, fx.a, game.id).locationId).toBe(homeA);
+	});
+
+	it('prüft auch bei einem folgenlosen Wiederherstellen den Standort', () => {
+		const game = make('Azul');
+		expectDomainError(() => restoreGame(fx.db, fx.a, game.id, homeB), 'not_found', 'locationId');
+	});
+
+	it('behält Partien und Angaben beim Archivieren und Wiederherstellen', () => {
+		const game = make('Azul', { minPlayers: 2, tags: ['x'], estimated: ['minPlayers'] });
+		addPlay(game.id);
+		archiveGame(fx.db, fx.a, game.id);
+		expect(restoreGame(fx.db, fx.a, game.id, homeA)).toEqual(game);
+		expect(fx.db.prepare('SELECT COUNT(*) AS n FROM plays').get()).toEqual({ n: 1 });
+	});
+});
+
+describe('deleteGame', () => {
+	it('löscht ein Spiel ohne Partie', () => {
+		const game = make('Azul');
+		make('Anderes');
+		deleteGame(fx.db, fx.a, game.id);
+		expectDomainError(() => getGame(fx.db, fx.a, game.id), 'not_found');
+		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Anderes']);
+	});
+
+	it('löscht auch ein archiviertes Spiel ohne Partie', () => {
+		const game = make('Azul');
+		archiveGame(fx.db, fx.a, game.id);
+		deleteGame(fx.db, fx.a, game.id);
+		expectDomainError(() => getGame(fx.db, fx.a, game.id), 'not_found');
+	});
+
+	it('ergibt conflict bei einem Spiel mit Partie und lässt es stehen', () => {
+		const game = make('Azul');
+		addPlay(game.id);
+		const error = expectDomainError(() => deleteGame(fx.db, fx.a, game.id), 'conflict');
+		expect(error.message).toBe('Zu diesem Spiel gibt es Partien. Archiviere es stattdessen.');
+		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+	});
+});
+
+describe('fremde Spiele', () => {
+	type Call = (db: typeof fx.db, account: number, game: number) => unknown;
+	const calls: [string, Call][] = [
+		['getGame', (db, account, id) => getGame(db, account, id)],
+		['updateGame', (db, account, id) => updateGame(db, account, id, { note: 'x' })],
+		['archiveGame', (db, account, id) => archiveGame(db, account, id)],
+		['restoreGame', (db, account, id) => restoreGame(db, account, id, homeB)],
+		['deleteGame', (db, account, id) => deleteGame(db, account, id)],
+		['setPlayedBefore', (db, account, id) => setPlayedBefore(db, account, [id], true)]
+	];
+
+	it.each(calls)('ergeben bei %s not_found und ändern nichts', (_name, call) => {
+		const mine = make('Azul', { playedBefore: null, note: 'a' });
+		archiveGame(fx.db, fx.a, make('Alt').id);
+		const before = JSON.stringify(searchGames(fx.db, fx.a, { archived: true }).concat(searchGames(fx.db, fx.a, {})));
+		expectDomainError(() => call(fx.db, fx.b, mine.id), 'not_found');
+		expect(
+			JSON.stringify(searchGames(fx.db, fx.a, { archived: true }).concat(searchGames(fx.db, fx.a, {})))
+		).toBe(before);
+	});
+
+	it('zeigt dem anderen Konto in keiner Suche etwas', () => {
+		make('Azul');
+		expect(searchGames(fx.db, fx.b, {})).toEqual([]);
+		expect(searchGames(fx.db, fx.b, { text: 'azul', archived: true })).toEqual([]);
+	});
+});

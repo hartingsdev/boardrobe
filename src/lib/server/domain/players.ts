@@ -1,0 +1,75 @@
+import { nameSchema, textKey } from '#lib/games/types.js';
+import type { Database } from '#lib/server/db.js';
+import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+
+export interface Player {
+	id: number;
+	name: string;
+}
+
+function requirePlayer(db: Database, accountId: number, id: number): void {
+	const found =
+		Number.isSafeInteger(id) &&
+		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, accountId) !==
+			undefined;
+	if (!found) throw new DomainError('not_found', 'Diesen Mitspieler gibt es nicht.');
+}
+
+function assertNameFree(db: Database, accountId: number, name: string, exceptId: number): void {
+	const taken = db
+		.prepare('SELECT 1 FROM players WHERE account_id = ? AND name_key = ? AND id <> ?')
+		.get(accountId, textKey(name), exceptId);
+	if (taken) throw new DomainError('conflict', `Es gibt schon einen Mitspieler „${name}“.`, 'name');
+}
+
+/** Die Mitspieler des Kontos, deutsch nach Namen sortiert. */
+export function listPlayers(db: Database, accountId: number): Player[] {
+	const rows = db
+		.prepare('SELECT id, name FROM players WHERE account_id = ?')
+		.all(accountId) as Player[];
+	const collator = new Intl.Collator('de');
+	return rows.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+}
+
+export function createPlayer(db: Database, accountId: number, name: string): number {
+	const clean = parseInput(nameSchema, name, 'name');
+	return db
+		.transaction(() => {
+			assertNameFree(db, accountId, clean, 0);
+			return Number(
+				db
+					.prepare('INSERT INTO players (account_id, name, name_key) VALUES (?, ?, ?)')
+					.run(accountId, clean, textKey(clean)).lastInsertRowid
+			);
+		})
+		.immediate();
+}
+
+export function renamePlayer(db: Database, accountId: number, id: number, name: string): void {
+	db.transaction(() => {
+		requirePlayer(db, accountId, id);
+		const clean = parseInput(nameSchema, name, 'name');
+		assertNameFree(db, accountId, clean, id);
+		db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ? AND account_id = ?').run(
+			clean,
+			textKey(clean),
+			id,
+			accountId
+		);
+	}).immediate();
+}
+
+/** Löscht einen Mitspieler ohne Partien; mit Partien bleibt nur das Umbenennen. */
+export function deletePlayer(db: Database, accountId: number, id: number): void {
+	db.transaction(() => {
+		requirePlayer(db, accountId, id);
+		const played = db.prepare('SELECT 1 FROM play_players WHERE player_id = ? LIMIT 1').get(id);
+		if (played) {
+			throw new DomainError(
+				'conflict',
+				'Dieser Mitspieler hat Partien. Du kannst ihn umbenennen, aber nicht löschen.'
+			);
+		}
+		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, accountId);
+	}).immediate();
+}

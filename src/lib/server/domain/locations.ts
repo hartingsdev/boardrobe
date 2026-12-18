@@ -1,0 +1,119 @@
+import { nameSchema, textKey } from '#lib/games/types.js';
+import type { Database } from '#lib/server/db.js';
+import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+
+export interface LocationSummary {
+	id: number;
+	name: string;
+	isMain: boolean;
+	/** Spiele im Regal, ohne archivierte. */
+	gameCount: number;
+}
+
+/** Wirft `not_found`, wenn der Standort nicht zum Konto gehört oder es ihn nicht gibt. */
+export function requireLocation(
+	db: Database,
+	accountId: number,
+	id: number,
+	field?: string
+): void {
+	const found =
+		Number.isSafeInteger(id) &&
+		db.prepare('SELECT 1 FROM locations WHERE id = ? AND account_id = ?').get(id, accountId) !==
+			undefined;
+	if (!found) throw new DomainError('not_found', 'Diesen Standort gibt es nicht.', field);
+}
+
+function assertNameFree(db: Database, accountId: number, name: string, exceptId: number): void {
+	const taken = db
+		.prepare('SELECT 1 FROM locations WHERE account_id = ? AND name_key = ? AND id <> ?')
+		.get(accountId, textKey(name), exceptId);
+	if (taken) throw new DomainError('conflict', `Es gibt schon einen Standort „${name}“.`, 'name');
+}
+
+/** Die Standorte des Kontos in der Reihenfolge des Anlegens. */
+export function listLocations(db: Database, accountId: number): LocationSummary[] {
+	const rows = db
+		.prepare(
+			`SELECT l.id, l.name, a.main_location_id = l.id AS isMain,
+			        (SELECT COUNT(*) FROM games g
+			          WHERE g.account_id = l.account_id AND g.location_id = l.id AND g.archived_at IS NULL) AS gameCount
+			 FROM locations l JOIN accounts a ON a.id = l.account_id
+			 WHERE l.account_id = ?
+			 ORDER BY l.id`
+		)
+		.all(accountId) as { id: number; name: string; isMain: number; gameCount: number }[];
+	return rows.map((row) => ({ ...row, isMain: row.isMain === 1 }));
+}
+
+/** Legt einen Standort an. Der erste des Kontos wird zum Hauptstandort. */
+export function createLocation(db: Database, accountId: number, name: string): number {
+	const clean = parseInput(nameSchema, name, 'name');
+	return db
+		.transaction(() => {
+			assertNameFree(db, accountId, clean, 0);
+			const id = Number(
+				db
+					.prepare('INSERT INTO locations (account_id, name, name_key) VALUES (?, ?, ?)')
+					.run(accountId, clean, textKey(clean)).lastInsertRowid
+			);
+			db.prepare('UPDATE accounts SET main_location_id = ? WHERE id = ? AND main_location_id IS NULL').run(
+				id,
+				accountId
+			);
+			return id;
+		})
+		.immediate();
+}
+
+export function renameLocation(db: Database, accountId: number, id: number, name: string): void {
+	db.transaction(() => {
+		requireLocation(db, accountId, id);
+		const clean = parseInput(nameSchema, name, 'name');
+		assertNameFree(db, accountId, clean, id);
+		db.prepare('UPDATE locations SET name = ?, name_key = ? WHERE id = ? AND account_id = ?').run(
+			clean,
+			textKey(clean),
+			id,
+			accountId
+		);
+	}).immediate();
+}
+
+export function setMainLocation(db: Database, accountId: number, id: number): void {
+	db.transaction(() => {
+		requireLocation(db, accountId, id);
+		db.prepare('UPDATE accounts SET main_location_id = ? WHERE id = ?').run(id, accountId);
+	}).immediate();
+}
+
+/**
+ * Löscht einen Standort ohne Spiele im Regal. Archivierte Spiele verlieren dabei ihren Standort;
+ * war er der Hauptstandort, wird der älteste übrige einer. Partien behalten den Namen.
+ */
+export function deleteLocation(db: Database, accountId: number, id: number): void {
+	db.transaction(() => {
+		requireLocation(db, accountId, id);
+		const shelved = db
+			.prepare(
+				'SELECT 1 FROM games WHERE account_id = ? AND location_id = ? AND archived_at IS NULL LIMIT 1'
+			)
+			.get(accountId, id);
+		if (shelved) {
+			throw new DomainError('conflict', 'An diesem Standort stehen noch Spiele. Ziehe sie zuerst um.');
+		}
+		db.prepare('UPDATE games SET location_id = NULL WHERE account_id = ? AND location_id = ?').run(
+			accountId,
+			id
+		);
+		const main = db.prepare('SELECT main_location_id AS id FROM accounts WHERE id = ?').get(accountId) as
+			| { id: number | null }
+			| undefined;
+		db.prepare('DELETE FROM locations WHERE id = ? AND account_id = ?').run(id, accountId);
+		if (main?.id === id) {
+			db.prepare(
+				'UPDATE accounts SET main_location_id = (SELECT MIN(id) FROM locations WHERE account_id = ?) WHERE id = ?'
+			).run(accountId, accountId);
+		}
+	}).immediate();
+}

@@ -70,11 +70,27 @@ describe('Schlüssel', () => {
 	it('gilt nach dem Widerrufen nicht mehr; fremde Konten können ihn nicht widerrufen', async () => {
 		const { db, a, b } = fixture;
 		const { id, secret } = createKey(db, a, 'Skript', false);
-		revokeKey(db, b, id);
+		expect(() => revokeKey(db, b, id)).toThrow(
+			expect.objectContaining({ name: 'DomainError', code: 'not_found' })
+		);
 		expect(await authenticateBearer(db, offline, `Bearer ${secret}`)).not.toBeNull();
 		revokeKey(db, a, id);
 		expect(await authenticateBearer(db, offline, `Bearer ${secret}`)).toBeNull();
 		expect(listKeys(db, a)).toEqual([]);
+	});
+
+	it('ergibt beim Widerrufen eines unbekannten oder schon widerrufenen Schlüssels not_found', () => {
+		const { db, a } = fixture;
+		expect(() => revokeKey(db, a, 9999)).toThrow(
+			expect.objectContaining({
+				name: 'DomainError',
+				code: 'not_found',
+				message: 'Diesen Schlüssel gibt es nicht.'
+			})
+		);
+		const { id } = createKey(db, a, 'Skript', false);
+		revokeKey(db, a, id);
+		expect(() => revokeKey(db, a, id)).toThrow(expect.objectContaining({ code: 'not_found' }));
 	});
 
 	it('merkt sich die letzte Benutzung höchstens einmal je Minute', async () => {

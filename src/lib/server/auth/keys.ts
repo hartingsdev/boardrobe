@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '#lib/server/db.js';
+// Relativ, weil tests/e2e dieses Modul ohne Vite lädt und dort kein `#lib` aufgelöst wird.
+import { DomainError } from '../domain/errors.js';
 
 /** Wer eine Anfrage an MCP oder REST stellt. */
 export interface Caller {
@@ -47,9 +49,12 @@ export function listKeys(db: Database, accountId: number): ApiKey[] {
 	return rows.map((row) => ({ ...row, readOnly: row.readOnly === 1 }));
 }
 
-/** Widerruft einen Schlüssel. Unbekannte Schlüssel und die anderer Konten bleiben unberührt. */
+/** Widerruft einen Schlüssel. Unbekannte Schlüssel und die anderer Konten ergeben `not_found`. */
 export function revokeKey(db: Database, accountId: number, id: number): void {
-	db.prepare('DELETE FROM api_keys WHERE id = ? AND account_id = ?').run(id, accountId);
+	const { changes } = db
+		.prepare('DELETE FROM api_keys WHERE id = ? AND account_id = ?')
+		.run(id, accountId);
+	if (changes === 0) throw new DomainError('not_found', 'Diesen Schlüssel gibt es nicht.');
 }
 
 /** Hat das Token die Form eines Schlüssels? Nur dann lohnt die Suche in der Datenbank. */
