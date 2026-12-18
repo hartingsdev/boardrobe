@@ -1,7 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { createSession } from '#lib/server/auth/session.js';
+import { loadConfig } from '#lib/server/config.js';
 import { testDb } from '../support/db';
+
+const configFor = (origin: string) =>
+	loadConfig({
+		ORIGIN: origin,
+		DATA_DIR: '/tmp/unused',
+		BACKUP_DIR: '/tmp/unused',
+		OIDC_ISSUER: 'https://id.example.org/',
+		OIDC_CLIENT_ID: 'client',
+		OIDC_CLIENT_SECRET: 'geheim',
+		SESSION_SECRET: 'x'.repeat(32)
+	});
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 
@@ -12,7 +24,10 @@ function call(options: {
 	routeId: string | null;
 	url?: string;
 	method?: string;
+	/** Wert des Sitzungscookies */
 	cookie?: string;
+	/** Name, unter dem das Cookie kommt; Standard bs_session */
+	cookieName?: string;
 }) {
 	const url = new URL(options.url ?? 'http://127.0.0.1:4173/spiele');
 	const locals: { accountId?: number | null } = {};
@@ -21,7 +36,9 @@ function call(options: {
 		locals,
 		route: { id: options.routeId },
 		request: new Request(url, { method: options.method ?? 'GET' }),
-		cookies: { get: (name: string) => (name === 'bs_session' ? options.cookie : undefined) }
+		cookies: {
+			get: (name: string) => (name === (options.cookieName ?? 'bs_session') ? options.cookie : undefined)
+		}
 	} as unknown as RequestEvent;
 	const resolve = vi.fn(async () => new Response('ok'));
 	return { response: handle({ event, resolve }) as Promise<Response>, locals, resolve };
@@ -32,7 +49,10 @@ describe('handle', () => {
 
 	beforeEach(() => {
 		fixture = testDb();
-		vi.mocked(getRuntime).mockReturnValue({ db: fixture.db } as ReturnType<typeof getRuntime>);
+		vi.mocked(getRuntime).mockReturnValue({
+			db: fixture.db,
+			config: configFor('http://127.0.0.1:4173')
+		} as ReturnType<typeof getRuntime>);
 	});
 
 	it('leitet Seiten unter (app) ohne Sitzung zur Anmeldung und merkt sich das Ziel', async () => {
@@ -93,6 +113,31 @@ describe('handle', () => {
 		const { response, locals } = call({ routeId: '/api/v1/spiele', cookie: token });
 		await response;
 		expect(locals.accountId).toBe(fixture.a);
+	});
+
+	it('liest bei https das Cookie __Host-bs_session und nimmt bs_session nicht an', async () => {
+		vi.mocked(getRuntime).mockReturnValue({
+			db: fixture.db,
+			config: configFor('https://spiele.example.org')
+		} as ReturnType<typeof getRuntime>);
+		const token = createSession(fixture.db, fixture.a, new Date());
+
+		const secure = call({ routeId: '/(app)/spiele', cookie: token, cookieName: '__Host-bs_session' });
+		expect((await secure.response).status).toBe(200);
+		expect(secure.locals.accountId).toBe(fixture.a);
+
+		const plain = call({ routeId: '/(app)/spiele', cookie: token, cookieName: 'bs_session' });
+		expect((await plain.response).status).toBe(303);
+		expect(plain.locals.accountId).toBeNull();
+	});
+
+	it('leitet bei fehlerhafter Konfiguration zur Anmeldung, statt selbst abzustürzen', async () => {
+		vi.mocked(getRuntime).mockImplementation(() => {
+			throw new Error('Konfiguration fehlerhaft');
+		});
+		const { response, locals } = call({ routeId: '/(app)/spiele' });
+		expect((await response).status).toBe(303);
+		expect(locals.accountId).toBeNull();
 	});
 
 	it('fragt die Datenbank nicht, wenn kein Cookie da ist', async () => {

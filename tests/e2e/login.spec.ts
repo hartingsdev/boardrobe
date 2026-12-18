@@ -11,7 +11,7 @@ async function signIn(page: Page, user: string) {
 	await page.getByRole('button', { name: user }).click();
 }
 
-/** Zeigt dem Testdienst, dass „Abmelden“ ein POST-Formular der App ist. */
+/** Meldet ab, wie es ein Knopf der App tun wird: ein POST-Formular, abgeschickt von der eigenen Seite. */
 async function logOut(page: Page) {
 	await page.evaluate(() => {
 		const form = document.createElement('form');

@@ -1,6 +1,10 @@
 import { redirect } from '@sveltejs/kit';
 import { RELOGIN_COOKIE } from '#lib/server/auth/oidc.js';
-import { deleteSession, SESSION_COOKIE, SESSION_LIFETIME_MS } from '#lib/server/auth/session.js';
+import {
+	deleteSession,
+	SESSION_LIFETIME_MS,
+	sessionCookieName
+} from '#lib/server/auth/session.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { RequestHandler } from './$types';
 
@@ -9,16 +13,18 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = ({ cookies }) => {
 	const { config, db } = getRuntime();
 
-	const token = cookies.get(SESSION_COOKIE);
+	const secure = config.origin.protocol === 'https:';
+	const cookieName = sessionCookieName(config);
+	const token = cookies.get(cookieName);
 	if (token) deleteSession(db, token);
-	cookies.delete(SESSION_COOKIE, { path: '/' });
+	cookies.delete(cookieName, { path: '/', secure });
 
 	// Der Anbieter kennt die Person noch. Die nächste Anmeldung soll trotzdem erneut fragen.
 	cookies.set(RELOGIN_COOKIE, '1', {
 		path: '/auth',
 		httpOnly: true,
 		sameSite: 'lax',
-		secure: config.origin.protocol === 'https:',
+		secure,
 		maxAge: SESSION_LIFETIME_MS / 1000
 	});
 	redirect(303, '/');

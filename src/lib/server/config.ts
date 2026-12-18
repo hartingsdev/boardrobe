@@ -13,6 +13,13 @@ export interface Config {
 
 const MIN_SESSION_SECRET_LENGTH = 32;
 
+/** http ist nur für einen Anbieter auf dem eigenen Rechner erlaubt (Entwicklung und Tests). */
+export function allowsInsecureRequests(issuer: URL): boolean {
+	return (
+		issuer.protocol === 'http:' && (issuer.hostname === 'localhost' || issuer.hostname === '127.0.0.1')
+	);
+}
+
 /**
  * Liest die Konfiguration aus Umgebungsvariablen. Bei Fehlern wirft sie einen Error, der alle
  * fehlerhaften Variablen nennt, aber keine Werte.
@@ -48,6 +55,10 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 	const oidcClientSecret = required('OIDC_CLIENT_SECRET');
 	const sessionSecret = required('SESSION_SECRET');
 	const backupDir = required('BACKUP_DIR');
+
+	if (oidcIssuer?.protocol === 'http:' && !allowsInsecureRequests(oidcIssuer)) {
+		problems.push('OIDC_ISSUER muss https verwenden (http nur für localhost und 127.0.0.1)');
+	}
 
 	if (sessionSecret !== undefined && sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
 		problems.push(`SESSION_SECRET muss mindestens ${MIN_SESSION_SECRET_LENGTH} Zeichen lang sein`);

@@ -6,6 +6,7 @@ import {
 	createSession,
 	deleteSession,
 	SESSION_LIFETIME_MS,
+	sessionCookieName,
 	sessionCookieOptions
 } from '#lib/server/auth/session.js';
 import { loadConfig } from '#lib/server/config.js';
@@ -59,6 +60,26 @@ describe('Sitzungen', () => {
 		expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		expect(Buffer.from(first, 'base64url')).toHaveLength(32);
 		expect(second).not.toBe(first);
+	});
+
+	it('löscht beim Anlegen einer Sitzung abgelaufene Sitzungen aller Konten', () => {
+		const { db, a, b } = testDb();
+		const hashes = () =>
+			(db.prepare('SELECT token_hash FROM sessions').all() as { token_hash: string }[])
+				.map((row) => row.token_hash)
+				.sort();
+		const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+		const first = createSession(db, a, start); // läuft nach 30 Tagen ab
+		const second = createSession(db, b, after(10 * DAY)); // läuft nach 40 Tagen ab
+		expect(hashes()).toEqual([hash(first), hash(second)].sort());
+
+		const third = createSession(db, b, after(35 * DAY));
+		expect(hashes()).toEqual([hash(second), hash(third)].sort());
+
+		// Genau zum Ablaufzeitpunkt gilt eine Sitzung schon als abgelaufen.
+		const fourth = createSession(db, a, after(40 * DAY));
+		expect(hashes()).toEqual([hash(third), hash(fourth)].sort());
 	});
 
 	it('ordnet das Token dem Konto zu', () => {
@@ -133,6 +154,22 @@ describe('sessionCookieOptions', () => {
 		OIDC_CLIENT_SECRET: 'geheim',
 		SESSION_SECRET: 'x'.repeat(32)
 	};
+
+	it('nennt das Cookie bei https __Host-bs_session, sonst bs_session', () => {
+		expect(sessionCookieName(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' }))).toBe(
+			'__Host-bs_session'
+		);
+		expect(sessionCookieName(loadConfig({ ...env, ORIGIN: 'http://localhost:5173' }))).toBe(
+			'bs_session'
+		);
+	});
+
+	it('erfüllt für __Host- Secure, Pfad / und kein Domain-Attribut', () => {
+		const options = sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' }));
+		expect(options.secure).toBe(true);
+		expect(options.path).toBe('/');
+		expect(options).not.toHaveProperty('domain');
+	});
 
 	it('setzt HttpOnly, SameSite=Lax, Pfad / und 30 Tage', () => {
 		const options = sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' }));

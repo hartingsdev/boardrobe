@@ -4,7 +4,7 @@ import {
 	accountFor,
 	createSession,
 	deleteSession,
-	SESSION_COOKIE,
+	sessionCookieName,
 	sessionCookieOptions
 } from '#lib/server/auth/session.js';
 import { getRuntime } from '#lib/server/runtime.js';
@@ -37,10 +37,11 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	const accountId = accountFor(db, identity.issuer, identity.sub);
 
 	// Jede Anmeldung bekommt ein neues Token; eine bisherige Sitzung dieses Browsers endet.
-	const previous = cookies.get(SESSION_COOKIE);
+	const cookieName = sessionCookieName(config);
+	const previous = cookies.get(cookieName);
 	if (previous) deleteSession(db, previous);
 	const token = createSession(db, accountId, new Date());
-	cookies.set(SESSION_COOKIE, token, sessionCookieOptions(config));
+	cookies.set(cookieName, token, sessionCookieOptions(config));
 	cookies.delete(RELOGIN_COOKIE, { path: '/auth' });
 
 	redirect(303, identity.next);

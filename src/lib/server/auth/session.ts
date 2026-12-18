@@ -2,10 +2,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 
-/** Name des Sitzungscookies. Sein Wert ist das Token; in der Datenbank steht nur dessen Hash. */
-export const SESSION_COOKIE = 'bs_session';
-
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Name des Sitzungscookies; sein Wert ist das Token, in der Datenbank steht nur dessen Hash. Bei
+ * https trägt es das Präfix `__Host-`: der Browser nimmt es dann nur mit `Secure`, Pfad `/` und ohne
+ * `Domain` an, und eine Nachbar-Domain kann es nicht überschreiben.
+ */
+export function sessionCookieName(config: Config): string {
+	return config.origin.protocol === 'https:' ? '__Host-bs_session' : 'bs_session';
+}
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -21,8 +27,12 @@ export function accountFor(db: Database, issuer: string, sub: string): number {
 	return row.id;
 }
 
-/** Legt eine Sitzung an und liefert das Token. Jede Sitzung bekommt ein neues Token. */
+/**
+ * Legt eine Sitzung an und liefert das Token. Jede Sitzung bekommt ein neues Token. Abgelaufene
+ * Sitzungen aller Konten werden dabei gelöscht.
+ */
 export function createSession(db: Database, accountId: number, now: Date): string {
+	db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now.toISOString());
 	const token = randomBytes(32).toString('base64url');
 	const expiresAt = new Date(now.getTime() + SESSION_LIFETIME_MS).toISOString();
 	db.prepare('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)').run(

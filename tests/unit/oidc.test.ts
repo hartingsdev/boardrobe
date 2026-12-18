@@ -1,9 +1,8 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig, type Config } from '#lib/server/config.js';
 import {
-	allowsInsecureRequests,
 	finishLogin,
 	getOidcConfiguration,
 	LoginError,
@@ -14,6 +13,7 @@ import {
 	sealLoginAttempt,
 	startLogin
 } from '#lib/server/auth/oidc.js';
+import { startFakeOidc, type FakeOidc } from '../support/fake-oidc';
 import { loginAtProvider, startOidc, testClient } from '../support/oidc';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
@@ -37,6 +37,7 @@ describe('safeNext', () => {
 		expect(safeNext('/spiele')).toBe('/spiele');
 		expect(safeNext('/spiele/12?tab=partien')).toBe('/spiele/12?tab=partien');
 		expect(safeNext('/')).toBe('/');
+		expect(safeNext('/spiele?next=//evil.example')).toBe('/spiele?next=//evil.example');
 	});
 
 	it.each([
@@ -54,29 +55,20 @@ describe('safeNext', () => {
 		[''],
 		['  /spiele'],
 		['/auth/login?next=/spiele'],
-		['/auth/callback']
+		['/auth/callback'],
+		// Nach dem Normalisieren würde daraus `//evil.example`, eine Adresse auf einem fremden Host.
+		['/.//evil.example'],
+		['/%2e//evil.example'],
+		['/x/..//evil.example'],
+		['/.\\/evil.example'],
+		// `new URL` wirft hier.
+		['/\\[']
 	])('fällt bei %j auf /spiele zurück', (next) => {
 		expect(safeNext(next)).toBe('/spiele');
 	});
 
 	it('fällt ohne Angabe auf /spiele zurück', () => {
 		expect(safeNext(null)).toBe('/spiele');
-	});
-});
-
-describe('allowsInsecureRequests', () => {
-	it('erlaubt http nur für localhost und 127.0.0.1', () => {
-		expect(allowsInsecureRequests(new URL('http://localhost:4174'))).toBe(true);
-		expect(allowsInsecureRequests(new URL('http://127.0.0.1:4174'))).toBe(true);
-		expect(allowsInsecureRequests(new URL('http://id.example.org'))).toBe(false);
-		expect(allowsInsecureRequests(new URL('http://localhost.example.org'))).toBe(false);
-		expect(allowsInsecureRequests(new URL('http://127.0.0.1.example.org'))).toBe(false);
-		expect(allowsInsecureRequests(new URL('http://10.0.0.5'))).toBe(false);
-	});
-
-	it('braucht für https nichts', () => {
-		expect(allowsInsecureRequests(new URL('https://id.example.org'))).toBe(false);
-		expect(allowsInsecureRequests(new URL('https://localhost'))).toBe(false);
 	});
 });
 
@@ -169,6 +161,14 @@ describe('Anmeldung gegen den Testdienst', () => {
 		expect(result).toEqual({ issuer: oidc.issuer, sub: 'anna', next: '/spiele?x=1' });
 	});
 
+	it('prüft das Ziel aus dem Cookie noch einmal', async () => {
+		const { cookie, callback } = await attemptLogin('anna');
+		const attempt = openLoginAttempt(config, cookie, now)!;
+		const forged = sealLoginAttempt(config, { ...attempt, next: '//evil.example' });
+		const result = await finishLogin(config, callback, forged, now);
+		expect(result.next).toBe('/spiele');
+	});
+
 	it('unterscheidet die Nutzer des Anbieters', async () => {
 		const ben = await attemptLogin('ben');
 		expect((await finishLogin(config, ben.callback, ben.cookie, now)).sub).toBe('ben');
@@ -243,6 +243,14 @@ describe('Anmeldung gegen den Testdienst', () => {
 		await expect(finishLogin(config, empty, cookie, now)).rejects.toBeInstanceOf(LoginError);
 	});
 
+	it('meldet einen falschen Client-Schlüssel als Problem beim Anbieter, nicht als Fehler der Person', async () => {
+		const { cookie, callback } = await attemptLogin('anna');
+		const wrongSecret = configFor(oidc.issuer, { OIDC_CLIENT_SECRET: 'falsches-geheimnis' });
+		await expect(finishLogin(wrongSecret, callback, cookie, now)).rejects.toBeInstanceOf(
+			ProviderError
+		);
+	});
+
 	it('nennt weder Codes noch Tokens in den Fehlermeldungen', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		const code = callback.searchParams.get('code')!;
@@ -295,9 +303,141 @@ describe('Bindung an den konfigurierten Aussteller', () => {
 	});
 
 	it('spricht mit einem Aussteller über http nur bei localhost oder 127.0.0.1', async () => {
+		// loadConfig lässt so einen Aussteller schon nicht zu; hier die zweite Sperre in der Anmeldung.
+		const config = { ...configFor(fakeIssuer), oidcIssuer: new URL('http://id.example.org') };
 		// Die Bibliothek verweigert die Anfrage, bevor etwas das Netz erreicht.
-		await expect(getOidcConfiguration(configFor('http://id.example.org'))).rejects.toThrow(
-			/HTTP_REQUEST_FORBIDDEN/
+		await expect(getOidcConfiguration(config)).rejects.toThrow(/HTTP_REQUEST_FORBIDDEN/);
+	});
+});
+
+describe('Anbieter fällt zwischen Anmeldung und Rückkehr aus', () => {
+	it('meldet einen gestoppten Anbieter als ProviderError, nicht als LoginError', async () => {
+		const oidc = await startOidc(0, ['anna']);
+		const config = configFor(oidc.issuer);
+		const attempt = await startLogin(config, '/spiele', { forceLogin: false }, new Date());
+		const callback = await loginAtProvider(attempt.url, 'anna');
+		await oidc.stop();
+		const error = await finishLogin(config, callback, attempt.cookie, new Date()).catch(
+			(e: Error) => e
 		);
+		expect(error).toBeInstanceOf(ProviderError);
+		expect(error).not.toBeInstanceOf(LoginError);
+	});
+});
+
+describe('Antworten des Token-Endpunkts', () => {
+	let fake: FakeOidc;
+	let config: Config;
+	let cookie: string;
+	let callback: URL;
+	let nonce: string;
+
+	beforeAll(async () => {
+		fake = await startFakeOidc();
+		config = configFor(fake.issuer);
+		// Kurze Frist, damit der Test mit der nie beantworteten Anfrage nicht 10 Sekunden dauert.
+		(await getOidcConfiguration(config)).timeout = 0.3;
+	});
+	afterAll(() => fake.stop());
+
+	beforeEach(async () => {
+		const attempt = await startLogin(config, '/spiele', { forceLogin: false }, new Date());
+		cookie = attempt.cookie;
+		const opened = openLoginAttempt(config, cookie, new Date())!;
+		nonce = opened.nonce;
+		callback = new URL('/auth/callback', config.origin);
+		callback.searchParams.set('code', 'irgendein-code');
+		callback.searchParams.set('state', opened.state);
+	});
+
+	const reply = (status: number, body: string, contentType = 'application/json') => ({
+		status,
+		body,
+		contentType
+	});
+	const idToken = (key?: 'listed' | 'unlisted') =>
+		fake.idToken(
+			{
+				iss: fake.issuer,
+				sub: 'zora',
+				aud: testClient.clientId,
+				nonce,
+				iat: Math.floor(Date.now() / 1000),
+				exp: Math.floor(Date.now() / 1000) + 300
+			},
+			key
+		);
+	const tokenResponse = (key?: 'listed' | 'unlisted') =>
+		reply(
+			200,
+			JSON.stringify({ access_token: 'a', token_type: 'Bearer', id_token: idToken(key) })
+		);
+
+	it('nimmt ein ID-Token mit passender Signatur an (Gegenprobe für die Fehlerfälle)', async () => {
+		fake.token = () => tokenResponse('listed');
+		await expect(finishLogin(config, callback, cookie, new Date())).resolves.toEqual({
+			issuer: fake.issuer,
+			sub: 'zora',
+			next: '/spiele'
+		});
+	});
+
+	it('prüft die Signatur des ID-Tokens gegen das JWKS des Anbieters', async () => {
+		fake.token = () => tokenResponse('unlisted');
+		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
+			LoginError
+		);
+	});
+
+	it('meldet ein JWKS, das nicht lädt, als ProviderError', async () => {
+		fake.token = () => tokenResponse('listed');
+		fake.jwksStatus = 500;
+		// Eine frische Konfiguration, denn die Bibliothek merkt sich ein einmal geladenes JWKS.
+		const fresh = configFor(fake.issuer);
+		try {
+			await expect(finishLogin(fresh, callback, cookie, new Date())).rejects.toBeInstanceOf(
+				ProviderError
+			);
+		} finally {
+			fake.jwksStatus = 200;
+		}
+	});
+
+	it.each([
+		['500 mit OAuth-Fehler', reply(500, '{"error":"server_error"}')],
+		['503 mit HTML', reply(503, '<h1>Wartung</h1>', 'text/html')],
+		['502 ohne Inhalt', reply(502, '', 'text/plain')],
+		['401 invalid_client', reply(401, '{"error":"invalid_client"}')],
+		['400 unauthorized_client', reply(400, '{"error":"unauthorized_client"}')],
+		['400 temporarily_unavailable', reply(400, '{"error":"temporarily_unavailable"}')],
+		['200 mit HTML statt JSON', reply(200, '<h1>Anmelden</h1>', 'text/html')]
+	])('meldet %s als ProviderError', async (_name, answer) => {
+		fake.token = () => answer;
+		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
+			ProviderError
+		);
+	});
+
+	it('meldet eine Anfrage ohne Antwort nach Ablauf der Frist als ProviderError', async () => {
+		fake.token = () => 'hang';
+		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
+			ProviderError
+		);
+	});
+
+	it.each([
+		['400 invalid_grant', reply(400, '{"error":"invalid_grant"}')],
+		['400 invalid_request', reply(400, '{"error":"invalid_request"}')]
+	])('meldet %s als LoginError', async (_name, answer) => {
+		fake.token = () => answer;
+		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
+			LoginError
+		);
+	});
+
+	it('nennt in keiner Fehlermeldung Antworten des Anbieters', async () => {
+		fake.token = () => reply(500, '{"error":"server_error","error_description":"GEHEIM-123"}');
+		const error = await finishLogin(config, callback, cookie, new Date()).catch((e: Error) => e);
+		expect((error as Error).message).not.toContain('GEHEIM-123');
 	});
 });

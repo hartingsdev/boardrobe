@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as client from 'openid-client';
-import type { Config } from '#lib/server/config.js';
+import { allowsInsecureRequests, type Config } from '#lib/server/config.js';
 
 /** Cookie mit dem signierten Zwischenzustand einer laufenden Anmeldung. */
 export const LOGIN_COOKIE = 'bs_login';
@@ -43,15 +43,18 @@ export function safeNext(next: string | null): string {
 	// Der URL-Parser liest `\` wie `/` und entfernt Tabulatoren und Zeilenumbrüche, genau wie ein
 	// Browser. So fällt auch `/\evil.example` oder `/<Tab>/evil.example` als fremder Host auf.
 	const base = 'http://app.invalid';
-	const url = new URL(next, base);
+	let url: URL;
+	try {
+		url = new URL(next, base);
+	} catch {
+		return DEFAULT_NEXT;
+	}
 	if (url.origin !== base) return DEFAULT_NEXT;
 	if (url.pathname === '/auth' || url.pathname.startsWith('/auth/')) return DEFAULT_NEXT;
+	// `/.//evil.example` und Verwandte werden beim Normalisieren zu `//evil.example`, und das ist
+	// für den Browser eine Adresse auf einem anderen Host.
+	if (url.pathname.startsWith('//')) return DEFAULT_NEXT;
 	return url.pathname + url.search;
-}
-
-/** http ist nur für einen Anbieter auf dem eigenen Rechner erlaubt (Entwicklung und Tests). */
-export function allowsInsecureRequests(issuer: URL): boolean {
-	return issuer.protocol === 'http:' && (issuer.hostname === 'localhost' || issuer.hostname === '127.0.0.1');
 }
 
 // --- Zwischenzustand im signierten Cookie ---------------------------------------------------
@@ -121,7 +124,12 @@ export function getOidcConfiguration(config: Config, now = Date.now()): Promise<
 			client.ClientSecretBasic(config.oidcClientSecret),
 			{
 				timeout: REQUEST_TIMEOUT_S,
-				execute: allowsInsecureRequests(config.oidcIssuer) ? [client.allowInsecureRequests] : []
+				execute: [
+					...(allowsInsecureRequests(config.oidcIssuer) ? [client.allowInsecureRequests] : []),
+					// Die Signatur des ID-Tokens gegen das JWKS des Anbieters prüfen. Ohne das genügt der
+					// TLS-Kanal zum Token-Endpunkt (OIDC Core 3.1.3.7); wir wollen beides.
+					client.enableNonRepudiationChecks
+				]
 			}
 		)
 		.catch((error: unknown) => {
@@ -130,6 +138,39 @@ export function getOidcConfiguration(config: Config, now = Date.now()): Promise<
 		});
 	discovered.set(config, { at: now, configuration });
 	return configuration;
+}
+
+// Antworten des Token-Endpunkts und Fehlercodes der Bibliothek, bei denen nicht die Person etwas
+// falsch gemacht hat, sondern der Anbieter nicht antwortet, zu langsam oder kaputt ist oder die App
+// bei ihm falsch eingerichtet ist (etwa ein falscher Client-Schlüssel: invalid_client).
+const PROVIDER_ERRORS = new Set([
+	'invalid_client',
+	'unauthorized_client',
+	'unsupported_grant_type',
+	'server_error',
+	'temporarily_unavailable'
+]);
+const PROVIDER_CODES = new Set([
+	'OAUTH_TIMEOUT',
+	'OAUTH_ABORT',
+	'OAUTH_HTTP_REQUEST_FORBIDDEN',
+	'OAUTH_REQUEST_PROTOCOL_FORBIDDEN',
+	'OAUTH_RESPONSE_IS_NOT_CONFORM',
+	'OAUTH_RESPONSE_IS_NOT_JSON',
+	'OAUTH_PARSE_ERROR'
+]);
+
+/** Ist ein Fehler aus `authorizationCodeGrant` Sache des Anbieters, nicht der Person? */
+function isProviderProblem(error: unknown): boolean {
+	if (error instanceof client.ResponseBodyError) {
+		return error.status >= 500 || PROVIDER_ERRORS.has(error.error);
+	}
+	if (error instanceof client.AuthorizationResponseError) return false;
+	if (error instanceof client.ClientError) {
+		return error.code === undefined || PROVIDER_CODES.has(error.code);
+	}
+	// TypeError „fetch failed“ (keine Verbindung) und alles Unerwartete.
+	return true;
 }
 
 /** Fehler der Bibliothek ohne ihre Details: die können Antworten des Anbieters enthalten. */
@@ -217,10 +258,13 @@ export async function finishLogin(
 		});
 		claims = tokens.claims();
 	} catch (error) {
+		if (isProviderProblem(error)) {
+			throw new ProviderError(`Anbieter antwortet nicht brauchbar: ${describe(error)}`);
+		}
 		throw new LoginError(`Anbieter hat die Anmeldung nicht bestätigt: ${describe(error)}`);
 	}
 	if (!claims || typeof claims.sub !== 'string' || claims.sub === '' || typeof claims.iss !== 'string') {
 		throw new LoginError('ID-Token ohne Aussteller oder sub');
 	}
-	return { issuer: claims.iss, sub: claims.sub, next: attempt.next };
+	return { issuer: claims.iss, sub: claims.sub, next: safeNext(attempt.next) };
 }

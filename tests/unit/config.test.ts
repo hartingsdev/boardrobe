@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadConfig } from '#lib/server/config.js';
+import { allowsInsecureRequests, loadConfig } from '#lib/server/config.js';
 
 const valid = {
 	ORIGIN: 'https://spiele.example.org',
@@ -70,6 +70,36 @@ describe('loadConfig', () => {
 		);
 	});
 
+	it('erlaubt einen http-Aussteller nur auf localhost und 127.0.0.1', () => {
+		for (const issuer of ['http://localhost:4174', 'http://127.0.0.1:4174', 'https://id.example.org']) {
+			expect(loadConfig({ ...valid, OIDC_ISSUER: issuer }).oidcIssuer.href).toBe(
+				new URL(issuer).href
+			);
+		}
+		for (const issuer of [
+			'http://id.example.org',
+			'http://id.example.org:8080/application/o/spiele/',
+			'http://localhost.example.org',
+			'http://127.0.0.1.example.org',
+			'http://10.0.0.5',
+			'http://[::1]:4174'
+		]) {
+			expect(() => loadConfig({ ...valid, OIDC_ISSUER: issuer })).toThrow(/OIDC_ISSUER.*https/);
+		}
+	});
+
+	it('nennt beim abgelehnten http-Aussteller die Adresse nicht', () => {
+		const issuer = 'http://geheimer-host.example.org/pfad';
+		expect(() => loadConfig({ ...valid, OIDC_ISSUER: issuer })).toThrow(/OIDC_ISSUER/);
+		expect(() => loadConfig({ ...valid, OIDC_ISSUER: issuer })).not.toThrow(/geheimer-host/);
+	});
+
+	it('lässt für ORIGIN auch http zu', () => {
+		expect(loadConfig({ ...valid, ORIGIN: 'http://spiele.example.org' }).origin.protocol).toBe(
+			'http:'
+		);
+	});
+
 	it('übernimmt BGG_TOKEN und schaltet BGG_AI_ALLOWED nur bei genau „true“ ein', () => {
 		expect(loadConfig({ ...valid, BGG_TOKEN: ' tok ' }).bggToken).toBe('tok');
 		expect(loadConfig({ ...valid, BGG_TOKEN: '  ' }).bggToken).toBeNull();
@@ -77,5 +107,21 @@ describe('loadConfig', () => {
 		for (const value of ['false', '1', 'yes', 'TRUE', '']) {
 			expect(loadConfig({ ...valid, BGG_AI_ALLOWED: value }).bggAiAllowed).toBe(false);
 		}
+	});
+});
+
+describe('allowsInsecureRequests', () => {
+	it('erlaubt http nur für localhost und 127.0.0.1', () => {
+		expect(allowsInsecureRequests(new URL('http://localhost:4174'))).toBe(true);
+		expect(allowsInsecureRequests(new URL('http://127.0.0.1:4174'))).toBe(true);
+		expect(allowsInsecureRequests(new URL('http://id.example.org'))).toBe(false);
+		expect(allowsInsecureRequests(new URL('http://localhost.example.org'))).toBe(false);
+		expect(allowsInsecureRequests(new URL('http://127.0.0.1.example.org'))).toBe(false);
+		expect(allowsInsecureRequests(new URL('http://10.0.0.5'))).toBe(false);
+	});
+
+	it('braucht für https nichts', () => {
+		expect(allowsInsecureRequests(new URL('https://id.example.org'))).toBe(false);
+		expect(allowsInsecureRequests(new URL('https://localhost'))).toBe(false);
 	});
 });

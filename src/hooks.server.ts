@@ -1,5 +1,5 @@
 import type { Handle } from '@sveltejs/kit/hooks';
-import { accountForSession, SESSION_COOKIE } from '#lib/server/auth/session.js';
+import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
 /**
@@ -8,8 +8,14 @@ import { getRuntime } from '#lib/server/runtime.js';
  * ihren Zugang selbst.
  */
 export const handle: Handle = async ({ event, resolve }) => {
-	const token = event.cookies.get(SESSION_COOKIE);
-	event.locals.accountId = token ? accountForSession(getRuntime().db, token, new Date()) : null;
+	event.locals.accountId = null;
+	// Bei fehlerhafter Konfiguration kennt niemand eine Sitzung. Seiten unter (app) leiten dann zur
+	// Anmeldung, die den Fehler meldet; /healthz meldet ihn selbst (503).
+	const runtime = tryRuntime();
+	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
+	if (runtime && token) {
+		event.locals.accountId = accountForSession(runtime.db, token, new Date());
+	}
 
 	if (event.route.id?.startsWith('/(app)') && event.locals.accountId === null) {
 		// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
@@ -21,3 +27,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	return resolve(event);
 };
+
+function tryRuntime() {
+	try {
+		return getRuntime();
+	} catch {
+		return null;
+	}
+}
