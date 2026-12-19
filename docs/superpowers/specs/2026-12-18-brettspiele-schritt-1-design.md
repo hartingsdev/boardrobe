@@ -44,7 +44,7 @@ Jeder Datensatz gehört genau einem Konto. Jeder Zugriff wird serverseitig darau
 | Objekt | Pflicht | Optional |
 |---|---|---|
 | Standort | Name (eindeutig im Konto) | |
-| Spiel | Titel, Standort | Spieler min/max, am besten mit (Personenzahlen), eher nicht mit (Personenzahlen), Dauer min/max in Minuten, Komplexität (leicht, mittel, schwer), Art als mehrere Schlagwörter, Notiz, Schachtelfarbe (sonst automatisch), eigenes Bild, schon vor der App gespielt (ja, nein, unbekannt) |
+| Spiel | Titel, Standort | Spieler min/max, am besten mit (Personenzahlen), eher nicht mit (Personenzahlen), Dauer min/max in Minuten, Komplexität (leicht, mittel, schwer), Art als mehrere Schlagwörter, Notiz, Motiv (sonst nach der Art), Plakatfarbe (sonst automatisch), eigenes Bild, schon vor der App gespielt (ja, nein, unbekannt) |
 | Mitspieler | Name (eindeutig im Konto) | |
 | Partie | Spiel, Datum | Standort (vorbelegt mit dem des Spiels), Mitspieler, Notiz |
 
@@ -66,19 +66,20 @@ Die App zeigt, mit wie vielen Personen ein Spiel gut funktioniert. [Auftrag] Die
 - Jedes Spiel kann zwei Listen von Personenzahlen tragen: „am besten mit“ und „eher nicht mit“. Beide sind optional, schätzbar und im Formular änderbar.
 - Die KI trägt sie beim Import oder später ein und nennt sie als geschätzt, solange sie niemand bestätigt hat.
 - Keine Zahl steht in beiden Listen. Ist die erlaubte Spielerzahl bekannt, liegen alle Zahlen darin.
-- Wählt man eine Personenzahl, stehen Spiele mit „am besten“ auf jedem Brett oben und mit „eher nicht“ unten, jeweils mit Text auf der Schachtel. Aussortiert wird nur nach der erlaubten Spielerzahl.
+- Wählt man eine Personenzahl, stehen Spiele mit „am besten“ auf jedem Brett oben und mit „eher nicht“ unten, jeweils mit Text unter dem Plakat. Aussortiert wird nur nach der erlaubten Spielerzahl.
 
 ## Artwork
 
-- Jedes Spiel hat ein Artwork passend zum Spiel. [Auftrag] Ohne eigenes Bild ist das ein gezeichnetes Motiv nach Art des Spiels, etwa Plättchen, Karten, Würfel oder Sechsecke. [Vorschlag]
-- Optional lässt sich ein eigenes Bild hochladen: groß in der Detailansicht, klein links auf der Schachtel, am selben Platz wie das Motiv. Text liegt nie direkt auf dem Bild. [Auftrag: optional; Ausgestaltung Vorschlag]
+- Jedes Spiel hat ein Artwork passend zum Spiel. [Auftrag] Ohne eigenes Bild ist das ein gezeichnetes Plakat: eine von 21 Szenen (etwa Berge, Burg, Kessel, Zug) in einem von acht Farbsätzen. Das gleiche Spiel hat immer das gleiche Plakat. [Auftrag: Richtung „Plakat“]
+- Die Szene bestimmt das Feld „Motiv“. Die KI setzt es beim Erfassen passend zum Spiel, im Formular lässt es sich ändern. Fehlt es, gilt eine Ersatzszene nach der Art. Das Motiv ist Schmuck und keine Angabe, darum trägt es keine Markierung „geschätzt“. [Vorschlag]
+- Optional lässt sich ein eigenes Bild hochladen: groß in der Detailansicht, klein in der Sammlung, am selben Platz und in derselben Form wie das Plakat. Text liegt nie direkt auf dem Bild. [Auftrag: optional; Ausgestaltung Vorschlag]
 - JPEG, PNG und WebP bis 10 MB, vom Server verkleinert und neu kodiert, ohne Metadaten, nur im eigenen Konto abrufbar und Teil der Sicherung. Keine Einbindung fremder Bildadressen.
 
 ## Oberfläche
 
-Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/prototyp.html` zeigt Aussehen und Aufbau; sein Code ist Wegwerfcode.
+Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/plakat.html` zeigt Aussehen und Aufbau; sein Code ist Wegwerfcode.
 
-- **Spiele:** nach Dauer gegliedert: bis 30 min, über 30 bis 60 min, über 1 Stunde, zuletzt „Angaben fehlen“. Maßgeblich ist die längste angegebene Dauer. Innerhalb eines Bretts alphabetisch, bei gewählter Personenzahl zuerst nach empfohlener Spielerzahl. Dazu gibt es die Suche nach Titel, die Auswahl „Wie viele seid ihr?“ (alle, 1 bis 7), die Auswahl „Wie viel Zeit habt ihr?“ (egal, bis 30 min, bis 1 Std., bis 2 Std.) [Auftrag] und einen Schalter für Spiele am Hauptstandort. Der Schalter erscheint erst ab zwei Standorten; welcher der Hauptstandort ist, legt man unter „Mehr“ fest. Spiele an anderen Standorten tragen den Ort auf der Schachtel. Filter nach Komplexität und Art entfallen in der Oberfläche, die Schnittstellen unterstützen sie. [Vorschlag nach Kritik an der ersten Filterlogik] Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
+- **Spiele:** nach Dauer gegliedert: bis 30 min, über 30 bis 60 min, über 1 Stunde, zuletzt „Angaben fehlen“. Maßgeblich ist die längste angegebene Dauer. Innerhalb eines Abschnitts alphabetisch, bei gewählter Personenzahl zuerst nach empfohlener Spielerzahl. Dazu gibt es die Suche nach Titel, die Auswahl „Wie viele seid ihr?“ (alle, 1 bis 7), die Auswahl „Wie viel Zeit habt ihr?“ (egal, bis 30 min, bis 1 Std., bis 2 Std.) [Auftrag] und einen Schalter für Spiele am Hauptstandort. Der Schalter erscheint erst ab zwei Standorten; welcher der Hauptstandort ist, legt man unter „Mehr“ fest. Spiele an anderen Standorten tragen den Ort unter dem Plakat. Filter nach Komplexität und Art entfallen in der Oberfläche, die Schnittstellen unterstützen sie. [Vorschlag nach Kritik an der ersten Filterlogik] Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
 - **Was spielen wir?:** Knopf oben in der Spieleansicht als Einstieg zur KI-Befragung. [Auftrag: schon jetzt vorsehen] In Schritt 1 öffnet er nur ein Blatt mit dem Hinweis, dass die Vorschläge mit Schritt 2 kommen; Schritt 2 ersetzt den Inhalt durch das Gespräch. [Vorschlag]
 - **Spiel hinzufügen:** steht unter „Mehr“. [Auftrag] Nur bei leerer Sammlung bietet die Spieleansicht es direkt an. [Vorschlag]
 - **Tagebuch:** Partien nach Monat, neueste zuerst. Eintragen, ändern, löschen. Datum ist heute, Standort der des Spiels, Mitspieler sind optional und lassen sich direkt neu anlegen.
@@ -95,21 +96,21 @@ Auftrag ist ein Theme und Layout, das „immer“ nutzbar ist. Annahme: für all
 
 1. **Theme:** Farben, Schrift, Abstände und Radien als CSS-Variablen in einer Datei, mit heller und dunkler Variante nach Systemeinstellung. Für ein anderes Projekt ändert man nur diese Datei.
 2. **Allgemeine Bausteine:** App-Rahmen, Schaltfläche, Feld, Filterknopf, Blatt/Dialog, Meldung, Leerzustand. Sie enthalten keine Brettspielbegriffe und kein festes Aussehen außerhalb des Themes.
-3. **Brettspielspezifisch:** der Schachtelstapel.
+3. **Brettspielspezifisch:** die Plakate.
 
 Ein eigenes Paket oder Repository entsteht erst, wenn ein zweites Projekt es braucht.
 
-**Leitidee:** Spiele liegen als farbige Schachteln gestapelt im Regal, ein Regalbrett je Spieldauer. Schwerere Spiele haben dickere Schachteln. Alles andere bleibt ruhig.
+**Leitidee:** Jedes Spiel bekommt ein gezeichnetes Plakat. Die Sammlung ist eine Galerie, ein Abschnitt je Spieldauer; das einzelne Spiel ist eine ganze Seite in den Farben seines Plakats. Alles andere bleibt ruhig. [Auftrag: Auswahl vom 19.12.2026 aus drei Richtungen]
 
-**Schrift:** Archivo, eine Familie; schmal geschnitten auf den Schachteln, normal im Text. Sie wird mit der App ausgeliefert und nicht von Google geladen.
+**Schrift:** Caprasimo für Überschriften, Instrument Sans für alles andere. Beide werden mit der App ausgeliefert und nicht von Google geladen.
 
 **Layout nach Breite:**
 
-| Breite | Navigation | Inhalt | Details und Formulare |
-|---|---|---|---|
-| bis 719 px | Leiste unten | eine Spalte | Blatt von unten |
-| ab 720 px | Leiste links | Regale nebeneinander | Dialog |
-| ab 1100 px | Leiste links | Regale nebeneinander | Spieldetails als feste rechte Spalte, Formulare als Dialog |
+| Breite | Navigation | Inhalt | Spiel | Formulare |
+|---|---|---|---|---|
+| bis 719 px | Leiste unten | zwei Plakate nebeneinander | ganze Seite, Plakat oben | Blatt von unten, Spielformular als Seite |
+| ab 720 px | Leiste oben | so viele Plakate, wie passen | ganze Seite, Plakat links, Angaben rechts | Dialog, Spielformular als Seite |
+| ab 1100 px | Leiste oben | Einstieg und Filter nebeneinander, darunter Plakate | wie ab 720 px | wie ab 720 px |
 
 **Qualität:** ab 320 px ohne seitliches Scrollen, Tippflächen mindestens 44 px, Kontrast nach WCAG AA, vollständig per Tastatur bedienbar, reduzierte Bewegung wird respektiert. Farbe ist nie der einzige Informationsträger. Die App lässt sich auf den Startbildschirm legen.
 

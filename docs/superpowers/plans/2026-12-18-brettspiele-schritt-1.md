@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, SvelteKit mit `adapter-node`, better-sqlite3 (SQL ohne ORM), zod, openid-client, jose, `@modelcontextprotocol/sdk`, sharp, Vitest, Playwright, `oidc-provider` (nur Test und Entwicklung).
 
-**Spec:** `docs/superpowers/specs/2026-12-18-brettspiele-schritt-1-design.md`. Aussehen: `docs/design/prototyp.html` (Werte übernehmen, Code nicht).
+**Spec:** `docs/superpowers/specs/2026-12-18-brettspiele-schritt-1-design.md`. Aussehen: `docs/design/plakat.html` (Werte übernehmen, Code nur nach Tasks 17 bis 19). Frühere Tasks beschreiben noch das abgelöste Aussehen mit Schachteln und Regalen; Tasks 17 bis 19 gehen vor.
 
 ## Global Constraints
 
@@ -440,6 +440,66 @@ buildShelves(games: Game[], f): Shelf[]                        // ShelfGame, Vot
 - [ ] **Step 2:** Tests → FAIL. **Step 3:** Implementieren; die Sicherung nutzt die Backup-Funktion von better-sqlite3, läuft täglich um 04:00 Uhr in Berlin und holt einen verpassten Lauf beim Start nach.
 - [ ] **Step 4:** `npm run check && npx vitest run && npx playwright test` → alles PASS. Commit `feat: Sicherung und Abnahme`.
 - [ ] **Step 5 – nur mit dem Auftraggeber:** Nach seiner Zustimmung ausliefern. Anmeldung mit beiden echten Konten prüfen, ein echtes Regalfoto mit Claude importieren, eine Sicherung vom Server testweise zurückspielen. Ergebnisse in `docs/betrieb.md`.
+
+### Task 17: Motiv und acht Plakatfarben in den Daten
+
+Entscheidung des Auftraggebers vom 19.12.2026: Richtung „Plakat“. Dieser Task legt nur Daten und Zeichenlogik an, das Aussehen folgt in Task 18 und 19.
+
+**Files:** Create: `migrations/0003_motiv.sql`, `src/lib/games/poster.ts`, `src/lib/games/scenes.ts`, `tests/unit/poster.test.ts`. Modify: `src/lib/games/{types,form}.ts`, `GameForm.svelte`, `src/lib/server/domain/{games,import,export}.ts`, `src/lib/server/mcp.ts` und die zugehörigen Tests. Vorlage der Szenen: `b.js` und `core.js` im Arbeitsordner unter `plakat/`.
+
+**Interfaces – Produces:**
+```ts
+// types.ts
+MOTIFS = ['berge','vogel','planet','mars','fliesen','fabrik','burg','insel','agenten','pyramide','krone','baum','wuerfel','stift','figuren','globus','kessel','feld','mond','edelstein','zug'] as const
+type MotifName = (typeof MOTIFS)[number]
+GameInput: motif?: MotifName | null          // nicht in ESTIMABLE
+GameInput.color: 1 bis 8
+// poster.ts, rein, auch im Browser
+interface Palette { sky; accent; middle; dark; light; ink; button; onButton: string }   // Reihenfolge wie PAL in b.js
+PALETTES: readonly Palette[]                 // 8 Einträge, Werte wie PAL in b.js
+sceneOf(game: Pick<Game,'motif'|'tags'>): MotifName
+paletteOf(game: Pick<Game,'id'|'motif'|'color'>): Palette
+posterSvg(game: Pick<Game,'id'|'title'|'motif'|'tags'|'color'>): string   // vollständiges <svg viewBox="0 0 300 400" … aria-hidden="true">
+```
+
+- [ ] **Step 1:** Fehlschlagende Tests:
+  - Migration auf einer Datenbank mit Stand 2 und Spielen samt Partien, Bildern und Schätzmarken: alle übrigen Daten bleiben, `motif` ist leer. Gewählte Farben werden umgesetzt: 1 Rot → 3, 2 Gelb → 1, 3 Grün → 5, 4 Blau → 4, 5 Violett → 8, 6 Türkis → 7, leer bleibt leer. Die Datenbank lehnt Farbe 9 und ein unbekanntes Motiv ab.
+  - `motif: 'kessel'` wird über Formular, REST, MCP und Import gespeichert und von Suche, Export und Detail geliefert; `motif: 'drache'` ergibt `invalid` mit Feld `motif` und nennt alle 21 erlaubten Werte; `null` leert es.
+  - `sceneOf`: gesetztes Motiv gewinnt; sonst bestimmt das erste bekannte Schlagwort die Szene nach `ERSATZ` in `b.js`, erkannt wie bisher am Wortanfang über `textKey`; sonst `figuren`.
+  - `paletteOf`: gewählte Farbe gewinnt; sonst die Farbe des gesetzten Motivs nach `PF`; sonst fest nach `id`.
+  - `posterSvg`: zweimal dasselbe Spiel ergibt denselben Text; alle 21 Szenen in allen acht Farbsätzen enthalten weder `NaN` noch `undefined`; ein Titel wie `"><script>` und ebensolche Schlagwörter kommen im Ergebnis nicht vor.
+  - Jeder Farbsatz: `ink` auf `sky` und `onButton` auf `button` mindestens 4,5:1.
+- [ ] **Step 2:** Tests → FAIL. **Step 3:** Implementieren. Die Szenen als lesbaren, typisierten Code übernehmen, nicht als minifizierte Zeilen. Das Formular bekommt eine Auswahl „Motiv“ (erster Eintrag „Automatisch nach der Art“) mit verständlichen deutschen Namen, etwa „Würfel“ und „Edelstein“, und acht Farben: Gelb, Hellblau, Orange, Nachtblau, Hellgrün, Rosa, Petrol, Flieder. Die Beschreibungen von `spiele_importieren`, `spiel_anlegen` und `spiel_aendern` bitten die KI, das Motiv zu wählen, das am besten zum Thema des Spiels passt, und es wegzulassen, wenn keines passt. **Step 4:** Tests → PASS.
+- [ ] **Step 5:** Commit `feat: Motiv und Plakatfarben`.
+
+### Task 18: Plakat – Theme, Rahmen, Sammlung und Spielseite
+
+**Files:** Create: `src/lib/games/Poster.svelte`, `src/lib/games/PosterTile.svelte`, `src/lib/games/PosterWall.svelte`. Delete: `Box.svelte`, `Shelf.svelte`, `Motif.svelte`, `motifs.ts` samt Test, Paket `@fontsource-variable/archivo`. Modify: `src/lib/ui/*`, `src/app.html`, Manifest und Symbole (`scripts/render-icons.ts`), `GameDetail.svelte`, `src/routes/(app)/+layout.svelte`, `DetailColumn.svelte`, `detail.svelte.ts`, `src/routes/(app)/spiele/(liste)/**` und die zugehörigen Tests. Neue Pakete: `@fontsource/caprasimo`, `@fontsource-variable/instrument-sans`.
+
+Verbindlich für das Aussehen ist `docs/design/plakat.html` mit `plakat/b.css`; Vergleichsbilder liegen in `.superpowers/design/screens/b-*`.
+
+- [ ] **Step 1:** Fehlschlagende Tests:
+  - Farben, Schriften und Radien kommen nur aus `theme.css`, in Hell und Dunkel mit den Werten aus `b.css`; die acht Farbsätze bleiben in `poster.ts`. `src/lib/ui/` enthält weiterhin keine Brettspielbegriffe.
+  - Navigation: bis 719 px unten mit Symbol und Text, ab 720 px oben mit „Brettspiele“ links und den Bereichen rechts. Die Symbole übergibt die App dem Rahmen, sie stehen nicht in `AppShell`.
+  - Sammlung: zwei Plakate nebeneinander bei 390 px, sechs bei 1280 px; Titel, Personen, Dauer, Empfehlung und fremder Standort stehen unter dem Plakat, nie darauf. Ein eigenes Bild füllt dieselbe Form; lädt es nicht, erscheint das Plakat.
+  - „Was spielen wir?“ ist die rote Fläche oben mit drei Plakaten aus der eigenen Sammlung (bei weniger Spielen feste Beispielszenen) und öffnet weiter nur das Hinweisblatt; die Unterzeile verspricht nichts, was es noch nicht gibt.
+  - Spielseite: bei jeder Breite bildschirmfüllend in den Farben des Plakats, Plakat oben, ab 720 px links. Schließen, Escape und Zurück führen an dieselbe Stelle der Sammlung; der Fokus kehrt zum Plakat zurück. Die feste rechte Spalte entfällt. Alle bisherigen Angaben und Aktionen bleiben erreichbar, auch „Stimmt so“, Umziehen, Bearbeiten, Archivieren und Löschen.
+  - Fehler- und Gefahrentexte sind auf allen acht Farbsätzen lesbar (mindestens 4,5:1).
+  - 100 Spiele: die Sammlung bleibt flüssig; Plakate außerhalb des Bildschirms kosten keine Darstellung (`content-visibility` oder gleichwertig), und Suche und Sprung zum gewählten Spiel funktionieren weiter.
+- [ ] **Step 2:** Tests → FAIL. **Step 3:** Implementieren. Bestehende Tests nur anpassen, wo sich Aufbau oder Wortlaut absichtlich ändert; `layout.spec.ts` (kein seitliches Scrollen, 44 px, axe) bleibt in seiner Strenge. **Step 4:** Tests → PASS; Bildschirmfotos bei 320, 390, 768 und 1280 px in Hell und Dunkel neben die Vergleichsbilder legen und ansehen.
+- [ ] **Step 5:** Commit `feat: Plakat-Design für Sammlung und Spielseite`.
+
+### Task 19: Plakat – Tagebuch, Statistik, Formulare und Mehr
+
+**Files:** Create: `src/lib/games/MonthCalendar.svelte`. Modify: `src/routes/(app)/{tagebuch,statistik,mehr}/**`, `src/routes/(app)/spiele/neu`, `src/routes/(app)/spiele/[id]/bearbeiten`, `src/lib/games/{GameForm,PlayForm,NameForm,PickList,PictureField,RankList}.svelte`, `diary.ts`, Anmelde- und Fehlerseite, `README.md` und die zugehörigen Tests.
+
+- [ ] **Step 1:** Fehlschlagende Tests:
+  - Tagebuch: je Monat ein Kalender, Montag zuerst; Tage mit Partien zeigen das kleine Plakat, heute ist umrandet. Bei mehreren Partien am Tag steht die neueste im Kalender. Der Kalender ist für Vorleseprogramme ausgeblendet, denn die Liste daneben enthält alles. Februar im Schaltjahr und Monate, die am Sonntag beginnen, stimmen.
+  - Statistik: Das meistgespielte Spiel steht groß in seinen Farben; teilen sich mehrere Platz 1, steht das erste groß und die übrigen behalten in der Liste „1.“. Danach Plätze mit kleinem Plakat und Balken. Alle bisherigen Listen, Plätze, „Alle … anzeigen“ und die Mehrfachauswahl bleiben.
+  - Partie-Formular trägt oben die Farben des Spiels. Im Spielformular zeigt eine Vorschau das Plakat und folgt Titel, Art, Motiv und Farbe sofort.
+  - Standorte, Mitspieler, Archiv, Zugänge, Export, Anmeldung, Fehlerseite und alle Leerzustände benutzen die neuen Bausteine; nirgends bleiben Schachtel, Regal oder alte Farben (`grep -rniE "schachtel|regalbrett|archivo|--accent-" src` findet nichts; „Regalfoto“ und die Schachtelangabe zur Spielerzahl in Kommentaren sind erlaubt).
+- [ ] **Step 2:** Tests → FAIL. **Step 3:** Implementieren. **Step 4:** Tests → PASS; Bildschirmfotos wie in Task 18, zusätzlich alle Formulare und Leerzustände.
+- [ ] **Step 5:** Commit `feat: Plakat-Design für Tagebuch, Statistik und Verwaltung`.
 
 ## Was auf den Auftraggeber wartet
 
