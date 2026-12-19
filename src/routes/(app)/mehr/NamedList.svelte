@@ -1,0 +1,151 @@
+<!--
+	Verwaltet Dinge, die nur einen Namen haben (Standorte, Mitspieler): auflisten, anlegen, im Blatt
+	umbenennen und löschen. Das Blatt steht als `?bearbeiten=<id>` in der Adresse. Die Seite braucht die
+	Aktionen `anlegen`, `umbenennen` und `loeschen`.
+-->
+<script lang="ts" generics="T extends { id: number; name: string }">
+	import { tick, type Snippet } from 'svelte';
+	import { enhance } from '$app/forms';
+	import { refreshAll } from '$app/navigation';
+	import { page } from '$app/state';
+	import NameForm from '#lib/games/NameForm.svelte';
+	import { Sender } from '#lib/games/sender.svelte.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Confirm from '#lib/ui/Confirm.svelte';
+	import { showToast } from '#lib/ui/Toast.svelte';
+	import LinkedSheet from '../LinkedSheet.svelte';
+
+	interface Props {
+		items: T[];
+		/** Einzahl, etwa „Standort“. */
+		noun: string;
+		/** Was noch keiner angelegt hat. */
+		empty: string;
+		/** Angaben unter dem Namen. */
+		facts?: (item: T) => string;
+		/** Weitere Aktion im Blatt; die Funktion schließt es nach Erfolg mit einer Meldung. */
+		extra?: Snippet<[T, (message: string) => Promise<void>, Sender]>;
+	}
+
+	let { items, noun, empty, facts, extra }: Props = $props();
+
+	const editing = $derived(items.find(({ id }) => String(id) === page.url.searchParams.get('bearbeiten')));
+	const sender = new Sender();
+
+	async function finish(close: () => void, message: string) {
+		close();
+		await refreshAll();
+		await tick();
+		showToast(message);
+	}
+</script>
+
+<NameForm
+	action="?/anlegen"
+	label="Neuer {noun}"
+	submitLabel="{noun} anlegen"
+	done={async (name) => {
+		await refreshAll();
+		showToast(`„${name}“ ist angelegt.`);
+	}}
+/>
+
+{#if items.length}
+	<ul>
+		{#each items as item (item.id)}
+			<li>
+				<a href="?bearbeiten={item.id}" data-sveltekit-reset="false" onclick={() => (sender.problem = null)}>
+					<span class="name">
+						<b>{item.name}</b>
+						{#if facts}<small>{facts(item)}</small>{/if}
+					</span>
+					<span class="edit">Bearbeiten</span>
+				</a>
+			</li>
+		{/each}
+	</ul>
+{:else}
+	<p class="empty">{empty}</p>
+{/if}
+
+{#if editing}
+	{#key editing.id}
+		<LinkedSheet title={editing.name} back={page.url.pathname}>
+			{#snippet children(close)}
+				{@const item = editing}
+				{#if item}
+					<div class="sheet">
+						<NameForm
+							action="?/umbenennen"
+							label="Name"
+							submitLabel="Speichern"
+							id={item.id}
+							value={item.name}
+							done={() => finish(close, 'Gespeichert.')}
+						/>
+						{@render extra?.(item, (message) => finish(close, message), sender)}
+						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
+						<Confirm label="Löschen" question="„{item.name}“ löschen?">
+							<form
+								method="POST"
+								action="?/loeschen"
+								use:enhance={sender.send(() => finish(close, `„${item.name}“ ist gelöscht.`))}
+							>
+								<input type="hidden" name="id" value={item.id} />
+								<Button type="submit" variant="danger" disabled={sender.busy}>Ja, löschen</Button>
+							</form>
+						</Confirm>
+					</div>
+				{/if}
+			{/snippet}
+		</LinkedSheet>
+	{/key}
+{/if}
+
+<style>
+	ul {
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		border-bottom: 1px solid var(--line);
+	}
+	a {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s3);
+		min-height: var(--control);
+		padding: var(--s2) 0;
+		color: inherit;
+		text-decoration: none;
+	}
+	.name {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	b {
+		font-weight: 600;
+	}
+	small {
+		display: block;
+		color: var(--muted);
+		font-size: var(--text-small);
+	}
+	.edit {
+		flex: none;
+		color: var(--action);
+		font-weight: 600;
+	}
+	.empty {
+		color: var(--muted);
+	}
+	.sheet {
+		display: grid;
+		gap: var(--s5);
+	}
+	.problem {
+		color: var(--danger);
+		font-weight: 600;
+	}
+</style>

@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { backTo } from '#lib/games/diary.js';
 	import PlayForm from '#lib/games/PlayForm.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
-	import PlaySheet from '../PlaySheet.svelte';
+	import LinkedSheet from '../../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -10,7 +12,7 @@
 
 <svelte:head><title>Partie eintragen – Brettspiele</title></svelte:head>
 
-<PlaySheet title="Partie eintragen">
+<LinkedSheet title="Partie eintragen" back={backTo(page.url)}>
 	{#snippet children(close)}
 		<PlayForm
 			gameId={data.gameId}
@@ -28,4 +30,4 @@
 			}}
 		/>
 	{/snippet}
-</PlaySheet>
+</LinkedSheet>

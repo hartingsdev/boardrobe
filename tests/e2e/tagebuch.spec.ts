@@ -191,6 +191,22 @@ test('das Formular für Spiele übersteht eine abgelaufene Anmeldung ebenso', as
 	await expect(page.getByLabel('Titel')).toHaveValue('');
 });
 
+test('auch der erste Standort übersteht eine abgelaufene Anmeldung', async ({ page }) => {
+	const user = unique('tagebuch').replace(' ', '-');
+	await signInAs(page.context(), user);
+	await page.goto('/spiele');
+	await page.getByLabel('Name des Standorts').fill('Zuhause');
+	await endSession(page);
+	const login = page.waitForRequest((request) => request.url().startsWith(`${app}/auth/login`));
+	await page.getByRole('button', { name: 'Standort anlegen' }).click();
+	expect((await login).url()).toBe(`${app}/auth/login?next=%2Fspiele`);
+	// Dasselbe Konto meldet sich wieder an.
+	await expect(page).toHaveURL(new RegExp(`^${provider}/`));
+	await signInAs(page.context(), user);
+	await page.goto('/spiele');
+	await expect(page.getByLabel('Name des Standorts')).toHaveValue('Zuhause');
+});
+
 /** Lässt die nächste gespeicherte Antwort verloren gehen: Der Server speichert, der Browser erfährt es nicht. */
 async function loseResponse(page: Page) {
 	let lost = false;

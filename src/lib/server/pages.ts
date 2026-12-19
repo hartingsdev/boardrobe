@@ -38,6 +38,28 @@ export function failed<T extends Record<string, unknown>>(problem: unknown, extr
 	return fail(code === 'conflict' ? 409 : 400, { ...extra, message, field: field ?? null });
 }
 
+interface FormContext {
+	db: Database;
+	accountId: number;
+	form: FormData;
+	/** Die Nummer aus dem Feld `id`; fehlt sie oder ist sie keine, ergibt das 404. */
+	id: () => number;
+}
+
+/** Führt eine Formularaktion aus; Fehler der Fachlogik kommen als Meldung zurück (siehe `failed`). */
+export async function formAction<T>(
+	{ locals, request }: { locals: App.Locals; request: Request },
+	run: (context: FormContext) => T
+) {
+	const { db, accountId } = session(locals);
+	const form = await request.formData();
+	try {
+		return run({ db, accountId, form, id: () => restId(String(form.get('id')), 'Das gibt es nicht mehr.') });
+	} catch (problem) {
+		return failed(problem, {});
+	}
+}
+
 /** Die Filter in der Adresse einer Formularaktion, ohne deren eigenen Namen (`?/name`). */
 export function queryWithoutAction(url: URL): string {
 	const params = new URLSearchParams(url.searchParams);

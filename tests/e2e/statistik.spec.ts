@@ -1,0 +1,119 @@
+import { expect, test, type Page } from '@playwright/test';
+import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+
+async function account(page: Page) {
+	const user = unique('statistik').replace(' ', '-');
+	await signInAs(page.context(), user);
+	return keyFor(user);
+}
+
+const list = (page: Page, name: string) => page.getByRole('region', { name });
+const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+
+/** Spiele `Spiel 01` bis `Spiel n`; das erste mit 9 Partien, dann 8, 6, danach 3 und weniger. */
+async function collection(key: string, n: number) {
+	const home = await newLocation(key, 'Zuhause');
+	const counts = [9, 8, 6, 3, 3, ...Array(Math.max(n - 5, 0)).fill(1)];
+	const games = [];
+	for (let i = 0; i < n; i++) {
+		const game = await newGame(key, home, { title: `Spiel ${String(i + 1).padStart(2, '0')}` });
+		for (let k = 0; k < counts[i]; k++) {
+			await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(10 + i + k) }, 201);
+		}
+		games.push(game);
+	}
+	return { home, games };
+}
+
+test('Listen zeigen fünf Spiele, auf Wunsch alle, und ein Tipp öffnet die Details', async ({ page }) => {
+	const key = await account(page);
+	const { games } = await collection(key, 16);
+	await page.goto('/statistik');
+	const often = list(page, 'Am häufigsten gespielt');
+	const rows = often.getByRole('listitem');
+	await expect(rows).toHaveCount(5);
+	await expect(rows.first()).toContainText(/1\..*Spiel 01.*9-mal/s);
+	await expect(rows.nth(4)).toContainText(/4\..*Spiel 05.*3-mal/s);
+	const bar = rows.nth(3).getByTestId('balken');
+	const share = await bar.evaluate((node) => node.firstElementChild!.getBoundingClientRect().width / node.getBoundingClientRect().width);
+	expect(share * 100).toBeGreaterThan(32.3);
+	expect(share * 100).toBeLessThan(34.3);
+
+	const ago = list(page, 'Lange nicht gespielt');
+	await expect(ago.getByRole('listitem').first()).toContainText(/1\..*Spiel 16.*25 Tage/s);
+
+	await often.getByRole('link', { name: 'Alle 16 Spiele anzeigen' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Am häufigsten gespielt' });
+	await expect(sheet.getByRole('listitem')).toHaveCount(16);
+	await sheet.getByRole('link', { name: /Spiel 03/ }).click();
+	await expect(page).toHaveURL(`/spiele/${games[2].id}`);
+	await expect(page.getByRole('complementary')).toContainText('6-mal, Platz 3 von 16');
+	// Zurück führt in die offene Liste.
+	await page.goBack();
+	await expect(sheet.getByRole('listitem')).toHaveCount(16);
+	await page.keyboard.press('Escape');
+	await expect(page).toHaveURL('/statistik');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('mehrere Spiele ohne Partie gemeinsam markieren', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	for (let i = 1; i <= 7; i++) await newGame(key, home, { title: `Neu ${i}` });
+	await page.goto('/statistik');
+	const open = list(page, 'Noch keine Partie eingetragen');
+	await expect(open.getByRole('listitem')).toHaveCount(5);
+	await open.getByRole('button', { name: 'Schon gespielt' }).click();
+	await expect(toast(page, 'Wähle zuerst Spiele aus.')).toBeVisible();
+
+	await open.getByRole('checkbox', { name: 'Neu 1' }).check();
+	await open.getByRole('checkbox', { name: 'Neu 2' }).check();
+	await open.getByRole('button', { name: 'Noch nie gespielt' }).click();
+	await expect(toast(page, '2 Spiele: noch nie gespielt')).toBeVisible();
+	await expect(list(page, 'Noch nie gespielt').getByRole('listitem')).toHaveText([/Neu 1/, /Neu 2/]);
+	await expect(open.getByRole('checkbox', { name: 'Neu 1' })).toHaveCount(0);
+
+	// Im Blatt gilt die Auswahl aus der Liste weiter.
+	await open.getByRole('checkbox', { name: 'Neu 3' }).check();
+	await newGame(key, home, { title: 'Neu 8' });
+	await page.reload();
+	await open.getByRole('checkbox', { name: 'Neu 3' }).check();
+	await open.getByRole('link', { name: 'Alle 6 Spiele anzeigen' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Noch keine Partie eingetragen' });
+	await expect(sheet.getByRole('checkbox', { name: 'Neu 3' })).toBeChecked();
+	await sheet.getByRole('checkbox', { name: 'Neu 8' }).check();
+	await sheet.getByRole('button', { name: 'Schon gespielt' }).click();
+	await expect(toast(page, '2 Spiele: schon gespielt')).toBeVisible();
+	await expect(sheet.getByRole('listitem').filter({ hasText: 'Neu 8' })).toContainText('Schon gespielt');
+	await expect(sheet.getByRole('checkbox', { name: 'Neu 8' })).not.toBeChecked();
+	const { games } = await restOk(key, 'GET', '/games');
+	const marks = Object.fromEntries(games.map((game: any) => [game.title, game.playedBefore]));
+	expect(marks).toMatchObject({ 'Neu 1': false, 'Neu 2': false, 'Neu 3': true, 'Neu 4': null, 'Neu 8': true });
+});
+
+test('ohne Partien lädt die Statistik zum Eintragen ein', async ({ page }) => {
+	const key = await account(page);
+	await page.goto('/statistik');
+	await expect(page.getByRole('link', { name: 'Zu den Spielen' })).toBeVisible();
+	await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.reload();
+	await expect(page.getByRole('main').getByRole('link', { name: 'Partie eintragen' })).toHaveAttribute('href', '/tagebuch/neu');
+	await expect(list(page, 'Am häufigsten gespielt')).toHaveCount(0);
+	await expect(list(page, 'Noch keine Partie eingetragen')).toContainText('Azul');
+});
+
+test('fremde Spiele lassen sich nicht markieren', async ({ page }) => {
+	const foreign = keyFor('statistik-fremd');
+	const game = await newGame(foreign, await newLocation(foreign), { title: 'Geheim' });
+	await account(page);
+	const response = await page.request.post('/statistik?/markieren', {
+		headers: { origin: 'http://127.0.0.1:4173' },
+		form: { spiel: String(game.id), gespielt: 'nein' },
+		maxRedirects: 0
+	});
+	expect(response.status()).toBe(400);
+	expect(withDb((db) => db.prepare('SELECT played_before AS p FROM games WHERE id = ?').get(game.id))).toEqual({ p: null });
+	await page.goto('/statistik');
+	await expect(page.getByText('Geheim')).toHaveCount(0);
+});
