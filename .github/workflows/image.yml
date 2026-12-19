@@ -1,0 +1,127 @@
+# Prüft jeden Stand und baut das Docker-Image. Nur von main landet es in der Registry
+# (ghcr.io/<Besitzer>/<Repository>); ein anderer Branch zeigt, ob der Bau gelingt.
+# Die Aktionen sind auf Commits festgelegt, der Kommentar nennt die Version.
+name: Image
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  # Auf main läuft ein begonnener Bau zu Ende, damit kein Stand ohne Image bleibt.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Typen und Svelte
+        run: npm run check
+      - name: Unit-Tests
+        run: npx vitest run
+      - name: Browser für Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Browsertests
+        run: npm run test:e2e
+      - name: Ergebnisse gescheiterter Browsertests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browsertests
+          path: |
+            test-results/
+            .e2e-data/server.log
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  image:
+    name: Image
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Bauen
+        run: |
+          tag="$(git show -s --format=%cd --date=format:%Y%m%d HEAD)-${GITHUB_SHA::12}"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          docker build --pull \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$tag" .
+
+      # Startet genau das Image, das danach hochgeladen wird, mit leeren Volumes und Platzhaltern.
+      - name: Ausprobieren
+        run: |
+          docker run --detach --name probe --memory 1g \
+            --publish 127.0.0.1:3000:3000 \
+            --volume probe-data:/data --volume probe-backup:/backup \
+            --env ORIGIN=https://spiele.example.org \
+            --env BACKUP_DIR=/backup \
+            --env OIDC_ISSUER=https://id.example.org/ \
+            --env OIDC_CLIENT_ID=probe \
+            --env OIDC_CLIENT_SECRET=probe \
+            --env SESSION_SECRET="$(openssl rand -base64 48)" \
+            "$IMAGE:$TAG"
+          gesund() {
+            for _ in $(seq 45); do
+              state="$(docker inspect --format '{{.State.Health.Status}}' probe)"
+              if [ "$state" = healthy ]; then return 0; fi
+              sleep 2
+            done
+            echo "Zustand nach 90 Sekunden: $state"
+            return 1
+          }
+          gesund
+          curl --fail --silent --show-error http://127.0.0.1:3000/healthz
+          test "$(docker exec probe id -u)" = 1000
+          docker exec probe test -s /data/app.db
+          docker exec probe test -w /backup
+          docker stop --time 20 probe
+          test "$(docker inspect --format '{{.State.ExitCode}}' probe)" = 0
+          # Zweiter Start auf der vorhandenen Datenbank.
+          docker start probe
+          gesund
+      - name: Protokoll des Containers
+        if: always()
+        run: docker logs probe || true
+
+      - name: Hochladen
+        if: github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$TAG"
+          docker logout ghcr.io
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
+          {
+            echo "Image für den Betrieb (Tag und Digest):"
+            echo '```'
+            echo "$IMAGE:$TAG@${digest#*@}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

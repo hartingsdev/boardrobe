@@ -53,6 +53,16 @@ echo "SESSION_SECRET=$(openssl rand -base64 48)" >> brettspiele.env
 
 Führe den Befehl nur einmal aus, damit `SESSION_SECRET` genau einmal in der Datei steht. Weitere Variablen stehen im nächsten Abschnitt. Schreibe die Werte ohne Anführungszeichen, denn `docker run --env-file` wertet sie nicht aus. `BACKUP_DIR=/backup` passt zum zweiten Volume oben; mit nur einem Volume lässt du die Zeile weg, dann gilt `/data/backup` (siehe „Volume und Sicherung“). Veröffentliche Port 3000 nicht ins Netz, sondern nur auf `127.0.0.1` oder in einem internen Docker-Netz; der Reverse-Proxy ist der einzige Weg von außen.
 
+### Fertiges Image aus der Registry
+
+Bei jedem Push führt GitHub die Tests aus, baut das Image und startet es zur Probe (`.github/workflows/image.yml`). Von `main` lädt es das Image danach nach `ghcr.io/<Besitzer>/<Repository>`. Der Tag besteht aus Datum und Commit; die Zusammenfassung des Laufs nennt ihn mit Digest, so wie er in die Compose-Datei gehört:
+
+```yaml
+    image: ghcr.io/<Besitzer>/<Repository>:<Datum>-<Commit>@sha256:<Digest>
+```
+
+Diese Zeile ersetzt `build: .`. Bei einem privaten Repository ist auch das Image privat: Der Server braucht dann einmalig `docker login ghcr.io` mit einem Token, das nur Pakete lesen darf (`read:packages`). Gebaut wird für x86-64.
+
 ## Umgebungsvariablen
 
 Die App prüft alle Variablen beim Start. Ist eine fehlerhaft, startet sie nicht: Der Prozess endet mit einem Fehlercode, und im Protokoll stehen die Namen der fehlerhaften Variablen, nie ihre Werte.
@@ -359,7 +369,7 @@ Lege **unmittelbar vor dem Start einer neuen Version** eine Sicherung an. Verlas
    ```
 
    Mach nur weiter, wenn am Ende `Sicherung fertig: …` steht. Der Ordner lässt sich mit `npm run restore` zurückspielen wie eine tägliche Sicherung. Die App löscht ihn nie; räume ihn selbst weg, wenn die neue Version läuft.
-2. Baue das neue Image und starte den Container neu (`docker compose up -d --build`).
+2. Baue das neue Image und starte den Container neu (`docker compose up -d --build`). Nutzt du das fertige Image, trage stattdessen den neuen Tag mit Digest ein und führe `docker compose up -d` aus.
 3. Die App wendet fehlende Datenbank-Migrationen beim Start an. Jede läuft in einer eigenen Transaktion; schlägt eine fehl, startet die App nicht (der Prozess endet mit einem Fehlercode) und der Fehler steht im Protokoll.
 4. Eine ältere Version startet auf der migrierten Datenbank nicht mehr, sondern endet mit einem Fehlercode. Willst du zurück, stelle die Sicherung aus Schritt 1 mit der alten Version wieder her (siehe „Wiederherstellen“).
 
