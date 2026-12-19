@@ -15,10 +15,12 @@ import {
 	openSync,
 	readdirSync,
 	realpathSync,
+	readSync,
 	renameSync,
 	rmSync,
 	rmdirSync,
-	statSync
+	statSync,
+	writeSync
 } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +41,8 @@ export interface RestoreOptions {
 	beforePlace?: () => void;
 	/** Nach der zweiten Prüfung, unmittelbar vor dem Umbenennen. */
 	afterCheck?: () => void;
+	/** Nachdem Bilder und Datenbank an ihrem Platz sind. */
+	afterPlace?: () => void;
 }
 
 const WORK = '.wiederherstellung';
@@ -93,13 +97,83 @@ function refuseUnfinished(source: string): void {
 	}
 }
 
-/** Schreibt eine Datei oder einen Ordner auf den Datenträger, damit nach einem Absturz nichts fehlt. */
+/** Schreibt eine Datei auf den Datenträger, damit nach einem Absturz nichts fehlt. Scheitert das, scheitert alles. */
 function syncPath(path: string): void {
 	const fd = openSync(path, 'r');
 	try {
 		fsyncSync(fd);
 	} finally {
 		closeSync(fd);
+	}
+}
+
+/**
+ * Schreibt auch einen Ordner (seine Einträge) auf den Datenträger. Nicht jedes Dateisystem kennt das
+ * (Netzlaufwerke, manche Bind-Mounts lehnen `fsync` auf einem Ordner ab); das ist kein Grund abzubrechen,
+ * schon gar nicht, wenn alles an seinem Platz ist. Es ist eine Zusatzsicherung gegen Abstürze.
+ */
+function syncFolder(path: string): void {
+	try {
+		syncPath(path);
+	} catch {
+		// Keine Zusage des Dateisystems, kein Fehler der Wiederherstellung.
+	}
+}
+
+/** Fehler eines Links, die sagen: Dieses Dateisystem kennt keine harten Links (oder nicht hier). */
+const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK']);
+
+/**
+ * Legt eine neue Datei `to` mit dem Inhalt von `from` an und überschreibt nie eine vorhandene: `wx` scheitert
+ * mit `EEXIST`, wenn es `to` schon gibt. Bricht das Kopieren ab, kommt die halbe Datei wieder weg; sie ist
+ * dann sicher die eigene, denn nur das Anlegen mit `wx` hat sie erzeugt.
+ */
+function copyNew(from: string, to: string): void {
+	const input = openSync(from, 'r');
+	try {
+		const output = openSync(to, 'wx');
+		let complete = false;
+		try {
+			const chunk = Buffer.alloc(1024 * 1024);
+			for (let read = readSync(input, chunk, 0, chunk.length, null); read > 0; read = readSync(input, chunk, 0, chunk.length, null)) {
+				for (let written = 0; written < read; ) written += writeSync(output, chunk, written, read - written);
+			}
+			fsyncSync(output);
+			closeSync(output);
+			complete = true;
+		} finally {
+			if (!complete) {
+				try {
+					closeSync(output);
+				} catch {
+					// Schon geschlossen oder nicht mehr zu schließen; die halbe Datei muss trotzdem weg.
+				}
+				rmSync(to, { force: true });
+			}
+		}
+	} finally {
+		closeSync(input);
+	}
+}
+
+/**
+ * Bringt `from` als `to` an seinen Platz, ohne je etwas zu überschreiben. Der Weg ist ein harter Link; wo das
+ * Dateisystem keine kennt (FAT, manche Netzlaufwerke), eine neue Datei mit demselben Inhalt.
+ */
+function placeNew(from: string, to: string, target: string): void {
+	try {
+		linkSync(from, to);
+		return;
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === 'EEXIST') refuseExisting(target, 'app.db');
+		if (!code || !NO_LINKS.has(code)) throw error;
+	}
+	try {
+		copyNew(from, to);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === 'EEXIST') refuseExisting(target, 'app.db');
+		throw error;
 	}
 }
 
@@ -126,7 +200,7 @@ function copyTree(from: string, to: string): number {
 			);
 		}
 	}
-	syncPath(to);
+	syncFolder(to);
 	return images;
 }
 
@@ -180,6 +254,7 @@ export function restore(sourceArg: string, dataDirArg: string, options: RestoreO
 	rmSync(work, { recursive: true, force: true });
 	mkdirSync(work);
 	let imagesInPlace = false;
+	let placed = false;
 	const hadImagesFolder = existsSync(join(target, 'images'));
 	try {
 		copyFileSync(join(source, 'app.db'), join(work, 'app.db'));
@@ -187,7 +262,7 @@ export function restore(sourceArg: string, dataDirArg: string, options: RestoreO
 		const images = existsSync(join(source, 'images')) ? copyTree(join(source, 'images'), join(work, 'images')) : 0;
 		if (!existsSync(join(work, 'images'))) mkdirSync(join(work, 'images'));
 		const { games, plays } = inspect(join(work, 'app.db'), newest);
-		syncPath(work);
+		syncFolder(work);
 
 		// Seit der ersten Prüfung kann etwas ins Ziel gekommen sein: unmittelbar vor dem Umbenennen noch einmal.
 		options.beforePlace?.();
@@ -200,17 +275,16 @@ export function restore(sourceArg: string, dataDirArg: string, options: RestoreO
 		if (existsSync(join(target, 'images'))) rmdirSync(join(target, 'images'));
 		renameSync(join(work, 'images'), join(target, 'images'));
 		imagesInPlace = true;
-		try {
-			linkSync(join(work, 'app.db'), join(target, 'app.db'));
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === 'EEXIST') refuseExisting(target, 'app.db');
-			throw error;
-		}
-		syncPath(target);
+		placeNew(join(work, 'app.db'), join(target, 'app.db'), target);
+		// Von hier an ist alles da. Was jetzt noch schiefgeht, nimmt nichts mehr weg: Die Bilder gehören zu
+		// dieser Datenbank, und ohne sie wäre eine fertige Wiederherstellung halb.
+		placed = true;
+		syncFolder(target);
+		options.afterPlace?.();
 		return { games, plays, images };
 	} catch (error) {
 		// Ist nur ein Teil an seinem Platz, kommt er wieder weg: Das Ziel war leer und soll es bleiben.
-		if (imagesInPlace) {
+		if (imagesInPlace && !placed) {
 			rmSync(join(target, 'images'), { recursive: true, force: true });
 			if (hadImagesFolder) mkdirSync(join(target, 'images'));
 		}

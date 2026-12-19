@@ -13,7 +13,7 @@ import {
 	type GameInput
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
-import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
+import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
@@ -211,23 +211,15 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 }
 
 /** Form der Suchfilter; REST und MCP leiten ihre Eingaben daraus ab. */
-export const gameSearchSchema = z.strictObject(
-	{
-		text: z.string({ error: 'Der Suchtext muss Text sein.' }).optional(),
-		locationId: z.number({ error: 'Der Standort muss eine Nummer sein.' }).optional(),
-		players: playerCountSchema.optional(),
-		maxMinutes: minutesSchema.optional(),
-		complexity: complexitySchema.optional(),
-		tag: z.string({ error: 'Das Schlagwort muss Text sein.' }).optional(),
-		archived: z.boolean({ error: 'archived muss wahr oder falsch sein.' }).optional()
-	},
-	{
-		error: (issue) =>
-			issue.code === 'unrecognized_keys'
-				? `Unbekannter Filter: ${issue.keys.join(', ')}.`
-				: 'Die Suche muss als Objekt angegeben werden.'
-	}
-);
+export const gameSearchSchema = strictFilters({
+	text: z.string({ error: 'Der Suchtext muss Text sein.' }).optional(),
+	locationId: z.number({ error: 'Der Standort muss eine Nummer sein.' }).optional(),
+	players: playerCountSchema.optional(),
+	maxMinutes: minutesSchema.optional(),
+	complexity: complexitySchema.optional(),
+	tag: z.string({ error: 'Das Schlagwort muss Text sein.' }).optional(),
+	archived: z.boolean({ error: 'archived muss wahr oder falsch sein.' }).optional()
+});
 
 export interface GameQuery {
 	/** Teil des Titels, ohne Beachtung von Groß- und Kleinschreibung. */

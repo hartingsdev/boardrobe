@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import type { SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import PickList from '#lib/games/PickList.svelte';
 	import RankList from '#lib/games/RankList.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import { keepListed } from '#lib/games/statistics-rows.js';
 	import { keepDraft } from '#lib/games/submit.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -33,6 +35,12 @@
 	const hasGames = $derived(hasPlays || data.nie.length > 0 || data.offen.length > 0);
 
 	let selected = $state<number[]>([]);
+	// Wird die Liste neu geladen (anderer Tab, anderes Konto), fallen Spiele heraus, die nicht mehr in ihr
+	// stehen: Sie würden sonst mitgezählt und mitgesendet, ohne dass jemand sie sieht.
+	$effect(() => {
+		const kept = keepListed(untrack(() => selected), data.offen);
+		if (kept !== untrack(() => selected)) selected = kept;
+	});
 	const sender = new Sender();
 	const draft = keepDraft(
 		'auswahl',

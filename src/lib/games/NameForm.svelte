@@ -15,13 +15,18 @@
 		id?: number;
 		value?: string;
 		done: (name: string) => void | Promise<void>;
+		/** Ob der Name vom Anfangswert abweicht, also etwas im Feld steht, das beim Schließen verloren ginge. */
+		changed?: boolean;
 	}
 
-	let { action, label, submitLabel, id, value = '', done }: Props = $props();
+	let { action, label, submitLabel, id, value = '', done, changed = $bindable(false) }: Props = $props();
 
 	let name = $state(untrack(() => value));
 	let restored = $state(false);
 	const sender = new Sender();
+	$effect(() => {
+		changed = name.trim() !== value.trim();
+	});
 	const draft = keepDraft(
 		untrack(() => `name-${action}`),
 		() => name,
@@ -40,6 +45,8 @@
 		return sender.send(async () => {
 			const saved = name.trim();
 			name = value;
+			// Gleich, nicht erst mit dem nächsten Durchlauf: `done` schließt vielleicht schon ein Blatt, das sonst noch fragte.
+			changed = false;
 			await done(saved);
 		}, draft)(input);
 	}}

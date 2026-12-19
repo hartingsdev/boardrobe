@@ -97,8 +97,8 @@ Die App sichert jeden Tag um 04:00 Uhr Berlin, auch nach dem Wechsel zwischen So
 └── images/     die eigenen Bilder (leer, solange es noch keine gibt)
 ```
 
-- **Sie ist beim Lesen vollständig und stimmig.** Die Datenbank wird mit der Sicherungsfunktion von SQLite kopiert, auch während die App schreibt, und danach geprüft (`integrity_check`). Die Bilder werden danach kopiert, sodass jedes Bild, auf das die Datenbank zeigt und das noch existiert, dabei ist. Vorläufige Dateien eines Uploads (`.tmp-…`, siehe „Eigene Bilder“) bleiben draußen. Datenbank, Bilder und Ordner werden auf den Datenträger geschrieben, bevor die Sicherung ihren Namen bekommt. Liegt in `images/` ein Verweis oder eine Sonderdatei, scheitert die Sicherung mit `BackupUnsupportedEntry`, statt sie stillschweigend wegzulassen; entferne sie, die Sicherung versucht es stündlich neu.
-- **Eine halbe Sicherung gibt es nicht.** Sie entsteht im Arbeitsordner `.in-arbeit-<Kennung>` (die Kennung ist je Prozess neu) und bekommt ihren Namen erst, wenn sie fertig ist. Läuft an einem Tag eine zweite, ersetzt sie die erste erst, wenn sie selbst gelungen ist. Reste eines abgestürzten Laufs räumt die App ab, wenn sie älter als einen Tag sind. Dafür darf nur **eine** Instanz der App dieselbe `BACKUP_DIR` benutzen; zwei liefen einander in die Arbeitsordner.
+- **Sie ist beim Lesen vollständig und stimmig.** Die Datenbank wird mit der Sicherungsfunktion von SQLite kopiert, auch während die App schreibt, und danach geprüft (`integrity_check`). Die Bilder werden danach kopiert, sodass jedes Bild, auf das die Datenbank zeigt und das noch existiert, dabei ist. Vorläufige Dateien eines Uploads (`.tmp-…`, siehe „Eigene Bilder“) bleiben draußen. Datenbank und Bilder werden auf den Datenträger geschrieben, bevor die Sicherung ihren Namen bekommt, ebenso die Ordner, soweit das Dateisystem es zulässt: Manche (Netzlaufwerke, einige Bind-Mounts) lehnen das bei Ordnern ab, das gilt nicht als Fehler. Bei Dateien ist es einer. Liegt in `images/` ein Verweis oder eine Sonderdatei, scheitert die Sicherung mit `BackupUnsupportedEntry`, statt sie stillschweigend wegzulassen; entferne sie, die Sicherung versucht es stündlich neu.
+- **Eine halbe Sicherung gibt es nicht.** Sie entsteht im Arbeitsordner `.in-arbeit-<Kennung>` (die Kennung ist je Prozess neu) und bekommt ihren Namen erst, wenn sie fertig ist. Läuft an einem Tag eine zweite, ersetzt sie die erste erst, wenn sie selbst gelungen ist. Reste eines abgestürzten Laufs räumt die App ab, wenn sie älter als einen Tag sind; sie fasst dabei nur Ordner an, deren Name genau `.in-arbeit` oder `.in-arbeit-` mit acht Hexadezimalzeichen lautet. Dafür darf nur **eine** Instanz der App dieselbe `BACKUP_DIR` benutzen; zwei liefen einander in die Arbeitsordner.
 - **Es bleiben die letzten 14.** Danach löscht die App die ältesten. Sie löscht nur Ordner, deren Name ein Kalendertag ist (`JJJJ-MM-TT`), und nach einem Fehlschlag nichts; ihre eigenen Arbeitsordner (`.in-arbeit-…`, `.ersetzt-…`) sind die Ausnahme. Was du sonst in `BACKUP_DIR` ablegst, rührt sie nicht an. Scheitert nur das Aufräumen alter Sicherungen (etwa wegen Rechten), steht das im Protokoll; die neue Sicherung gilt als gelungen und wird nicht wiederholt, und der nächste Lauf räumt mit auf.
 - **Fehlschläge stehen im Protokoll**, mit dem Namen des Fehlers und ohne Pfade oder Inhalte, zum Beispiel `Sicherung fehlgeschlagen: Error ENOSPC. Neuer Versuch in höchstens einer Stunde.` Sie wird jede Stunde wiederholt, bis sie gelingt. Erfolge melden `Sicherung 2026-12-19 ist fertig.`
 - **Beim Start prüft die App `BACKUP_DIR`** und schreibt es ins Protokoll, wenn etwas nicht stimmt; die App läuft trotzdem weiter. Liegt der Ordner in `DATA_DIR/images`, würde die Sicherung die Bilder in sich selbst kopieren, und es gibt keine Sicherungen, bis du `BACKUP_DIR` änderst und neu startest. Ist er nicht beschreibbar (meist Rechte: der Prozess läuft als uid 1000), wird es stündlich neu versucht.
@@ -110,7 +110,7 @@ Die App sichert jeden Tag um 04:00 Uhr Berlin, auch nach dem Wechsel zwischen So
 Das geht mit dem Skript `npm run restore -- <Ordner>`. Es läuft auch im Image. Du brauchst dafür keine laufende App, sie muss sogar gestoppt sein. Das Skript
 
 - prüft die Datenbank der Sicherung (`integrity_check`) und lehnt eine ab, die von einer neueren Version der App stammt;
-- **bricht ab, wenn das Ziel schon Daten enthält** (`app.db`, `app.db-wal`, `app.db-shm`, `app.db-journal` oder Dateien in `images/`) und überschreibt nie etwas. Das Ziel wird kurz vor dem Umbenennen noch einmal geprüft, und die Datenbank kommt mit einem Link an ihren Platz, der nie überschreibt;
+- **bricht ab, wenn das Ziel schon Daten enthält** (`app.db`, `app.db-wal`, `app.db-shm`, `app.db-journal` oder Dateien in `images/`) und überschreibt nie etwas. Das Ziel wird kurz vor dem Umbenennen noch einmal geprüft, und die Datenbank kommt mit einem Link an ihren Platz, der nie überschreibt (wo das Dateisystem keine harten Links kennt, etwa FAT, mit einer neuen Datei gleichen Inhalts, die ebenfalls nie überschreibt). Ist sie an ihrem Platz, nimmt ein späterer Fehler nichts mehr weg;
 - **lehnt eine Sicherung ab, neben deren `app.db` ein nicht leeres `app.db-wal` oder `app.db-journal` liegt.** Eine Sicherung der App enthält das nie; sonst fehlten die Änderungen darin stillschweigend. Die Meldung sagt, was du tun kannst (die Datenbank einmal mit `sqlite3` öffnen, damit sie in `app.db` landen, oder die Datei löschen);
 - **lehnt eine Sicherung ab, in deren `images/` ein Verweis oder eine Sonderdatei liegt**, und übernimmt vorläufige Dateien (`.tmp-…`) nicht;
 - kopiert zuerst in einen Arbeitsordner im Ziel und rückt erst dann alles an seinen Platz, damit nie eine halbe Wiederherstellung dort liegt;
@@ -151,7 +151,7 @@ Zu jedem Spiel lässt sich ein eigenes Bild hochladen (im Formular des Spiels; a
 - **Was angenommen wird:** JPEG, PNG und WebP bis 10 MB und 50 Megapixel. Das Format erkennt die App am Inhalt, nicht an Endung oder angegebenem Typ; HEIC, SVG, GIF, TIFF und alles andere lehnt sie ab. Von mehreren Bildern in einer Datei zählt nur das erste. Größe und Pixelzahl werden geprüft, bevor das Bild entpackt wird. **Über 25 Megapixel** lehnt die App PNG mit Interlace, progressive JPEG und alles mit mehr als 8 Bit je Farbe ab, mit der Meldung, das Bild brauche zu viel Speicher und solle kleiner gespeichert werden: Die Bibliothek muss solche Bilder beim Verkleinern ganz im Speicher halten (siehe „Rechenaufwand und Arbeitsspeicher“). Gewöhnliche Bilder gehen bis 50 Megapixel.
 - **Was gespeichert wird:** zwei WebP-Dateien, 1200 und 160 Pixel breit (kleinere Bilder werden nicht vergrößert), nach der Drehung der Aufnahme. Alle Metadaten (Aufnahmeort, Kamera, Zeit, Farbprofile) entfallen. Das Original bleibt nicht erhalten.
 - **Wo:** `/data/images/<Kontonummer>/<Kennung>-gross.webp` und `…-klein.webp`. Die Kennung ist zufällig und steht in der Datenbank beim Spiel (`games.image_id`). Jedes neue Bild bekommt eine neue Kennung, und damit eine neue Adresse: Der Browser darf ein Bild deshalb beliebig lange behalten (`Cache-Control: private, max-age=31536000, immutable`), ein ersetztes erscheint sofort. Die Bilder sind Teil der Sicherung (siehe „Tägliche Sicherung“).
-- **Wer sie sieht:** nur das Konto, dem das Spiel gehört (angemeldet im Browser). Jedes andere Konto bekommt „gibt es nicht“ (404). Der Export der Daten nennt nur, ob ein Spiel ein Bild hat. Beim Abmelden weist die App den Browser an, seinen Zwischenspeicher zu leeren (`Clear-Site-Data: "cache"`), damit auf einem geteilten Gerät keine Bilder zurückbleiben; ältere Browser ignorieren das, und auf Adressen ohne HTTPS gilt es nur für `localhost`.
+- **Wer sie sieht:** nur das Konto, dem das Spiel gehört (angemeldet im Browser). Jedes andere Konto bekommt „gibt es nicht“ (404). Der Export der Daten nennt nur, ob ein Spiel ein Bild hat. Beim Abmelden weist die App den Browser an, seinen Zwischenspeicher zu leeren (`Clear-Site-Data: "cache"`), damit auf einem geteilten Gerät keine Bilder zurückbleiben. Das ist eine Bitte, keine Zusage: Nicht jeder Browser befolgt sie (die Kopfzeile oder gerade der Wert `"cache"` ist nicht überall umgesetzt, und ältere Browser ignorieren sie), und auf Adressen ohne HTTPS gilt sie nur für `localhost`. Wo sie nicht wirkt, bleiben die Bilder im Zwischenspeicher des Browsers, bis er sie verwirft; wer sie dort ansehen will, braucht dann den Zugriff auf das Gerät, nicht auf die App. Auf einem Gerät, das andere benutzen, öffne die App deshalb in einem privaten Fenster. In welchen Browsern es wirkt, ist hier nicht geprüft.
 - **Löschen und Archivieren:** Wer ein Spiel löscht, löscht seine Bilddateien mit, nachdem die Datenbank geändert ist. Archivierte Spiele behalten ihr Bild.
 - **Ersetzen:** Die App schreibt die neuen Dateien zuerst unter einem vorläufigen Namen, benennt sie um, ändert dann die Datenbank und löscht danach die alten. Ein Absturz dazwischen lässt höchstens Dateien übrig, auf die nichts zeigt. Beim Start löscht die App solche Dateien, wenn sie älter als einen Tag sind. Sie fasst dabei nur Dateien mit ihren eigenen Namen unter `images/<Kontonummer>/` an, nichts sonst; Ordner von Konten, die es in der Datenbank nicht gibt, bleiben, und kennt die Datenbank kein einziges Spiel (neu angelegt, zurückgesetzt), geschieht gar nichts. Im Protokoll steht `Bilder: 3 verwaiste Dateien entfernt.`
 - **Rechenaufwand und Arbeitsspeicher:** Es wird immer nur **ein** Bild umgewandelt; bis zu zehn weitere warten (jedes hält bis zu 10 MB im Speicher), jedes darüber hinaus bekommt „503“ mit der Meldung, es würden gerade viele Bilder verarbeitet; man soll es in einer Minute noch einmal versuchen. Gemessen auf dem Entwicklungsrechner (zusätzlicher Arbeitsspeicher der Umwandlung, nur ein Bild gleichzeitig):
@@ -160,11 +160,20 @@ Zu jedem Spiel lässt sich ein eigenes Bild hochladen (im Formular des Spiels; a
   |---|---|---|
   | JPEG, 49 Megapixel | 0,1 s | 15 MB |
   | PNG ohne Interlace, 49 Megapixel | 0,2 s | 47 MB |
-  | PNG, 16 Bit, 49 Megapixel | 0,6 s | 87 MB |
+  | PNG ohne Interlace, 8 Bit mit Durchsicht (RGBA), 25 Megapixel | 0,3 s | 72 MB |
+  | PNG ohne Interlace, 8 Bit mit Durchsicht (RGBA), 49 Megapixel | 0,4 s | 83 MB |
+  | WebP mit Verlust, 25 und 49 Megapixel | 0,2 s | 22 und 23 MB |
+  | WebP mit Verlust und Durchsicht, 25 Megapixel | 0,4 s | 68 MB |
+  | WebP mit Verlust und Durchsicht, 49 Megapixel | 0,4 s | 105 MB |
+  | WebP ohne Verlust (lossless), 25 Megapixel (mit und ohne Durchsicht) | 0,2 s | 102 bis 105 MB |
+  | WebP ohne Verlust (lossless), 49 Megapixel (mit und ohne Durchsicht; schwerster gewöhnlicher Fall) | 0,3 s | 196 MB |
+  | PNG, 16 Bit, 49 Megapixel (**wird abgelehnt**; ohne die Grenze gemessen) | 0,6 s | 87 MB |
   | progressives JPEG, 25 Megapixel (größtes erlaubtes) | 0,2 s | 91 MB |
   | PNG mit Interlace, 25 Megapixel (größtes erlaubtes) | 0,3 s | 97 MB |
   | PNG mit Interlace, 16 Bit, mit Durchsicht, 25 Megapixel (schwerster erlaubter Fall) | 0,7 s | 254 MB |
-  | dasselbe mit 49 Megapixel (wird abgelehnt; ohne diese Grenze gemessen) | 1,3 s | 465 MB |
+  | dasselbe mit 49 Megapixel (**wird abgelehnt**; ohne die Grenze gemessen) | 1,3 s | 465 MB |
+
+  Die Zeilen zu PNG mit Durchsicht und zu WebP hat eine Messung am 19.12.2026 ergänzt, je in einem frischen Prozess und mit denselben Schritten wie die App (wiederholt schwankten sie um 2 MB). Das Ergebnis: Keines dieser Bilder ist schwerer als der schwerste erlaubte Fall, und die Grenze für Interlace, progressiv und 16 Bit braucht keine Entsprechung für WebP. Am meisten braucht verlustfreies WebP mit 196 MB bei 49 Megapixel: Die Bibliothek legt das ganze Bild mit 4 Byte je Pixel an (49 Megapixel sind 196 MB). Der Speicher richtet sich deshalb nach Pixelzahl und Format, nicht nach dem Inhalt; die Testbilder waren glatte Verläufe.
 
   Plane für den Container **mindestens 768 MB Arbeitsspeicher** ein, besser 1 GB: Die App selbst belegte im Leerlauf rund 100 MB, ein schweres Bild kommt mit bis zu 260 MB hinzu, und die wartenden Uploads (bis zu 100 MB) und die Sicherung brauchen Platz. Mit weniger kann das System den Container bei einem schweren Bild beenden (`OOMKilled` in `docker inspect`); Docker startet ihn dann neu, und das Bild ist nicht gespeichert.
 - **Größe der Anfragen:** Der Node-Server hat nur ein Limit für alle Routen (`BODY_SIZE_LIMIT`, im Image `11M`). Die App begrenzt alle anderen Anfragen als das Hochladen eines Bildes selbst auf 512 KB. Auch dein Reverse-Proxy muss Bilder durchlassen (siehe „Reverse-Proxy“).
@@ -255,6 +264,20 @@ So richtest du den Client in authentik ein. Die Namen der Felder stammen aus der
 
 authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-ID; das gilt mit den Standardwerten von `MCP_AUDIENCES` ohne weitere Einstellung. Das ID-Token trägt dieselbe Client-ID, siehe den Hinweis oben. Setzt du `MCP_AUDIENCES`, fällt die Client-ID als Standard weg: Dann lehnt die App die Zugriffstokens von authentik ab, solange die Client-ID nicht in der Liste steht.
 
+## Zugang für Skripte und KI-Programme
+
+Unter „Mehr“ → „Zugänge für KI und API“ erzeugt jede Person Schlüssel (`bsp_…`); sie erscheinen einmal, lassen sich widerrufen und auf Wunsch nur lesend anlegen. Mit einem Schlüssel erreichen Skripte die REST-Schnittstelle unter `<ORIGIN>/api/v1/…` und KI-Programme den MCP-Zugang `<ORIGIN>/mcp`, beide mit dem Kopf `Authorization: Bearer bsp_…`. Das Sitzungscookie der Weboberfläche genügt dort nie.
+
+**Schreibende REST-Anfragen brauchen `Content-Type: application/json`, auch ohne Body.** Bei POST, PUT, PATCH und DELETE ohne diesen Kopf (oder mit einem Formulartyp wie `application/x-www-form-urlencoded`) antwortet SvelteKit mit `403` und dem Text `Cross-site POST form submissions are forbidden`, noch bevor die App den Schlüssel prüft: Das ist sein Schutz vor fremden Formularen, und eine Anfrage ohne Inhaltstyp sieht für ihn wie ein Formular aus. Es liegt nicht am Schlüssel. Beispiel:
+
+```sh
+curl -X POST https://spiele.example.org/api/v1/games/12/archive \
+  -H "Authorization: Bearer $SCHLUESSEL" \
+  -H "Content-Type: application/json"
+```
+
+Lesende Anfragen (GET) brauchen den Kopf nicht. Auch beim Reverse-Proxy gilt: Er darf `Content-Type` und `Authorization` nicht entfernen.
+
 ## Aktualisieren
 
 1. Prüfe, dass es eine Sicherung von heute oder gestern gibt (`ls /backup`, oder im Protokoll `Sicherung … ist fertig.`). Die neue Version wendet beim Start Migrationen an; zurück zur alten Version geht es danach nur mit dieser Sicherung (`npm run restore` nimmt keine Sicherung aus einer neueren Version an).
@@ -283,6 +306,7 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 | Anmeldung meldet, der Anmeldedienst sei nicht erreichbar | `OIDC_ISSUER` falsch, Discovery-Dokument nennt einen anderen `issuer` (bei einem Pfad auch der Schrägstrich am Ende), oder der Container erreicht den Anbieter nicht. Auch ein falsches Client-Geheimnis zeigt sich so. |
 | Anmeldung bleibt im Kreis oder bricht nach dem Anbieter ab | `ORIGIN` stimmt nicht mit der Adresse im Browser überein, die Redirect-Adresse ist beim Anbieter nicht eingetragen, oder der Browser bekommt die Seite ohne HTTPS. |
 | Claude meldet 401 mit `invalid_token` | Zugriffstoken ist kein JWT, mit HS256 signiert oder hat einen anderen Empfänger als in `MCP_AUDIENCES`. |
+| Ein Skript bekommt bei POST, PUT, PATCH oder DELETE `403` mit `Cross-site … form submissions are forbidden` | Der Kopf `Content-Type: application/json` fehlt, auch bei Anfragen ohne Body, siehe „Zugang für Skripte und KI-Programme“. |
 | Eine Person hat zwei Konten | `sub` oder `iss` unterscheiden sich zwischen Web und Claude, etwa bei zwei getrennten Clients oder geändertem Subject mode. |
 
 ## Stand der Verbindungsprobe

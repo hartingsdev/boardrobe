@@ -107,10 +107,11 @@ describe('statistics', () => {
 		});
 
 		it('sortiert bei gleichem Tag nach Titel, dann nach Nummer', () => {
-			const [zebra, second, first, aelter] = [make('Zebra'), make('Azul'), make('Azul'), make('Älter')];
-			for (const game of [zebra, second, first, aelter]) plays(game, ['2026-11-01']);
+			// Zwei Spiele mit demselben Titel: das früher angelegte kommt zuerst.
+			const [zebra, first, second, aelter] = [make('Zebra'), make('Azul'), make('Azul'), make('Älter')];
+			for (const game of [zebra, first, second, aelter]) plays(game, ['2026-11-01']);
 			const list = statistics(fx.db, fx.a, TODAY).longestAgo;
-			expect(list.map((entry) => entry.game.id)).toEqual([aelter.id, second.id, first.id, zebra.id]);
+			expect(list.map((entry) => entry.game.id)).toEqual([aelter.id, first.id, second.id, zebra.id]);
 			expect(list.every((entry) => entry.rank === 1)).toBe(true);
 		});
 

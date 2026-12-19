@@ -49,6 +49,8 @@ describe('Migration 2: empfohlene Spielerzahl', () => {
 	});
 
 	const stand1 = migrations.filter((migration) => migration.version === 1);
+	// Der Stand, den dieser Test prüft; spätere Migrationen kommen hier nicht hinein.
+	const stand2 = migrations.filter((migration) => migration.version <= 2);
 
 	/** Eine Datenbank im Stand 1 mit Konten, Spielen (auch archivierten), Partien und Mitspielern. */
 	function oldDatabase(path: string) {
@@ -129,7 +131,7 @@ describe('Migration 2: empfohlene Spielerzahl', () => {
 		expect(before.db.pragma('user_version', { simple: true })).toBe(1);
 		before.db.close();
 
-		const db = openDb(path);
+		const db = openDb(path, stand2);
 
 		expect(db.pragma('user_version', { simple: true })).toBe(2);
 		expect(everything(db)).toEqual(snapshot);
@@ -155,7 +157,7 @@ describe('Migration 2: empfohlene Spielerzahl', () => {
 		const path = join(dir, 'app.db');
 		const { db: old, ids } = oldDatabase(path);
 		old.close();
-		const db = openDb(path);
+		const db = openDb(path, stand2);
 
 		expect(rows(db, 'SELECT best_players, poor_players FROM games')).toEqual(
 			Array.from({ length: 5 }, () => ({ best_players: '[]', poor_players: '[]' }))
@@ -179,7 +181,7 @@ describe('Migration 2: empfohlene Spielerzahl', () => {
 		const path = join(dir, 'app.db');
 		const { db: old, ids } = oldDatabase(path);
 		old.close();
-		const db = openDb(path);
+		const db = openDb(path, stand2);
 
 		// Spiele mit Partien und Standorte mit Spielen lassen sich nicht löschen.
 		expect(() => db.prepare('DELETE FROM games WHERE id = ?').run(ids.azul)).toThrow(/FOREIGN KEY/);
@@ -212,11 +214,11 @@ describe('Migration 2: empfohlene Spielerzahl', () => {
 	it('läuft auch auf einer leeren Datenbank im Stand 1 und beim zweiten Öffnen unverändert', () => {
 		const path = join(dir, 'app.db');
 		openDb(path, stand1).close();
-		const first = openDb(path);
+		const first = openDb(path, stand2);
 		expect(first.pragma('user_version', { simple: true })).toBe(2);
 		expect(columns(first, 'games')).toEqual(expect.arrayContaining(['best_players', 'poor_players']));
 		first.close();
-		const second = openDb(path);
+		const second = openDb(path, stand2);
 		expect(second.pragma('user_version', { simple: true })).toBe(2);
 		second.close();
 	});

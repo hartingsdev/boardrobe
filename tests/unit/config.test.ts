@@ -4,7 +4,7 @@ import { allowsInsecureRequests, loadConfig } from '#lib/server/config.js';
 const valid = {
 	ORIGIN: 'https://spiele.example.org',
 	DATA_DIR: '/data',
-	OIDC_ISSUER: 'https://id.example.org/application/o/spiele/',
+	OIDC_ISSUER: 'https://id.example.org/oidc/spiele/',
 	OIDC_CLIENT_ID: 'client-1',
 	OIDC_CLIENT_SECRET: 'geheim',
 	SESSION_SECRET: 'x'.repeat(32),
@@ -30,7 +30,7 @@ describe('loadConfig', () => {
 	it('liefert Standardwerte für die optionalen Variablen', () => {
 		const config = loadConfig(valid);
 		expect(config.origin).toEqual(new URL('https://spiele.example.org'));
-		expect(config.oidcIssuer).toEqual(new URL('https://id.example.org/application/o/spiele/'));
+		expect(config.oidcIssuer).toEqual(new URL('https://id.example.org/oidc/spiele/'));
 		expect(config.oidcClientId).toBe('client-1');
 		expect(config.oidcClientSecret).toBe('geheim');
 		expect(config.dataDir).toBe('/data');
@@ -85,7 +85,7 @@ describe('loadConfig', () => {
 		const config = loadConfig({ ...valid, OIDC_ISSUER: ' https://id.example.org ' });
 		expect(config.oidcIssuer.href).toBe('https://id.example.org/');
 		expect(config.oidcIssuerText).toBe('https://id.example.org');
-		expect(loadConfig(valid).oidcIssuerText).toBe('https://id.example.org/application/o/spiele/');
+		expect(loadConfig(valid).oidcIssuerText).toBe('https://id.example.org/oidc/spiele/');
 	});
 
 	it('verlangt ein Sitzungsgeheimnis mit mindestens 32 Zeichen und verrät es nicht', () => {
@@ -117,7 +117,7 @@ describe('loadConfig', () => {
 		}
 		for (const issuer of [
 			'http://id.example.org',
-			'http://id.example.org:8080/application/o/spiele/',
+			'http://id.example.org:8080/oidc/spiele/',
 			'http://localhost.example.org',
 			'http://127.0.0.1.example.org',
 			'http://10.0.0.5',

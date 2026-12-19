@@ -319,6 +319,24 @@ describe('runBackup', () => {
 		expect(readdirSync(w.backupDir).sort()).toEqual(['.in-arbeit-feedbeef', '2026-12-19']);
 	});
 
+	it('fasst nur Arbeitsordner an, deren Name genau dem eigenen Muster folgt', async () => {
+		seed(w.db);
+		const longAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+		const mine = ['.in-arbeit', '.in-arbeit-0badcafe'];
+		// Das könnte jemand selbst in BACKUP_DIR abgelegt haben; es ist kein Arbeitsordner der App.
+		const foreign = ['.in-arbeit-notizen', '.in-arbeit-0BADCAFE', '.in-arbeit-0badcafe0', '.in-arbeitsplan', '.in-arbeit-'];
+		for (const name of [...mine, ...foreign]) {
+			const folder = join(w.backupDir, name);
+			mkdirSync(folder, { recursive: true });
+			writeFileSync(join(folder, 'datei'), 'x');
+			utimesSync(folder, longAgo, longAgo);
+		}
+
+		await runBackup(w.db, w.config, noon('2026-12-19'));
+
+		expect(readdirSync(w.backupDir).sort()).toEqual([...foreign, '2026-12-19'].sort());
+	});
+
 	it('meldet ein gescheitertes Aufräumen als solches, lässt die Sicherung stehen und liefert sie', async () => {
 		if (process.getuid?.() === 0) return;
 		seed(w.db);
@@ -391,6 +409,62 @@ describe('runBackup', () => {
 		}
 		// Danach auch der Ordner, in dem die Umbenennung steht.
 		expect(events.slice(place + 1)).toContain(`sync ${w.backupDir}`);
+	});
+
+	it('gelingt auch, wenn das Dateisystem das Schreiben eines Ordners auf den Datenträger nicht kennt', async () => {
+		// Manche Dateisysteme (Netzlaufwerke, einige Bind-Mounts) lehnen fsync auf einem Ordner ab. Das ist
+		// kein Grund, die Sicherung zu verwerfen; Dateien dagegen müssen sich schreiben lassen.
+		seed(w.db);
+		writeImages(w.dataDir, { '1/a-gross.webp': 'bild' });
+		const realOpen = fsp.open.bind(fsp);
+		const folders: string[] = [];
+		const spy = vi.spyOn(fsp, 'open').mockImplementation(async (path, ...rest) => {
+			const handle = await realOpen(path, ...rest);
+			if (statSync(String(path)).isDirectory()) {
+				handle.sync = async () => {
+					folders.push(String(path));
+					throw Object.assign(new Error('Ordner'), { code: 'EINVAL' });
+				};
+			}
+			return handle;
+		});
+		syncBuiltinESMExports();
+		let folder: string;
+		try {
+			folder = await runBackup(w.db, w.config, noon('2026-12-19'));
+		} finally {
+			spy.mockRestore();
+			syncBuiltinESMExports();
+		}
+
+		expect(folders.length).toBeGreaterThan(0);
+		expect(folder).toBe(join(w.backupDir, '2026-12-19'));
+		expect(readFileSync(join(folder, 'images/1/a-gross.webp'), 'utf8')).toBe('bild');
+		expect(count(open(folder), 'games')).toBe(3);
+		expect(readdirSync(w.backupDir)).toEqual(['2026-12-19']);
+	});
+
+	it('scheitert dagegen, wenn sich eine Datei nicht auf den Datenträger schreiben lässt', async () => {
+		seed(w.db);
+		writeImages(w.dataDir, { '1/a-gross.webp': 'bild' });
+		const realOpen = fsp.open.bind(fsp);
+		const spy = vi.spyOn(fsp, 'open').mockImplementation(async (path, ...rest) => {
+			const handle = await realOpen(path, ...rest);
+			if (String(path).endsWith('a-gross.webp') && statSync(String(path)).isFile()) {
+				handle.sync = async () => {
+					throw Object.assign(new Error('Platte'), { code: 'EIO' });
+				};
+			}
+			return handle;
+		});
+		syncBuiltinESMExports();
+		try {
+			await expect(runBackup(w.db, w.config, noon('2026-12-19'))).rejects.toMatchObject({ code: 'EIO' });
+		} finally {
+			spy.mockRestore();
+			syncBuiltinESMExports();
+		}
+		expect(readdirSync(w.backupDir)).toEqual([]);
 	});
 
 	it('sichert nichts, wenn BACKUP_DIR in DATA_DIR/images liegt', async () => {

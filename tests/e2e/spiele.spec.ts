@@ -252,6 +252,43 @@ test('Geschätztes ist gekennzeichnet und lässt sich bestätigen', async ({ pag
 	await expect(detail(page).getByRole('link', { name: 'Partie eintragen' })).toBeFocused();
 });
 
+test('eine Empfehlung ohne bekannte Spielerzahl steht in den Details ohne „unbekannt“', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), { title: 'Azul', bestPlayers: [3], poorPlayers: [1] });
+	await page.goto(`/spiele/${game.id}`);
+	const people = detail(page).getByRole('term').filter({ hasText: 'Personen' });
+	await expect(people).toHaveCount(1);
+	await expect(detail(page).getByRole('definition').first()).toHaveText('am besten 3, eher nicht 1');
+	// Wo wirklich nichts bekannt ist, bleibt es bei „unbekannt“.
+	const bare = await newGame(key, await newLocation(key, 'Keller'), { title: 'Catan' });
+	await page.goto(`/spiele/${bare.id}`);
+	await expect(detail(page).getByRole('definition').first()).toHaveText('unbekannt');
+});
+
+test('scheitert „Stimmt so“, bleibt der Fokus auf dem gedrückten Knopf und springt nicht zum ersten', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		complexity: 'mittel',
+		estimated: ['minPlayers', 'maxPlayers', 'complexity']
+	});
+	await page.goto(`/spiele/${game.id}`);
+	await expect(detail(page).getByRole('button', { name: /Stimmt so/ })).toHaveCount(2);
+	await page.route(/\/spiele\/\d+\?\/bestaetigen/, (route) => route.abort());
+	const second = detail(page).getByRole('button', { name: 'Stimmt so: Komplexität' });
+	await second.click();
+	await expect(toast(page, 'Das hat nicht geklappt. Versuch es noch einmal.')).toBeVisible();
+	await expect(detail(page).getByRole('button', { name: /Stimmt so/ })).toHaveCount(2);
+	await expect(second).toBeEnabled();
+	await expect(second).toBeFocused();
+	// Mit Tastatur genauso: Enter auf dem zweiten Knopf.
+	await second.press('Enter');
+	await expect(toast(page, 'Das hat nicht geklappt. Versuch es noch einmal.')).toBeVisible();
+	await expect(second).toBeFocused();
+});
+
 test('Details nennen die empfohlene Spielerzahl, Platz und die letzten Partien', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');
@@ -572,6 +609,33 @@ test('Schließen in der rechten Spalte behält die jetzigen Filter', async ({ pa
 	await expect(page.getByRole('radio', { name: '1 Std.' })).toBeChecked();
 	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
 	await expect(link).toBeFocused();
+});
+
+test('Schließen in der rechten Spalte führt im Verlauf zurück, damit „Zurück“ danach nicht wirkungslos aussieht', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key), { title: 'Azul', maxMinutes: 45 });
+	await page.setViewportSize(desktop);
+	await page.goto('/mehr');
+	await page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: 'Spiele' }).click();
+	await expect(page).toHaveURL('/spiele');
+	const link = page.getByRole('link', { name: /Azul/ });
+	await link.click();
+	await expect(page).toHaveURL(/\/spiele\/\d+$/);
+	await detail(page).getByRole('link', { name: 'Schließen' }).click();
+	await expect(page).toHaveURL('/spiele');
+	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
+	await expect(link).toBeFocused();
+	// Ein Eintrag für die Liste, nicht zwei: Zurück verlässt sie und bleibt nicht auf derselben Ansicht stehen.
+	await page.goBack();
+	await expect(page).toHaveURL('/mehr');
+
+	// Mit anderen Filtern als beim Öffnen führt Schließen nicht zurück, sondern ersetzt den Eintrag und behält sie.
+	await page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: 'Spiele' }).click();
+	await link.click();
+	await choose(page, 'Wie viel Zeit habt ihr?', '1 Std.');
+	await detail(page).getByRole('link', { name: 'Schließen' }).click();
+	await expect(page).toHaveURL('/spiele?zeit=60');
+	await expect(page.getByRole('radio', { name: '1 Std.' })).toBeChecked();
 });
 
 test('ohne Sitzung gibt auch __data.json keine Daten', async ({ request }) => {

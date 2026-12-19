@@ -7,13 +7,7 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
-	import {
-		dayText,
-		minutesText,
-		playersText,
-		recommendationText,
-		UNKNOWN
-	} from '#lib/games/format.js';
+	import { dayText, minutesText, peopleText, UNKNOWN } from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
 	import { boxColor } from '#lib/games/motifs.js';
 	import { imageUrl } from '#lib/games/picture.js';
@@ -52,9 +46,7 @@
 	const facts = $derived<Fact[]>([
 		{
 			label: 'Personen',
-			value: [playersText(game.minPlayers, game.maxPlayers), recommendationText(game)]
-				.filter(Boolean)
-				.join(', '),
+			value: peopleText(game),
 			fields: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']
 		},
 		{
@@ -117,17 +109,21 @@
 		return send(`„${game.title}“ steht jetzt hier: ${target.name}`)(input);
 	};
 
-	/** Der bestätigte Knopf verschwindet: weiter beim nächsten, sonst bei der ersten Aktion. */
+	/**
+	 * Der bestätigte Knopf verschwindet: weiter beim nächsten, sonst bei der ersten Aktion. Hat es nicht
+	 * geklappt, steht er noch da (und war während des Sendens gesperrt): Der Fokus bleibt bei ihm.
+	 */
 	const confirm =
 		(label: string): SubmitFunction =>
 		async (input) => {
+			const pressed = input.submitter;
 			const finish = await send(`${label}: gilt jetzt als deine Angabe.`)(input);
 			if (!finish) return;
 			return async (response) => {
 				await finish(response);
 				await tick();
 				if (document.activeElement !== document.body) return;
-				root.querySelector<HTMLElement>('.confirm, a, button')?.focus();
+				(pressed?.isConnected ? pressed : root.querySelector<HTMLElement>('.confirm, a, button'))?.focus();
 			};
 		};
 

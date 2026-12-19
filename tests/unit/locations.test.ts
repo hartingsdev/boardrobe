@@ -7,7 +7,7 @@ import {
 	requireLocation,
 	setMainLocation
 } from '#lib/server/domain/locations.js';
-import { archiveGame, createGame, getGame, restoreGame } from '#lib/server/domain/games.js';
+import { archiveGame, createGame, getGame, restoreGame, updateGame } from '#lib/server/domain/games.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -172,6 +172,28 @@ describe('deleteLocation', () => {
 		expect(getGame(db, a, game.id).locationId).toBeNull();
 		expect(getGame(db, a, game.id).archivedAt).not.toBeNull();
 		expectDomainError(() => restoreGame(db, a, game.id), 'invalid', 'locationId');
+	});
+
+	it('weist einen Standort mit archivierten und aktiven Spielen ab und lässt auch die archivierten stehen', () => {
+		const { db, a } = fx;
+		createLocation(db, a, 'Zuhause');
+		const cellar = createLocation(db, a, 'Keller');
+		const archived = createGame(db, a, { title: 'Archiviert', locationId: cellar });
+		const active = createGame(db, a, { title: 'Im Regal', locationId: cellar });
+		archiveGame(db, a, archived.id);
+
+		const error = expectDomainError(() => deleteLocation(db, a, cellar), 'conflict');
+
+		expect(error.message).toBe('An diesem Standort stehen noch Spiele. Ziehe sie zuerst um.');
+		expect(names(listLocations(db, a))).toEqual(['Zuhause', 'Keller']);
+		// Nichts wurde halb getan: Das archivierte Spiel hat seinen Standort noch.
+		expect(getGame(db, a, archived.id).locationId).toBe(cellar);
+		expect(getGame(db, a, active.id).locationId).toBe(cellar);
+		// Ist das aktive Spiel umgezogen, geht es, und das archivierte verliert den Standort.
+		updateGame(db, a, active.id, { locationId: listLocations(db, a)[0].id });
+		deleteLocation(db, a, cellar);
+		expect(names(listLocations(db, a))).toEqual(['Zuhause']);
+		expect(getGame(db, a, archived.id).locationId).toBeNull();
 	});
 
 	it('setzt auch ein archiviertes Spiel zurück, das noch einen Standort trägt', () => {

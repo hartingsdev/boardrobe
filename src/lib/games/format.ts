@@ -41,6 +41,16 @@ export function recommendationText({ bestPlayers, poorPlayers }: Pick<Game, 'bes
 		.join(', ');
 }
 
+/**
+ * Die Zeile „Personen“ in den Details: die Spielerzahl der Schachtel und die Empfehlung. „unbekannt“ steht nur,
+ * wenn beides fehlt; bei bekannter Empfehlung ohne Spielerzahl wäre es neben ihr irreführend.
+ */
+export function peopleText(
+	game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>
+): string {
+	return [range(game.minPlayers, game.maxPlayers), recommendationText(game)].filter(Boolean).join(', ') || UNKNOWN;
+}
+
 const day = new Intl.DateTimeFormat('de', {
 	day: 'numeric',
 	month: 'short',

@@ -16,8 +16,11 @@ export const KEEP_BACKUPS = 14;
  * nicht als eigenen, sondern räumt ihn nach einem Tag ab (`recover`).
  */
 export const WORK_FOLDER = `.in-arbeit-${randomBytes(4).toString('hex')}`;
-/** Anfang aller Arbeitsordner, auch des namenlosen `.in-arbeit` aus früheren Fassungen. */
-const WORK_PREFIX = '.in-arbeit';
+/**
+ * Alle Arbeitsordner der App, auch der namenlose `.in-arbeit` aus früheren Fassungen. Nur Namen genau
+ * dieser Form räumt die App ab; etwas anderes mit demselben Anfang hat jemand selbst abgelegt.
+ */
+const WORK_FOLDER_NAME = /^\.in-arbeit(-[0-9a-f]{8})?$/;
 /** So alt muss ein fremder Arbeitsordner sein, damit er als Rest eines Absturzes gilt. */
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 /** Vorläufige Dateien eines Uploads (src/lib/server/images.ts); sie gehören in keine Sicherung. */
@@ -51,13 +54,26 @@ export function errorName(error: unknown): string {
 	return code ? `${name} ${code}` : name;
 }
 
-/** Schreibt eine Datei oder einen Ordner auf den Datenträger, damit nach einem Absturz nichts fehlt. */
+/** Schreibt eine Datei auf den Datenträger, damit nach einem Absturz nichts fehlt. Scheitert das, scheitert der Lauf. */
 async function syncPath(path: string): Promise<void> {
 	const handle = await open(path, 'r');
 	try {
 		await handle.sync();
 	} finally {
 		await handle.close();
+	}
+}
+
+/**
+ * Schreibt auch einen Ordner (seine Einträge) auf den Datenträger. Nicht jedes Dateisystem kennt das:
+ * Netzlaufwerke und manche Bind-Mounts lehnen `fsync` auf einem Ordner ab, und unter Windows lässt er sich
+ * gar nicht öffnen. Das ist kein Grund, eine fertige Sicherung zu verwerfen; es ist eine Zusatzsicherung.
+ */
+async function syncFolder(path: string): Promise<void> {
+	try {
+		await syncPath(path);
+	} catch {
+		// Keine Zusage des Dateisystems, kein Fehler der Sicherung.
 	}
 }
 
@@ -174,7 +190,7 @@ async function copyImages(from: string, to: string): Promise<void> {
 			);
 		}
 	}
-	await syncPath(to);
+	await syncFolder(to);
 }
 
 /** Bringt den fertigen Arbeitsordner an den Platz des Tages. Eine ältere Sicherung weicht erst jetzt. */
@@ -188,7 +204,7 @@ async function putInPlace(building: string, target: string, replaced: string): P
 		throw error;
 	}
 	// Auch die Umbenennung selbst soll einen Absturz überstehen.
-	await syncPath(dirname(target));
+	await syncFolder(dirname(target));
 	if (replacing) await rm(replaced, { recursive: true, force: true });
 }
 
@@ -201,7 +217,7 @@ async function recover(backupDir: string): Promise<void> {
 	await rm(join(backupDir, WORK_FOLDER), { recursive: true, force: true });
 	for (const name of await readdir(backupDir)) {
 		const path = join(backupDir, name);
-		if (name.startsWith(WORK_PREFIX)) {
+		if (WORK_FOLDER_NAME.test(name)) {
 			const { mtimeMs } = await lstat(path).catch(() => ({ mtimeMs: Date.now() }));
 			if (Date.now() - mtimeMs > STALE_AFTER_MS) await rm(path, { recursive: true, force: true });
 		} else if (name.startsWith(REPLACED) && isBackupDay(name.slice(REPLACED.length))) {
@@ -246,7 +262,7 @@ async function backUp(db: Database, config: BackupConfig, now: Date, options: Ba
 		// Nach der Datenbank: Jedes Bild, auf das sie verweist und das jetzt existiert, ist dabei.
 		await copyImages(images, join(building, 'images'));
 		await syncPath(join(building, 'app.db'));
-		await syncPath(building);
+		await syncFolder(building);
 		await putInPlace(building, target, join(backupDir, `${REPLACED}${day}`));
 	} catch (error) {
 		await rm(building, { recursive: true, force: true }).catch(() => {});

@@ -41,7 +41,8 @@ export function openDb(path: string, available: Migration[] = migrations): Datab
 	return db;
 }
 
-function migrate(db: Database, available: Migration[]): void {
+/** Wendet die Migrationen an, die der Stand der Datenbank noch nicht kennt. `openDb` ruft es auf. */
+export function migrate(db: Database, available: Migration[]): void {
 	const ordered = [...available].sort((a, b) => a.version - b.version);
 	ordered.forEach((migration, index) => {
 		if (!Number.isInteger(migration.version) || migration.version < 1) {
@@ -52,11 +53,13 @@ function migrate(db: Database, available: Migration[]): void {
 		}
 	});
 
-	const current = db.pragma('user_version', { simple: true }) as number;
 	for (const migration of ordered) {
-		if (migration.version <= current) continue;
 		try {
 			db.transaction(() => {
+				// Der Stand wird erst hier gelesen, mit der Sperre in der Hand: Starten zwei Prozesse zugleich,
+				// hat der eine vielleicht schon migriert, während der andere noch auf den alten Stand schaut.
+				const current = db.pragma('user_version', { simple: true }) as number;
+				if (migration.version <= current) return;
 				db.exec(migration.sql);
 				db.pragma(`user_version = ${migration.version}`);
 			}).immediate();

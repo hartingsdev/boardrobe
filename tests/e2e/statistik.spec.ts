@@ -127,6 +127,37 @@ test('die Auswahl bleibt zwischen Liste und Blatt erhalten und ist immer beziffe
 	expect(games.filter((game: any) => game.playedBefore !== null).map((game: any) => game.title)).toEqual(['Neu 6']);
 });
 
+test('die Ansage der Auswahl ist schon da, bevor etwas ausgewählt ist, und braucht dann keinen Platz', async ({ page }) => {
+	// Vorleseprogramme melden nur, was sich in einem Bereich ändert, den es schon gab: Ein Bereich, der erst mit
+	// seinem Text entsteht, bleibt oft stumm.
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	for (let i = 1; i <= 3; i++) await newGame(key, home, { title: `Neu ${i}` });
+	await page.goto('/statistik');
+	const open = list(page, 'Noch keine Partie eingetragen');
+	const announcement = open.locator('[aria-live="polite"]');
+	await expect(announcement).toHaveCount(1);
+	await expect(announcement).toBeEmpty();
+	const gap = async () => {
+		const above = (await open.getByRole('list').boundingBox())!;
+		const below = (await open.getByRole('button', { name: 'Schon gespielt' }).boundingBox())!;
+		return below.y - (above.y + above.height);
+	};
+	const rowGap = await open.locator('form').evaluate((form) => parseFloat(getComputedStyle(form).rowGap));
+	// Der leere Bereich schiebt die Knöpfe nicht weg: dieselbe Lücke, wie sie sonst zwischen zwei Teilen liegt.
+	expect(await gap()).toBeLessThanOrEqual(rowGap + 1);
+
+	await open.getByRole('checkbox', { name: 'Neu 1' }).check();
+	await expect(announcement).toHaveCount(1);
+	await expect(announcement).toHaveText('1 Spiel ausgewählt');
+	await open.getByRole('checkbox', { name: 'Neu 2' }).check();
+	await expect(announcement).toHaveText('2 Spiele ausgewählt');
+	await open.getByRole('button', { name: 'Auswahl aufheben' }).click();
+	await expect(announcement).toHaveCount(1);
+	await expect(announcement).toBeEmpty();
+	expect(await gap()).toBeLessThanOrEqual(rowGap + 1);
+});
+
 test('auch mehr als 200 Spiele lassen sich auf einmal markieren', async ({ page }) => {
 	const key = await account(page);
 	const rows = (from: number, to: number) =>

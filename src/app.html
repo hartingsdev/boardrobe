@@ -15,7 +15,10 @@
 			//    zurückgesetzt. Auch sie wird gemerkt, mit oder ohne Abschicken.
 			// `releaseEarlySubmits` (src/lib/ui/early-submit.ts) gibt alles wieder, sobald die Seite bereit ist.
 			// Wird sie nie bereit (Datei nicht ladbar, Verbindung hängt), geht es nach einem Ladefehler oder
-			// einigen Sekunden so ab, wie es ohne JavaScript abginge.
+			// einigen Sekunden so ab, wie es ohne JavaScript abginge. Aufgeben heißt nicht, dass die Seite tot
+			// ist: Wird sie doch noch bereit, bekommt sie die Auswahlen von Listen und Kästchen zurück. Knöpfe mit
+			// zwei Zuständen kehren beim Aufgeben in ihren Zustand zurück und werden nicht mehr gemerkt, denn
+			// ohne JavaScript tun sie nichts und sollen es auch nicht vortäuschen.
 			window.earlySubmits = [];
 			window.earlyChoices = [];
 
@@ -32,7 +35,15 @@
 				const queue = window.earlySubmits;
 				if (!queue) return;
 				window.earlySubmits = undefined;
-				window.earlyChoices = undefined;
+				// Die Auswahlen bleiben gemerkt (`releaseEarlySubmits` löscht sie, sobald die Seite bereit ist),
+				// die Knöpfe nicht: Jeder Druck hat ihn sichtbar umgeschaltet, ohne dass etwas geschah.
+				const choices = window.earlyChoices ?? [];
+				for (const choice of choices) {
+					if (choice.kind === 'toggle' && choice.clicks % 2 === 1) {
+						choice.element.setAttribute('aria-pressed', String(choice.element.getAttribute('aria-pressed') !== 'true'));
+					}
+				}
+				window.earlyChoices = choices.filter((choice) => choice.kind !== 'toggle');
 				for (const { form, submitter } of queue) {
 					try {
 						form.removeAttribute('aria-busy');
@@ -78,7 +89,9 @@
 			document.addEventListener(
 				'click',
 				({ target }) => {
-					const button = window.earlyChoices && target instanceof Element && target.closest('button[aria-pressed][type="button"]');
+					// Nur solange die Seite noch wartet: Nach dem Aufgeben bliebe der Druck ohne Wirkung und ohne Grund sichtbar.
+					const button =
+						window.earlySubmits && window.earlyChoices && target instanceof Element && target.closest('button[aria-pressed][type="button"]');
 					if (!button) return;
 					const before = window.earlyChoices.find((choice) => choice.element === button);
 					remember({ kind: 'toggle', element: button, clicks: (before ? before.clicks : 0) + 1 });

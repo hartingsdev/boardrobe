@@ -17,8 +17,10 @@ const IMAGE_ROUTE = '/(app)/spiele/[id]/bild';
  * Läuft einmal beim Start des Servers. Konfiguration und Datenbank (samt Migrationen) werden hier
  * geöffnet, nicht erst bei der ersten Anfrage: Ist etwas fehlerhaft, startet der Server nicht. Der
  * Prozess endet mit Fehlercode, und die Meldung nennt die fehlerhaften Variablen (nie Werte). Beim
- * Bauen gibt es weder Konfiguration noch Datenbank. Im Entwicklungsserver meldet SvelteKit den
- * Fehler bei jeder Anfrage, statt zu beenden.
+ * Bauen gibt es weder Konfiguration noch Datenbank. Der Entwicklungsserver beendet sich nicht: SvelteKit
+ * ersetzt dort `handle` durch eine Funktion, die den Fehler wirft. Jede Anfrage, auch `/healthz` und die
+ * Anmeldung, antwortet dann mit 500, und die Konsole nennt bei jeder den Grund. Die `handle` unten läuft
+ * in diesem Fall gar nicht.
  *
  * Danach beginnt die tägliche Sicherung, und verwaiste Bilder werden entfernt. Der Entwicklungsserver
  * tut beides nicht: Er lädt dieses Modul bei jeder Änderung neu und bekäme dann mehrere Zeitpläne.
@@ -44,10 +46,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Der Node-Server erlaubt für alle Routen bis 11 MB (wegen der Bilder); sonst gelten 512 KB.
 	// (`request` ist nur im Typ schreibgeschützt; SvelteKit liest es erst später aus dem Ereignis.)
 	if (event.route.id !== IMAGE_ROUTE) (event as { request: Request }).request = limitBody(event.request);
-	// Der Produktionsserver startet mit fehlerhafter Konfiguration gar nicht (siehe `init`). Im
-	// Entwicklungsserver und bei einer Datenbank, die später ausfällt, kennt niemand eine Sitzung.
-	// Seiten unter (app) leiten dann zur Anmeldung, die den Fehler meldet; /healthz meldet ihn
-	// selbst (503).
+	// Der Produktionsserver startet mit fehlerhafter Konfiguration gar nicht, und der Entwicklungsserver
+	// überspringt diese Funktion nach einem Fehler in `init` (siehe dort). Antwortet `getRuntime()` trotzdem
+	// einmal nicht, kennt niemand eine Sitzung: Seiten unter (app) leiten zur Anmeldung, die den Fehler
+	// meldet, und /healthz meldet ihn selbst (503), statt dass diese Funktion abstürzt.
 	const runtime = tryRuntime();
 	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
 	if (runtime && token) {

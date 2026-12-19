@@ -250,6 +250,61 @@ test('ein Kontowechsel in einem anderen Tab fällt beim nächsten Seitenwechsel 
 	await expect.poll(async () => JSON.parse(await stored())?.account).toBe(idOf(`Spiel von B ${process.pid}`));
 });
 
+test('das Blatt zum Umbenennen fragt nur nach, wenn der Name geändert ist', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Zuhause');
+	await newLocation(key, 'Keller');
+	await page.goto('/mehr/standorte');
+	const sheet = page.getByRole('dialog', { name: 'Keller' });
+	const question = page.getByRole('dialog', { name: 'Eingaben verwerfen?' });
+
+	// Ohne Änderung schließt es sofort, auch wenn man hineingeschrieben und alles zurückgesetzt hat.
+	await entry(page, 'Keller').getByRole('link').click();
+	await expect(sheet).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await entry(page, 'Keller').getByRole('link').click();
+	await expect(sheet).toBeVisible();
+	await sheet.getByLabel('Name').fill('Kellerx');
+	await sheet.getByLabel('Name').fill('Keller');
+	await sheet.getByRole('button', { name: 'Schließen' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+
+	// Mit geänderter Eingabe fragt es; „Weiter bearbeiten“ lässt alles, wie es ist.
+	await entry(page, 'Keller').getByRole('link').click();
+	await expect(sheet).toBeVisible();
+	await sheet.getByLabel('Name').fill('Ferienhaus');
+	await page.keyboard.press('Escape');
+	await expect(question).toBeVisible();
+	await question.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+	await expect(question).toHaveCount(0);
+	await expect(sheet.getByLabel('Name')).toHaveValue('Ferienhaus');
+
+	// „Verwerfen“ schließt, ohne zu speichern.
+	await sheet.getByRole('button', { name: 'Schließen' }).click();
+	await question.getByRole('button', { name: 'Verwerfen' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page).toHaveURL('/mehr/standorte');
+	await expect(entry(page, 'Keller')).toHaveCount(1);
+	await expect(entry(page, 'Ferienhaus')).toHaveCount(0);
+
+	// Nach dem Speichern schließt es ohne Frage, ebenso nach dem Löschen mit geändertem Namen.
+	await entry(page, 'Keller').getByRole('link').click();
+	await expect(sheet).toBeVisible();
+	await sheet.getByLabel('Name').fill('Ferienhaus');
+	await sheet.getByRole('button', { name: 'Speichern' }).click();
+	await expect(toast(page, 'Gespeichert.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await entry(page, 'Ferienhaus').getByRole('link').click();
+	const renamed = page.getByRole('dialog', { name: 'Ferienhaus' });
+	await expect(renamed).toBeVisible();
+	await renamed.getByLabel('Name').fill('Wird gelöscht');
+	await renamed.getByRole('button', { name: 'Löschen' }).click();
+	await renamed.getByRole('button', { name: 'Ja, löschen' }).click();
+	await expect(toast(page, '„Ferienhaus“ ist gelöscht.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('Export lädt die eigenen Daten als Datei', async ({ page }) => {
 	const foreign = keyFor('mehr-fremd');
 	await newGame(foreign, await newLocation(foreign, 'Geheimort'), { title: 'Geheimspiel' });

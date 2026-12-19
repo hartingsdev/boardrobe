@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statisticsRows } from '#lib/games/statistics-rows.js';
+import { keepListed, statisticsRows } from '#lib/games/statistics-rows.js';
 import type { Game } from '#lib/games/types.js';
 
 const game = (id: number, extra: Partial<Game> = {}) => ({ id, title: `Spiel ${id}`, color: 2, playedBefore: null, ...extra }) as Game;
@@ -37,5 +37,21 @@ describe('statisticsRows', () => {
 		expect(statisticsRows(empty)).toEqual({ oft: [], lange: [], nie: [], offen: [] });
 		const today = { game: game(1), days: 0, rank: 1 };
 		expect(statisticsRows({ ...empty, longestAgo: [today] }).lange[0].share).toBe(0);
+	});
+});
+
+describe('keepListed', () => {
+	const rows = [1, 2, 3].map((id) => ({ id, title: `Spiel ${id}`, color: 2, playedBefore: null }));
+
+	it('lässt eine Auswahl, die noch in der Liste steht, unverändert (dasselbe Feld, kein neuer Zustand)', () => {
+		const selected = [3, 1];
+		expect(keepListed(selected, rows)).toBe(selected);
+		expect(keepListed([], rows)).toEqual([]);
+	});
+
+	it('wirft Nummern heraus, die nicht mehr in der Liste stehen, und behält die Reihenfolge der übrigen', () => {
+		expect(keepListed([3, 9, 1, 7], rows)).toEqual([3, 1]);
+		expect(keepListed([9], rows)).toEqual([]);
+		expect(keepListed([1, 2], [])).toEqual([]);
 	});
 });

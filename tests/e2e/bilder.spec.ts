@@ -213,6 +213,53 @@ test('ein neues Spiel mit falschem Format ist trotzdem angelegt; es geht zum For
 	await expect(page.locator('a[id^=spiel-] img')).toHaveCount(1);
 });
 
+test('ist die Ablage des Browsers gesperrt, sagt eine Meldung trotzdem, dass nur das Bild fehlt', async ({ page }) => {
+	// Manche Browser verbieten den Zugriff auf sessionStorage (strenger Datenschutz). Der Hinweis reist dann nicht
+	// über den Seitenwechsel mit, also zeigt ihn eine Meldung, die den Wechsel innerhalb der App überlebt.
+	await page.addInitScript(() => {
+		Object.defineProperty(window, 'sessionStorage', {
+			get() {
+				throw new DOMException('Zugriff verboten', 'SecurityError');
+			}
+		});
+	});
+	const { key } = await account(page);
+	await newLocation(key, 'Zuhause');
+	await page.goto('/spiele/neu');
+	await page.getByLabel('Titel').fill('Azul');
+	await chooser(page).setInputFiles(file('foto.heic', 'image/heic', heic));
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await expect(page).toHaveURL(/\/spiele\/\d+\/bearbeiten$/);
+	await expect(page.getByRole('status').filter({ hasText: `${SAVED}${FORMAT}` })).toBeVisible();
+	expect((await restOk(key, 'GET', '/games')).games).toMatchObject([{ title: 'Azul' }]);
+});
+
+test('scheitert das Bild, nachdem die Person das Formular verlassen hat, sagt es eine Meldung, ohne sie irgendwohin zu schicken', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'Zuhause');
+	// Der Server lehnt das Bild ab, aber erst, wenn die Person das Formular schon verlassen hat.
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	let held = false;
+	await page.route(/\/spiele\/\d+\/bild$/, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		held = true;
+		await gate;
+		await route.continue().catch(() => {});
+	});
+	await page.goto('/spiele/neu');
+	await page.getByLabel('Titel').fill('Azul');
+	await chooser(page).setInputFiles(file('foto.heic', 'image/heic', heic));
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await expect.poll(() => held).toBe(true);
+	await page.getByRole('link', { name: 'Statistik' }).first().click();
+	await expect(page).toHaveURL('/statistik');
+	release();
+	await expect(toast(page, `${SAVED}${FORMAT}`)).toBeVisible();
+	// Die Person bleibt, wo sie ist.
+	await expect(page).toHaveURL('/statistik');
+});
+
 test('ein Bild über 10 MB meldet das Formular sofort und wählt nichts aus', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key));

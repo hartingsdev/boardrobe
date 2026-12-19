@@ -161,3 +161,26 @@ test('eine Auswahl, die nicht mehr auf der Seite steht, wird übersprungen, ein 
 	expect(String(vi.mocked(console.error).mock.calls[0][0])).toContain('RangeError');
 	expect(String(vi.mocked(console.error).mock.calls[0][0])).not.toContain('Anna');
 });
+
+test('wirft die Seite beim Einrechnen der Auswahlen einen Fehler, gehen die Formulare trotzdem ab und sind nicht mehr gesperrt', async () => {
+	const first = early('a');
+	const second = early('b');
+	const select = element('Standort', { multiple: false, value: 'Anfang', options: [] });
+	const target = {
+		earlySubmits: [first.entry, second.entry] as EarlySubmit[] | undefined,
+		earlyChoices: [{ kind: 'select', element: select, values: ['7'] }] as unknown as EarlyChoice[] | undefined
+	};
+	const broken = async () => {
+		log.push('Svelte rechnet');
+		throw new RangeError('Handler warf');
+	};
+
+	await expect(releaseEarlySubmits(target, broken)).rejects.toThrow('Handler warf');
+
+	// Die Formulare sind frei, abgeschickt und nicht mehr „beschäftigt“, auch wenn der Fehler weitergereicht wird.
+	expect(log).toEqual(['input Standort', 'change Standort', 'Svelte rechnet', 'abschicken a', 'abschicken b']);
+	expect([first.submitter.disabled, second.submitter.disabled]).toEqual([false, false]);
+	expect(first.form.attributes.has('aria-busy')).toBe(false);
+	expect(target.earlySubmits).toBeUndefined();
+	expect(target.earlyChoices).toBeUndefined();
+});

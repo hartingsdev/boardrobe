@@ -58,6 +58,17 @@ export interface Game extends Required<Omit<GameInput, 'locationId'>> {
 const kind = (wrong: string, missing: string) => (issue: z.core.$ZodRawIssue) =>
 	issue.input === undefined ? missing : wrong;
 
+/** Ein Titel hat höchstens so viele Zeichen (UTF-16-Einheiten, wie `String.length` zählt). */
+export const TITLE_MAX = 200;
+
+/** Kürzt auf höchstens `max` UTF-16-Einheiten, ohne ein Zeichen aus zwei Einheiten (Emoji) zu zerreißen. */
+export function cutText(value: string, max: number): string {
+	if (value.length <= max) return value;
+	const last = value.charCodeAt(max - 1);
+	// Endet der Rest in der Mitte eines Paares (hohe Einheit vorn), fällt auch sie weg.
+	return value.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
+
 const text = (label: string, article: 'Der' | 'Die', max: number, missing: string) =>
 	z
 		.string({ error: kind(`${article} ${label} muss Text sein.`, missing) })
@@ -87,7 +98,13 @@ const tagSchema = z
 	.string({ error: 'Ein Schlagwort muss Text sein.' })
 	.trim()
 	.min(1, 'Ein Schlagwort darf nicht leer sein.')
-	.max(40, 'Ein Schlagwort darf höchstens 40 Zeichen haben.');
+	.max(40, 'Ein Schlagwort darf höchstens 40 Zeichen haben.')
+	// Das Formular zeigt Schlagwörter durch Komma getrennt; mit einem Komma darin würde ein Schlagwort beim
+	// nächsten Speichern im Formular stillschweigend zu zwei.
+	.refine(
+		(tag) => !tag.includes(','),
+		'Ein Schlagwort darf kein Komma enthalten. Gib mehrere Schlagwörter als eigene Einträge der Liste an.'
+	);
 
 /** Notiz zu einem Spiel oder einer Partie: Text bis 2000 Zeichen, optional und leerbar. */
 const noteSchema = z
@@ -107,7 +124,7 @@ const ESTIMATED_MESSAGE =
 
 const gameObject = z.strictObject(
 	{
-		title: text('Titel', 'Der', 200, 'Gib einen Titel ein.'),
+		title: text('Titel', 'Der', TITLE_MAX, 'Gib einen Titel ein.'),
 		locationId: z
 			.number({ error: 'Wähle einen Standort.' })
 			.int('Wähle einen Standort.')

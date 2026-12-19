@@ -43,3 +43,16 @@ export function strict<T extends z.core.$ZodShape>(shape: T) {
 				: 'Die Angaben müssen als Objekt angegeben werden.'
 	});
 }
+
+/**
+ * Wie `strict`, für die Filter einer Suche: unbekannte Filter werden benannt, alles, was kein Objekt
+ * ist, ergibt „Die Suche muss als Objekt angegeben werden.“. Gemeinsam für Spiele und Partien.
+ */
+export function strictFilters<T extends z.core.$ZodShape>(shape: T) {
+	return z.strictObject(shape, {
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? `Unbekannter Filter: ${issue.keys.join(', ')}.`
+				: 'Die Suche muss als Objekt angegeben werden.'
+	});
+}

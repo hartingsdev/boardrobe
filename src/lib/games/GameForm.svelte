@@ -162,8 +162,12 @@
 				const outcome = saved === null ? { ok: true as const } : await applyPicture(saved, wish);
 				sending = null;
 				busy = false;
-				// Wer das Formular inzwischen verlassen hat, wird nicht noch einmal irgendwohin geschickt.
-				if (!formElement.isConnected) return;
+				// Wer das Formular inzwischen verlassen hat, wird nicht noch einmal irgendwohin geschickt. Dass nur das
+				// Bild fehlt, erfährt er trotzdem, an der Stelle, wo er jetzt ist.
+				if (!formElement.isConnected) {
+					if (!outcome.ok) showToast(savedWithoutPicture(outcome.message));
+					return;
+				}
 				if (outcome.ok) {
 					showToast(done(current.title.trim()));
 					// Zurück soll nicht wieder ins Formular führen.
@@ -172,9 +176,9 @@
 				}
 				// Die Angaben sind gespeichert, das Bild nicht: Das muss die Person immer erfahren.
 				const text = savedWithoutPicture(outcome.message);
-				if (outcome.expired && saved !== null) {
-					// Der Hinweis überlebt die Anmeldung und erscheint auf dem Formular, zu dem sie zurückführt.
-					pictureNotice.leave(editUrl, text);
+				// Der Hinweis überlebt die Anmeldung und erscheint auf dem Formular, zu dem sie zurückführt. Verbietet der
+				// Browser die Ablage, kann er nichts mitnehmen: Dann geht es unten weiter, ohne zur Anmeldung zu springen.
+				if (outcome.expired && saved !== null && pictureNotice.leave(editUrl, text)) {
 					location.assign(`/auth/login?next=${encodeURIComponent(editUrl)}`);
 					return;
 				}
@@ -186,8 +190,9 @@
 					return;
 				}
 				// Ein neues Spiel gibt es jetzt schon; ein zweiter Versuch hier würde ein Duplikat anlegen. Es geht
-				// zu seinem Formular, und der Hinweis kommt mit.
-				pictureNotice.leave(editUrl, text);
+				// zu seinem Formular, und der Hinweis kommt mit. Kann der Browser ihn nicht ablegen, trägt ihn eine
+				// Meldung über den Wechsel.
+				if (!pictureNotice.leave(editUrl, text)) showToast(text);
 				await goto(editUrl, { replace: true, refreshAll: true });
 				return;
 			}

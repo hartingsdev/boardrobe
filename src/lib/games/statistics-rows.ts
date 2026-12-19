@@ -57,3 +57,13 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
 		offen: noPlayYet.map((game): OpenRow => ({ ...basics(game), playedBefore: game.playedBefore }))
 	};
 }
+
+/**
+ * Die Auswahl ohne Nummern, die nicht mehr in der Liste der offenen Spiele stehen (etwa weil das Spiel inzwischen
+ * eine Partie hat, archiviert ist oder die Liste zu einem anderen Konto gehört): Sie sollen nicht mitgesendet
+ * und nicht mitgezählt werden. Fehlt nichts, kommt dieselbe Liste zurück, damit sich nichts neu zeichnet.
+ */
+export function keepListed(selected: number[], rows: { id: number }[]): number[] {
+	const listed = new Set(rows.map(({ id }) => id));
+	return selected.every((id) => listed.has(id)) ? selected : selected.filter((id) => listed.has(id));
+}

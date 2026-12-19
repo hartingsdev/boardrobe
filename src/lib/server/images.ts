@@ -27,8 +27,8 @@ export type ImageConfig = Pick<Config, 'dataDir'>;
 
 /**
  * Es wird immer nur ein Bild umgewandelt: Jede Umwandlung belegt viel Speicher (gemessen bei 49 Megapixel
- * 15 bis 90 MB bei gewöhnlichen Bildern, bis 254 MB bei den schwersten erlaubten; ohne die Grenze
- * `MAX_HEAVY_IMAGE_PIXELS` wären es 465 MB). Bis zu `MAX_WAITING` weitere warten; wer danach kommt,
+ * 15 bis 196 MB bei gewöhnlichen Bildern, am meisten bei verlustfreiem WebP, bis 254 MB bei den
+ * schwersten erlaubten; ohne die Grenze `MAX_HEAVY_IMAGE_PIXELS` wären es 465 MB; Tabelle in docs/betrieb.md). Bis zu `MAX_WAITING` weitere warten; wer danach kommt,
  * bekommt `ImageBusyError`.
  */
 export const MAX_CONVERSIONS = 1;

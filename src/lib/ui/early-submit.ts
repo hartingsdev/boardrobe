@@ -52,7 +52,8 @@ function restore(choice: EarlyChoice): void {
  * Die Seite ist bereit: Ab jetzt greift `use:enhance`, und das Skript in app.html lässt Formulare und
  * Eingaben durch. Zuerst kommen die frühen Auswahlen zurück, in der Reihenfolge, in der sie getroffen
  * wurden, und die Seite rechnet sie ein (`wait`). Dann gehen die früh abgeschickten Formulare ab,
- * mit derselben Schaltfläche. Ein Fehler bei einem Eintrag lässt die übrigen nicht verloren gehen.
+ * mit derselben Schaltfläche. Ein Fehler bei einem Eintrag lässt die übrigen nicht verloren gehen,
+ * und auch ein Fehler beim Einrechnen hält sie nicht zurück.
  */
 export async function releaseEarlySubmits(target: EarlyState, wait: () => Promise<void> = tick): Promise<void> {
 	const submits = target.earlySubmits ?? [];
@@ -67,14 +68,19 @@ export async function releaseEarlySubmits(target: EarlyState, wait: () => Promis
 			report('Eine frühe Auswahl', error);
 		}
 	}
-	await wait();
-	for (const { form, submitter } of submits) {
-		try {
-			form.removeAttribute('aria-busy');
-			if (submitter) submitter.disabled = false;
-			if (form.isConnected) form.requestSubmit(submitter);
-		} catch (error) {
-			report('Ein früh abgeschicktes Formular', error);
+	try {
+		await wait();
+	} finally {
+		// Wirft die Seite beim Einrechnen (ein Handler, der einen Fehler hat), bleibt trotzdem kein Formular
+		// gesperrt und keines liegen: Der Fehler geht danach weiter an den Aufrufer.
+		for (const { form, submitter } of submits) {
+			try {
+				form.removeAttribute('aria-busy');
+				if (submitter) submitter.disabled = false;
+				if (form.isConnected) form.requestSubmit(submitter);
+			} catch (error) {
+				report('Ein früh abgeschicktes Formular', error);
+			}
 		}
 	}
 }

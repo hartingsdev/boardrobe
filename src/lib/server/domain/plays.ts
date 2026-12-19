@@ -11,7 +11,7 @@ import {
 	type PlayPatch
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
-import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, requirePlayer } from '#lib/server/domain/players.js';
 
@@ -207,28 +207,20 @@ const MAX_LIMIT = 500;
 const LIMIT_MESSAGE = `Das Limit muss eine ganze Zahl von 1 bis ${MAX_LIMIT} sein.`;
 
 /** Form der Suchfilter für Partien; REST und MCP leiten ihre Eingaben daraus ab. */
-export const playListSchema = z.strictObject(
-	{
-		gameId: z
-			.number({ error: 'Das Spiel muss eine Nummer sein.' })
-			.int('Das Spiel muss eine Nummer sein.')
-			.optional(),
-		from: dateSchema.optional(),
-		to: dateSchema.optional(),
-		limit: z
-			.number({ error: LIMIT_MESSAGE })
-			.int(LIMIT_MESSAGE)
-			.min(1, LIMIT_MESSAGE)
-			.max(MAX_LIMIT, LIMIT_MESSAGE)
-			.optional()
-	},
-	{
-		error: (issue) =>
-			issue.code === 'unrecognized_keys'
-				? `Unbekannter Filter: ${issue.keys.join(', ')}.`
-				: 'Die Suche muss als Objekt angegeben werden.'
-	}
-);
+export const playListSchema = strictFilters({
+	gameId: z
+		.number({ error: 'Das Spiel muss eine Nummer sein.' })
+		.int('Das Spiel muss eine Nummer sein.')
+		.optional(),
+	from: dateSchema.optional(),
+	to: dateSchema.optional(),
+	limit: z
+		.number({ error: LIMIT_MESSAGE })
+		.int(LIMIT_MESSAGE)
+		.min(1, LIMIT_MESSAGE)
+		.max(MAX_LIMIT, LIMIT_MESSAGE)
+		.optional()
+});
 
 export interface PlayQuery {
 	gameId?: number;

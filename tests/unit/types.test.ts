@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+	cutText,
 	gameInputPatchSchema,
 	gameInputSchema,
 	importRowSchema,
@@ -23,6 +24,21 @@ describe('textKey', () => {
 
 	it('behandelt Tabulatoren und Zeilenumbrüche wie Leerzeichen', () => {
 		expect(textKey('Siedler\tvon\nCatan')).toBe('siedler von catan');
+	});
+});
+
+describe('cutText', () => {
+	it('lässt Text bis zur Grenze unverändert und kürzt darüber', () => {
+		expect(cutText('Azul', 4)).toBe('Azul');
+		expect(cutText('Azulus', 4)).toBe('Azul');
+		expect(cutText('', 4)).toBe('');
+	});
+
+	it('zerreißt kein Zeichen aus zwei Einheiten, auch nicht an der Grenze', () => {
+		expect(cutText('ab😀cd', 3)).toBe('ab');
+		expect(cutText('ab😀cd', 4)).toBe('ab😀');
+		expect(cutText('😀😀', 3)).toBe('😀');
+		expect(cutText('ab😀cd', 3).isWellFormed()).toBe(true);
 	});
 });
 
@@ -121,6 +137,9 @@ describe('gameInputSchema', () => {
 		['tags', Array.from({ length: 21 }, (_, i) => `t${i}`)],
 		['tags', ['x'.repeat(41)]],
 		['tags', ['  ']],
+		['tags', ['Legespiel, Familie']],
+		['tags', ['Legespiel', 'a,b']],
+		['tags', ['Legespiel,Familie']],
 		['estimated', ['title']],
 		['estimated', ['bestPlayer']]
 	])('lehnt %s = %j ab', (field, value) => {
@@ -148,6 +167,23 @@ describe('gameInputSchema', () => {
 		['poorPlayers', Array.from({ length: 20 }, (_, i) => i + 80)]
 	])('nimmt %s = %j an', (field, value) => {
 		expect(gameInputSchema.safeParse({ ...minimal, [field]: value }).success).toBe(true);
+	});
+
+	it('lehnt ein Schlagwort mit Komma mit einer Meldung ab, die den Ausweg nennt, und nimmt es auch im Patch und im Import nicht an', () => {
+		const message = 'Ein Schlagwort darf kein Komma enthalten. Gib mehrere Schlagwörter als eigene Einträge der Liste an.';
+		for (const result of [
+			gameInputSchema.safeParse({ ...minimal, tags: ['Legespiel, Familie'] }),
+			gameInputPatchSchema.safeParse({ tags: ['Legespiel, Familie'] }),
+			importRowSchema.safeParse({ title: 'Azul', location: 'Zuhause', tags: ['Legespiel, Familie'] })
+		]) {
+			expect(result.success).toBe(false);
+			expect(result.error?.issues[0].message).toBe(message);
+		}
+		// Getrennte Schlagwörter und ein Schlagwort mit anderen Satzzeichen gehen.
+		expect(gameInputSchema.parse({ ...minimal, tags: ['Legespiel', 'Familie; Kinder'] }).tags).toEqual([
+			'Legespiel',
+			'Familie; Kinder'
+		]);
 	});
 
 	it('begrenzt die rohe Liste estimated auf 50 Einträge', () => {

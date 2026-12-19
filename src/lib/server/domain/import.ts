@@ -1,4 +1,4 @@
-import { importRowSchema, textKey, type ImportRow } from '#lib/games/types.js';
+import { cutText, importRowSchema, textKey, TITLE_MAX, type ImportRow } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { createGame } from '#lib/server/domain/games.js';
@@ -128,7 +128,7 @@ function importAll(
 		} catch (error) {
 			if (!(error instanceof DomainError)) throw error;
 			const title = (raw as { title?: unknown }).title;
-			return failed(typeof title === 'string' ? title.trim().slice(0, 200) : '', error.message);
+			return failed(typeof title === 'string' ? cutText(title.trim(), TITLE_MAX) : '', error.message);
 		}
 		const { location, ...game } = row;
 		const locationId = byName.get(textKey(location));

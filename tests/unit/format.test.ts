@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayText, minutesText, playersText, ratingText, recommendationText } from '#lib/games/format.js';
+import { dayText, minutesText, peopleText, playersText, ratingText, recommendationText } from '#lib/games/format.js';
 
 describe('Angaben als Text', () => {
 	it('nennt Bereiche, einzelne Werte und offene Grenzen', () => {
@@ -51,6 +51,27 @@ describe('Angaben als Text', () => {
 
 		it('ist leer, wenn nichts bekannt ist', () => {
 			expect(recommendationText({ bestPlayers: [], poorPlayers: [] })).toBe('');
+		});
+	});
+
+	describe('Personen in den Details', () => {
+		const people = (min: number | null, max: number | null, bestPlayers: number[] = [], poorPlayers: number[] = []) =>
+			peopleText({ minPlayers: min, maxPlayers: max, bestPlayers, poorPlayers });
+
+		it('nennt Spielerzahl und Empfehlung zusammen', () => {
+			expect(people(2, 4, [3, 4], [2])).toBe('2–4, am besten 3 oder 4, eher nicht 2');
+			expect(people(2, 4)).toBe('2–4');
+			expect(people(2, null, [3])).toBe('ab 2, am besten 3');
+		});
+
+		it('schreibt „unbekannt“ nur, wenn gar nichts zu den Personen bekannt ist', () => {
+			expect(people(null, null)).toBe('unbekannt');
+		});
+
+		it('lässt „unbekannt“ weg, wenn es eine Empfehlung gibt, auch ohne Spielerzahl', () => {
+			expect(people(null, null, [3])).toBe('am besten 3');
+			expect(people(null, null, [], [1, 2])).toBe('eher nicht 1 oder 2');
+			expect(people(null, null, [3, 4], [2])).toBe('am besten 3 oder 4, eher nicht 2');
 		});
 	});
 

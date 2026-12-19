@@ -31,8 +31,12 @@
 
 	const editing = $derived(items.find(({ id }) => String(id) === page.url.searchParams.get('bearbeiten')));
 	const sender = new Sender();
+	/** Im Blatt steht ein geänderter Name, der beim Schließen verloren ginge. */
+	let renaming = $state(false);
 
 	async function finish(close: () => void, message: string) {
+		// Wer etwas ausführt (speichern, löschen, festlegen), meint das Blatt zu schließen; Fragen gilt nur dem Wegwischen.
+		renaming = false;
 		close();
 		await refreshAll();
 		await tick();
@@ -70,7 +74,7 @@
 
 {#if editing}
 	{#key editing.id}
-		<LinkedSheet title={editing.name} back={page.url.pathname}>
+		<LinkedSheet title={editing.name} back={page.url.pathname} unsaved={renaming}>
 			{#snippet children(close)}
 				{@const item = editing}
 				{#if item}
@@ -81,6 +85,7 @@
 							submitLabel="Speichern"
 							id={item.id}
 							value={item.name}
+							bind:changed={renaming}
 							done={() => finish(close, 'Gespeichert.')}
 						/>
 						{@render extra?.(item, (message) => finish(close, message), sender)}

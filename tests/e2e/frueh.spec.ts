@@ -258,6 +258,47 @@ test.describe('wenn das JavaScript nie bereit wird', () => {
 		hold();
 	});
 
+	test('ein Ladefehler, nach dem die Seite doch noch bereit wird, behält frühe Auswahlen und macht Knöpfe wieder ehrlich', async ({ page }) => {
+		const { key } = await account(page);
+		await newLocation(key, 'AAA');
+		const keller = await newLocation(key, 'Keller');
+		const { release } = await openWithoutScripts(page, '/spiele/neu');
+		const place = page.getByLabel('Standort');
+		await place.selectOption('Keller');
+		const three = page.getByRole('group', { name: 'Am besten mit' }).getByRole('button', { name: '3', exact: true });
+		await three.click();
+		// Schon jetzt sieht der Knopf gedrückt aus, obwohl er noch nichts tut.
+		await expect(three).toHaveAttribute('aria-pressed', 'true');
+
+		// Eine andere Datei der Seite lässt sich nicht laden: Die Seite gibt auf, ist aber noch nicht tot.
+		await page.evaluate(() => {
+			const script = document.createElement('script');
+			script.src = '/gibt-es-nicht.js';
+			document.head.append(script);
+		});
+		await expect.poll(() => page.evaluate(() => !(window as any).earlySubmits)).toBe(true);
+
+		// Der Knopf zeigt wieder, was gilt: nichts gedrückt. Die Auswahl der Liste bleibt gemerkt, der Knopf nicht.
+		await expect(three).toHaveAttribute('aria-pressed', 'false');
+		expect(await page.evaluate(() => (window as any).earlyChoices.map((choice: { kind: string }) => choice.kind))).toEqual(['select']);
+		// Ein weiterer Druck ändert nichts, solange nichts auf ihn hört.
+		await three.click();
+		await expect(three).toHaveAttribute('aria-pressed', 'false');
+
+		// Wird die Seite nun doch bereit, kehrt die Auswahl zurück, und die Seite stimmt mit dem Sichtbaren überein.
+		await release();
+		await expect.poll(() => page.evaluate(() => (window as any).earlyChoices === undefined)).toBe(true);
+		await expect(place).toHaveValue(String(keller));
+		await expect(three).toHaveAttribute('aria-pressed', 'false');
+		await three.click();
+		await expect(three).toHaveAttribute('aria-pressed', 'true');
+		await page.getByLabel('Titel').fill('Nach dem Ladefehler');
+		await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+		await expect(page).toHaveURL(/\/spiele\/\d+$/);
+		expect(gameRow('Nach dem Ladefehler')?.locationId).toBe(keller);
+		expect(withDb((db) => db.prepare("SELECT best_players FROM games WHERE title = 'Nach dem Ladefehler'").pluck().get())).toBe('[3]');
+	});
+
 	test('das Formular für Schlüssel bleibt gesperrt', async ({ page }) => {
 		await account(page);
 		await page.route('**/_app/**/*.js', (route) => route.abort());

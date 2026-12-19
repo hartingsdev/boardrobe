@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
+import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 
 describe('DomainError', () => {
 	it('ist ein Error mit Code, Meldung und optionalem Feld', () => {
@@ -63,6 +63,30 @@ describe('strict', () => {
 	it.each([[null], ['x'], [5], [[]]])('verlangt ein Objekt, nicht %j', (value) => {
 		expect(() => parseInput(schema, value)).toThrow(
 			expect.objectContaining({ code: 'invalid', message: 'Die Angaben müssen als Objekt angegeben werden.' })
+		);
+	});
+});
+
+describe('strictFilters', () => {
+	const schema = strictFilters({ text: z.string({ error: 'Der Suchtext muss Text sein.' }).optional() });
+
+	it('prüft wie ein strenges Objekt und lässt jeden Filter weg', () => {
+		expect(parseInput(schema, {})).toEqual({});
+		expect(parseInput(schema, { text: 'x' })).toEqual({ text: 'x' });
+		expect(() => parseInput(schema, { text: 3 })).toThrow(
+			expect.objectContaining({ code: 'invalid', field: 'text', message: 'Der Suchtext muss Text sein.' })
+		);
+	});
+
+	it('nennt unbekannte Filter auf Deutsch, mit dem ersten als Feld', () => {
+		expect(() => parseInput(schema, { extra: 1, more: 2 })).toThrow(
+			expect.objectContaining({ code: 'invalid', field: 'extra', message: 'Unbekannter Filter: extra, more.' })
+		);
+	});
+
+	it.each([[null], ['x'], [5], [[]]])('verlangt ein Objekt, nicht %j', (value) => {
+		expect(() => parseInput(schema, value)).toThrow(
+			expect.objectContaining({ code: 'invalid', message: 'Die Suche muss als Objekt angegeben werden.' })
 		);
 	});
 });

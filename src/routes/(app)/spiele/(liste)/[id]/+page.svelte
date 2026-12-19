@@ -18,11 +18,17 @@
 	let closedId = $state<number | null>(null);
 	/** Liegt die Liste im Verlauf direkt davor, schließt auch der Knopf mit „Zurück“. */
 	let cameFromList = false;
+	/** Die Liste davor mit ihren Filtern, in der Schreibweise der Adresse, die Schließen dorthin bringt. */
+	let listBefore = '';
+
+	/** Pfad und Filter einer Adresse der Liste in einer Schreibweise, die sich vergleichen lässt. */
+	const listUrl = (url: URL) => url.pathname + filterQuery(parseFilter(url.searchParams));
 
 	afterNavigate((navigation) => {
 		if (navigation.from?.route.id !== '/(app)/spiele/(liste)') return;
 		cameFromList =
 			navigation.type === 'link' || (navigation.type === 'popstate' && navigation.delta > 0);
+		listBefore = listUrl(navigation.from.url);
 	});
 
 	function close() {
@@ -48,8 +54,21 @@
 
 <DetailColumn>
 	{#if wide.current}
-		<!-- Ersetzt den Eintrag im Verlauf und nimmt die jetzigen Filter mit. -->
-		<a class="close" href="/spiele{query}" data-sveltekit-replacestate data-sveltekit-reset="false">
+		<!-- Ersetzt den Eintrag im Verlauf und nimmt die jetzigen Filter mit. Steht die Liste mit genau diesen
+		     Filtern direkt davor, geht es stattdessen einen Schritt zurück: Sonst läge sie zweimal im Verlauf, und
+		     „Zurück“ sähe wirkungslos aus. -->
+		<a
+			class="close"
+			href="/spiele{query}"
+			data-sveltekit-replacestate
+			data-sveltekit-reset="false"
+			onclick={(event) => {
+				const plain = event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
+				if (!plain || !cameFromList || listBefore !== `/spiele${query}`) return;
+				event.preventDefault();
+				close();
+			}}
+		>
 			Schließen
 		</a>
 		{@render detail(true)}

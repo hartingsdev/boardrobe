@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openDb, type Database, type Migration } from '#lib/server/db.js';
+import BetterSqlite3 from 'better-sqlite3';
+import { migrate, openDb, type Database, type Migration } from '#lib/server/db.js';
 import { testDb } from '../support/db';
 
 const userVersion = (db: Database) => db.pragma('user_version', { simple: true });
@@ -99,6 +100,39 @@ describe('openDb', () => {
 		db.close();
 	});
 
+	it('liest den Stand noch einmal, wenn eine andere Instanz inzwischen migriert hat', () => {
+		// Zwei Prozesse starten gemeinsam auf einer neuen Datei: Beide lesen Stand 0, einer migriert zuerst.
+		const path = join(dir, 'app.db');
+		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const slow = new BetterSqlite3(path);
+		const fast = new BetterSqlite3(path);
+		let overtaken = false;
+		// Unmittelbar bevor `slow` die erste Migration beginnt, ist `fast` mit allen fertig.
+		const lagging = new Proxy(slow, {
+			get(target, property) {
+				const value = Reflect.get(target, property, target);
+				if (typeof value !== 'function') return value;
+				if (property !== 'transaction') return value.bind(target);
+				return (...args: unknown[]) => {
+					if (!overtaken) {
+						overtaken = true;
+						migrate(fast, [m1, m2]);
+					}
+					return value.apply(target, args);
+				};
+			}
+		});
+
+		expect(() => migrate(lagging, [m1, m2])).not.toThrow();
+
+		expect(overtaken).toBe(true);
+		expect(userVersion(slow)).toBe(2);
+		expect(tableNames(slow).sort()).toEqual(['a', 'b']);
+		slow.close();
+		fast.close();
+	});
+
 	it('lehnt doppelte Migrationsnummern ab', () => {
 		const m: Migration = { version: 1, name: 'a', sql: 'SELECT 1;' };
 		expect(() => openDb(':memory:', [m, { ...m, name: 'b' }])).toThrow(/doppelt/);
@@ -161,7 +195,7 @@ describe('Schema', () => {
 		expect(created).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 	});
 
-	it('hält Standort- und Spielnamen je Konto eindeutig, über Konten hinweg nicht', () => {
+	it('hält Standort- und Mitspielernamen je Konto eindeutig, über Konten hinweg nicht', () => {
 		const { db, a, b, location } = setup();
 		location(a, 'Zuhause');
 		expect(() => location(a, 'Zuhause')).toThrow(/UNIQUE/);

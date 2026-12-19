@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { archiveGame, createGame, getGame, searchGames } from '#lib/server/domain/games.js';
 import { importGames, type ImportResult } from '#lib/server/domain/import.js';
 import { createLocation, listLocations } from '#lib/server/domain/locations.js';
+import { TITLE_MAX } from '#lib/games/types.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -171,6 +172,31 @@ describe('Probelauf', () => {
 		}
 	});
 
+	it('lässt jede Tabelle der Datenbank unverändert', () => {
+		const ids = createGame(fx.db, fx.a, { title: 'Catan', locationId: home }).id;
+		archiveGame(fx.db, fx.a, ids);
+		createGame(fx.db, fx.b, { title: 'Fremd', locationId: createLocation(fx.db, fx.b, 'Woanders') });
+		const tables = fx.db
+			.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+			.pluck()
+			.all() as string[];
+		expect(tables).toEqual(
+			expect.arrayContaining(['accounts', 'api_keys', 'games', 'locations', 'play_players', 'players', 'plays', 'sessions'])
+		);
+		const everything = () =>
+			Object.fromEntries(tables.map((table) => [table, fx.db.prepare(`SELECT * FROM "${table}" ORDER BY rowid`).all()]));
+		const before = everything();
+
+		const dry = run(mixed(), true);
+
+		expect(dry.rows.filter((r) => r.status === 'created' || r.status === 'created_elsewhere')).not.toHaveLength(0);
+		expect(everything()).toEqual(before);
+		// Der echte Lauf danach beginnt bei derselben Nummer, als hätte es den Probelauf nie gegeben.
+		const first = run([row('Neu')]).rows[0].gameId;
+		expect(first).toBe(Number(fx.db.prepare('SELECT MAX(id) FROM games').pluck().get()));
+		expect(fx.db.prepare('SELECT COUNT(*) FROM games WHERE id > ?').pluck().get(first)).toBe(0);
+	});
+
 	it('legt weder Spiele noch Standorte an', () => {
 		run(mixed(), true);
 		expect(listLocations(fx.db, fx.a).map((l) => l.name)).toEqual(['Zuhause', 'Keller']);
@@ -325,6 +351,18 @@ describe('Fehler in einzelnen Zeilen', () => {
 		expect(result.rows[12].message).toBe('Die Personenzahlen müssen eine Liste sein.');
 		for (const r of result.rows.slice(0, 13)) expect(r.message).toMatch(/\S/u);
 		expect(gameCount()).toBe(1);
+	});
+
+	it('kürzt den Titel einer fehlerhaften Zeile auf die Grenze des Titels, ohne ein Zeichen zu zerreißen', () => {
+		// Das Emoji besteht aus zwei Einheiten; die Grenze fiele genau in seine Mitte.
+		const long = `${'a'.repeat(TITLE_MAX - 1)}😀 und noch mehr`;
+		const result = run([row(long), row(`  ${'b'.repeat(TITLE_MAX + 50)}  `), row('😀'.repeat(TITLE_MAX), 'Zuhause', { minPlayers: 0 })]);
+		expect(statuses(result)).toEqual(['error', 'error', 'error']);
+		expect(result.rows[0].title).toBe('a'.repeat(TITLE_MAX - 1));
+		expect(result.rows[1].title).toBe('b'.repeat(TITLE_MAX));
+		expect(result.rows[2].title.isWellFormed()).toBe(true);
+		expect(result.rows[2].title).toBe('😀'.repeat(TITLE_MAX / 2));
+		for (const r of result.rows) expect(r.title.length).toBeLessThanOrEqual(TITLE_MAX);
 	});
 
 	it('meldet widersprüchliche Bereiche als Zeilenfehler, ohne etwas Halbes zu hinterlassen', () => {

@@ -51,12 +51,11 @@
 		{/each}
 	</ul>
 	{#each selected as id (id)}<input type="hidden" name="spiel" value={id} />{/each}
-	{#if selected.length}
-		<div class="count">
-			<p aria-live="polite">{selected.length === 1 ? '1 Spiel' : `${selected.length} Spiele`} ausgewählt</p>
-			<Button onclick={() => (selected = [])}>Auswahl aufheben</Button>
-		</div>
-	{/if}
+	<!-- Der Bereich für die Ansage steht von Anfang an da: Einer, der erst mit seinem Text entsteht, bleibt oft stumm. -->
+	<div class="count" class:idle={selected.length === 0}>
+		<p aria-live="polite">{#if selected.length}{selected.length === 1 ? '1 Spiel' : `${selected.length} Spiele`} ausgewählt{/if}</p>
+		{#if selected.length}<Button onclick={() => (selected = [])}>Auswahl aufheben</Button>{/if}
+	</div>
 	{#if rows.length}
 		<div class="buttons">
 			<Button type="submit" name="gespielt" value="ja" disabled={busy}>Schon gespielt</Button>
@@ -115,6 +114,11 @@
 	.count {
 		align-items: center;
 		font-weight: 600;
+	}
+	/* Ohne Auswahl ist der Bereich leer: Er bleibt für Vorleseprogramme da, nimmt aber keinen Platz im Raster
+	   (und keine Lücke davor und danach). */
+	.idle {
+		position: absolute;
 	}
 	.count,
 	.buttons {
