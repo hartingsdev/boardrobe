@@ -62,8 +62,15 @@ export async function animated(): Promise<Buffer> {
 	return sharp(frames, { join: { animated: true } }).webp({ loop: 0, delay: [100, 100, 100] }).toBuffer();
 }
 
-/** Ein PNG mit diesen Maßen, aber fast ohne Bilddaten: genug zum Lesen der Größe, aber kein Bild. */
-export function pngHeader(width: number, height: number): Buffer {
+/**
+ * Ein PNG mit diesen Maßen, aber fast ohne Bilddaten: genug zum Lesen der Größe, aber kein Bild.
+ * Optional mit Interlace (Adam7) und mit 16 Bit je Farbe.
+ */
+export function pngHeader(
+	width: number,
+	height: number,
+	{ interlaced = false, bitDepth = 8 }: { interlaced?: boolean; bitDepth?: 8 | 16 } = {}
+): Buffer {
 	const chunk = (type: string, body: Buffer) => {
 		const head = Buffer.alloc(8);
 		head.writeUInt32BE(body.length, 0);
@@ -75,7 +82,7 @@ export function pngHeader(width: number, height: number): Buffer {
 	const ihdr = Buffer.alloc(13);
 	ihdr.writeUInt32BE(width, 0);
 	ihdr.writeUInt32BE(height, 4);
-	ihdr.set([8, 2, 0, 0, 0], 8);
+	ihdr.set([bitDepth, 2, 0, 0, interlaced ? 1 : 0], 8);
 	return Buffer.concat([
 		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 		chunk('IHDR', ihdr),
@@ -83,6 +90,13 @@ export function pngHeader(width: number, height: number): Buffer {
 		chunk('IDAT', deflateSync(Buffer.from([0]))),
 		chunk('IEND', Buffer.alloc(0))
 	]);
+}
+
+/** Ein einfarbiges JPEG, das schrittweise aufgebaut wird (progressiv); beim Dekodieren braucht es das ganze Bild im Speicher. */
+export async function progressiveJpeg(width: number, height: number): Promise<Buffer> {
+	return sharp({ create: { width, height, channels: 3, background: '#3a7' } })
+		.jpeg({ progressive: true })
+		.toBuffer();
 }
 
 /** Der Anfang einer HEIC-Datei (iPhone-Foto); mehr braucht die Erkennung nicht. */

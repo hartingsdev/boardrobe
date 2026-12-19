@@ -2,9 +2,11 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
 import { loadConfig } from '#lib/server/config.js';
 import { createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
+import { conversionLoad, MAX_WAITING, saveImage } from '#lib/server/images.js';
 import { testDb } from '../support/db.js';
 import { heic, inspect, picture } from '../support/pictures.js';
 
@@ -218,6 +220,68 @@ describe('POST', () => {
 
 	it('gibt ohne Sitzung 401', async () => {
 		expect((await thrown(upload(await picture('jpeg'), { account: null }))).status).toBe(401);
+	});
+
+	describe('wenn schon zu viele Bilder warten', () => {
+		afterEach(() => vi.restoreAllMocks());
+
+		/** Hält die Umwandlung an, füllt die Schlange und liefert den Hebel, der alles wieder laufen lässt. */
+		async function fillQueue() {
+			const bytes = await picture('jpeg', 400, 300);
+			const games = Array.from({ length: MAX_WAITING + 1 }, (_, index) =>
+				createGame(fx.db, fx.a, { title: `Spiel ${index}`, locationId: 1 }).id
+			);
+			const proto = Object.getPrototypeOf(sharp({ create: { width: 1, height: 1, channels: 3, background: '#fff' } }));
+			const original = proto.toBuffer;
+			let release!: () => void;
+			const gate = new Promise<void>((resolve) => (release = resolve));
+			let held = false;
+			vi.spyOn(proto, 'toBuffer').mockImplementation(function (this: unknown, ...args: unknown[]) {
+				const run = () => (original as (...a: unknown[]) => Promise<Buffer>).apply(this, args);
+				if (held) return run();
+				held = true;
+				return gate.then(run);
+			});
+			const config = vi.mocked(getRuntime)().config;
+			const pending = games.map((id) => saveImage(fx.db, config, fx.a, id, bytes));
+			await vi.waitFor(() => expect(conversionLoad()).toEqual({ running: 1, waiting: MAX_WAITING }));
+			return { bytes, finish: () => (release(), Promise.all(pending)) };
+		}
+
+		it('antwortet mit 503 und einer Meldung, ohne den Body zu lesen', async () => {
+			const { bytes, finish } = await fillQueue();
+			let pulled = 0;
+			const body = new ReadableStream({ pull: (controller) => (pulled += 1, controller.enqueue(bytes)) }, { highWaterMark: 0 });
+			const response = await upload(new Uint8Array(), { body });
+			expect(response.status).toBe(503);
+			expect(response.headers.get('retry-after')).toBe('30');
+			expect(await response.json()).toEqual({
+				message: 'Gerade werden viele Bilder verarbeitet. Versuch es in einer Minute noch einmal.'
+			});
+			expect(pulled).toBe(0);
+			await finish();
+			expect((await upload(bytes)).status).toBe(200);
+		});
+
+		it('antwortet auch dann mit 503, wenn die Schlange erst während des Lesens voll wird', async () => {
+			// Die Vorprüfung der Route sieht noch eine freie Schlange; erst beim Umwandeln ist sie voll.
+			const bytes = await picture('jpeg', 400, 300);
+			let finish!: () => Promise<unknown>;
+			const body = new ReadableStream<Uint8Array>(
+				{
+					async pull(controller) {
+						({ finish } = await fillQueue());
+						controller.enqueue(bytes);
+						controller.close();
+					}
+				},
+				{ highWaterMark: 0 }
+			);
+			const response = await upload(new Uint8Array(), { body });
+			expect(response.status).toBe(503);
+			expect((await response.json()).message).toContain('Gerade werden viele Bilder verarbeitet');
+			await finish();
+		});
 	});
 });
 

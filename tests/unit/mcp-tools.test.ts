@@ -457,11 +457,33 @@ describe('Spiele', () => {
 			estimated: ['bestPlayers']
 		});
 		const read = await ok(client, 'spiel_lesen', { id: target.id });
-		expect(read).toEqual({ ...target });
+		// Ein eigenes Bild kommt nur als Ja oder Nein vor, nie mit seiner Kennung.
+		const { imageId, ...shown } = target;
+		expect(read).toEqual({ ...shown, hasImage: false });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'id', 'imageId', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
+			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
 		);
 		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'Meine Notiz' });
+	});
+
+	it('nennt bei jedem Werkzeug, das ein Spiel liefert, nur ob es ein Bild hat, nie die Kennung', async () => {
+		const client = await connect(fixture.a);
+		const where = place();
+		const withImage = game(where, 'Mit Bild');
+		const id = 'abcdef0123456789abcdef0123456789';
+		fixture.db.prepare('UPDATE games SET image_id = ? WHERE id = ?').run(id, withImage.id);
+		const plain = game(where, 'Ohne Bild');
+		const results = [
+			await ok(client, 'spiel_lesen', { id: withImage.id }),
+			await ok(client, 'spiel_aendern', { id: withImage.id, note: 'x' }),
+			await ok(client, 'spiel_archivieren', { id: withImage.id }),
+			await ok(client, 'spiel_wiederherstellen', { id: withImage.id }),
+			await ok(client, 'spiel_anlegen', { title: 'Neu', locationId: where })
+		];
+		for (const result of results) expect(Object.keys(result)).not.toContain('imageId');
+		expect(results.map((result) => result.hasImage)).toEqual([true, true, true, true, false]);
+		expect(JSON.stringify(results)).not.toContain(id);
+		expect((await ok(client, 'spiel_lesen', { id: plain.id })).hasImage).toBe(false);
 	});
 
 	it('legt Spiele mit beiden Listen an, ändert sie und bestätigt sie mit estimated', async () => {

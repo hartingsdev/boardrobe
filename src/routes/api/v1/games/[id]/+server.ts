@@ -1,17 +1,17 @@
 import type { GameInput } from '#lib/games/types.js';
 import { api, methodNotAllowed, restId } from '#lib/server/api.js';
-import { getGame, updateGame } from '#lib/server/domain/games.js';
+import { getGame, publicGame, updateGame } from '#lib/server/domain/games.js';
 import { NO_GAME } from '#lib/server/operations.js';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = api({}, ({ db, accountId, params }) =>
-	getGame(db, accountId, restId(params.id, NO_GAME))
+	publicGame(getGame(db, accountId, restId(params.id, NO_GAME)))
 );
 
 export const PATCH: RequestHandler = api(
 	{ write: true, body: 'required' },
 	({ db, accountId, params, body }) =>
-		updateGame(db, accountId, restId(params.id, NO_GAME), body as Partial<GameInput>)
+		publicGame(updateGame(db, accountId, restId(params.id, NO_GAME), body as Partial<GameInput>))
 );
 
 // Endgültig gelöscht wird nur in der Oberfläche.

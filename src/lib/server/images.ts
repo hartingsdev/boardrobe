@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import {
 	IMAGE_MESSAGES,
+	MAX_HEAVY_IMAGE_PIXELS,
 	MAX_IMAGE_BYTES,
 	MAX_IMAGE_PIXELS,
 	type ImageSize
@@ -24,8 +25,22 @@ import { DomainError } from '#lib/server/domain/errors.js';
 
 export type ImageConfig = Pick<Config, 'dataDir'>;
 
-/** Höchstens so viele Bilder werden gleichzeitig umgewandelt; jede Umwandlung belegt viel Speicher. */
-export const MAX_CONVERSIONS = 2;
+/**
+ * Es wird immer nur ein Bild umgewandelt: Jede Umwandlung belegt viel Speicher (gemessen bei 49 Megapixel
+ * 15 bis 90 MB bei gewöhnlichen Bildern, bis 254 MB bei den schwersten erlaubten; ohne die Grenze
+ * `MAX_HEAVY_IMAGE_PIXELS` wären es 465 MB). Bis zu `MAX_WAITING` weitere warten; wer danach kommt,
+ * bekommt `ImageBusyError`.
+ */
+export const MAX_CONVERSIONS = 1;
+export const MAX_WAITING = 10;
+
+/** Es warten schon so viele Bilder, dass dieses nicht mehr angenommen wird. */
+export class ImageBusyError extends Error {
+	constructor() {
+		super(IMAGE_MESSAGES.busy);
+		this.name = 'ImageBusyError';
+	}
+}
 
 /** Breite der beiden Größen. Das Bild wird nie vergrößert und nie höher als das Vierfache der Breite. */
 const WIDTH: Record<ImageSize, number> = { gross: 1200, klein: 160 };
@@ -62,12 +77,22 @@ function sniff(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
 
 const invalid = (message: string) => new DomainError('invalid', message, 'image');
 
-/** Läuft höchstens `MAX_CONVERSIONS` gleichzeitig; weitere warten, bis ein Platz frei wird. */
 let running = 0;
 const waiting: (() => void)[] = [];
+
+/** Wie viele Umwandlungen laufen und wie viele warten. */
+export const conversionLoad = () => ({ running, waiting: waiting.length });
+/** Lohnt es sich, ein Bild anzunehmen, oder ist die Schlange schon voll? */
+export const isBusy = () => running >= MAX_CONVERSIONS && waiting.length >= MAX_WAITING;
+
+/** Läuft höchstens `MAX_CONVERSIONS` gleichzeitig; weitere warten (bis `MAX_WAITING`), bis ein Platz frei wird. */
 async function withSlot<T>(work: () => Promise<T>): Promise<T> {
-	if (running >= MAX_CONVERSIONS) await new Promise<void>((go) => waiting.push(go));
-	else running += 1;
+	if (running >= MAX_CONVERSIONS) {
+		if (waiting.length >= MAX_WAITING) throw new ImageBusyError();
+		await new Promise<void>((go) => waiting.push(go));
+	} else {
+		running += 1;
+	}
 	try {
 		return await work();
 	} finally {
@@ -91,8 +116,12 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 	const options = { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'error', pages: 1 } as const;
 	try {
 		// Nur der Kopf wird gelesen; die Grenze prüfen wir selbst, damit die Meldung stimmt.
-		const { width = 0, height = 0 } = await sharp(bytes, { ...options, limitInputPixels: false }).metadata();
+		const { width = 0, height = 0, isProgressive, depth } = await sharp(bytes, { ...options, limitInputPixels: false }).metadata();
 		if (width * height > MAX_IMAGE_PIXELS) throw invalid(IMAGE_MESSAGES.tooManyPixels);
+		// Interlace, progressiv und mehr als 8 Bit je Farbe: Das ganze Bild liegt beim Verkleinern im Speicher.
+		if (width * height > MAX_HEAVY_IMAGE_PIXELS && (isProgressive || (depth !== undefined && depth !== 'uchar'))) {
+			throw invalid(IMAGE_MESSAGES.heavy);
+		}
 	} catch (problem) {
 		if (problem instanceof DomainError) throw problem;
 		throw invalid(IMAGE_MESSAGES.unreadable);
@@ -189,7 +218,14 @@ export async function saveImage(
 
 	try {
 		await mkdir(folder, { recursive: true, mode: 0o700 });
-		await Promise.all([writeFile(place('gross', true), sizes.gross), writeFile(place('klein', true), sizes.klein)]);
+		// Beide zu Ende laufen lassen, auch wenn eine scheitert: Sonst legt die andere ihre Datei noch an,
+		// nachdem `clean` unten schon aufgeräumt hat.
+		const written = await Promise.allSettled([
+			writeFile(place('gross', true), sizes.gross),
+			writeFile(place('klein', true), sizes.klein)
+		]);
+		const failed = written.find((result) => result.status === 'rejected');
+		if (failed) throw failed.reason;
 		await rename(place('klein', true), place('klein'));
 		await rename(place('gross', true), place('gross'));
 	} catch (problem) {
@@ -260,7 +296,8 @@ export async function removeImage(db: Database, config: ImageConfig, accountId: 
 /**
  * Löscht Verwaiste: Dateien der App unter `DATA_DIR/images/<Kontonummer>/`, auf die kein Spiel des Kontos
  * zeigt (oder die noch vorläufig heißen) und die älter als einen Tag sind. Alles andere bleibt: Dateien
- * mit fremden Namen, Verweise, Ordner und alles außerhalb dieses Ordners. Liefert die Zahl der Löschungen.
+ * mit fremden Namen, Verweise, Ordner, Ordner von Konten, die es in der Datenbank nicht gibt, und alles
+ * außerhalb dieses Ordners. Kennt die Datenbank gar kein Spiel, geschieht nichts. Liefert die Zahl der Löschungen.
  */
 export async function removeOrphans(db: Database, config: ImageConfig, now: Date = new Date()): Promise<number> {
 	const root = join(config.dataDir, 'images');
@@ -271,9 +308,14 @@ export async function removeOrphans(db: Database, config: ImageConfig, now: Date
 		if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return 0;
 		throw problem;
 	}
+	// Kennt die Datenbank kein einziges Spiel, ist sie leer oder die falsche (neu angelegt, zurückgesetzt):
+	// Dann zeigt nichts auf die Bilder, und doch sollen sie nicht deswegen verschwinden.
+	if ((db.prepare('SELECT COUNT(*) FROM games').pluck().get() as number) === 0) return 0;
 	let removed = 0;
 	for (const account of accounts) {
 		if (!account.isDirectory() || !/^[1-9]\d*$/.test(account.name)) continue;
+		// Ein Ordner, zu dem es kein Konto gibt, gehört nicht zu dieser Datenbank.
+		if (!db.prepare('SELECT 1 FROM accounts WHERE id = ?').get(Number(account.name))) continue;
 		const folder = join(root, account.name);
 		const used = new Set(
 			db

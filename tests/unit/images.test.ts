@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGame, deleteGame, archiveGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import {
+	conversionLoad,
+	ImageBusyError,
 	MAX_CONVERSIONS,
+	MAX_WAITING,
 	readImage,
 	removeImage,
 	removeOrphans,
@@ -25,6 +28,7 @@ import {
 	picture,
 	pixel,
 	pngHeader,
+	progressiveJpeg,
 	RED,
 	BLUE,
 	renamedText,
@@ -32,7 +36,16 @@ import {
 	transparent
 } from '../support/pictures.js';
 
+// Erlaubt es, das Schreiben einer Datei gezielt scheitern oder warten zu lassen.
+const fsHooks = vi.hoisted(() => ({ open: undefined as undefined | ((...args: any[]) => Promise<any>) }));
+vi.mock('node:fs/promises', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('node:fs/promises')>();
+	return { ...actual, open: (...args: Parameters<typeof actual.open>) => (fsHooks.open ?? actual.open)(...args) };
+});
+
 const FORMAT = 'Dieses Format geht nicht. Nimm ein JPEG, PNG oder WebP.';
+const HEAVY = 'Dieses Bild braucht beim Verarbeiten zu viel Speicher. Speichere es kleiner (höchstens 25 Megapixel) und wähle es noch einmal.';
+const UNREADABLE = 'Dieses Bild lässt sich nicht lesen. Nimm ein anderes.';
 
 let fx: ReturnType<typeof testDb>;
 let root: string;
@@ -47,6 +60,7 @@ beforeEach(() => {
 	game = createGame(fx.db, fx.a, { title: 'Azul', locationId: home }).id;
 });
 afterEach(() => {
+	fsHooks.open = undefined;
 	vi.restoreAllMocks();
 	rmSync(root, { recursive: true, force: true });
 });
@@ -201,6 +215,18 @@ describe('saveImage', () => {
 			await rejected(pngHeader(7071, 7071), 'Dieses Bild lässt sich nicht lesen. Nimm ein anderes.');
 		});
 
+		it('Bilder mit Interlace, progressiv oder mit 16 Bit über 25 Megapixel: zu viel Speicher, schon am Kopf erkannt', async () => {
+			await rejected(pngHeader(6000, 5000, { interlaced: true }), HEAVY);
+			await rejected(pngHeader(6000, 5000, { bitDepth: 16 }), HEAVY);
+			await rejected(pngHeader(7000, 7000, { interlaced: true, bitDepth: 16 }), HEAVY);
+			await rejected(await progressiveJpeg(5200, 5000), HEAVY);
+			// Bis 25 Megapixel gelten sie nicht als zu schwer: Hier scheitert erst das Dekodieren des Kopfes.
+			await rejected(pngHeader(5000, 5000, { interlaced: true }), UNREADABLE);
+			await rejected(pngHeader(5000, 5000, { bitDepth: 16 }), UNREADABLE);
+			// Ein gewöhnliches PNG (8 Bit, ohne Interlace) darf bis 50 Megapixel groß sein.
+			await rejected(pngHeader(7000, 7000), UNREADABLE);
+		});
+
 		it('ein beschädigtes Bild', async () => {
 			await rejected(brokenJpeg, 'Dieses Bild lässt sich nicht lesen. Nimm ein anderes.');
 			const truncated = (await picture('jpeg', 800, 600)).subarray(0, 400);
@@ -249,8 +275,15 @@ describe('saveImage', () => {
 		}
 	);
 
-	it('führt höchstens zwei Umwandlungen gleichzeitig aus', async () => {
-		expect(MAX_CONVERSIONS).toBe(2);
+	it('nimmt ein progressives JPEG mit 25 Megapixel und ein gewöhnliches mit fast 50 Megapixel an', async () => {
+		await saveImage(fx.db, config, fx.a, game, await progressiveJpeg(5000, 5000));
+		const big = await sharp({ create: { width: 7000, height: 7000, channels: 3, background: '#3a7' } }).jpeg().toBuffer();
+		await saveImage(fx.db, config, fx.a, game, big);
+		expect(await inspect(await readImage(fx.db, config, fx.a, game, 'gross'))).toMatchObject({ width: 1200, height: 1200 });
+	});
+
+	it('führt eine Umwandlung nach der anderen aus', async () => {
+		expect(MAX_CONVERSIONS).toBe(1);
 		const proto = Object.getPrototypeOf(sharp({ create: { width: 1, height: 1, channels: 3, background: '#fff' } }));
 		const original = proto.toBuffer;
 		let running = 0;
@@ -265,9 +298,57 @@ describe('saveImage', () => {
 		);
 		const bytes = await picture('jpeg', 1600, 1200);
 		await Promise.all(games.map((id) => saveImage(fx.db, config, fx.a, id, bytes)));
-		expect(most).toBeGreaterThan(0);
-		expect(most).toBeLessThanOrEqual(2);
+		expect(most).toBe(1);
 		for (const id of games) expect(imageId(id)).toMatch(/^[0-9a-f]{32}$/);
+	});
+
+	it('lässt höchstens zehn Bilder warten und weist weitere mit einer verständlichen Meldung ab', async () => {
+		// Das Testbild entsteht, bevor `toBuffer` angehalten wird; sonst hielte es sich selbst an.
+		const bytes = await picture('jpeg', 400, 300);
+		const proto = Object.getPrototypeOf(sharp({ create: { width: 1, height: 1, channels: 3, background: '#fff' } }));
+		const original = proto.toBuffer;
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => (release = resolve));
+		let held = false;
+		vi.spyOn(proto, 'toBuffer').mockImplementation(function (this: unknown, ...args: unknown[]) {
+			const run = () => (original as (...a: unknown[]) => Promise<Buffer>).apply(this, args);
+			if (held) return run();
+			held = true;
+			return gate.then(run);
+		});
+		expect(MAX_WAITING).toBe(10);
+		const games = Array.from({ length: MAX_WAITING + 2 }, (_, index) =>
+			createGame(fx.db, fx.a, { title: `Spiel ${index}`, locationId: 1 }).id
+		);
+		// Eines läuft, zehn warten.
+		const accepted = games.slice(0, MAX_WAITING + 1).map((id) => saveImage(fx.db, config, fx.a, id, bytes));
+		await vi.waitFor(() => expect(conversionLoad()).toEqual({ running: 1, waiting: MAX_WAITING }));
+
+		const refused = saveImage(fx.db, config, fx.a, games[MAX_WAITING + 1], bytes);
+		await expect(refused).rejects.toBeInstanceOf(ImageBusyError);
+		await expect(refused).rejects.toThrow('Gerade werden viele Bilder verarbeitet. Versuch es in einer Minute noch einmal.');
+		expect(imageId(games[MAX_WAITING + 1])).toBeNull();
+
+		release();
+		await Promise.all(accepted);
+		for (const id of games.slice(0, MAX_WAITING + 1)) expect(imageId(id)).toMatch(/^[0-9a-f]{32}$/);
+		expect(conversionLoad()).toEqual({ running: 0, waiting: 0 });
+		// Danach geht es wieder.
+		await saveImage(fx.db, config, fx.a, games[MAX_WAITING + 1], bytes);
+	});
+
+	it('wartet auf beide Dateien, bevor es aufräumt: Scheitert die eine, bleibt von der anderen nichts übrig', async () => {
+		const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		fsHooks.open = async (path: string, ...rest: unknown[]) => {
+			if (path.includes('-klein.webp')) throw new Error('Platte voll');
+			// Die andere Datei wird erst später angelegt, nachdem die erste schon gescheitert ist.
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			return (actual.open as (...a: unknown[]) => Promise<unknown>)(path, ...rest);
+		};
+		await expect(saveImage(fx.db, config, fx.a, game, await picture('jpeg'))).rejects.toThrow('Platte voll');
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(files()).toEqual([]);
+		expect(imageId()).toBeNull();
 	});
 
 	it('hält das neue Bild, wenn zwei Bilder fast gleichzeitig kommen, und lässt nichts übrig', async () => {
@@ -464,6 +545,25 @@ describe('removeOrphans', () => {
 		expect(await removeOrphans(fx.db, config, now)).toBe(1);
 		expect(files()).toHaveLength(2);
 		expect(files(fx.b)).toEqual([]);
+	});
+
+	it('lässt Ordner von Konten in Ruhe, die es in der Datenbank nicht gibt', async () => {
+		await saveImage(fx.db, config, fx.a, game, await picture('jpeg'));
+		put(join(root, 'images', '999', `${hex('a')}-gross.webp`), 90);
+		put(join(root, 'images', '999', `.tmp-${hex('b')}-klein.webp`), 90);
+		expect(await removeOrphans(fx.db, config, now)).toBe(0);
+		expect(readdirSync(join(root, 'images', '999'))).toHaveLength(2);
+	});
+
+	it('tut nichts, solange die Datenbank kein einziges Spiel kennt: eine leere oder falsche Datenbank soll keine Bilder kosten', async () => {
+		const empty = testDb();
+		put(join(root, 'images', String(empty.a), `${hex('a')}-gross.webp`), 90);
+		put(join(root, 'images', String(empty.a), `.tmp-${hex('b')}-gross.webp`), 90);
+		expect(await removeOrphans(empty.db, config, now)).toBe(0);
+		expect(readdirSync(join(root, 'images', String(empty.a)))).toHaveLength(2);
+		// Mit einem Spiel (auch ohne Bild) räumt es auf.
+		createGame(empty.db, empty.a, { title: 'Azul', locationId: createLocation(empty.db, empty.a, 'Zuhause') });
+		expect(await removeOrphans(empty.db, config, now)).toBe(2);
 	});
 
 	it('folgt keinem Verweis und löscht keinen Ordner', async () => {

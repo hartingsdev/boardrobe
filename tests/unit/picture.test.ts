@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IMAGE_MESSAGES, imageUrl, MAX_IMAGE_BYTES } from '#lib/games/picture.js';
+import { IMAGE_MESSAGES, imageUrl, MAX_IMAGE_BYTES, savedWithoutPicture } from '#lib/games/picture.js';
 import { applyPicture, chosenProblem, deletePicture, gameIdFromLocation, uploadPicture } from '#lib/games/picture-upload.js';
 
 describe('imageUrl', () => {
@@ -16,6 +16,14 @@ describe('imageUrl', () => {
 
 	it('verschlüsselt, was nicht in eine Adresse gehört', () => {
 		expect(imageUrl({ id: 1, imageId: 'a&b=c' }, 'gross')).toBe('/spiele/1/bild?v=a%26b%3Dc&groesse=gross');
+	});
+});
+
+describe('savedWithoutPicture', () => {
+	it('sagt, dass die Angaben gespeichert sind und das Bild nicht, und nennt den Grund', () => {
+		expect(savedWithoutPicture(IMAGE_MESSAGES.format)).toBe(
+			'Die Angaben sind gespeichert, das Bild nicht: Dieses Format geht nicht. Nimm ein JPEG, PNG oder WebP.'
+		);
 	});
 });
 
@@ -54,6 +62,15 @@ describe('uploadPicture', () => {
 		expect(result).toEqual({ ok: false, message });
 	});
 
+	it('nennt die Meldung der App auch bei 503, wenn gerade zu viele Bilder warten', async () => {
+		const message = 'Gerade werden viele Bilder verarbeitet. Versuch es in einer Minute noch einmal.';
+		const result = await uploadPicture(7, file, async () => Response.json({ message }, { status: 503 }));
+		expect(result).toEqual({ ok: false, message });
+		// Eine 503 ohne Meldung (etwa vom Proxy) bekommt den allgemeinen Text.
+		const plain = await uploadPicture(7, file, async () => new Response('<html>Bad Gateway</html>', { status: 503 }));
+		expect(plain).toEqual({ ok: false, message: 'Das Bild konnte nicht gespeichert werden. Versuch es gleich noch einmal.' });
+	});
+
 	it('erkennt ein 413 ohne Meldung, etwa vom Proxy, als „zu groß“', async () => {
 		const result = await uploadPicture(7, file, async () => new Response('<html>Request Entity Too Large</html>', { status: 413 }));
 		expect(result).toEqual({ ok: false, message: IMAGE_MESSAGES.tooBig });
@@ -64,7 +81,7 @@ describe('uploadPicture', () => {
 		expect(result).toEqual({
 			ok: false,
 			expired: true,
-			message: 'Du bist nicht mehr angemeldet. Melde dich an und wähle das Bild noch einmal.'
+			message: 'Deine Anmeldung war abgelaufen. Wähle das Bild noch einmal.'
 		});
 	});
 

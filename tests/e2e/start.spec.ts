@@ -10,6 +10,8 @@ const project = fileURLToPath(new URL('../..', import.meta.url));
 const valid = {
 	HOST: '127.0.0.1',
 	PORT: '4190',
+	// Wie im Image: Bilder bis 10 MB brauchen mehr als die 512 KB, die der Server sonst annimmt.
+	BODY_SIZE_LIMIT: '11M',
 	ORIGIN: 'https://spiele.example.org',
 	DATA_DIR: '.e2e-data/start/data',
 	BACKUP_DIR: '.e2e-data/start/backup',
@@ -62,4 +64,18 @@ test('mit gültiger Konfiguration öffnet der Server die Datenbank schon beim St
 	expect(result.stdout).toContain('Listening on http://127.0.0.1:4190');
 	expect(result.stderr).toBe('');
 	expect(existsSync(`${project}/.e2e-data/start/data/app.db`)).toBe(true);
+});
+
+test('fehlt BODY_SIZE_LIMIT, startet der Server trotzdem und sagt beim Start, dass Bilder dann nicht gehen', () => {
+	const { BODY_SIZE_LIMIT: _unused, ...without } = valid;
+	const result = spawnSync(process.execPath, ['build'], {
+		cwd: project,
+		env: { PATH: process.env.PATH ?? '', ...without, PORT: '4191' },
+		encoding: 'utf8',
+		timeout: 2_000,
+		killSignal: 'SIGTERM'
+	});
+	expect(result.stdout).toContain('Listening on http://127.0.0.1:4191');
+	expect(result.stderr).toContain('Bilder: BODY_SIZE_LIMIT fehlt');
+	expect(result.stderr).toContain('BODY_SIZE_LIMIT=11M');
 });

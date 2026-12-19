@@ -3,7 +3,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
-import { limitBody } from '#lib/server/body-limit.js';
+import { bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
 import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
@@ -29,6 +29,9 @@ export const init: ServerInit = async () => {
 	if (dev) return;
 	startBackups(runtime);
 	cleanUpImages(runtime);
+	// Reicht das Limit des Node-Servers nicht für Bilder, bemerkt es sonst erst, wer eines hochlädt.
+	const problem = bodyLimitProblem(process.env.BODY_SIZE_LIMIT);
+	if (problem) console.error(problem);
 };
 
 /**

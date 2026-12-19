@@ -1,4 +1,5 @@
 import { error } from '@sveltejs/kit';
+import { MAX_IMAGE_BYTES } from '#lib/games/picture.js';
 
 /**
  * So groß darf der Body einer Anfrage sein, außer beim Hochladen eines Bildes: 512 KB. Der Node-Server
@@ -46,4 +47,26 @@ export function limitBody(request: Request, limit: number = BODY_LIMIT): Request
 	}
 	// `duplex` ist bei Streams Pflicht; die DOM-Typen kennen es nicht.
 	return new Request(request, { body, duplex: 'half' } as RequestInit);
+}
+
+/** Der Wert von `BODY_SIZE_LIMIT` in Bytes, wie ihn der Node-Server liest (K, M, G mit 1024); `NaN`, wenn er ihn nicht annimmt. */
+function serverLimit(value: string): number {
+	const multiplier = { K: 1024, M: 1024 * 1024, G: 1024 * 1024 * 1024 }[value.slice(-1).toUpperCase()];
+	return Number(multiplier ? value.slice(0, -1) : value) * (multiplier ?? 1);
+}
+
+/**
+ * Eine Meldung für das Protokoll beim Start, wenn das Limit des Node-Servers für ein Bild nicht reicht: Ohne
+ * `BODY_SIZE_LIMIT` gilt 512 KB, und kein Bild über 512 KB ließe sich hochladen. `null`, wenn alles stimmt.
+ * Ist der Wert gar keine Zahl, startet der Server nicht; das meldet er selbst.
+ */
+export function bodyLimitProblem(value: string | undefined): string | null {
+	const text = value?.trim() ?? '';
+	const remedy = 'Setze BODY_SIZE_LIMIT=11M (so steht es im Image), sonst scheitern Bilder mit „zu groß“.';
+	if (text === '') {
+		return `Bilder: BODY_SIZE_LIMIT fehlt. Der Server nimmt dann nur Anfragen bis 512 KB an, Bilder bis 10 MB lassen sich nicht hochladen. ${remedy}`;
+	}
+	const limit = serverLimit(text);
+	if (Number.isNaN(limit) || limit >= MAX_IMAGE_BYTES) return null;
+	return `Bilder: BODY_SIZE_LIMIT ist zu klein für Bilder bis 10 MB. ${remedy}`;
 }

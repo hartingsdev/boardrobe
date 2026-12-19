@@ -5,7 +5,7 @@
 import { error, json } from '@sveltejs/kit';
 import { IMAGE_MESSAGES, IMAGE_SIZES, MAX_IMAGE_BYTES, type ImageSize } from '#lib/games/picture.js';
 import { DomainError } from '#lib/server/domain/errors.js';
-import { readImage, removeImage, requireGame, saveImage } from '#lib/server/images.js';
+import { ImageBusyError, isBusy, readImage, removeImage, requireGame, saveImage } from '#lib/server/images.js';
 import { gameId, session } from '#lib/server/pages.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { RequestHandler } from './$types';
@@ -43,6 +43,7 @@ export const GET: RequestHandler = async ({ locals, params, url }) => {
 
 /** Die Antwort auf einen Fehler beim Speichern: Meldung (und Feld) als JSON. */
 function failure(problem: unknown): Response {
+	if (problem instanceof ImageBusyError) return busy();
 	if (problem instanceof DomainError) {
 		const status =
 			problem.code === 'not_found' ? 404 : problem.code === 'conflict' ? 409 : problem.message === IMAGE_MESSAGES.tooBig ? 413 : 400;
@@ -50,6 +51,10 @@ function failure(problem: unknown): Response {
 	}
 	throw problem;
 }
+
+/** Es warten schon zu viele Bilder: später noch einmal. */
+const busy = () =>
+	json({ message: IMAGE_MESSAGES.busy }, { status: 503, headers: { 'retry-after': '30' } });
 
 const tooBig = () => new DomainError('invalid', IMAGE_MESSAGES.tooBig, 'image');
 const isTooLarge = (thrown: unknown): boolean =>
@@ -92,8 +97,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	const id = gameId(params.id);
 	const { config } = getRuntime();
 	try {
-		// Zuerst das Spiel: Wem es nicht gehört, dessen Body wird nicht gelesen.
+		// Zuerst das Spiel: Wem es nicht gehört, dessen Body wird nicht gelesen. Ebenso nicht, wenn die
+		// Schlange der Umwandlungen voll ist: Bis ein Platz frei ist, hielte es nur Speicher fest.
 		requireGame(db, accountId, id);
+		if (isBusy()) return busy();
 		const imageId = await saveImage(db, config, accountId, id, await readBody(request));
 		return json({ imageId });
 	} catch (problem) {

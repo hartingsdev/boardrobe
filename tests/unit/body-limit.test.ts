@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BODY_LIMIT, limitBody } from '#lib/server/body-limit.js';
+import { BODY_LIMIT, bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
 
 const kb = (count: number) => new Uint8Array(count * 1024).fill(97);
 
@@ -120,5 +120,34 @@ describe('limitBody', () => {
 		limited.signal.addEventListener('abort', listener);
 		controller.abort();
 		expect(listener).toHaveBeenCalledOnce();
+	});
+});
+
+describe('bodyLimitProblem', () => {
+	it('schweigt, wenn das Limit des Servers für Bilder bis 10 MB reicht', () => {
+		for (const value of ['11M', '10M', '10240K', '10485760', '12582912', '1G', 'Infinity', ' 11M ', '11m']) {
+			expect(bodyLimitProblem(value), value).toBeNull();
+		}
+	});
+
+	it('meldet eine fehlende Variable: Der Server nähme dann nur 512 KB an', () => {
+		for (const value of [undefined, '']) {
+			const problem = bodyLimitProblem(value);
+			expect(problem, String(value)).toContain('BODY_SIZE_LIMIT fehlt');
+			expect(problem).toContain('512 KB');
+			expect(problem).toContain('BODY_SIZE_LIMIT=11M');
+		}
+	});
+
+	it('meldet einen zu kleinen Wert', () => {
+		for (const value of ['512K', '1M', '10485759', '9M', '100000']) {
+			const problem = bodyLimitProblem(value);
+			expect(problem, value).toContain('BODY_SIZE_LIMIT ist zu klein');
+			expect(problem).toContain('BODY_SIZE_LIMIT=11M');
+		}
+	});
+
+	it('schweigt bei einem Wert, den der Server ohnehin nicht annimmt (er startet dann nicht)', () => {
+		expect(bodyLimitProblem('viel')).toBeNull();
 	});
 });

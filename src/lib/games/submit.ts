@@ -42,6 +42,28 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 	return { save: () => writeDraft(tabStorage(), form, place(), values()), clear };
 }
 
+export interface Notice {
+	/** Legt einen Hinweis für die Seite `url` ab (Pfad und Suche), im Konto dieser Seite; `false`, wenn der Browser das nicht zulässt. */
+	leave(url: string, text: string): boolean;
+}
+
+/**
+ * Ein Hinweis, der einen Wechsel der Seite oder eine Anmeldung überlebt und genau einmal erscheint: auf der
+ * Seite, für die er abgelegt wurde, und im selben Konto. `show` bekommt ihn beim Aufbau der Komponente. Er
+ * liegt unter den Entwürfen, geht also wie sie beim Abmelden verloren und erscheint nie in einem anderen Konto.
+ */
+export function keepNotice(name: string, show: (text: string) => void): Notice {
+	let account = 0;
+	onMount(() => {
+		account = page.data.account ?? 0;
+		const text = readDraft<string>(tabStorage(), name, { account, url: page.url.pathname + page.url.search });
+		if (text === null) return;
+		dropDraft(tabStorage(), name);
+		show(text);
+	});
+	return { leave: (url, text) => writeDraft(tabStorage(), name, { account, url }, text) };
+}
+
 /**
  * Reagiert auf eine Anfrage, die keine Antwort der Fachlogik bekam, und liefert die Meldung dazu. Ist
  * die Anmeldung abgelaufen, geht es stattdessen zur Anmeldung und danach auf diese Seite zurück; dann

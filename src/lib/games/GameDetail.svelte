@@ -38,8 +38,10 @@
 	let { game, rank, plays, locations, query, heading = false }: Props = $props();
 
 	const color = $derived(boxColor(game));
-	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz. */
-	const picture = $derived(imageUrl(game, 'gross'));
+	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz; auch dann, wenn das Bild nicht lädt. */
+	const url = $derived(imageUrl(game, 'gross'));
+	let failed = $state<string | null>(null);
+	const picture = $derived(url !== failed ? url : null);
 	const complexity = { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' };
 
 	interface Fact {
@@ -146,7 +148,7 @@
 	>
 		<div class={['art', picture && 'photo']}>
 			{#if picture}
-				<img src={picture} alt="Eigenes Bild von „{game.title}“" decoding="async" />
+				<img src={picture} alt="Eigenes Bild von „{game.title}“" decoding="async" onerror={() => (failed = url)} />
 			{:else}
 				<Motif tags={game.tags} />
 			{/if}

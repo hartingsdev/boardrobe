@@ -1,6 +1,6 @@
 import type { GameInput } from '#lib/games/types.js';
 import { api, methodNotAllowed } from '#lib/server/api.js';
-import { createGame, searchGames, type GameQuery } from '#lib/server/domain/games.js';
+import { createGame, publicGame, searchGames, type GameQuery } from '#lib/server/domain/games.js';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = api(
@@ -15,12 +15,12 @@ export const GET: RequestHandler = api(
 			archived: 'bool'
 		}
 	},
-	({ db, accountId, filters }) => ({ games: searchGames(db, accountId, filters as GameQuery) })
+	({ db, accountId, filters }) => ({ games: searchGames(db, accountId, filters as GameQuery).map(publicGame) })
 );
 
 export const POST: RequestHandler = api(
 	{ write: true, body: 'required', status: 201 },
-	({ db, accountId, body }) => createGame(db, accountId, body as GameInput)
+	({ db, accountId, body }) => publicGame(createGame(db, accountId, body as GameInput))
 );
 
 export const fallback = methodNotAllowed('GET', 'POST');

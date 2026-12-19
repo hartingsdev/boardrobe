@@ -29,10 +29,11 @@ async function result(response: Response, otherwise: string): Promise<PictureRes
 		return {
 			ok: false,
 			expired: true,
-			message: 'Du bist nicht mehr angemeldet. Melde dich an und wähle das Bild noch einmal.'
+			message: 'Deine Anmeldung war abgelaufen. Wähle das Bild noch einmal.'
 		};
 	}
-	const known = response.status >= 400 && response.status < 500;
+	// 503 meldet die App selbst, wenn gerade zu viele Bilder warten.
+	const known = (response.status >= 400 && response.status < 500) || response.status === 503;
 	const message = known ? await messageOf(response) : null;
 	// Ein Proxy, der den Body ablehnt, schickt keine Meldung der App.
 	if (message === null && response.status === 413) return { ok: false, message: IMAGE_MESSAGES.tooBig };

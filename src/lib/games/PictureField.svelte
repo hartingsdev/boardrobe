@@ -18,11 +18,11 @@
 		input: HTMLInputElement | undefined;
 		/** Das jetzige Bild wird beim Speichern entfernt. */
 		removing: boolean;
-		/** Fehler vom Senden des Bildes. */
+		/** Fehler vom Senden des Bildes; eine neue Wahl löscht ihn. */
 		error: string | null;
 	}
 
-	let { current, input = $bindable(), removing = $bindable(), error }: Props = $props();
+	let { current, input = $bindable(), removing = $bindable(), error = $bindable() }: Props = $props();
 
 	/** Die gewählte Datei. */
 	let chosen = $state<File | null>(null);
@@ -32,12 +32,17 @@
 	let preview = $state<string | null>(null);
 	/** Der Browser kann die gewählte Datei nicht als Bild zeigen (etwa HEIC); der Server entscheidet beim Speichern. */
 	let unviewable = $state(false);
+	/** Das jetzige Bild ließ sich unter dieser Adresse nicht laden (Datei fehlt, Verbindung weg). */
+	let failedCurrent = $state<string | null>(null);
+	const currentFailed = $derived(current !== null && failedCurrent === current);
 
 	// Wer vor der Bereitschaft der Seite ein Bild gewählt hat, hat es schon im Feld.
 	onMount(() => read());
 
 	function read() {
 		unviewable = false;
+		// Mit einer neuen Wahl ist die alte Meldung vom Server überholt.
+		error = null;
 		const file = input?.files?.[0] ?? null;
 		problem = file ? chosenProblem(file) : null;
 		if (problem && input) input.value = '';
@@ -70,10 +75,9 @@
 		if (input) input.value = '';
 		chosen = null;
 		problem = null;
+		unviewable = false;
 		input?.focus();
 	}
-
-	const shown = $derived(preview ?? (removing ? null : current));
 </script>
 
 <div class="picture">
@@ -87,14 +91,18 @@
 		{/snippet}
 	</Field>
 
-	{#if shown && !unviewable}
-		<img
-			src={shown}
-			alt={preview ? 'Vorschau des gewählten Bildes' : 'Das jetzige Bild'}
-			onerror={() => (unviewable = true)}
-		/>
-	{:else if unviewable}
-		<p class="hint">Dieses Bild lässt sich hier nicht als Vorschau zeigen. Beim Speichern prüft die App es.</p>
+	{#if chosen}
+		{#if unviewable}
+			<p class="hint">Dieses Bild lässt sich hier nicht als Vorschau zeigen. Beim Speichern prüft die App es.</p>
+		{:else if preview}
+			<img src={preview} alt="Vorschau des gewählten Bildes" onerror={() => (unviewable = true)} />
+		{/if}
+	{:else if current && !removing}
+		{#if currentFailed}
+			<p class="hint">Das gespeicherte Bild lässt sich gerade nicht laden. Du kannst ein neues wählen oder es entfernen.</p>
+		{:else}
+			<img src={current} alt="Das jetzige Bild" onerror={() => (failedCurrent = current)} />
+		{/if}
 	{/if}
 
 	{#if chosen}

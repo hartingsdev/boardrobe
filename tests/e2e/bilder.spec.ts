@@ -1,15 +1,17 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import sharp from 'sharp';
 import { app, connect, keyFor, newGame, newLocation, provider, rest, restOk, signInAs, unique, withDb } from '../support/api';
-import { CAMERA, heic, inspect, photo, picture, renamedText, svg } from '../support/pictures';
+import { CAMERA, heic, inspect, photo, picture, pngHeader, renamedText, svg } from '../support/pictures';
 
 // Eigene Bilder: hochladen im Formular, Schachtel und Details, ersetzen, entfernen, fremde Konten und
 // Grenzen. Alle Bilder entstehen im Test.
 
 const FORMAT = 'Dieses Format geht nicht. Nimm ein JPEG, PNG oder WebP.';
 const TOO_BIG = 'Das Bild ist zu groß. Es darf höchstens 10 MB haben.';
+const HEAVY = 'Dieses Bild braucht beim Verarbeiten zu viel Speicher. Speichere es kleiner (höchstens 25 Megapixel) und wähle es noch einmal.';
+const SAVED = 'Die Angaben sind gespeichert, das Bild nicht: ';
 const imagesDir = '.e2e-data/data/images';
 
 async function account(page: Page) {
@@ -159,7 +161,7 @@ test('ein Format, das nicht geht, wird gemeldet; das alte Bild und die gespeiche
 		await page.getByLabel('Titel').fill(`Neu ${bad.name}`);
 		await chooser(page).setInputFiles(bad);
 		await page.getByRole('button', { name: 'Speichern' }).click();
-		await expect(page.getByText(FORMAT)).toBeVisible();
+		await expect(page.getByText(`${SAVED}${FORMAT}`)).toBeVisible();
 		await expect(chooser(page)).toBeFocused();
 		// Das abgelehnte Bild bleibt nicht ausgewählt, und es steht keine kaputte Vorschau da.
 		await expect(chooser(page)).toHaveValue('');
@@ -198,8 +200,11 @@ test('ein neues Spiel mit falschem Format ist trotzdem angelegt; es geht zum For
 	await chooser(page).setInputFiles(file('foto.heic', 'image/heic', heic));
 	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
 	await expect(page).toHaveURL(/\/spiele\/\d+\/bearbeiten$/);
-	await expect(toast(page, `„Azul“ steht jetzt im Regal. Das Bild hat nicht geklappt: ${FORMAT}`)).toBeVisible();
+	// Die Person erfährt, was gespeichert ist und was nicht, und der Hinweis bleibt, bis sie ihn gelesen hat.
+	await expect(page.getByRole('status').filter({ hasText: `${SAVED}${FORMAT}` })).toBeVisible();
 	expect((await restOk(key, 'GET', '/games')).games).toMatchObject([{ title: 'Azul' }]);
+	await page.reload();
+	await expect(page.getByText(SAVED)).toHaveCount(0);
 	// Hier lässt sich ein anderes Bild wählen, ohne dass ein zweites Spiel entsteht.
 	await chooser(page).setInputFiles(file('gut.png', 'image/png', await picture('png')));
 	await page.getByRole('button', { name: 'Speichern' }).click();
@@ -226,6 +231,10 @@ test('der Server lehnt ein zu großes Bild ab, auch wenn jemand die Prüfung im 
 	const big = await send(Buffer.alloc(10 * 1024 * 1024 + 1, 1));
 	expect(big.status()).toBe(413);
 	expect((await big.json()).message).toBe(TOO_BIG);
+	// Zu schwer zu verarbeiten: Interlace über 25 Megapixel.
+	const heavy = await send(pngHeader(6000, 5000, { interlaced: true }));
+	expect(heavy.status()).toBe(400);
+	expect((await heavy.json()).message).toBe(HEAVY);
 	const huge = await send(Buffer.alloc(12 * 1024 * 1024, 1));
 	expect(huge.status()).toBe(413);
 	expect((await huge.json()).message).toBe(TOO_BIG);
@@ -332,10 +341,20 @@ test('REST und MCP laden keine Bilder hoch, und der Export nennt nur, ob es eine
 		body: '{}'
 	});
 	expect(upload.status).toBe(404);
+	// REST und MCP nennen nur, ob es ein Bild gibt, nie dessen Kennung.
+	const viaRest = await rest(key, 'GET', `/games/${game.id}`);
+	expect(viaRest.body).toMatchObject({ id: game.id, hasImage: true });
+	expect(Object.keys(viaRest.body)).not.toContain('imageId');
+	const listed = await rest(key, 'GET', '/games');
+	expect(listed.body.games[0]).toMatchObject({ hasImage: true });
+	expect(JSON.stringify(listed.body)).not.toContain(imageId);
 	const client = await connect(key);
 	try {
 		const tools = (await client.listTools()).tools.map((tool) => tool.name);
 		expect(tools.filter((name) => /bild|image/i.test(name))).toEqual([]);
+		const read = await client.callTool({ name: 'spiel_lesen', arguments: { id: game.id } });
+		expect(JSON.stringify(read)).toContain('"hasImage":true');
+		expect(JSON.stringify(read)).not.toContain(imageId);
 	} finally {
 		await client.close();
 	}
@@ -461,4 +480,231 @@ test('bei 320 px passt das Formular mit Bild, die Tippflächen sind groß genug,
 	await page.goto('/spiele');
 	expect(await scrolls()).toBe(false);
 	await expect(page.locator(`#spiel-${game.id} img`)).toBeVisible();
+});
+
+
+/** Hält die Anfrage, die das Bild sendet, an, bis `release` aufgerufen wird; `held()` sagt, ob sie schon da ist. */
+async function holdPictureRequest(page: Page) {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	let isHeld = false;
+	await page.route(/\/spiele\/\d+\/bild$/, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		isHeld = true;
+		await gate;
+		// Nach einem Neuladen gibt es die Anfrage nicht mehr.
+		await route.continue().catch(() => {});
+	});
+	return { release, held: () => isHeld };
+}
+
+const drafts = (page: Page) =>
+	page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('entwurf:')));
+
+test('ein Neuladen, während das Bild unterwegs ist, bietet nicht an, das neue Spiel noch einmal zu speichern', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'Zuhause');
+	const request = await holdPictureRequest(page);
+	await page.goto('/spiele/neu');
+	await page.getByLabel('Titel').fill('Azul');
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	// Die Angaben sind gespeichert, das Bild ist noch nicht gesendet.
+	await expect.poll(request.held).toBe(true);
+	await expect.poll(async () => (await restOk(key, 'GET', '/games')).games.length).toBe(1);
+	// Die Entwürfe sind schon weg.
+	expect(await drafts(page)).toEqual([]);
+	await page.reload();
+	await expect(page.getByLabel('Titel')).toHaveValue('');
+	await expect(page.getByText('Deine Eingaben sind noch da')).toHaveCount(0);
+	request.release();
+	expect((await restOk(key, 'GET', '/games')).games).toHaveLength(1);
+});
+
+test('während das Bild unterwegs ist, steht es da; wer dann die Seite verlässt, wird nicht zurückgeholt', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'Zuhause');
+	const request = await holdPictureRequest(page);
+	await page.goto('/spiele/neu');
+	await page.getByLabel('Titel').fill('Azul');
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Bild wird gesendet …' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Spiel hinzufügen' })).toBeDisabled();
+	// Weg von der Seite, innerhalb der App.
+	await page.getByRole('link', { name: 'Statistik' }).first().click();
+	await expect(page).toHaveURL('/statistik');
+	request.release();
+	// Das Bild kommt trotzdem an, aber niemand wird zurück zu den Spielen geschickt, und es gibt keine Meldung.
+	await expect.poll(async () => (await restOk(key, 'GET', '/games')).games[0].hasImage).toBe(true);
+	await page.waitForTimeout(300);
+	await expect(page).toHaveURL('/statistik');
+	await expect(toast(page, 'steht jetzt im Regal')).toHaveCount(0);
+});
+
+test('beim Entfernen steht „Bild wird entfernt …“', async ({ page }) => {
+	const { key } = await account(page);
+	const { game } = await gameWithPicture(page, key);
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await page.getByRole('button', { name: 'Bild entfernen' }).click();
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	await page.route(/\/spiele\/\d+\/bild$/, async (route) => {
+		await gate;
+		await route.continue();
+	});
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByRole('status').filter({ hasText: 'Bild wird entfernt …' })).toBeVisible();
+	release();
+	await expect(toast(page, 'Gespeichert.')).toBeVisible();
+});
+
+/**
+ * Beendet die Sitzung, sobald die Anfrage mit dem Bild den Browser verlässt: Die Angaben sind schon gespeichert.
+ * Der Rückgabewert schaltet das wieder ab.
+ */
+async function expireWhenPictureIsSent(page: Page) {
+	const address = /\/spiele\/\d+\/bild$/;
+	const handler = async (route: Route) => {
+		if (route.request().method() === 'POST') await endSession(page);
+		await route.continue();
+	};
+	await page.route(address, handler);
+	return () => page.unroute(address, handler);
+}
+
+test('läuft die Anmeldung zwischen Angaben und Bild ab, erfährt man nach der Anmeldung, dass nur das Bild fehlt (neues Spiel)', async ({ page }) => {
+	const { key, user } = await account(page);
+	await newLocation(key, 'Zuhause');
+	await page.goto('/spiele/neu');
+	await page.getByLabel('Titel').fill('Kaskadia');
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	const stopExpiring = await expireWhenPictureIsSent(page);
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await expect(page).toHaveURL(new RegExp(`^${provider}/`));
+	await stopExpiring();
+	const games = (await restOk(key, 'GET', '/games')).games;
+	expect(games).toMatchObject([{ title: 'Kaskadia', hasImage: false }]);
+
+	await signInAs(page.context(), user);
+	await page.goto(`/spiele/${games[0].id}/bearbeiten`);
+	await expect(
+		page.getByRole('status').filter({ hasText: `${SAVED}Deine Anmeldung war abgelaufen. Wähle das Bild noch einmal.` })
+	).toBeVisible();
+	// Der Hinweis erscheint einmal.
+	await page.reload();
+	await expect(page.getByText(SAVED)).toHaveCount(0);
+	// Hier geht das Bild, ohne dass ein zweites Spiel entsteht.
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(toast(page, 'Gespeichert.')).toBeVisible();
+	expect((await restOk(key, 'GET', '/games')).games).toMatchObject([{ title: 'Kaskadia', hasImage: true }]);
+});
+
+test('läuft die Anmeldung zwischen Angaben und Bild ab, erfährt man es auch beim Ändern eines Spiels', async ({ page }) => {
+	const { key, user } = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), { title: 'Azul' });
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await page.getByLabel('Titel').fill('Azul (neu)');
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	await expireWhenPictureIsSent(page);
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page).toHaveURL(new RegExp(`^${provider}/`));
+	// Die Angaben sind gespeichert, das Bild nicht.
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ title: 'Azul (neu)', hasImage: false });
+
+	await signInAs(page.context(), user);
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await expect(
+		page.getByRole('status').filter({ hasText: `${SAVED}Deine Anmeldung war abgelaufen. Wähle das Bild noch einmal.` })
+	).toBeVisible();
+	await expect(page.getByLabel('Titel')).toHaveValue('Azul (neu)');
+});
+
+test('ein Hinweis zum Bild erscheint in keinem anderen Konto', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'Zuhause');
+	await page.goto('/spiele/neu');
+	await page.getByLabel('Titel').fill('Kaskadia');
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	await expireWhenPictureIsSent(page);
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await expect(page).toHaveURL(new RegExp(`^${provider}/`));
+	const id = (await restOk(key, 'GET', '/games')).games[0].id;
+
+	// Ein anderes Konto meldet sich im selben Tab an. Dieselbe Adresse gibt es für es nicht, und der Hinweis
+	// des ersten Kontos ist beim nächsten Seitenaufbau weg.
+	const other = unique('fremd').replace(' ', '-');
+	await signInAs(page.context(), other);
+	await newLocation(keyFor(other), 'Anderswo');
+	await page.goto(`/spiele/${id}/bearbeiten`);
+	await expect(page.getByText(SAVED)).toHaveCount(0);
+	await page.goto('/spiele');
+	await expect.poll(() => drafts(page)).toEqual([]);
+});
+
+test('meldet der Server, dass gerade zu viele Bilder warten, steht das beim Feld', async ({ page }) => {
+	const { key } = await account(page);
+	const game = await newGame(key, await newLocation(key));
+	await page.route(/\/spiele\/\d+\/bild$/, (route) =>
+		route.fulfill({
+			status: 503,
+			contentType: 'application/json',
+			body: JSON.stringify({ message: 'Gerade werden viele Bilder verarbeitet. Versuch es in einer Minute noch einmal.' })
+		})
+	);
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await chooser(page).setInputFiles(file('foto.jpg', 'image/jpeg', await photo()));
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(
+		page.getByText(`${SAVED}Gerade werden viele Bilder verarbeitet. Versuch es in einer Minute noch einmal.`)
+	).toBeVisible();
+});
+
+test('die Meldung zum Bild verschwindet, sobald man eine neue Datei wählt', async ({ page }) => {
+	const { key } = await account(page);
+	const game = await newGame(key, await newLocation(key));
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await chooser(page).setInputFiles(file('foto.heic', 'image/heic', heic));
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByText(`${SAVED}${FORMAT}`)).toBeVisible();
+	await chooser(page).setInputFiles(file('gut.jpg', 'image/jpeg', await picture('jpeg')));
+	await expect(page.getByText(SAVED)).toHaveCount(0);
+});
+
+test('„Auswahl verwerfen“ nimmt auch den Hinweis zur fehlenden Vorschau weg', async ({ page }) => {
+	const { key } = await account(page);
+	const game = await newGame(key, await newLocation(key));
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await chooser(page).setInputFiles(file('foto.heic', 'image/heic', heic));
+	await expect(page.getByText('lässt sich hier nicht als Vorschau zeigen')).toBeVisible();
+	await page.getByRole('button', { name: 'Auswahl verwerfen' }).click();
+	await expect(page.getByText('lässt sich hier nicht als Vorschau zeigen')).toHaveCount(0);
+	await expect(chooser(page)).toBeFocused();
+});
+
+test('ein gespeichertes Bild, das nicht lädt, fällt in Schachtel und Details auf das Motiv zurück und hat im Formular einen eigenen Text', async ({ page }) => {
+	const { key } = await account(page);
+	const { game } = await gameWithPicture(page, key, 'Azul');
+	await page.route(/\/bild\?/, (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));
+	await page.goto(`/spiele/${game.id}`);
+	await expect(page.locator(`#spiel-${game.id} svg`)).toHaveCount(1);
+	await expect(page.locator(`#spiel-${game.id} img`)).toHaveCount(0);
+	await expect(detail(page).locator('svg')).toHaveCount(1);
+	await expect(detail(page).locator('img')).toHaveCount(0);
+
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await expect(
+		page.getByText('Das gespeicherte Bild lässt sich gerade nicht laden. Du kannst ein neues wählen oder es entfernen.')
+	).toBeVisible();
+	await expect(page.getByRole('img', { name: 'Das jetzige Bild' })).toHaveCount(0);
+	// Entfernen und Ersetzen gehen weiter.
+	await expect(page.getByRole('button', { name: 'Bild entfernen' })).toBeVisible();
+});
+
+test('beim Abmelden bekommt der Browser die Anweisung, seinen Zwischenspeicher zu leeren', async ({ page }) => {
+	await account(page);
+	const reply = await page.request.post('/auth/logout', { headers: { origin: app }, maxRedirects: 0 });
+	expect(reply.status()).toBe(303);
+	expect(reply.headers()['clear-site-data']).toBe('"cache"');
 });

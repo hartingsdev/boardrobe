@@ -16,6 +16,7 @@ import {
 	createGame,
 	gameSearchSchema,
 	getGame,
+	publicGame,
 	playedBeforeSchema,
 	restoreGame,
 	searchGames,
@@ -126,7 +127,7 @@ const TOOLS: Tool[] = [
 			'playedBefore und in estimated die Felder, die geschätzt sind und nicht von einem Menschen stammen.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
-		run: ({ id }, { db, accountId }) => getGame(db, accountId, id)
+		run: ({ id }, { db, accountId }) => publicGame(getGame(db, accountId, id))
 	}),
 
 	tool({
@@ -142,7 +143,7 @@ const TOOLS: Tool[] = [
 		input: gameObjectSchema,
 		write: true,
 		destructive: false,
-		run: (args, { db, accountId }) => createGame(db, accountId, args)
+		run: (args, { db, accountId }) => publicGame(createGame(db, accountId, args))
 	}),
 
 	tool({
@@ -162,7 +163,7 @@ const TOOLS: Tool[] = [
 		input: gameObjectSchema.partial().extend({ id: gameIdSchema }),
 		write: true,
 		destructive: true,
-		run: ({ id, ...patch }, { db, accountId }) => updateGame(db, accountId, id, patch)
+		run: ({ id, ...patch }, { db, accountId }) => publicGame(updateGame(db, accountId, id, patch))
 	}),
 
 	tool({
@@ -176,7 +177,7 @@ const TOOLS: Tool[] = [
 		write: true,
 		destructive: true,
 		idempotent: true,
-		run: ({ id }, { db, accountId }) => archiveGame(db, accountId, id)
+		run: ({ id }, { db, accountId }) => publicGame(archiveGame(db, accountId, id))
 	}),
 
 	tool({
@@ -189,7 +190,7 @@ const TOOLS: Tool[] = [
 		write: true,
 		destructive: false,
 		idempotent: true,
-		run: ({ id, locationId }, { db, accountId }) => restoreGame(db, accountId, id, locationId)
+		run: ({ id, locationId }, { db, accountId }) => publicGame(restoreGame(db, accountId, id, locationId))
 	}),
 
 	tool({

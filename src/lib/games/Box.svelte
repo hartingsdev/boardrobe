@@ -24,8 +24,10 @@
 	const advice = $derived(ratingText(game, players));
 	const playerRange = $derived(playersText(game.minPlayers, game.maxPlayers));
 	const duration = $derived(minutesText(game.minMinutes, game.maxMinutes));
-	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz. */
-	const picture = $derived(imageUrl(game, 'klein'));
+	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz; auch dann, wenn das Bild nicht lädt. */
+	const url = $derived(imageUrl(game, 'klein'));
+	let failed = $state<string | null>(null);
+	const picture = $derived(url !== failed ? url : null);
 </script>
 
 <a
@@ -41,7 +43,7 @@
 	<span class={['art', picture && 'photo']}>
 		{#if picture}
 			<!-- Der Titel steht daneben; das Bild schmückt nur. -->
-			<img src={picture} alt="" loading="lazy" decoding="async" />
+			<img src={picture} alt="" loading="lazy" decoding="async" onerror={() => (failed = url)} />
 		{:else}
 			<Motif tags={game.tags} />
 		{/if}

@@ -1,4 +1,3 @@
-import { redirect } from '@sveltejs/kit';
 import { RELOGIN_COOKIE } from '#lib/server/auth/oidc.js';
 import {
 	deleteSession,
@@ -27,5 +26,8 @@ export const POST: RequestHandler = ({ cookies }) => {
 		secure,
 		maxAge: SESSION_LIFETIME_MS / 1000
 	});
-	redirect(303, '/');
+	// Eigene Bilder darf der Browser sehr lange behalten (Cache-Control: immutable). Wer sich auf einem
+	// geteilten Gerät abmeldet, soll sie nicht zurücklassen: Der Browser leert beim Abmelden seinen
+	// Zwischenspeicher für diese Adresse.
+	return new Response(null, { status: 303, headers: { location: '/', 'clear-site-data': '"cache"' } });
 };

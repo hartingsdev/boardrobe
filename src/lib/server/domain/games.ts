@@ -141,6 +141,15 @@ function checkPlayerLists(game: PlayerFields, changed: ReadonlySet<keyof PlayerF
 	}
 }
 
+/**
+ * Ein Spiel, wie REST, MCP und der Export es zeigen: ein eigenes Bild kommt nur als Ja oder Nein vor, ohne
+ * Kennung (die gehört zur Oberfläche, die das Bild als Seite im eigenen Konto öffnet).
+ */
+export type PublicGame = Omit<Game, 'imageId'> & { hasImage: boolean };
+export function publicGame({ imageId, ...game }: Game): PublicGame {
+	return { ...game, hasImage: imageId !== null };
+}
+
 /** Das Spiel mit dieser Nummer im Konto, auch archiviert. */
 export function getGame(db: Database, accountId: number, id: number): Game {
 	const row = db

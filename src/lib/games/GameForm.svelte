@@ -3,6 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import type { SubmitFunction } from '$app/forms';
 	import {
 		chooseCount,
@@ -12,9 +13,9 @@
 		type GameFormValues
 	} from '#lib/games/form.js';
 	import PictureField from '#lib/games/PictureField.svelte';
-	import { imageUrl, PICTURE_NOT_KEPT } from '#lib/games/picture.js';
+	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/games/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
-	import { handleProblem, keepDraft, KEPT } from '#lib/games/submit.js';
+	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
@@ -62,6 +63,14 @@
 	let removing = $state(false);
 	let pictureError = $state<string | null>(null);
 	let pictureLost = $state(false);
+	/** Was gerade gesendet wird, solange das Bild unterwegs ist. */
+	let sending = $state<'send' | 'remove' | null>(null);
+	/**
+	 * Die Angaben sind gespeichert, das Bild nicht, und die Seite ist inzwischen eine andere (nach dem Anlegen oder
+	 * nach einer Anmeldung): Der Hinweis kommt über den Wechsel mit.
+	 */
+	let notice = $state<string | null>(null);
+	const pictureNotice = keepNotice('spiel-bild-hinweis', (text) => (notice = text));
 	const pictureDraft = keepDraft(
 		'spiel-bild',
 		() => ({ chosen: (fileInput?.files?.length ?? 0) > 0, removing }),
@@ -114,11 +123,15 @@
 
 	const colors = ['Automatisch', 'Rot', 'Gelb', 'Grün', 'Blau', 'Violett', 'Türkis'];
 
+	/** Die Adresse dieser Seite, mit der man auch nach einer Anmeldung zu ihr zurückkommt. */
+	const here = () => page.url.pathname + page.url.search;
+
 	const submit: SubmitFunction = ({ formElement, cancel }) => {
 		if (busy) return cancel();
 		busy = true;
 		problem = null;
 		pictureError = null;
+		notice = null;
 		restored = false;
 		pictureLost = false;
 		draft.save();
@@ -136,32 +149,46 @@
 				return;
 			}
 			if (result.type === 'redirect') {
-				// Die Angaben sind gespeichert. Jetzt folgt das Bild: beim Anlegen für das neue Spiel.
-				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
-				const outcome = saved === null ? { ok: true as const } : await applyPicture(saved, wish);
-				busy = false;
+				// Die Angaben sind gespeichert, die Entwürfe damit überholt. Sofort weg, nicht erst nach dem Bild:
+				// Wer die Seite währenddessen neu lädt, soll nicht angeboten bekommen, alles noch einmal zu speichern
+				// (beim Anlegen entstünde ein zweites Spiel).
 				draft.clear();
 				pictureDraft.clear();
+				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
+				// Beim Anlegen führt der Weg zum Formular des neuen Spiels, beim Ändern bleibt es diese Seite.
+				const editUrl = picture ? here() : `/spiele/${saved}/bearbeiten`;
+				const doing = wish.file ? 'send' : wish.remove ? 'remove' : null;
+				sending = saved === null ? null : doing;
+				const outcome = saved === null ? { ok: true as const } : await applyPicture(saved, wish);
+				sending = null;
+				busy = false;
+				// Wer das Formular inzwischen verlassen hat, wird nicht noch einmal irgendwohin geschickt.
+				if (!formElement.isConnected) return;
 				if (outcome.ok) {
 					showToast(done(current.title.trim()));
 					// Zurück soll nicht wieder ins Formular führen.
 					await goto(result.location, { replace: true, refreshAll: true });
 					return;
 				}
+				// Die Angaben sind gespeichert, das Bild nicht: Das muss die Person immer erfahren.
+				const text = savedWithoutPicture(outcome.message);
 				if (outcome.expired && saved !== null) {
-					location.assign(`/auth/login?next=${encodeURIComponent(`/spiele/${saved}/bearbeiten`)}`);
+					// Der Hinweis überlebt die Anmeldung und erscheint auf dem Formular, zu dem sie zurückführt.
+					pictureNotice.leave(editUrl, text);
+					location.assign(`/auth/login?next=${encodeURIComponent(editUrl)}`);
 					return;
 				}
-				// Die Angaben sind gespeichert, das Bild nicht. Beim Ändern bleibt das Formular stehen, damit man
-				// es noch einmal versuchen kann; ein neues Spiel gibt es jetzt schon, also geht es zu seinem Formular.
 				if (picture) {
-					pictureError = outcome.message;
+					// Beim Ändern bleibt das Formular stehen, damit man es noch einmal versuchen kann.
+					pictureError = text;
 					await tick();
 					fileInput?.focus();
 					return;
 				}
-				showToast(`${done(current.title.trim())} Das Bild hat nicht geklappt: ${outcome.message}`);
-				await goto(`/spiele/${saved}/bearbeiten`, { replace: true, refreshAll: true });
+				// Ein neues Spiel gibt es jetzt schon; ein zweiter Versuch hier würde ein Duplikat anlegen. Es geht
+				// zu seinem Formular, und der Hinweis kommt mit.
+				pictureNotice.leave(editUrl, text);
+				await goto(editUrl, { replace: true, refreshAll: true });
 				return;
 			}
 			busy = false;
@@ -177,6 +204,7 @@
 <form method="POST" use:enhance={submit}>
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
 	{#if restored}<p role="status">{KEPT}{pictureLost ? ` ${PICTURE_NOT_KEPT}` : ''}</p>{/if}
+	{#if notice}<p role="status">{notice}</p>{/if}
 
 	<Field label="Titel" error={errorAt('title')}>
 		{#snippet children(control)}
@@ -288,7 +316,7 @@
 		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'gross') : null}
 		bind:input={fileInput}
 		bind:removing
-		error={pictureError}
+		bind:error={pictureError}
 	/>
 
 	<Field label="Notiz" error={errorAt('note')}>
@@ -325,6 +353,7 @@
 		<Button type="submit" variant="primary" disabled={busy}>{submitLabel}</Button>
 		<Button href={cancelHref}>Abbrechen</Button>
 	</div>
+	<p class="sending" role="status">{sending === 'send' ? 'Bild wird gesendet …' : sending === 'remove' ? 'Bild wird entfernt …' : ''}</p>
 </form>
 
 <style>
@@ -406,5 +435,9 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s2);
+	}
+	.sending {
+		min-height: 1.45em;
+		color: var(--muted);
 	}
 </style>

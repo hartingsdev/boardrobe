@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { createSession } from '#lib/server/auth/session.js';
 import { loadConfig } from '#lib/server/config.js';
@@ -301,7 +301,9 @@ describe('handleError', () => {
 });
 
 describe('init', () => {
+	afterEach(() => vi.unstubAllEnvs());
 	beforeEach(() => {
+		vi.stubEnv('BODY_SIZE_LIMIT', '11M');
 		environment.building = false;
 		environment.dev = false;
 		vi.mocked(getRuntime).mockReset();
@@ -329,6 +331,32 @@ describe('init', () => {
 		environment.building = true;
 		await init();
 		expect(cleanUpImages).not.toHaveBeenCalled();
+	});
+
+	it('meldet beim Start, wenn BODY_SIZE_LIMIT fehlt oder für Bilder zu klein ist, und schweigt sonst', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
+			await init();
+			expect(log).not.toHaveBeenCalled();
+
+			vi.stubEnv('BODY_SIZE_LIMIT', '');
+			await init();
+			expect(log.mock.calls.flat().join(' ')).toContain('BODY_SIZE_LIMIT fehlt');
+
+			log.mockClear();
+			vi.stubEnv('BODY_SIZE_LIMIT', '512K');
+			await init();
+			expect(log.mock.calls.flat().join(' ')).toContain('BODY_SIZE_LIMIT ist zu klein');
+
+			// Der Entwicklungsserver kennt das Limit des Adapters nicht.
+			log.mockClear();
+			environment.dev = true;
+			await init();
+			expect(log).not.toHaveBeenCalled();
+		} finally {
+			log.mockRestore();
+		}
 	});
 
 	it('sichert nicht im Entwicklungsserver, der seine Module bei jeder Änderung neu lädt', async () => {
