@@ -31,6 +31,8 @@ const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS played
 	p.location_id AS locationId, p.location_name AS locationName, p.note
 	FROM plays p JOIN games g ON g.id = p.game_id AND g.account_id = p.account_id`;
 
+const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
+
 /** Hängt die Mitspieler an, deutsch nach Namen sortiert. */
 function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
@@ -65,7 +67,8 @@ function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	}));
 }
 
-function getPlay(db: Database, accountId: number, id: number): Play {
+/** Die Partie mit dieser Nummer im Konto. */
+export function getPlay(db: Database, accountId: number, id: number): Play {
 	const row = db.prepare(`${SELECT} WHERE p.id = ? AND p.account_id = ?`).get(id, accountId) as
 		| PlayRow
 		| undefined;
@@ -272,10 +275,18 @@ export function listPlays(db: Database, accountId: number, query: PlayQuery): Pl
 	const { limit, where, params } = playFilter(db, accountId, query);
 	const rows = db
 		.prepare(
-			`${SELECT} WHERE ${where}
-			 ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC LIMIT ?`
+			`${SELECT} WHERE ${where} ${NEWEST_FIRST} LIMIT ?`
 		)
 		.all(...params, limit ?? 100) as PlayRow[];
+	return withPlayers(db, accountId, rows);
+}
+
+/** Die neuesten Partien des Kontos in der Reihenfolge von `listPlays`, ohne `limit` alle. */
+export function newestPlays(db: Database, accountId: number, limit?: number): Play[] {
+	const rows = db
+		.prepare(`${SELECT} WHERE p.account_id = ? ${NEWEST_FIRST} LIMIT ?`)
+		// Ein negatives Limit heißt in SQLite: keines.
+		.all(accountId, limit ?? -1) as PlayRow[];
 	return withPlayers(db, accountId, rows);
 }
 

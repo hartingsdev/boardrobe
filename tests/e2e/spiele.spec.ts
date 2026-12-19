@@ -211,6 +211,19 @@ test('Details stehen am Rechner rechts und am Handy als Blatt', async ({ page })
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('aus dem Blatt führt „Bearbeiten“ ins Formular und nicht zurück zur Liste', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.setViewportSize(phone);
+	await page.goto('/spiele');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await page.getByRole('dialog').getByRole('link', { name: 'Bearbeiten' }).click();
+	await expect(page.getByLabel('Titel')).toHaveValue('Azul');
+	// Ein spätes `close` des entfernten Blatts führte früher zurück.
+	await page.waitForTimeout(300);
+	await expect(page).toHaveURL(`/spiele/${game.id}/bearbeiten`);
+});
+
 test('die Auswahl lässt die Liste an ihrer Stelle', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');

@@ -35,6 +35,7 @@ function call(options: {
 	cookie?: string;
 	/** Name, unter dem das Cookie kommt; Standard bs_session */
 	cookieName?: string;
+	headers?: Record<string, string>;
 }) {
 	const url = new URL(options.url ?? 'http://127.0.0.1:4173/spiele');
 	const locals: { accountId?: number | null } = {};
@@ -42,7 +43,7 @@ function call(options: {
 		url,
 		locals,
 		route: { id: options.routeId },
-		request: new Request(url, { method: options.method ?? 'GET' }),
+		request: new Request(url, { method: options.method ?? 'GET', headers: options.headers }),
 		cookies: {
 			get: (name: string) => (name === (options.cookieName ?? 'bs_session') ? options.cookie : undefined)
 		}
@@ -88,6 +89,22 @@ describe('handle', () => {
 	it('merkt sich bei Anfragen mit Schreibzugriff kein Ziel', async () => {
 		const { response } = call({ routeId: '/(app)/spiele', method: 'POST' });
 		expect((await response).headers.get('location')).toBe('/auth/login');
+	});
+
+	it('sagt einem Formular, das im Hintergrund sendet, dass niemand angemeldet ist', async () => {
+		const { response, resolve } = call({
+			routeId: '/(app)/spiele',
+			method: 'POST',
+			headers: { 'x-sveltekit-action': 'true' }
+		});
+		const result = await response;
+		expect(result.status).toBe(401);
+		expect(await result.json()).toEqual({
+			type: 'error',
+			status: 401,
+			error: { status: 401, message: 'Bitte melde dich an.' }
+		});
+		expect(resolve).not.toHaveBeenCalled();
 	});
 
 	it('lässt Seiten unter (app) mit gültiger Sitzung durch und setzt locals.accountId', async () => {

@@ -3,7 +3,7 @@
 	Ein Element mit `autofocus` im Inhalt bekommt den Fokus, sonst der Schließen-Knopf.
 -->
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import Toast from './Toast.svelte';
 
 	interface Props {
@@ -17,6 +17,8 @@
 	const titleId = $props.id();
 	let dialog: HTMLDialogElement;
 	let pressedOutside = false;
+	let removed = false;
+	onMount(() => () => (removed = true));
 
 	$effect(() => {
 		if (!open) return;
@@ -48,8 +50,9 @@
 		open = false;
 	}}
 	onclose={(event) => {
-		// Kommt auch nach dem Entfernen des Blatts noch an, dann gibt es `dialog` nicht mehr.
-		if (!event.currentTarget.open) open = false;
+		// Kommt auch nach dem Entfernen des Blatts noch an. Dann hat niemand geschlossen: Die Seite
+		// darunter ist schon eine andere und darf nicht auf ein Schließen reagieren.
+		if (!removed && !event.currentTarget.open) open = false;
 	}}
 	onpointerdown={(event) => (pressedOutside = event.target === dialog)}
 	onclick={(event) => {
@@ -128,6 +131,8 @@
 		min-height: 0;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		/* Beim Fokus bleibt Platz für die Beschriftung darüber und eine feste Knopfzeile darunter. */
+		scroll-padding: var(--s6) 0 calc(var(--control) + var(--s6));
 		padding: var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
 	}
 

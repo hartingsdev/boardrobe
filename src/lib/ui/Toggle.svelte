@@ -28,11 +28,13 @@
 		justify-self: start;
 		min-height: var(--tap);
 		min-width: var(--tap);
+		max-width: 100%;
 		padding: var(--s1) var(--s4);
 		border: 1px solid var(--line-control);
 		border-radius: var(--r-pill);
 		background: var(--surface);
 		text-align: center;
+		overflow-wrap: anywhere;
 	}
 	[aria-pressed='true'] {
 		border-color: var(--ink);

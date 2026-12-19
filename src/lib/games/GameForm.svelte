@@ -5,7 +5,7 @@
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
 	import type { GameFormValues } from '#lib/games/form.js';
-	import { problemText } from '#lib/games/submit.js';
+	import { handleProblem, keepDraft, KEPT } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
@@ -31,6 +31,16 @@
 	let busy = $state(false);
 	/** Meldung, wenn das Senden selbst gescheitert ist. */
 	let problem = $state<string | null>(null);
+	/** Die Eingaben stammen aus einem Entwurf. */
+	let restored = $state(false);
+	const draft = keepDraft(
+		'spiel',
+		() => $state.snapshot(current),
+		(values) => {
+			current = values;
+			restored = true;
+		}
+	);
 
 	const fields = ['title', 'locationId', 'minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes', 'tags', 'note'];
 	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
@@ -48,15 +58,19 @@
 		if (busy) return cancel();
 		busy = true;
 		problem = null;
+		restored = false;
+		draft.save();
 		return async ({ result, update }) => {
 			busy = false;
 			if (result.type === 'error') {
-				problem = problemText(
+				problem = handleProblem(
 					result,
-					'Das hat nicht geklappt. Deine Eingaben sind noch da, versuch es gleich noch einmal.'
+					'Das hat nicht geklappt. Deine Eingaben sind noch da, versuch es gleich noch einmal.',
+					draft
 				);
 				return;
 			}
+			draft.clear();
 			if (result.type === 'redirect') {
 				showToast(done(current.title.trim()));
 				// Zurück soll nicht wieder ins Formular führen.
@@ -72,6 +86,7 @@
 
 <form method="POST" use:enhance={submit}>
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
+	{#if restored}<p role="status">{KEPT}</p>{/if}
 
 	<Field label="Titel" error={errorAt('title')}>
 		{#snippet children(control)}

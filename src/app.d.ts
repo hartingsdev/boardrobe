@@ -7,7 +7,10 @@ declare global {
 			/** Das Konto der Sitzung oder `null`, wenn niemand angemeldet ist. */
 			accountId: number | null;
 		}
-		// interface PageData {}
+		interface PageData {
+			/** Das angemeldete Konto, auf allen Seiten unter `(app)`. Entwürfe gehören dazu. */
+			account?: number;
+		}
 		// interface PageState {}
 		// interface Platform {}
 	}

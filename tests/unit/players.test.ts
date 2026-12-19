@@ -4,6 +4,7 @@ import {
 	createPlayer,
 	deletePlayer,
 	listPlayers,
+	playersByLastPlay,
 	renamePlayer,
 	requirePlayer
 } from '#lib/server/domain/players.js';
@@ -148,5 +149,20 @@ describe('fremde Mitspieler', () => {
 		const before = JSON.stringify([listPlayers(db, a), listPlayers(db, b)]);
 		expectDomainError(() => call(db, b, mine), 'not_found');
 		expect(JSON.stringify([listPlayers(db, a), listPlayers(db, b)])).toBe(before);
+	});
+});
+
+describe('playersByLastPlay', () => {
+	it('stellt zuletzt dabei Gewesene nach vorn, danach alle anderen nach Namen', () => {
+		const { db, a, b } = fx;
+		const ids = Object.fromEntries(['Anna', 'Ben', 'Cem', 'Dana', 'Änne'].map((name) => [name, createPlayer(db, a, name)]));
+		const game = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Zuhause') }).id;
+		const on = (playedOn: string, ...playerIds: number[]) => createPlay(db, a, { gameId: game, playedOn, playerIds }, new Date());
+		on('2026-11-01', ids.Ben, ids.Dana);
+		on('2026-10-01', ids.Cem, ids.Ben);
+		addPlay(b, createPlayer(db, b, 'Fremd'));
+		expect(playersByLastPlay(db, a)).toEqual(
+			['Ben', 'Dana', 'Cem', 'Anna', 'Änne'].map((name) => ({ id: ids[name], name }))
+		);
 	});
 });

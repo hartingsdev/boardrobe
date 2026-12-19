@@ -7,6 +7,7 @@ import {
 	createPlay,
 	deletePlay,
 	listPlays,
+	newestPlays,
 	updatePlay,
 	type Play,
 	type PlayInput
@@ -624,5 +625,16 @@ describe('deletePlay', () => {
 		expect(listPlays(fx.db, fx.b, {})).toEqual([theirs]);
 		deletePlay(fx.db, fx.b, theirs.id);
 		expectDomainError(() => deletePlay(fx.db, fx.b, theirs.id), 'not_found');
+	});
+});
+
+describe('newestPlays', () => {
+	it('liefert eigene Partien in der Reihenfolge von listPlays, auf Wunsch alle', () => {
+		play({ gameId: gameB.id }, fx.b);
+		for (let i = 0; i < 510; i++) play({ playedOn: `2026-11-${String((i % 30) + 1).padStart(2, '0')}` });
+		const all = newestPlays(fx.db, fx.a);
+		expect(all).toHaveLength(510);
+		expect(all.slice(0, 500)).toEqual(listPlays(fx.db, fx.a, { limit: 500 }));
+		expect(newestPlays(fx.db, fx.a, 3)).toEqual(all.slice(0, 3));
 	});
 });

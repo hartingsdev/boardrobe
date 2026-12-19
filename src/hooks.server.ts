@@ -33,6 +33,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	if (event.route.id?.startsWith('/(app)') && event.locals.accountId === null) {
+		// Formulare im Hintergrund könnten der Weiterleitung zum Anbieter nicht folgen. Sie bekommen eine
+		// Antwort, die der Browser versteht; dort geht es samt Entwurf zur Anmeldung (submit.ts).
+		if (event.request.headers.get('x-sveltekit-action') === 'true') {
+			const error = { status: 401, message: 'Bitte melde dich an.' };
+			return Response.json({ type: 'error', status: 401, error }, { status: 401 });
+		}
 		// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
 		const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';
 		const next = readOnly

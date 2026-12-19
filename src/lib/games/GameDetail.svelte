@@ -18,7 +18,7 @@
 	} from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
 	import { boxColor } from '#lib/games/motifs.js';
-	import { problemText } from '#lib/games/submit.js';
+	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
@@ -97,7 +97,8 @@
 					if (result.type === 'failure') {
 						showToast(result.data?.message ?? 'Das hat nicht geklappt.');
 					} else if (result.type === 'error') {
-						showToast(problemText(result, 'Das hat nicht geklappt. Versuch es noch einmal.'));
+						const message = handleProblem(result, 'Das hat nicht geklappt. Versuch es noch einmal.');
+						if (message) showToast(message);
 					} else {
 						showToast(done);
 						// Das Spiel ist weg: Zurück soll nicht mehr dorthin führen.
@@ -178,7 +179,7 @@
 	{#if game.note}<p class="note">{game.note}</p>{/if}
 
 	{#if !game.archivedAt}
-		<Button variant="primary" href="/tagebuch/neu?spiel={game.id}">Partie eintragen</Button>
+		<Button variant="primary" href="/tagebuch/neu?spiel={game.id}{query.replace('?', '&')}">Partie eintragen</Button>
 
 		<section>
 			<h3>Steht hier</h3>
