@@ -109,6 +109,21 @@ describe.each(uiFiles)('src/lib/ui/%s', (name) => {
 	});
 });
 
+const pageFiles = ['src/lib/games', 'src/routes'].flatMap((folder) =>
+	readdirSync(project + folder, { recursive: true, encoding: 'utf8' })
+		.filter((name) => name.endsWith('.svelte'))
+		.map((name) => `${folder}/${name}`)
+);
+
+test.each(pageFiles)('%s nimmt Farben nur aus dem Theme', (name) => {
+	const source = read(name);
+	expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i);
+	const used = [...source.matchAll(/var\((--[\w-]+)/g)].map(([, variable]) => variable!);
+	// `var(--accent-{n})` endet hier auf einen Strich; die Nummer kommt erst im Browser dazu.
+	const known = (v: string) => (v.endsWith('-') ? `${v}1` in light : v in light);
+	expect(used.filter((v) => !known(v) && !source.includes(`style:${v}`))).toEqual([]);
+});
+
 test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
 	const manifest = JSON.parse(read('static/manifest.webmanifest'));
 	expect(manifest).toMatchObject({

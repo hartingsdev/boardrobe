@@ -46,6 +46,7 @@
 	--board: #8b9aa4;
 	--danger: #a5301f;
 	--backdrop: rgb(10 25 36 / 0.55);
+	--shade: rgb(0 0 0 / 0.28);
 
 	/* Akzente, jeweils mit lesbarer Schriftfarbe; in beiden Varianten gleich */
 	--accent-1: #a93a2a;
@@ -89,6 +90,7 @@
 	--sheet-width: 460px;
 
 	/* Radien */
+	--r-box: 3px;
 	--r-control: 8px;
 	--r-pill: 22px;
 	--r-sheet: 18px;

@@ -1,7 +1,12 @@
 <!--
 	Rahmen der App: Navigation bis 719 px unten, ab 720 px links. Ab 1100 px steht `detail`, wenn
-	angegeben, als feste Spalte rechts; darunter ist es ausgeblendet.
+	angegeben und nicht leer, als feste Spalte rechts; darunter ist es ausgeblendet.
 -->
+<script module lang="ts">
+	/** Ab hier gibt es die rechte Spalte; muss zur Media Query unten passen. */
+	export const WITH_DETAIL = 'min-width: 1100px';
+</script>
+
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Toast from './Toast.svelte';
@@ -142,12 +147,12 @@
 	}
 
 	@media (min-width: 1100px) {
-		.app:has(> aside) {
+		.app:has(> aside:not(:empty)) {
 			grid-template-columns:
 				calc(var(--nav-width) + env(safe-area-inset-left)) minmax(0, 1fr)
 				calc(var(--detail-width) + env(safe-area-inset-right));
 		}
-		aside {
+		aside:not(:empty) {
 			position: sticky;
 			top: 0;
 			display: block;

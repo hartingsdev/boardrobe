@@ -4,8 +4,9 @@
 import Database from 'better-sqlite3';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { BrowserContext } from '@playwright/test';
 import { createKey } from '../../src/lib/server/auth/keys';
-import { accountFor } from '../../src/lib/server/auth/session';
+import { accountFor, createSession } from '../../src/lib/server/auth/session';
 
 export const provider = 'http://127.0.0.1:4174';
 export const app = 'http://127.0.0.1:4173';
@@ -28,6 +29,14 @@ export const keyFor = (user: string, readOnly = false): string =>
 	withDb((db) =>
 		createKey(db, accountFor(db, provider, `${user}-${process.pid}`), 'Browsertest', readOnly).secret
 	);
+
+/** Meldet den Browser als diesen Nutzer an, ohne Umweg über den Anmeldedienst; dasselbe Konto wie `keyFor`. */
+export async function signInAs(context: BrowserContext, user: string): Promise<void> {
+	const value = withDb((db) =>
+		createSession(db, accountFor(db, provider, `${user}-${process.pid}`), new Date())
+	);
+	await context.addCookies([{ name: 'bs_session', value, url: app, httpOnly: true, sameSite: 'Lax' }]);
+}
 
 export interface Reply {
 	status: number;

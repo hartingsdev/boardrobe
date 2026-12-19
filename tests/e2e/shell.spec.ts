@@ -66,6 +66,14 @@ test.describe('App-Rahmen', () => {
 		}
 	});
 
+	test('ohne Inhalt gibt es keine rechte Spalte', async ({ page }) => {
+		await page.setViewportSize({ width: 1280, height: 800 });
+		await signIn(page, '/tagebuch');
+		await expect(page.getByRole('complementary')).toBeHidden();
+		const main = (await page.getByRole('main').boundingBox())!;
+		expect(main.x + main.width).toBe(await pageWidth(page));
+	});
+
 	test('der erste Tabstopp springt zum Inhalt', async ({ page }) => {
 		await signIn(page);
 		await page.reload();

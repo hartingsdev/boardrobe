@@ -1,6 +1,7 @@
 <!--
 	Knopf mit zwei Zuständen, etwa für einen Filter. Mit `name` geht `value` im Formular mit, solange
-	er gedrückt ist.
+	er gedrückt ist. Mit `type="submit"` schaltet er nicht selbst um, sondern sendet das Formular mit
+	`name` und `value` ab.
 -->
 <script lang="ts">
 	interface Props {
@@ -8,13 +9,18 @@
 		pressed: boolean;
 		name?: string;
 		value?: string | number;
+		type?: 'button' | 'submit';
 	}
 
-	let { label, pressed = $bindable(), name, value = 'on' }: Props = $props();
+	let { label, pressed = $bindable(), name, value = 'on', type = 'button' }: Props = $props();
 </script>
 
-<button type="button" aria-pressed={pressed} onclick={() => (pressed = !pressed)}>{label}</button>
-{#if name && pressed}<input type="hidden" {name} {value} />{/if}
+{#if type === 'submit'}
+	<button {name} {value} aria-pressed={pressed}>{label}</button>
+{:else}
+	<button type="button" aria-pressed={pressed} onclick={() => (pressed = !pressed)}>{label}</button>
+	{#if name && pressed}<input type="hidden" {name} {value} />{/if}
+{/if}
 
 <style>
 	button {
