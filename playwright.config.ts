@@ -14,12 +14,13 @@ export default defineConfig({
 	use: { baseURL: origin },
 	webServer: [
 		{
-			// Test-Anmeldedienst mit den Nutzern „anna“ und „ben“, wie bei `npm run dev:oidc`.
+			// Test-Anmeldedienst mit den Nutzern „anna“ und „ben“, wie bei `npm run dev:oidc`, und mit „marta“ und
+			// „jonas“ für die Abnahme (tests/e2e/abnahme.spec.ts): Deren Konten gehören nur diesem Test.
 			command: 'node scripts/dev-oidc.ts',
 			url: `${oidcIssuer}/.well-known/openid-configuration`,
 			timeout: 30_000,
 			stdout: 'ignore',
-			env: { OIDC_PORT: String(oidcPort), ORIGIN: origin }
+			env: { OIDC_PORT: String(oidcPort), ORIGIN: origin, OIDC_USERS: 'anna,ben,marta,jonas' }
 		},
 		{
 			command: `npx --silent vite --config tests/support/ui/vite.config.ts --port ${uiPort} --strictPort`,
@@ -28,10 +29,11 @@ export default defineConfig({
 			stdout: 'ignore'
 		},
 		{
-			// Baut die App und startet den Produktionsserver mit einer frischen Datenbank. Dessen Log
-			// (auch die erwarteten Fehlermeldungen der Negativtests) landet in .e2e-data/server.log.
+			// Baut die App und startet den Produktionsserver mit einer frischen Datenbank. Dessen Log (Standardausgabe
+			// und Fehlerausgabe, auch die erwarteten Fehlermeldungen der Negativtests) landet in .e2e-data/server.log;
+			// die Abnahme prüft, dass nichts Vertrauliches darin steht.
 			command:
-				'npm run --silent build && rm -rf .e2e-data && mkdir -p .e2e-data && node build 2> .e2e-data/server.log',
+				'npm run --silent build && rm -rf .e2e-data && mkdir -p .e2e-data && node build > .e2e-data/server.log 2>&1',
 			url: `${origin}/healthz`,
 			timeout: 180_000,
 			env: {

@@ -144,4 +144,12 @@
 	.facts span {
 		display: block;
 	}
+	/* Am schmalsten Bildschirm sollen die Angaben umbrechen dürfen, damit dem Titel Platz bleibt: Sonst steht
+	   er buchstabenweise untereinander, wenn die Spielerzahl fehlt und das Spiel an einem anderen Ort steht. */
+	@media (max-width: 400px) {
+		.facts {
+			max-width: 8em;
+			white-space: normal;
+		}
+	}
 </style>

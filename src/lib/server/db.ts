@@ -53,11 +53,16 @@ export function migrate(db: Database, available: Migration[]): void {
 		}
 	});
 
+	// Der gewöhnliche Start: Der Stand ist schon erreicht. Dann gibt es nichts zu schreiben, also auch keine
+	// Schreibsperre, auf die man warten oder an der man scheitern könnte. Dieses Lesen ist nur die Abkürzung.
+	const newest = ordered.at(-1)?.version ?? 0;
+	if ((db.pragma('user_version', { simple: true }) as number) >= newest) return;
+
 	for (const migration of ordered) {
 		try {
 			db.transaction(() => {
-				// Der Stand wird erst hier gelesen, mit der Sperre in der Hand: Starten zwei Prozesse zugleich,
-				// hat der eine vielleicht schon migriert, während der andere noch auf den alten Stand schaut.
+				// Maßgeblich ist erst das Lesen hier, mit der Sperre in der Hand: Starten zwei Prozesse zugleich, hat
+				// der eine vielleicht schon migriert, während der andere noch auf den alten Stand schaut.
 				const current = db.pragma('user_version', { simple: true }) as number;
 				if (migration.version <= current) return;
 				db.exec(migration.sql);

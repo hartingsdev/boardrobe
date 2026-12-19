@@ -6,6 +6,7 @@ import { todayInBerlin } from '#lib/games/dates.js';
 import { nameSchema, type Game } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, strict } from '#lib/server/domain/errors.js';
+import { publicGame } from '#lib/server/domain/games.js';
 import { createLocation, listLocations, type LocationSummary } from '#lib/server/domain/locations.js';
 import { createPlayer, listPlayers, type Player } from '#lib/server/domain/players.js';
 import { countPlays, listPlays, type Play, type PlayQuery } from '#lib/server/domain/plays.js';
@@ -103,6 +104,19 @@ export function addPlayer(db: Database, accountId: number, name: string): Player
 	const created = listPlayers(db, accountId).find((player) => player.id === id);
 	if (!created) throw new DomainError('not_found', 'Diesen Mitspieler gibt es nicht.');
 	return created;
+}
+
+/**
+ * Die Statistik, wie REST sie liefert: Jedes Spiel in der Form der Spielelisten (`publicGame`), also mit `hasImage`
+ * statt der Kennung des Bildes. Die Kennung nützt nur mit der Sitzung der Oberfläche und gehört nicht in die Schnittstelle.
+ */
+export function publicStatistics({ mostPlayed, longestAgo, neverPlayed, noPlayYet }: Statistics) {
+	return {
+		mostPlayed: mostPlayed.map((entry) => ({ ...entry, game: publicGame(entry.game) })),
+		longestAgo: longestAgo.map((entry) => ({ ...entry, game: publicGame(entry.game) })),
+		neverPlayed: neverPlayed.map(publicGame),
+		noPlayYet: noPlayYet.map(publicGame)
+	};
 }
 
 /** Die Statistik für den heutigen Tag (Berlin), mit dem Tag. */

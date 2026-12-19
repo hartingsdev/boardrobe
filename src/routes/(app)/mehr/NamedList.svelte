@@ -23,7 +23,7 @@
 		empty: string;
 		/** Angaben unter dem Namen. */
 		facts?: (item: T) => string;
-		/** Weitere Aktion im Blatt; die Funktion schließt es nach Erfolg mit einer Meldung. */
+		/** Weitere Aktion im Blatt; die Funktion schließt es nach Erfolg mit einer Meldung, fragt aber vorher, wenn ein geänderter Name im Feld steht. */
 		extra?: Snippet<[T, (message: string) => Promise<void>, Sender]>;
 	}
 
@@ -34,9 +34,13 @@
 	/** Im Blatt steht ein geänderter Name, der beim Schließen verloren ginge. */
 	let renaming = $state(false);
 
-	async function finish(close: () => void, message: string) {
-		// Wer etwas ausführt (speichern, löschen, festlegen), meint das Blatt zu schließen; Fragen gilt nur dem Wegwischen.
-		renaming = false;
+	/**
+	 * Schließt das Blatt nach einer Aktion. Speichern und Löschen meinen das Blatt zu schließen, ein geänderter Name
+	 * ist dann erledigt oder gegenstandslos. Eine weitere Aktion (`discards` falsch, etwa der Hauptstandort) betrifft
+	 * den Namen nicht: Steht noch ein geänderter Name im Feld, fragt das Schließen wie sonst, bevor er verloren geht.
+	 */
+	async function finish(close: () => void, message: string, discards = true) {
+		if (discards) renaming = false;
 		close();
 		await refreshAll();
 		await tick();
@@ -88,7 +92,7 @@
 							bind:changed={renaming}
 							done={() => finish(close, 'Gespeichert.')}
 						/>
-						{@render extra?.(item, (message) => finish(close, message), sender)}
+						{@render extra?.(item, (message) => finish(close, message, false), sender)}
 						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 						<Confirm label="Löschen" question="„{item.name}“ löschen?">
 							<form

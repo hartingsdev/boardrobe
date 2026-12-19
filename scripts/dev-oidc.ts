@@ -6,9 +6,16 @@ const port = Number(process.env.OIDC_PORT ?? 4175);
 const origin = process.env.ORIGIN ?? 'http://localhost:5173';
 const redirectUri = new URL('/auth/callback', origin).href;
 
-const oidc = await startOidc(port, ['anna', 'ben'], { redirectUris: [redirectUri] });
+// Standard: „anna“ und „ben“. Die Browsertests nennen in OIDC_USERS (kommagetrennt) weitere Nutzer, damit
+// einzelne Tests ein eigenes Konto haben, das kein anderer Test berührt.
+const users = (process.env.OIDC_USERS ?? 'anna,ben')
+	.split(',')
+	.map((user) => user.trim())
+	.filter(Boolean);
 
-console.log(`Test-Anmeldedienst läuft mit den Nutzern „anna“ und „ben“.
+const oidc = await startOidc(port, users, { redirectUris: [redirectUri] });
+
+console.log(`Test-Anmeldedienst läuft mit den Nutzern ${new Intl.ListFormat('de').format(users.map((user) => `„${user}“`))}.
 
 In .env eintragen:
   OIDC_ISSUER=${oidc.issuer}
@@ -16,7 +23,7 @@ In .env eintragen:
   OIDC_CLIENT_SECRET=${testClient.clientSecret}
 
 Redirect-Adresse der App: ${redirectUri}
-(andere App-Adresse: ORIGIN=… setzen; anderen Port: OIDC_PORT=…)`);
+(andere App-Adresse: ORIGIN=… setzen; anderen Port: OIDC_PORT=…; andere Nutzer: OIDC_USERS=…)`);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 	process.on(signal, () => {

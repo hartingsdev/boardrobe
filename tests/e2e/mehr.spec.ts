@@ -305,6 +305,42 @@ test('das Blatt zum Umbenennen fragt nur nach, wenn der Name geändert ist', asy
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('„Als Hauptstandort festlegen“ mit geändertem Namen fragt vor dem Verwerfen, wie das Schließen', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Zuhause');
+	await newLocation(key, 'Keller');
+	await page.goto('/mehr/standorte');
+	const sheet = page.getByRole('dialog', { name: 'Keller' });
+	const question = page.getByRole('dialog', { name: 'Eingaben verwerfen?' });
+	const locations = async () => (await restOk(key, 'GET', '/locations')).locations as { name: string; isMain: boolean }[];
+
+	await entry(page, 'Keller').getByRole('link').click();
+	await expect(sheet).toBeVisible();
+	await sheet.getByLabel('Name').fill('Ferienhaus');
+	await sheet.getByRole('button', { name: 'Als Hauptstandort festlegen' }).click();
+	// Der Name ginge mit dem Blatt verloren: Es fragt, statt ihn stillschweigend zu verwerfen.
+	await expect(question).toBeVisible();
+	await expect(toast(page, '„Keller“ ist jetzt der Hauptstandort.')).toBeVisible();
+	expect(await locations()).toEqual([{ id: expect.any(Number), name: 'Zuhause', isMain: false, gameCount: 0 }, { id: expect.any(Number), name: 'Keller', isMain: true, gameCount: 0 }]);
+	await question.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+	await expect(sheet.getByLabel('Name')).toHaveValue('Ferienhaus');
+	// Gespeichert ist er nicht; „Verwerfen“ schließt das Blatt, und der Name bleibt der alte.
+	await sheet.getByRole('button', { name: 'Schließen', exact: true }).click();
+	await question.getByRole('button', { name: 'Verwerfen' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(entry(page, 'Keller')).toContainText('Hauptstandort');
+	await expect(entry(page, 'Ferienhaus')).toHaveCount(0);
+
+	// Ohne Änderung des Namens schließt es wie bisher sofort.
+	await entry(page, 'Zuhause').getByRole('link').click();
+	const home = page.getByRole('dialog', { name: 'Zuhause' });
+	await expect(home).toBeVisible();
+	await home.getByRole('button', { name: 'Als Hauptstandort festlegen' }).click();
+	await expect(toast(page, '„Zuhause“ ist jetzt der Hauptstandort.')).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	expect((await locations()).find(({ isMain }) => isMain)?.name).toBe('Zuhause');
+});
+
 test('Export lädt die eigenen Daten als Datei', async ({ page }) => {
 	const foreign = keyFor('mehr-fremd');
 	await newGame(foreign, await newLocation(foreign, 'Geheimort'), { title: 'Geheimspiel' });

@@ -7,6 +7,7 @@ import {
 	rest,
 	restOk,
 	unique,
+	withDb,
 	type Reply
 } from '../support/api';
 
@@ -751,6 +752,32 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 			expect(reply.status, `${method} ${path} ${JSON.stringify(body)}`).toBe(status);
 			expect(reply.body.error.field).toBe(field);
 		}
+	});
+
+	test('die Statistik nennt wie alle Spiele der Schnittstelle nur, ob es ein Bild gibt, nie dessen Kennung', async () => {
+		const token = keyFor('rest-stats-bild');
+		const location = await newLocation(token);
+		const withPicture = await newGame(token, location, { title: 'Mit Bild' });
+		const withoutPicture = await newGame(token, location, { title: 'Ohne Bild' });
+		const unplayed = await newGame(token, location, { title: 'Ungespielt', playedBefore: false });
+		const unmarked = await newGame(token, location, { title: 'Unmarkiert' });
+		const imageId = 'a1b2c3d4'.repeat(4);
+		withDb((db) => db.prepare('UPDATE games SET image_id = ? WHERE id IN (?, ?, ?)').run(imageId, withPicture.id, unplayed.id, unmarked.id));
+		for (const game of [withPicture, withoutPicture]) {
+			await restOk(token, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-01' }, 201);
+		}
+
+		const stats = await restOk(token, 'GET', '/statistics');
+		expect(JSON.stringify(stats)).not.toContain(imageId);
+		expect(JSON.stringify(stats)).not.toContain('imageId');
+		const hasImage = (games: { id: number; hasImage: boolean }[]) => Object.fromEntries(games.map((game) => [game.id, game.hasImage]));
+		expect(hasImage(stats.mostPlayed.map((entry: { game: any }) => entry.game))).toEqual({ [withPicture.id]: true, [withoutPicture.id]: false });
+		expect(hasImage(stats.longestAgo.map((entry: { game: any }) => entry.game))).toEqual({ [withPicture.id]: true, [withoutPicture.id]: false });
+		expect(hasImage(stats.neverPlayed)).toEqual({ [unplayed.id]: true });
+		expect(hasImage(stats.noPlayYet)).toEqual({ [unmarked.id]: true });
+		// Jedes Spiel der Statistik hat dieselben Felder wie in den Listen der Spiele.
+		const listed = (await restOk(token, 'GET', '/games')).games.find((game: { id: number }) => game.id === withPicture.id);
+		expect(stats.mostPlayed.find((entry: { game: { id: number } }) => entry.game.id === withPicture.id).game).toEqual(listed);
 	});
 
 	test('die Statistik liefert alle vier Listen', async () => {

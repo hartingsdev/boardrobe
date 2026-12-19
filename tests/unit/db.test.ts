@@ -133,6 +133,47 @@ describe('openDb', () => {
 		fast.close();
 	});
 
+	it('lässt eine Datenbank, die schon auf dem neuesten Stand ist, in Ruhe: keine Schreibsperre, keine Transaktion', () => {
+		// Der gewöhnliche Start: Nichts ist zu tun, also darf auch niemand warten, der gerade schreibt.
+		const path = join(dir, 'app.db');
+		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		openDb(path, [m1, m2]).close();
+		const writer = new BetterSqlite3(path);
+		writer.exec('BEGIN IMMEDIATE');
+		// Kurze Wartezeit: Eine Migration, die die Sperre bräuchte, scheiterte hier schnell statt nach 5 s.
+		const reader = new BetterSqlite3(path, { timeout: 50 });
+		let transactions = 0;
+		const watched = new Proxy(reader, {
+			get(target, property) {
+				const value = Reflect.get(target, property, target);
+				if (typeof value !== 'function') return value;
+				if (property === 'transaction') transactions += 1;
+				return value.bind(target);
+			}
+		});
+
+		expect(() => migrate(watched, [m1, m2])).not.toThrow();
+		expect(() => migrate(watched, [m2])).not.toThrow();
+		expect(() => migrate(watched, [])).not.toThrow();
+
+		expect(transactions).toBe(0);
+		writer.exec('ROLLBACK');
+		writer.close();
+		reader.close();
+	});
+
+	it('wendet eine neue Migration trotzdem an, wenn sie fehlt', () => {
+		const path = join(dir, 'app.db');
+		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		openDb(path, [m1]).close();
+		const db = openDb(path, [m1, m2]);
+		expect(userVersion(db)).toBe(2);
+		expect(tableNames(db).sort()).toEqual(['a', 'b']);
+		db.close();
+	});
+
 	it('lehnt doppelte Migrationsnummern ab', () => {
 		const m: Migration = { version: 1, name: 'a', sql: 'SELECT 1;' };
 		expect(() => openDb(':memory:', [m, { ...m, name: 'b' }])).toThrow(/doppelt/);
