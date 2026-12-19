@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
 	chooseCount,
+	COLOR_NAMES,
 	countAvailable,
 	countChoices,
 	formValues,
 	inputFromForm,
 	keptEstimates,
+	MOTIF_CHOICES,
 	submittedValues
 } from '#lib/games/form.js';
+import { PALETTES } from '#lib/games/poster.js';
+import { MOTIFS } from '#lib/games/types.js';
 import { createGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { expectDomainError } from '../support/domain';
@@ -37,6 +41,7 @@ describe('Formular für Spiele', () => {
 			tags: [],
 			note: null,
 			color: null,
+			motif: null,
 			playedBefore: null
 		});
 	});
@@ -57,6 +62,7 @@ describe('Formular für Spiele', () => {
 					tags: 'Legespiel, , Familie ,',
 					note: 'Zeile 1\r\nZeile 2',
 					color: '4',
+					motif: 'kessel',
 					playedBefore: 'nein'
 				})
 			)
@@ -71,6 +77,7 @@ describe('Formular für Spiele', () => {
 			tags: ['Legespiel', 'Familie'],
 			note: 'Zeile 1\nZeile 2',
 			color: 4,
+			motif: 'kessel',
 			playedBefore: false
 		});
 	});
@@ -86,6 +93,7 @@ describe('Formular für Spiele', () => {
 		expectDomainError(create({ poorPlayers: ['0'] }), 'invalid', 'poorPlayers');
 		expectDomainError(create({ locationId: '' }), 'invalid', 'locationId');
 		expectDomainError(create({ title: ' ' }), 'invalid', 'title');
+		expectDomainError(create({ motif: 'drache' }), 'invalid', 'motif');
 	});
 
 	it('behält „geschätzt“ nur bei Feldern, die unverändert zurückkommen', () => {
@@ -99,6 +107,7 @@ describe('Formular für Spiele', () => {
 			tags: ['Legespiel', 'Familie'],
 			playedBefore: true,
 			color: 2,
+			motif: 'fliesen',
 			estimated: ['minPlayers', 'maxPlayers', 'tags']
 		});
 		const save = (changes: Record<string, string>) => {
@@ -168,6 +177,21 @@ describe('Formular für Spiele', () => {
 
 	it('nennt bei archivierten Spielen keinen Standort', () => {
 		expect(inputFromForm(data({ title: 'Azul' }))).not.toHaveProperty('locationId');
+	});
+});
+
+describe('Motiv und Farbe im Formular', () => {
+	it('bietet jedes Motiv einmal an, deutsch benannt und nach Namen geordnet', () => {
+		expect(MOTIF_CHOICES.map(({ value }) => value).sort()).toEqual([...MOTIFS].sort());
+		const labels = MOTIF_CHOICES.map(({ label }) => label);
+		expect(labels).toEqual(expect.arrayContaining(['Würfel', 'Edelstein']));
+		expect(labels).toEqual([...labels].sort(new Intl.Collator('de').compare));
+		expect(new Set(labels).size).toBe(MOTIFS.length);
+	});
+
+	it('nennt zu jedem Farbsatz einen Namen', () => {
+		expect(COLOR_NAMES).toEqual(['Gelb', 'Hellblau', 'Orange', 'Nachtblau', 'Hellgrün', 'Rosa', 'Petrol', 'Flieder']);
+		expect(COLOR_NAMES).toHaveLength(PALETTES.length);
 	});
 });
 

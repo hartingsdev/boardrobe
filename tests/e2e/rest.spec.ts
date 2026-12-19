@@ -25,6 +25,7 @@ const GAME_FIELDS = [
 	'maxPlayers',
 	'minMinutes',
 	'minPlayers',
+	'motif',
 	'note',
 	'playedBefore',
 	'poorPlayers',
@@ -440,6 +441,7 @@ test.describe('Spiele', () => {
 				maxMinutes: 40,
 				complexity: 'leicht',
 				tags: ['Karten', 'karten', 'Familie'],
+				motif: 'kessel',
 				estimated: ['complexity', 'tags', 'maxPlayers']
 			},
 			201
@@ -449,6 +451,7 @@ test.describe('Spiele', () => {
 			locationId: first,
 			complexity: 'leicht',
 			tags: ['Karten', 'Familie'],
+			motif: 'kessel',
 			estimated: ['maxPlayers', 'complexity', 'tags'],
 			archivedAt: null
 		});
@@ -469,6 +472,8 @@ test.describe('Spiele', () => {
 		const moved = await restOk(token, 'PATCH', `/games/${id}`, { locationId: second, estimated: ['tags'] });
 		expect(moved).toMatchObject({ locationId: second, estimated: ['tags'] });
 		expect(await find(`?locationId=${second}`)).toEqual([id]);
+		expect((await restOk(token, 'GET', `/games?locationId=${second}`)).games[0].motif).toBe('kessel');
+		expect((await restOk(token, 'PATCH', `/games/${id}`, { motif: null })).motif).toBeNull();
 		expect((await restOk(token, 'GET', `/games/${id}`)).locationId).toBe(second);
 
 		// Archivieren behält den Standort; das Spiel steht dort nur nicht mehr im Regal.
@@ -501,6 +506,7 @@ test.describe('Spiele', () => {
 			[{ maxPlayers: 2 }, 'maxPlayers'],
 			[{ locationId: 999999 }, 'locationId'],
 			[{ unbekannt: 1 }, 'unbekannt'],
+			[{ motif: 'drache' }, 'motif'],
 			[{ estimated: ['title'] }, 'estimated']
 		] as const) {
 			const reply = await rest(token, 'PATCH', `/games/${game.id}`, patch);
@@ -622,7 +628,8 @@ test.describe('Sammelimport', () => {
 			complexity: 'mittel',
 			tags: ['Familie', 'Handel', 'Aufbau', 'Würfeln', 'Verhandeln', 'Klassiker'],
 			note,
-			color: 3,
+			color: 8,
+			motif: 'insel',
 			playedBefore: true,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],

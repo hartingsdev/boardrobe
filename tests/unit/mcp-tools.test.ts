@@ -146,7 +146,7 @@ describe('Werkzeugliste', () => {
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
 		expect(schema('spiel_anlegen').required?.sort()).toEqual(['locationId', 'title']);
 		expect(Object.keys(schema('spiel_anlegen').properties).sort()).toEqual(
-			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
+			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
 		);
 		expect(schema('spiel_aendern').required).toEqual(['id']);
 		expect(schema('spiel_aendern').properties).toHaveProperty('locationId');
@@ -190,6 +190,15 @@ describe('Werkzeugliste', () => {
 		expect(text('partie_eintragen')).toContain('requestId');
 		expect(text('spiele_suchen')).toMatch(/limit/);
 		expect(text('statistik')).toContain('mostPlayed');
+	});
+
+	it('bittet um das Motiv, das am besten zum Thema passt, und ums Weglassen, wenn keines passt', async () => {
+		const { tools } = await (await connect(fixture.a)).listTools();
+		for (const name of ['spiel_anlegen', 'spiel_aendern', 'spiele_importieren']) {
+			const tool = tools.find((entry) => entry.name === name)!;
+			expect(tool.description, name).toMatch(/motif[^]*am besten zum Thema[^]*passt[^]*weg[^]*keines passt/);
+			expect(JSON.stringify(tool.inputSchema), name).toContain('"edelstein"');
+		}
 	});
 
 	it('erklärt die empfohlene Spielerzahl mit einem Beispiel und bittet um beide Listen, soweit die KI sie kennt', async () => {
@@ -388,6 +397,7 @@ describe('Spiele', () => {
 			tags: ['Legespiel'],
 			note: 'Notiz',
 			color: 2,
+			motif: 'fliesen',
 			playedBefore: true,
 			estimated: ['complexity', 'bestPlayers']
 		});
@@ -408,6 +418,7 @@ describe('Spiele', () => {
 				maxMinutes: 45,
 				complexity: 'mittel',
 				tags: ['Legespiel'],
+				motif: 'fliesen',
 				playedBefore: true
 			},
 			expect.objectContaining({ title: 'Catan', bestPlayers: [], poorPlayers: [] })
@@ -446,6 +457,25 @@ describe('Spiele', () => {
 		expect([filtered.total, filtered.games.length]).toEqual([10, 5]);
 	});
 
+	it('speichert das Motiv beim Anlegen, Ändern und Importieren, leert es mit null und nennt bei Fehlern die erlaubten', async () => {
+		const client = await connect(fixture.a);
+		const locationId = place('Regal');
+		const created = await ok(client, 'spiel_anlegen', { title: 'Quacksalber', locationId, motif: 'kessel' });
+		expect(created.motif).toBe('kessel');
+		expect((await ok(client, 'spiel_lesen', { id: created.id })).motif).toBe('kessel');
+		expect((await ok(client, 'spiele_suchen')).games[0].motif).toBe('kessel');
+		expect((await ok(client, 'spiel_aendern', { id: created.id, motif: 'mond' })).motif).toBe('mond');
+		expect((await ok(client, 'spiel_aendern', { id: created.id, motif: null })).motif).toBeNull();
+		const imported = await ok(client, 'spiele_importieren', {
+			probelauf: false,
+			rows: [{ title: 'Azul', location: 'Regal', motif: 'fliesen' }]
+		});
+		expect((await ok(client, 'spiel_lesen', { id: imported.rows[0].gameId })).motif).toBe('fliesen');
+		const rejected = await call(client, 'spiel_aendern', { id: created.id, motif: 'drache' });
+		expect(rejected.isError).toBe(true);
+		expect(rejected.text).toMatch(/berge[^]*zug[^]*Angabe: motif/);
+	});
+
 	it('spiel_lesen liefert das ganze Spiel mit beiden Listen der empfohlenen Spielerzahl', async () => {
 		const client = await connect(fixture.a);
 		const target = game(place(), 'Azul', {
@@ -461,7 +491,7 @@ describe('Spiele', () => {
 		const { imageId, ...shown } = target;
 		expect(read).toEqual({ ...shown, hasImage: false });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
+			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
 		);
 		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'Meine Notiz' });
 	});

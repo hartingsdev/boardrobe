@@ -43,7 +43,13 @@ export function motifFor(tags: string[]): string {
 	return MOTIFS.tiles;
 }
 
-/** Nummer der Schachtelfarbe, 1 bis 6: die gewählte, sonst eine feste nach der Nummer des Spiels. */
+/**
+ * Zu jeder Plakatfarbe (1 bis 8) die ähnlichste der sechs Schachtelfarben. Übergang, bis die Plakate die
+ * Schachteln ablösen; die Umkehrung von migrations/0003, damit vorhandene Schachteln ihre Farbe behalten.
+ */
+const BOX_COLORS = [2, 4, 1, 4, 3, 1, 6, 5];
+
+/** Nummer der Schachtelfarbe, 1 bis 6: nach der gewählten Farbe, sonst eine feste nach der Nummer des Spiels. */
 export function boxColor(game: Pick<Game, 'id' | 'color'>): number {
-	return game.color ?? (game.id % 6) + 1;
+	return game.color === null ? (game.id % 6) + 1 : BOX_COLORS[game.color - 1];
 }

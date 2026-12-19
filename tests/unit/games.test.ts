@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Game, GameInput } from '#lib/games/types.js';
+import { MOTIFS, type Game, type GameInput } from '#lib/games/types.js';
 import { createLocation, deleteLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
 	archiveGame,
@@ -33,6 +33,35 @@ const addPlay = (gameId: number, account = fx.a) =>
 		.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')")
 		.run(account, gameId);
 
+describe('Motiv', () => {
+	it('kommt aus Suche und Detail, auch im Archiv, und lässt sich ändern und leeren', () => {
+		const game = make('Quacksalber', { motif: 'kessel' });
+		expect(searchGames(fx.db, fx.a, {})[0].motif).toBe('kessel');
+		expect(updateGame(fx.db, fx.a, game.id, { title: 'Neu' }).motif).toBe('kessel');
+		expect(updateGame(fx.db, fx.a, game.id, { motif: 'mond' }).motif).toBe('mond');
+		archiveGame(fx.db, fx.a, game.id);
+		expect(searchGames(fx.db, fx.a, { archived: true })[0].motif).toBe('mond');
+		expect(updateGame(fx.db, fx.a, game.id, { motif: null }).motif).toBeNull();
+		expect(getGame(fx.db, fx.a, game.id).motif).toBeNull();
+	});
+
+	it('nennt bei einem unbekannten Wert alle 21 erlaubten', () => {
+		const game = make('Azul');
+		for (const run of [
+			() => make('X', { motif: 'drache' as never }),
+			() => updateGame(fx.db, fx.a, game.id, { motif: 'drache' as never })
+		]) {
+			const error = expectDomainError(run, 'invalid', 'motif');
+			for (const name of MOTIFS) expect(error.message).toContain(name);
+		}
+		expect(MOTIFS).toHaveLength(21);
+	});
+
+	it('nimmt die Datenbank genau die Motive an, die das Schema kennt', () => {
+		for (const motif of MOTIFS) expect(make(motif, { motif }).motif).toBe(motif);
+	});
+});
+
 describe('createGame', () => {
 	it('legt ein Spiel mit nur Titel und Standort an; alles andere ist unbekannt oder leer', () => {
 		const game = make('Azul');
@@ -49,6 +78,7 @@ describe('createGame', () => {
 			estimated: [],
 			note: null,
 			color: null,
+			motif: null,
 			playedBefore: null,
 			bestPlayers: [],
 			poorPlayers: [],
@@ -69,7 +99,8 @@ describe('createGame', () => {
 			complexity: 'mittel',
 			tags: ['Legespiel', 'Familie'],
 			note: 'Mit Erweiterung',
-			color: 3,
+			color: 8,
+			motif: 'kessel',
 			playedBefore: true,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
@@ -108,7 +139,9 @@ describe('createGame', () => {
 		['complexity', 'extrem', 'complexity'],
 		['tags', ['x'.repeat(41)], 'tags'],
 		['note', 'x'.repeat(2001), 'note'],
-		['color', 7, 'color'],
+		['color', 9, 'color'],
+		['motif', 'drache', 'motif'],
+		['estimated', ['motif'], 'estimated'],
 		['bestPlayers', [0], 'bestPlayers'],
 		['bestPlayers', 3, 'bestPlayers'],
 		['poorPlayers', [100], 'poorPlayers'],

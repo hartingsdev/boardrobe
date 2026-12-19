@@ -267,12 +267,13 @@ describe('Schema', () => {
 		const loc = location(a, 'Zuhause');
 		expect(() => game(a, 'X', loc, "complexity='extrem'")).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'color=0')).toThrow(/CHECK/);
-		expect(() => game(a, 'X', loc, 'color=7')).toThrow(/CHECK/);
+		expect(() => game(a, 'X', loc, 'color=9')).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'played_before=2')).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, "tags='kein json'")).toThrow(/CHECK/);
+		expect(() => game(a, 'X', loc, "motif='drache'")).toThrow(/CHECK/);
 		const id = game(a, 'Gültig', loc, "complexity='mittel'");
-		const row = db.prepare('SELECT tags, estimated, color, played_before FROM games WHERE id = ?').get(id);
-		expect(row).toEqual({ tags: '[]', estimated: '[]', color: null, played_before: null });
+		const row = db.prepare('SELECT tags, estimated, color, motif, played_before FROM games WHERE id = ?').get(id);
+		expect(row).toEqual({ tags: '[]', estimated: '[]', color: null, motif: null, played_before: null });
 	});
 
 	it('verbietet das Löschen eines Standorts, an dem ein Spiel steht', () => {

@@ -19,7 +19,7 @@ import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
 	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
-	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, tags, estimated, note, color,
+	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, tags, estimated, note, color, motif,
 	played_before AS playedBefore, image_id AS imageId, archived_at AS archivedAt`;
 
 type GameRow = Omit<Game, 'tags' | 'estimated' | 'playedBefore' | 'bestPlayers' | 'poorPlayers'> & {
@@ -182,8 +182,8 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 				.prepare(
 					`INSERT INTO games (account_id, title, title_key, location_id, min_players, max_players,
 					   best_players, poor_players, min_minutes, max_minutes, complexity, tags, estimated, note,
-					   color, played_before)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+					   color, motif, played_before)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 				)
 				.run(
 					accountId,
@@ -201,6 +201,7 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 					JSON.stringify(estimated),
 					data.note ?? null,
 					data.color ?? null,
+					data.motif ?? null,
 					data.playedBefore === undefined || data.playedBefore === null
 						? null
 						: Number(data.playedBefore)
@@ -334,7 +335,7 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 			db.prepare(
 				`UPDATE games SET title = ?, title_key = ?, location_id = ?, min_players = ?, max_players = ?,
 				   best_players = ?, poor_players = ?, min_minutes = ?, max_minutes = ?, complexity = ?, tags = ?,
-				   estimated = ?, note = ?, color = ?, played_before = ?
+				   estimated = ?, note = ?, color = ?, motif = ?, played_before = ?
 				 WHERE id = ? AND account_id = ?`
 			).run(
 				next.title,
@@ -351,6 +352,7 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 				JSON.stringify(next.estimated),
 				next.note,
 				next.color,
+				next.motif,
 				next.playedBefore === null ? null : Number(next.playedBefore),
 				id,
 				accountId

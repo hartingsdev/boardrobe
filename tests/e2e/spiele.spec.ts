@@ -392,7 +392,10 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen',
 	await max.fill('1');
 	await choose(page, 'Komplexität', 'Leicht');
 	await choose(page, 'Schon vor der App gespielt?', 'Ja');
-	await choose(page, 'Farbe der Schachtel', 'Grün');
+	await expect(page.getByLabel('Motiv').getByRole('option')).toHaveCount(22);
+	await expect(page.getByLabel('Motiv')).toHaveValue('');
+	await page.getByLabel('Motiv').selectOption('Edelstein');
+	await choose(page, 'Farbe der Schachtel', 'Hellgrün');
 	await page.getByLabel('Notiz').fill('Für zwischendurch');
 	await page.getByRole('button', { name: 'Speichern' }).click();
 	await expect(max).toHaveAccessibleDescription(/darf nicht unter der niedrigsten/);
@@ -413,7 +416,8 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen',
 		maxPlayers: 5,
 		complexity: 'leicht',
 		playedBefore: true,
-		color: 3,
+		color: 5,
+		motif: 'edelstein',
 		note: 'Für zwischendurch',
 		tags: ['Legespiel'],
 		estimated: ['minPlayers', 'tags']

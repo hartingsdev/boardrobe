@@ -57,6 +57,10 @@ const PLAYER_LISTS =
 	'Keine Zahl darf in beiden Listen stehen, und alle Zahlen müssen innerhalb von minPlayers bis maxPlayers liegen, soweit beide bekannt sind. ' +
 	'Fülle beide Listen nur, soweit du das Spiel kennst, und nenne sie in estimated, wenn du sie geschätzt hast. ';
 
+/** Bitte um das Motiv; gilt für alle Werkzeuge, die es setzen. */
+const MOTIF =
+	'motif bestimmt die Zeichnung auf dem Plakat des Spiels: Wähle das Motiv, das am besten zum Thema des Spiels passt, und lass es weg, wenn keines passt; in estimated gehört es nicht. ';
+
 interface ToolContext {
 	db: Database;
 	accountId: number;
@@ -106,7 +110,7 @@ const TOOLS: Tool[] = [
 			'text (Teil des Titels), locationId, players (Spiele, die zu dieser Personenzahl passen), maxMinutes (höchstens so lange), ' +
 			'complexity (leicht, mittel, schwer) und tag (ganzes Schlagwort). Wer nach players oder maxMinutes filtert, bekommt keine Spiele, ' +
 			'bei denen diese Angabe fehlt; players richtet sich nach der erlaubten Spielerzahl (minPlayers, maxPlayers), nicht nach bestPlayers und poorPlayers. ' +
-			'Die Antwort enthält kompakte Spiele (mit bestPlayers und poorPlayers, ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
+			'Die Antwort enthält kompakte Spiele (mit bestPlayers, poorPlayers und motif, ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
 			`limit begrenzt die Liste (Standard ${LIST_LIMIT.default}, höchstens ${LIST_LIMIT.max}). Alles zu einem Spiel liefert spiel_lesen.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
@@ -123,7 +127,7 @@ const TOOLS: Tool[] = [
 		name: 'spiel_lesen',
 		title: 'Spiel lesen',
 		description:
-			'Liefert alle Angaben zu einem Spiel: Standort, Spielerzahl (minPlayers, maxPlayers), die empfohlene Spielerzahl (bestPlayers, poorPlayers), Dauer, Komplexität, Schlagwörter, Notiz, Farbe, ' +
+			'Liefert alle Angaben zu einem Spiel: Standort, Spielerzahl (minPlayers, maxPlayers), die empfohlene Spielerzahl (bestPlayers, poorPlayers), Dauer, Komplexität, Schlagwörter, Notiz, Farbe, Motiv (motif), ' +
 			'playedBefore und in estimated die Felder, die geschätzt sind und nicht von einem Menschen stammen.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
@@ -139,6 +143,7 @@ const TOOLS: Tool[] = [
 			'nenne ihr Feld in estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags); ' +
 			'so bleibt sichtbar, was nicht von der Schachtel oder vom Nutzer stammt. ' +
 			PLAYER_LISTS +
+			MOTIF +
 			'playedBefore sagt, ob das Spiel schon vor der App gespielt wurde. Mehrere Spiele auf einmal legt spiele_importieren an.',
 		input: gameObjectSchema,
 		write: true,
@@ -151,10 +156,11 @@ const TOOLS: Tool[] = [
 		title: 'Spiel ändern oder umziehen',
 		description:
 			'Ändert die genannten Angaben eines Spiels; alles andere bleibt. Mit locationId ziehst du das Spiel an einen anderen Standort um. ' +
-			'Ein Feld auf null zu setzen leert es (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, playedBefore). ' +
+			'Ein Feld auf null zu setzen leert es (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, motif, playedBefore). ' +
 			'Ausnahmen: title und locationId lassen sich nicht leeren, tags, bestPlayers und poorPlayers leerst du mit [], und estimated ist eine Liste (siehe unten). ' +
 			'Die Listen bestPlayers (am besten mit) und poorPlayers (eher nicht mit) nennen, wie gut das Spiel mit welcher Personenzahl funktioniert, minPlayers und maxPlayers dagegen, was die Schachtel erlaubt; das Beispiel steht bei spiel_anlegen. ' +
 			'Trage sie nur ein, soweit du das Spiel kennst. Keine Zahl darf in beiden Listen stehen, alle müssen in der Spielerzahl liegen; ändere die Spielerzahl dann zusammen mit den Listen. ' +
+			MOTIF +
 			'Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast, auch bestPlayers und poorPlayers. ' +
 			'Ändert die Anfrage schätzbare Felder (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags), gilt estimated nur für diese; ' +
 			'die Markierungen an den anderen Feldern bleiben. Ändert sie keines davon, ersetzt estimated die ganze Liste: ' +
@@ -216,6 +222,7 @@ const TOOLS: Tool[] = [
 			'1. Lies die Titel vom Foto und frage nach dem Standort, falls er nicht klar ist; der Standort muss schon existieren (standorte_auflisten, standort_anlegen). ' +
 			'2. Ergänze Spielerzahl (minPlayers, maxPlayers), empfohlene Spielerzahl (bestPlayers: am besten mit, poorPlayers: eher nicht mit, jeweils eine Liste von Personenzahlen innerhalb der Spielerzahl; ein Beispiel steht bei spiel_anlegen), Dauer, Komplexität und Schlagwörter nur, soweit du sie kennst, ' +
 			'und nenne jedes Feld, das du geschätzt hast, in estimated der Zeile. ' +
+			MOTIF +
 			'3. Rufe das Werkzeug zuerst mit dem Probelauf auf (probelauf ist standardmäßig true, es wird nichts gespeichert) und zeige dem Nutzer die Liste. ' +
 			'4. Importiere erst nach seiner Zustimmung mit probelauf: false. ' +
 			'Jede Zeile trägt location, den Namen des Standorts (nicht die Nummer), sonst dieselben Angaben wie spiel_anlegen. ' +

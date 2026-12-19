@@ -20,6 +20,7 @@ const item = (title: string, over: Partial<Game> = {}): Game => ({
 	estimated: [],
 	note: null,
 	color: null,
+	motif: null,
 	playedBefore: null,
 	imageId: null,
 	archivedAt: null,

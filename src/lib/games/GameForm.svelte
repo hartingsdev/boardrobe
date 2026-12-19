@@ -7,14 +7,17 @@
 	import type { SubmitFunction } from '$app/forms';
 	import {
 		chooseCount,
+		COLOR_NAMES,
 		countAvailable,
 		countChoices,
+		MOTIF_CHOICES,
 		type CountList,
 		type GameFormValues
 	} from '#lib/games/form.js';
 	import PictureField from '#lib/games/PictureField.svelte';
 	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/games/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
+	import { PALETTES } from '#lib/games/poster.js';
 	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -90,6 +93,7 @@
 		'minMinutes',
 		'maxMinutes',
 		'tags',
+		'motif',
 		'note'
 	];
 	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
@@ -121,7 +125,7 @@
 			: '';
 	}
 
-	const colors = ['Automatisch', 'Rot', 'Gelb', 'Grün', 'Blau', 'Violett', 'Türkis'];
+	const colors = ['Automatisch', ...COLOR_NAMES];
 
 	/** Die Adresse dieser Seite, mit der man auch nach einer Anmeldung zu ihr zurückkommt. */
 	const here = () => page.url.pathname + page.url.search;
@@ -317,6 +321,15 @@
 		{/snippet}
 	</Field>
 
+	<Field label="Motiv" error={errorAt('motif')}>
+		{#snippet children(control)}
+			<select name="motif" bind:value={current.motif} {...control}>
+				<option value="">Automatisch nach der Art</option>
+				{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
+			</select>
+		{/snippet}
+	</Field>
+
 	<PictureField
 		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'gross') : null}
 		bind:input={fileInput}
@@ -347,7 +360,7 @@
 			{#each colors as name, n (n)}
 				<label>
 					<input type="radio" name="color" value={n ? String(n) : ''} bind:group={current.color} />
-					{#if n}<span class="swatch" style:--color="var(--accent-{n})"></span>{/if}
+					{#if n}<span class="swatch" style:--color={PALETTES[n - 1].sky}></span>{/if}
 					<span>{name}</span>
 				</label>
 			{/each}
@@ -433,6 +446,7 @@
 	.swatch {
 		width: var(--s5);
 		height: var(--s5);
+		border: 1px solid var(--line-control);
 		border-radius: var(--r-box);
 		background: var(--color);
 	}

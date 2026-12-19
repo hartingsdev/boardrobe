@@ -319,6 +319,7 @@ test('spiele_suchen liefert kompakte Spiele mit Gesamtzahl und Limit', async () 
 		'maxPlayers',
 		'minMinutes',
 		'minPlayers',
+		'motif',
 		'playedBefore',
 		'poorPlayers',
 		'tags',

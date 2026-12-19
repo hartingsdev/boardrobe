@@ -57,6 +57,7 @@ export interface CompactGame {
 	maxMinutes: number | null;
 	complexity: Game['complexity'];
 	tags: string[];
+	motif: Game['motif'];
 	playedBefore: boolean | null;
 }
 
@@ -73,6 +74,7 @@ export function compactGame(game: Game): CompactGame {
 		maxMinutes: game.maxMinutes,
 		complexity: game.complexity,
 		tags: game.tags,
+		motif: game.motif,
 		playedBefore: game.playedBefore
 	};
 }

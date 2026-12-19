@@ -1,5 +1,12 @@
 // Übersetzt zwischen dem Formular für Spiele und `GameInput`. Läuft auch im Browser.
-import { ESTIMABLE, type Complexity, type Estimable, type Game, type GameInput } from '#lib/games/types.js';
+import {
+	ESTIMABLE,
+	type Complexity,
+	type Estimable,
+	type Game,
+	type GameInput,
+	type MotifName
+} from '#lib/games/types.js';
 
 /**
  * Die Felder des Formulars so, wie sie im Browser stehen: Text, bei den Listen der empfohlenen
@@ -18,6 +25,7 @@ export interface GameFormValues {
 	tags: string;
 	note: string;
 	color: string;
+	motif: string;
 	playedBefore: string;
 }
 
@@ -34,10 +42,43 @@ const EMPTY: GameFormValues = {
 	tags: '',
 	note: '',
 	color: '',
+	motif: '',
 	playedBefore: ''
 };
 
 const optional = (value: string | number | null): string => (value === null ? '' : String(value));
+
+const MOTIF_LABELS: Record<MotifName, string> = {
+	berge: 'Berge',
+	vogel: 'Vogel',
+	planet: 'Planet',
+	mars: 'Mars',
+	fliesen: 'Fliesen',
+	fabrik: 'Fabrik',
+	burg: 'Burg',
+	insel: 'Insel',
+	agenten: 'Agenten',
+	pyramide: 'Pyramide',
+	krone: 'Krone',
+	baum: 'Baum',
+	wuerfel: 'Würfel',
+	stift: 'Stift',
+	figuren: 'Spielfiguren',
+	globus: 'Globus',
+	kessel: 'Kessel',
+	feld: 'Feld',
+	mond: 'Mond',
+	edelstein: 'Edelstein',
+	zug: 'Zug'
+};
+
+/** Die Motive zur Auswahl, nach ihrem deutschen Namen geordnet. */
+export const MOTIF_CHOICES = Object.entries(MOTIF_LABELS)
+	.map(([value, label]) => ({ value, label }))
+	.sort((a, b) => a.label.localeCompare(b.label, 'de'));
+
+/** Die Namen der Plakatfarben 1 bis 8, in der Reihenfolge von `PALETTES`. */
+export const COLOR_NAMES = ['Gelb', 'Hellblau', 'Orange', 'Nachtblau', 'Hellgrün', 'Rosa', 'Petrol', 'Flieder'];
 
 /** Die beiden Listen der empfohlenen Spielerzahl. */
 export type CountList = 'bestPlayers' | 'poorPlayers';
@@ -95,6 +136,7 @@ export function formValues(game: Game): GameFormValues {
 		tags: game.tags.join(', '),
 		note: optional(game.note),
 		color: optional(game.color),
+		motif: optional(game.motif),
 		playedBefore: game.playedBefore === null ? '' : game.playedBefore ? 'ja' : 'nein'
 	};
 }
@@ -147,6 +189,7 @@ export function inputFromForm(data: FormData): GameInput {
 		// Formulare senden Zeilenumbrüche als CRLF.
 		note: values.note.replace(/\r\n/g, '\n').trim() || null,
 		color: number(values.color),
+		motif: (values.motif || null) as MotifName | null,
 		playedBefore: values.playedBefore === '' ? null : values.playedBefore === 'ja'
 	};
 	return (data.has('locationId') ? { ...input, locationId: number(values.locationId) ?? NaN } : input) as GameInput;

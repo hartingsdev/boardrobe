@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { keepListed, statisticsRows } from '#lib/games/statistics-rows.js';
 import type { Game } from '#lib/games/types.js';
 
-const game = (id: number, extra: Partial<Game> = {}) => ({ id, title: `Spiel ${id}`, color: 2, playedBefore: null, ...extra }) as Game;
+const game = (id: number, extra: Partial<Game> = {}) => ({ id, title: `Spiel ${id}`, color: 1, playedBefore: null, ...extra }) as Game;
 
 describe('statisticsRows', () => {
 	it('rechnet Balken im Verhältnis zum größten Wert', () => {

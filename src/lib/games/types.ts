@@ -10,6 +10,32 @@ export function textKey(s: string): string {
 export const COMPLEXITIES = ['leicht', 'mittel', 'schwer'] as const;
 export type Complexity = (typeof COMPLEXITIES)[number];
 
+/** Die Szenen, die das Plakat eines Spiels zeigen kann. Die Datenbank lässt genau diese zu (migrations/0003). */
+export const MOTIFS = [
+	'berge',
+	'vogel',
+	'planet',
+	'mars',
+	'fliesen',
+	'fabrik',
+	'burg',
+	'insel',
+	'agenten',
+	'pyramide',
+	'krone',
+	'baum',
+	'wuerfel',
+	'stift',
+	'figuren',
+	'globus',
+	'kessel',
+	'feld',
+	'mond',
+	'edelstein',
+	'zug'
+] as const;
+export type MotifName = (typeof MOTIFS)[number];
+
 /** Angaben, die die KI schätzen darf. Die Reihenfolge ist die, in der `estimated` gespeichert wird. */
 export const ESTIMABLE = [
 	'minPlayers',
@@ -41,7 +67,10 @@ export interface GameInput {
 	complexity?: Complexity | null;
 	tags?: string[];
 	note?: string | null;
+	/** Farbsatz des Plakats, 1 bis 8; leer: nach Motiv oder Nummer. */
 	color?: number | null;
+	/** Szene des Plakats; leer: nach der Art. Schmuck und keine Angabe, darum nicht schätzbar. */
+	motif?: MotifName | null;
 	playedBefore?: boolean | null;
 	estimated?: Estimable[];
 }
@@ -141,7 +170,11 @@ const gameObject = z.strictObject(
 			.max(20, 'Es sind höchstens 20 Schlagwörter möglich.')
 			.optional(),
 		note: noteSchema,
-		color: whole('Die Farbe muss eine Zahl von 1 bis 6 sein.', 1, 6).nullable().optional(),
+		color: whole('Die Farbe muss eine Zahl von 1 bis 8 sein.', 1, 8).nullable().optional(),
+		motif: z
+			.enum(MOTIFS, { error: `Das Motiv muss eines von diesen sein: ${MOTIFS.join(', ')}.` })
+			.nullable()
+			.optional(),
 		playedBefore: z
 			.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' })
 			.nullable()

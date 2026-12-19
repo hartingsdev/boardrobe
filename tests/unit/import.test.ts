@@ -82,7 +82,8 @@ describe('Anlegen', () => {
 			complexity: 'mittel',
 			tags: ['Legespiel', 'legespiel'],
 			note: 'Mit Erweiterung',
-			color: 3,
+			color: 8,
+			motif: 'fliesen',
 			playedBefore: false,
 			bestPlayers: [4, 3, 4],
 			poorPlayers: [2],
@@ -101,6 +102,13 @@ describe('Anlegen', () => {
 			poorPlayers: [2],
 			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'tags']
 		});
+	});
+
+	it('speichert das Motiv und meldet ein unbekanntes in der Zeile', () => {
+		const result = run([row('Azul', 'Zuhause', { motif: 'kessel' }), row('Catan', 'Zuhause', { motif: 'drache' })]);
+		expect(statuses(result)).toEqual(['created', 'error']);
+		expect(getGame(fx.db, fx.a, result.rows[0].gameId as number).motif).toBe('kessel');
+		expect(result.rows[1].message).toMatch(/Motiv[^]*berge[^]*zug/);
 	});
 
 	it('nimmt beide Listen der empfohlenen Spielerzahl an, auch im Probelauf', () => {

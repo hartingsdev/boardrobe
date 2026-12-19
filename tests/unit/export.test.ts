@@ -19,6 +19,7 @@ describe('exportAccount', () => {
 			title: 'Azul',
 			locationId: home,
 			note: 'Geschenk',
+			motif: 'kessel',
 			minPlayers: 2,
 			maxPlayers: 4,
 			bestPlayers: [3, 4],
@@ -45,11 +46,12 @@ describe('exportAccount', () => {
 		};
 		expect(data.games).toEqual([exported(azul.id), exported(old.id)]);
 		expect(data.games[0]).toMatchObject({
+			motif: 'kessel',
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
 			estimated: ['bestPlayers', 'poorPlayers', 'tags']
 		});
-		expect(data.games[1]).toMatchObject({ bestPlayers: [], poorPlayers: [] });
+		expect(data.games[1]).toMatchObject({ motif: null, bestPlayers: [], poorPlayers: [] });
 		expect(data.plays).toHaveLength(505);
 		expect(data.plays).toEqual(newestPlays(db, a));
 	});
