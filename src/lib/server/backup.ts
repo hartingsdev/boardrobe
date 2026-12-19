@@ -1,5 +1,6 @@
-import { constants } from 'node:fs';
-import { access, copyFile, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { constants, type Dirent } from 'node:fs';
+import { access, copyFile, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { todayInBerlin } from '#lib/games/dates.js';
@@ -9,8 +10,18 @@ import type { Database } from '#lib/server/db.js';
 /** So viele Sicherungen bleiben; die älteren werden gelöscht. */
 export const KEEP_BACKUPS = 14;
 
-/** Arbeitsordner eines laufenden Laufs. Erst wenn er fertig ist, bekommt er den Namen des Tages. */
-const BUILDING = '.in-arbeit';
+/**
+ * Arbeitsordner dieses Prozesses. Erst wenn er fertig ist, bekommt er den Namen des Tages. Der Name
+ * ist je Prozess neu: Ein Prozess, der abstürzt, hinterlässt seinen, und der nächste erkennt ihn daran
+ * nicht als eigenen, sondern räumt ihn nach einem Tag ab (`recover`).
+ */
+export const WORK_FOLDER = `.in-arbeit-${randomBytes(4).toString('hex')}`;
+/** Anfang aller Arbeitsordner, auch des namenlosen `.in-arbeit` aus früheren Fassungen. */
+const WORK_PREFIX = '.in-arbeit';
+/** So alt muss ein fremder Arbeitsordner sein, damit er als Rest eines Absturzes gilt. */
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+/** Vorläufige Dateien eines Uploads (src/lib/server/images.ts); sie gehören in keine Sicherung. */
+const TEMPORARY_FILE = /^\.tmp-/;
 /** Die Sicherung des Tages, solange ihre Nachfolgerin an ihren Platz rückt: `.ersetzt-JJJJ-MM-TT`. */
 const REPLACED = '.ersetzt-';
 
@@ -32,6 +43,23 @@ function isBackupDay(name: string): boolean {
 }
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
+
+/** Name und, falls vorhanden, Code eines Fehlers. Nie die Meldung: Darin können Pfade, Namen oder Notizen stehen. */
+export function errorName(error: unknown): string {
+	const name = error instanceof Error ? error.name : 'Unbekannt';
+	const code = (error as NodeJS.ErrnoException)?.code;
+	return code ? `${name} ${code}` : name;
+}
+
+/** Schreibt eine Datei oder einen Ordner auf den Datenträger, damit nach einem Absturz nichts fehlt. */
+async function syncPath(path: string): Promise<void> {
+	const handle = await open(path, 'r');
+	try {
+		await handle.sync();
+	} finally {
+		await handle.close();
+	}
+}
 
 async function exists(path: string): Promise<boolean> {
 	return access(path).then(
@@ -109,17 +137,20 @@ function prepareCopy(file: string): void {
 }
 
 /**
- * Kopiert die Bilder. Fehlt der Ordner, gibt es noch keine. Ein Bild, das zwischen Auflisten und
- * Kopieren verschwindet, wurde gelöscht und gehört nicht mehr dazu; jeder andere Fehler bricht ab.
+ * Kopiert die Bilder und schreibt sie auf den Datenträger. Fehlt der Ordner, gibt es noch keine.
+ * Vorläufige Dateien eines Uploads bleiben draußen. Ein Bild, das zwischen Auflisten und Kopieren
+ * verschwindet, wurde gelöscht und gehört nicht mehr dazu. Alles, was weder Datei noch Ordner ist
+ * (Verweis, Sonderdatei), ließe sich nicht sichern und würde stillschweigend fehlen: Das bricht ab,
+ * ohne einen Namen zu nennen. Jeder andere Fehler bricht ebenfalls ab.
  */
 async function copyImages(from: string, to: string): Promise<void> {
 	await mkdir(to);
-	let entries;
+	let entries: Dirent[];
 	try {
 		entries = await readdir(from, { withFileTypes: true });
 	} catch (error) {
-		if (missing(error)) return;
-		throw error;
+		if (!missing(error)) throw error;
+		entries = [];
 	}
 	for (const entry of entries) {
 		const source = join(from, entry.name);
@@ -127,11 +158,23 @@ async function copyImages(from: string, to: string): Promise<void> {
 		if (entry.isDirectory()) {
 			await copyImages(source, target);
 		} else if (entry.isFile()) {
-			await copyFile(source, target).catch((error) => {
-				if (!missing(error)) throw error;
-			});
+			if (TEMPORARY_FILE.test(entry.name)) continue;
+			const copied = await copyFile(source, target).then(
+				() => true,
+				(error) => {
+					if (!missing(error)) throw error;
+					return false;
+				}
+			);
+			if (copied) await syncPath(target);
+		} else {
+			throw new BackupError(
+				'BackupUnsupportedEntry',
+				'In DATA_DIR/images liegt ein Verweis oder eine Sonderdatei. Die Sicherung kopiert nur Dateien und Ordner und würde sie sonst stillschweigend weglassen.'
+			);
 		}
 	}
+	await syncPath(to);
 }
 
 /** Bringt den fertigen Arbeitsordner an den Platz des Tages. Eine ältere Sicherung weicht erst jetzt. */
@@ -144,20 +187,28 @@ async function putInPlace(building: string, target: string, replaced: string): P
 		if (replacing) await rename(replaced, target);
 		throw error;
 	}
+	// Auch die Umbenennung selbst soll einen Absturz überstehen.
+	await syncPath(dirname(target));
 	if (replacing) await rm(replaced, { recursive: true, force: true });
 }
 
 /**
- * Räumt Reste eines abgebrochenen Laufs auf: den Arbeitsordner, und eine Sicherung, die gerade
- * ersetzt wurde. Fehlt deren Nachfolgerin, kommt sie an ihren Platz zurück.
+ * Räumt Reste abgebrochener Läufe auf: den eigenen Arbeitsordner, Arbeitsordner anderer Prozesse, die
+ * älter als einen Tag sind (jüngere gehören einem Lauf, der gerade arbeitet), und eine Sicherung, die
+ * gerade ersetzt wurde. Fehlt deren Nachfolgerin, kommt sie an ihren Platz zurück.
  */
 async function recover(backupDir: string): Promise<void> {
-	await rm(join(backupDir, BUILDING), { recursive: true, force: true });
+	await rm(join(backupDir, WORK_FOLDER), { recursive: true, force: true });
 	for (const name of await readdir(backupDir)) {
-		if (!name.startsWith(REPLACED) || !isBackupDay(name.slice(REPLACED.length))) continue;
-		const day = join(backupDir, name.slice(REPLACED.length));
-		if (await exists(day)) await rm(join(backupDir, name), { recursive: true, force: true });
-		else await rename(join(backupDir, name), day);
+		const path = join(backupDir, name);
+		if (name.startsWith(WORK_PREFIX)) {
+			const { mtimeMs } = await lstat(path).catch(() => ({ mtimeMs: Date.now() }));
+			if (Date.now() - mtimeMs > STALE_AFTER_MS) await rm(path, { recursive: true, force: true });
+		} else if (name.startsWith(REPLACED) && isBackupDay(name.slice(REPLACED.length))) {
+			const day = join(backupDir, name.slice(REPLACED.length));
+			if (await exists(day)) await rm(path, { recursive: true, force: true });
+			else await rename(path, day);
+		}
 	}
 }
 
@@ -170,7 +221,12 @@ async function prune(backupDir: string, current: string): Promise<void> {
 	}
 }
 
-async function backUp(db: Database, config: BackupConfig, now: Date): Promise<string> {
+export interface BackupOptions {
+	/** Wohin Meldungen gehen, die den Lauf nicht scheitern lassen. Standard: die Konsole. */
+	log?: { error(line: string): void };
+}
+
+async function backUp(db: Database, config: BackupConfig, now: Date, options: BackupOptions): Promise<string> {
 	const backupDir = resolve(config.backupDir);
 	const images = join(resolve(config.dataDir), 'images');
 	if (await isInside(backupDir, images)) {
@@ -179,7 +235,7 @@ async function backUp(db: Database, config: BackupConfig, now: Date): Promise<st
 
 	const day = todayInBerlin(now);
 	const target = join(backupDir, day);
-	const building = join(backupDir, BUILDING);
+	const building = join(backupDir, WORK_FOLDER);
 	await mkdir(backupDir, { recursive: true, mode: 0o700 });
 	await recover(backupDir);
 
@@ -189,12 +245,22 @@ async function backUp(db: Database, config: BackupConfig, now: Date): Promise<st
 		prepareCopy(join(building, 'app.db'));
 		// Nach der Datenbank: Jedes Bild, auf das sie verweist und das jetzt existiert, ist dabei.
 		await copyImages(images, join(building, 'images'));
+		await syncPath(join(building, 'app.db'));
+		await syncPath(building);
 		await putInPlace(building, target, join(backupDir, `${REPLACED}${day}`));
 	} catch (error) {
 		await rm(building, { recursive: true, force: true }).catch(() => {});
 		throw error;
 	}
-	await prune(backupDir, day);
+	// Die Sicherung steht. Scheitert nur das Aufräumen, ist sie trotzdem fertig und wird nicht wiederholt;
+	// der nächste Lauf räumt dann mit auf.
+	try {
+		await prune(backupDir, day);
+	} catch (error) {
+		(options.log ?? console).error(
+			`Sicherung: Das Aufräumen alter Sicherungen ist fehlgeschlagen: ${errorName(error)}. Die neue Sicherung ist fertig; das Aufräumen kommt beim nächsten Lauf wieder dran.`
+		);
+	}
 	return target;
 }
 
@@ -204,14 +270,21 @@ const queue = new Map<string, Promise<unknown>>();
 /**
  * Sichert Datenbank und Bilder nach `<BACKUP_DIR>/<Tag in Berlin>` und liefert diesen Ordner. Die
  * Sicherung entsteht in einem Arbeitsordner und bekommt ihren Namen erst, wenn sie fertig ist; eine
- * ältere desselben Tages weicht erst dann. Danach bleiben die letzten `KEEP_BACKUPS`. Scheitert der
- * Lauf, ist nichts gelöscht oder ersetzt. Es läuft immer nur ein Lauf je Ordner.
+ * ältere desselben Tages weicht erst dann. Danach bleiben die letzten `KEEP_BACKUPS`; scheitert nur
+ * dieses Aufräumen, geht eine Meldung an `options.log`, und der Lauf gilt als gelungen. Scheitert der
+ * Lauf, ist nichts gelöscht oder ersetzt. Es läuft immer nur ein Lauf je Ordner und Prozess; mehrere
+ * Instanzen der App dürfen nicht dieselbe `BACKUP_DIR` benutzen.
  */
-export function runBackup(db: Database, config: BackupConfig, now: Date): Promise<string> {
+export function runBackup(
+	db: Database,
+	config: BackupConfig,
+	now: Date,
+	options: BackupOptions = {}
+): Promise<string> {
 	const key = resolve(config.backupDir);
 	const run = (queue.get(key) ?? Promise.resolve())
 		.catch(() => {})
-		.then(() => backUp(db, config, now));
+		.then(() => backUp(db, config, now, options));
 	queue.set(key, run);
 	return run.finally(() => {
 		if (queue.get(key) === run) queue.delete(key);

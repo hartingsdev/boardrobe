@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { todayInBerlin } from '#lib/games/dates.js';
-import { checkBackupDir, listBackups, runBackup, type BackupConfig } from '#lib/server/backup.js';
+import { checkBackupDir, errorName, listBackups, runBackup, type BackupConfig } from '#lib/server/backup.js';
 import type { Database } from '#lib/server/db.js';
 
 /** Um diese Uhrzeit in Berlin läuft die Sicherung. */
@@ -56,13 +56,6 @@ export function nextDue(now: Date): Date {
 /** Ob beim Start ein Lauf nachzuholen ist: Die neueste Sicherung (`JJJJ-MM-TT`) ist älter als der letzte Termin. */
 export function catchUpNeeded(newest: string | null, now: Date): boolean {
 	return newest === null || newest < todayInBerlin(lastDue(now));
-}
-
-/** Name und, falls vorhanden, Code eines Fehlers. Nie die Meldung: Darin können Pfade, Namen oder Notizen stehen. */
-function errorName(error: unknown): string {
-	const name = error instanceof Error ? error.name : 'Unbekannt';
-	const code = (error as NodeJS.ErrnoException)?.code;
-	return code ? `${name} ${code}` : name;
 }
 
 export interface BackupSchedule {
@@ -159,7 +152,7 @@ export function startBackups({ db, config }: { db: Database; config: BackupConfi
 			}
 			if (stopped) return;
 			schedule = startBackupSchedule({
-				run: (now) => runBackup(db, config, now),
+				run: (now) => runBackup(db, config, now, { log: console }),
 				newestBackup: async () => (await listBackups(config.backupDir))[0] ?? null,
 				log: console
 			});

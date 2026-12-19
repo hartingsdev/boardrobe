@@ -97,9 +97,9 @@ Die App sichert jeden Tag um 04:00 Uhr Berlin, auch nach dem Wechsel zwischen So
 └── images/     die eigenen Bilder (leer, solange es noch keine gibt)
 ```
 
-- **Sie ist beim Lesen vollständig und stimmig.** Die Datenbank wird mit der Sicherungsfunktion von SQLite kopiert, auch während die App schreibt, und danach geprüft (`integrity_check`). Die Bilder werden danach kopiert, sodass jedes Bild, auf das die Datenbank zeigt und das noch existiert, dabei ist.
-- **Eine halbe Sicherung gibt es nicht.** Sie entsteht im Arbeitsordner `.in-arbeit` und bekommt ihren Namen erst, wenn sie fertig ist. Läuft an einem Tag eine zweite, ersetzt sie die erste erst, wenn sie selbst gelungen ist.
-- **Es bleiben die letzten 14.** Danach löscht die App die ältesten. Sie löscht nur Ordner, deren Name ein Kalendertag ist (`JJJJ-MM-TT`), und nach einem Fehlschlag nichts. Was du sonst in `BACKUP_DIR` ablegst, rührt sie nicht an.
+- **Sie ist beim Lesen vollständig und stimmig.** Die Datenbank wird mit der Sicherungsfunktion von SQLite kopiert, auch während die App schreibt, und danach geprüft (`integrity_check`). Die Bilder werden danach kopiert, sodass jedes Bild, auf das die Datenbank zeigt und das noch existiert, dabei ist. Vorläufige Dateien eines Uploads (`.tmp-…`, siehe „Eigene Bilder“) bleiben draußen. Datenbank, Bilder und Ordner werden auf den Datenträger geschrieben, bevor die Sicherung ihren Namen bekommt. Liegt in `images/` ein Verweis oder eine Sonderdatei, scheitert die Sicherung mit `BackupUnsupportedEntry`, statt sie stillschweigend wegzulassen; entferne sie, die Sicherung versucht es stündlich neu.
+- **Eine halbe Sicherung gibt es nicht.** Sie entsteht im Arbeitsordner `.in-arbeit-<Kennung>` (die Kennung ist je Prozess neu) und bekommt ihren Namen erst, wenn sie fertig ist. Läuft an einem Tag eine zweite, ersetzt sie die erste erst, wenn sie selbst gelungen ist. Reste eines abgestürzten Laufs räumt die App ab, wenn sie älter als einen Tag sind. Dafür darf nur **eine** Instanz der App dieselbe `BACKUP_DIR` benutzen; zwei liefen einander in die Arbeitsordner.
+- **Es bleiben die letzten 14.** Danach löscht die App die ältesten. Sie löscht nur Ordner, deren Name ein Kalendertag ist (`JJJJ-MM-TT`), und nach einem Fehlschlag nichts; ihre eigenen Arbeitsordner (`.in-arbeit-…`, `.ersetzt-…`) sind die Ausnahme. Was du sonst in `BACKUP_DIR` ablegst, rührt sie nicht an. Scheitert nur das Aufräumen alter Sicherungen (etwa wegen Rechten), steht das im Protokoll; die neue Sicherung gilt als gelungen und wird nicht wiederholt, und der nächste Lauf räumt mit auf.
 - **Fehlschläge stehen im Protokoll**, mit dem Namen des Fehlers und ohne Pfade oder Inhalte, zum Beispiel `Sicherung fehlgeschlagen: Error ENOSPC. Neuer Versuch in höchstens einer Stunde.` Sie wird jede Stunde wiederholt, bis sie gelingt. Erfolge melden `Sicherung 2026-12-19 ist fertig.`
 - **Beim Start prüft die App `BACKUP_DIR`** und schreibt es ins Protokoll, wenn etwas nicht stimmt; die App läuft trotzdem weiter. Liegt der Ordner in `DATA_DIR/images`, würde die Sicherung die Bilder in sich selbst kopieren, und es gibt keine Sicherungen, bis du `BACKUP_DIR` änderst und neu startest. Ist er nicht beschreibbar (meist Rechte: der Prozess läuft als uid 1000), wird es stündlich neu versucht.
 
@@ -110,7 +110,9 @@ Die App sichert jeden Tag um 04:00 Uhr Berlin, auch nach dem Wechsel zwischen So
 Das geht mit dem Skript `npm run restore -- <Ordner>`. Es läuft auch im Image. Du brauchst dafür keine laufende App, sie muss sogar gestoppt sein. Das Skript
 
 - prüft die Datenbank der Sicherung (`integrity_check`) und lehnt eine ab, die von einer neueren Version der App stammt;
-- **bricht ab, wenn das Ziel schon Daten enthält** (`app.db`, `app.db-wal`, `app.db-shm` oder Dateien in `images/`) und überschreibt nie etwas;
+- **bricht ab, wenn das Ziel schon Daten enthält** (`app.db`, `app.db-wal`, `app.db-shm`, `app.db-journal` oder Dateien in `images/`) und überschreibt nie etwas. Das Ziel wird kurz vor dem Umbenennen noch einmal geprüft, und die Datenbank kommt mit einem Link an ihren Platz, der nie überschreibt;
+- **lehnt eine Sicherung ab, neben deren `app.db` ein nicht leeres `app.db-wal` oder `app.db-journal` liegt.** Eine Sicherung der App enthält das nie; sonst fehlten die Änderungen darin stillschweigend. Die Meldung sagt, was du tun kannst (die Datenbank einmal mit `sqlite3` öffnen, damit sie in `app.db` landen, oder die Datei löschen);
+- **lehnt eine Sicherung ab, in deren `images/` ein Verweis oder eine Sonderdatei liegt**, und übernimmt vorläufige Dateien (`.tmp-…`) nicht;
 - kopiert zuerst in einen Arbeitsordner im Ziel und rückt erst dann alles an seinen Platz, damit nie eine halbe Wiederherstellung dort liegt;
 - nennt am Ende die Zahl der Spiele, Partien und Bilder, die du mit deinen Erwartungen vergleichst (ein Bild zählt einmal, nicht mit seiner kleinen Kopie), und beendet sich bei jedem Fehler mit einem Fehlercode.
 
@@ -131,14 +133,14 @@ Liegt in `/data` noch eine (defekte) Datenbank, weigert sich das Skript. Lösche
 
 ```sh
 docker run --rm -v brettspiele-data:/data brettspiele sh -c \
-  'mkdir /data/defekt && for f in app.db app.db-wal app.db-shm images; do [ -e /data/$f ] && mv /data/$f /data/defekt/; done; ls /data'
+  'mkdir /data/defekt && for f in app.db app.db-wal app.db-shm app.db-journal images; do [ -e /data/$f ] && mv /data/$f /data/defekt/; done; ls /data'
 ```
 
 Der Ordner `defekt` zählt nicht als Daten; lösche ihn erst, wenn die wiederhergestellte App läuft. Liegt `BACKUP_DIR` im Standard `/data/backup` in `DATA_DIR`, zählt auch der Ordner `backup` nicht als Daten, und das Skript liest die Sicherung von dort.
 
 Ohne Docker (Entwicklung) setzt du `DATA_DIR` selbst: `DATA_DIR=./data npm run restore -- ./data/backup/2026-12-19`.
 
-Prüfe danach, dass `GET /healthz` `200` meldet und die Anmeldung funktioniert; die Spiele und Partien müssen den Zahlen entsprechen, die das Skript genannt hat. Die App wendet fehlende Migrationen beim Start an, auch auf einer älteren Sicherung.
+Prüfe danach, dass `GET /healthz` `200` meldet und die Anmeldung funktioniert; die Spiele und Partien müssen den Zahlen entsprechen, die das Skript genannt hat. Die App wendet fehlende Migrationen beim Start an, auch auf einer älteren Sicherung. Das Aufräumen verwaister Bilder beim Start (siehe „Eigene Bilder“) verliert dabei nichts: Es löscht nie ein Bild, auf das ein Spiel der wiederhergestellten Datenbank zeigt, und die wiederhergestellten Dateien zählen als neu, also frühestens nach einem Tag; übrig bleiben nur Bilder von Spielen, die es in dieser Sicherung noch nicht gab.
 
 Den Abtransport der Sicherungen auf einen anderen Rechner übernimmst du mit deiner Server-Infrastruktur; die App erledigt ihn nicht.
 
@@ -256,6 +258,9 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 | Im Protokoll steht `Sicherung: BACKUP_DIR liegt in DATA_DIR/images …` | `BACKUP_DIR` zeigt in den Ordner der Bilder. Wähle einen anderen Ordner (zum Beispiel `/backup` oder `/data/backup`) und starte neu; bis dahin gibt es keine Sicherungen. |
 | Im Protokoll steht `Sicherung: In BACKUP_DIR lässt sich nichts schreiben …` oder `Sicherung fehlgeschlagen: Error EACCES` | Rechte: Der Prozess läuft als uid 1000 und muss in `BACKUP_DIR` schreiben dürfen. Bei einem Bind-Mount hilft `chown 1000:1000 /pfad/zum/ordner`. Die App versucht es stündlich neu. |
 | Im Protokoll steht `Sicherung fehlgeschlagen: Error ENOSPC` | Der Datenträger von `BACKUP_DIR` ist voll. Schaffe Platz; die App versucht es stündlich neu. |
+| Im Protokoll steht `Sicherung fehlgeschlagen: BackupUnsupportedEntry` | In `DATA_DIR/images` liegt ein Verweis oder eine Sonderdatei (weder Datei noch Ordner). Entferne sie; die Sicherung versucht es stündlich neu. |
+| Im Protokoll steht `Sicherung: Das Aufräumen alter Sicherungen ist fehlgeschlagen` | Die neue Sicherung ist fertig; eine alte ließ sich nicht löschen, meist wegen Rechten in `BACKUP_DIR`. Behebe die Rechte; der nächste Lauf räumt mit auf. |
+| `npm run restore` meldet eine nicht leere `app.db-wal` oder `app.db-journal` | Die Sicherung stammt nicht von der App oder ist unvollständig kopiert. Folge der Meldung (`sqlite3` einmal öffnen oder die Datei löschen). |
 | `npm run restore` meldet, das Ziel enthalte schon Daten | Das Skript überschreibt nichts. Lege `app.db*` und `images/` im Ziel beiseite, siehe „Wiederherstellen“. |
 | Ein Bild lässt sich nicht hochladen; die Meldung sagt, es sei zu groß, obwohl es unter 10 MB hat | Eine Grenze auf dem Weg ist niedriger als 11 MB: `BODY_SIZE_LIMIT` (ohne die Variable gelten 512 KB; das Image setzt `11M`) oder das Limit des Proxys (nginx: `client_max_body_size 11m;`). |
 | Im Protokoll steht `Bilder: Eine Datei ließ sich nicht löschen (…)` oder `Bilder: Aufräumen fehlgeschlagen` | Rechte in `/data/images`: Der Prozess läuft als uid 1000 und muss dort schreiben und löschen dürfen. Die Dateien bleiben liegen; das nächste Aufräumen beim Start löscht sie nach einem Tag, sofern kein Spiel auf sie zeigt. |

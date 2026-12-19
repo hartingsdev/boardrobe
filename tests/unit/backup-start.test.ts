@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import type { Database } from '#lib/server/db.js';
 
-vi.mock('#lib/server/backup.js', () => ({
+vi.mock('#lib/server/backup.js', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/server/backup.js')>()),
 	checkBackupDir: vi.fn(),
 	listBackups: vi.fn(),
 	runBackup: vi.fn()
@@ -30,7 +31,7 @@ describe('startBackups', () => {
 		const schedule = startBackups(runtime);
 		await settle();
 		expect(runBackup).toHaveBeenCalledTimes(1);
-		expect(runBackup).toHaveBeenCalledWith(runtime.db, runtime.config, expect.any(Date));
+		expect(runBackup).toHaveBeenCalledWith(runtime.db, runtime.config, expect.any(Date), { log: console });
 		expect(error).not.toHaveBeenCalled();
 		schedule.stop();
 	});

@@ -7,12 +7,16 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkBackupDir, listBackups, runBackup } from '#lib/server/backup.js';
+import { execFileSync } from 'node:child_process';
+import fsp from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkBackupDir, listBackups, runBackup, WORK_FOLDER } from '#lib/server/backup.js';
 import { count, KEY_HASH, seed, SESSION_HASH, workspace, writeImages } from '../support/backup';
 
 const noon = (day: string) => new Date(`${day}T12:00:00Z`);
@@ -202,7 +206,7 @@ describe('runBackup', () => {
 
 	it('zeigt unfertige Sicherungen nicht als Sicherung und räumt Reste eines abgebrochenen Laufs auf', async () => {
 		seed(w.db);
-		const leftover = join(w.backupDir, '.in-arbeit');
+		const leftover = join(w.backupDir, WORK_FOLDER);
 		mkdirSync(leftover, { recursive: true });
 		writeFileSync(join(leftover, 'app.db'), 'halb');
 		expect(await listBackups(w.backupDir)).toEqual([]);
@@ -257,6 +261,136 @@ describe('runBackup', () => {
 		} finally {
 			chmodSync(join(w.dataDir, 'images/a.webp'), 0o644);
 		}
+	});
+
+	it('lässt die Sicherung scheitern, wenn in images/ ein Verweis oder eine Sonderdatei liegt, und nennt keinen Namen', async () => {
+		seed(w.db);
+		writeImages(w.dataDir, { '1/a-gross.webp': 'bild' });
+		symlinkSync('/etc/hostname', join(w.dataDir, 'images/1/GeheimVerweis.webp'));
+
+		const failure = await runBackup(w.db, w.config, noon('2026-12-19')).catch((error: Error) => error);
+
+		expect(failure).toBeInstanceOf(Error);
+		expect((failure as Error).name).toBe('BackupUnsupportedEntry');
+		expect((failure as Error).message).not.toContain('GeheimVerweis');
+		expect(existsSync(w.backupDir) ? readdirSync(w.backupDir) : []).toEqual([]);
+
+		rmSync(join(w.dataDir, 'images/1/GeheimVerweis.webp'));
+		execFileSync('mkfifo', [join(w.dataDir, 'images/1/GeheimRohr')]);
+		const second = await runBackup(w.db, w.config, noon('2026-12-19')).catch((error: Error) => error);
+		expect((second as Error).name).toBe('BackupUnsupportedEntry');
+		expect((second as Error).message).not.toContain('GeheimRohr');
+		expect(existsSync(w.backupDir) ? readdirSync(w.backupDir) : []).toEqual([]);
+	});
+
+	it('nimmt vorläufige Dateien eines Uploads nicht mit', async () => {
+		seed(w.db);
+		const id = 'a'.repeat(32);
+		writeImages(w.dataDir, {
+			[`1/${id}-gross.webp`]: 'fertig',
+			[`1/${id}-klein.webp`]: 'fertig',
+			[`1/.tmp-${'b'.repeat(32)}-gross.webp`]: 'halb',
+			[`2/.tmp-${'c'.repeat(32)}-klein.webp`]: 'halb'
+		});
+		const folder = await runBackup(w.db, w.config, noon('2026-12-19'));
+
+		expect(readdirSync(join(folder, 'images/1')).sort()).toEqual([`${id}-gross.webp`, `${id}-klein.webp`]);
+		expect(readdirSync(join(folder, 'images/2'))).toEqual([]);
+	});
+
+	it('legt den Arbeitsordner unter einem Namen an, den es je Prozess nur einmal gibt', () => {
+		expect(WORK_FOLDER).toMatch(/^\.in-arbeit-[0-9a-f]{8}$/);
+	});
+
+	it('räumt Arbeitsordner auf, die älter als einen Tag sind, und lässt jüngere eines anderen Prozesses in Ruhe', async () => {
+		seed(w.db);
+		const stale = ['.in-arbeit', '.in-arbeit-0badcafe'].map((name) => join(w.backupDir, name));
+		const running = join(w.backupDir, '.in-arbeit-feedbeef');
+		const own = join(w.backupDir, WORK_FOLDER);
+		for (const folder of [...stale, running, own]) {
+			mkdirSync(folder, { recursive: true });
+			writeFileSync(join(folder, 'app.db'), 'halb');
+		}
+		const longAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+		for (const folder of stale) utimesSync(folder, longAgo, longAgo);
+
+		await runBackup(w.db, w.config, noon('2026-12-19'));
+
+		expect(readdirSync(w.backupDir).sort()).toEqual(['.in-arbeit-feedbeef', '2026-12-19']);
+	});
+
+	it('meldet ein gescheitertes Aufräumen als solches, lässt die Sicherung stehen und liefert sie', async () => {
+		if (process.getuid?.() === 0) return;
+		seed(w.db);
+		for (let index = 1; index <= 14; index += 1) {
+			mkdirSync(join(w.backupDir, `2026-11-${String(index).padStart(2, '0')}`), { recursive: true });
+		}
+		// Die älteste lässt sich nicht löschen, weil ihr Unterordner nicht beschreibbar ist.
+		const oldest = join(w.backupDir, '2026-11-01');
+		mkdirSync(join(oldest, 'innen'));
+		writeFileSync(join(oldest, 'innen', 'datei'), 'x');
+		chmodSync(join(oldest, 'innen'), 0o500);
+		const log = { error: vi.fn() };
+		try {
+			const folder = await runBackup(w.db, w.config, noon('2026-12-19'), { log });
+
+			expect(folder).toBe(join(w.backupDir, '2026-12-19'));
+			expect(count(open(folder), 'games')).toBe(3);
+			expect(log.error).toHaveBeenCalledTimes(1);
+			const line = String(log.error.mock.calls[0][0]);
+			expect(line).toMatch(/Aufräumen alter Sicherungen ist fehlgeschlagen/);
+			expect(line).toContain('EACCES');
+			expect(line).not.toContain('2026-11-01');
+			expect(existsSync(oldest)).toBe(true);
+		} finally {
+			chmodSync(join(oldest, 'innen'), 0o700);
+		}
+	});
+
+	it('schreibt Datenbank und Bilder und die Ordner auf den Datenträger, bevor die Sicherung ihren Namen bekommt', async () => {
+		seed(w.db);
+		writeImages(w.dataDir, { '1/a-gross.webp': 'bild', '1/a-klein.webp': 'bild' });
+		const events: string[] = [];
+		const realOpen = fsp.open.bind(fsp);
+		const open = vi.spyOn(fsp, 'open').mockImplementation(async (path, ...rest) => {
+			const handle = await realOpen(path, ...rest);
+			const realSync = handle.sync.bind(handle);
+			handle.sync = async () => {
+				events.push(`sync ${String(path)}`);
+				return realSync();
+			};
+			return handle;
+		});
+		const realRename = fsp.rename.bind(fsp);
+		const rename = vi.spyOn(fsp, 'rename').mockImplementation(async (from, to) => {
+			events.push(`rename ${String(from)}`);
+			return realRename(from, to);
+		});
+		syncBuiltinESMExports();
+		try {
+			await runBackup(w.db, w.config, noon('2026-12-19'));
+		} finally {
+			open.mockRestore();
+			rename.mockRestore();
+			syncBuiltinESMExports();
+		}
+
+		const place = events.findIndex((event) => event === `rename ${join(w.backupDir, WORK_FOLDER)}`);
+		expect(place).toBeGreaterThan(0);
+		const before = events.slice(0, place).map((event) => event.replace(/^sync /, ''));
+		const work = join(w.backupDir, WORK_FOLDER);
+		for (const path of [
+			join(work, 'app.db'),
+			join(work, 'images/1/a-gross.webp'),
+			join(work, 'images/1/a-klein.webp'),
+			join(work, 'images/1'),
+			join(work, 'images'),
+			work
+		]) {
+			expect(before, path).toContain(path);
+		}
+		// Danach auch der Ordner, in dem die Umbenennung steht.
+		expect(events.slice(place + 1)).toContain(`sync ${w.backupDir}`);
 	});
 
 	it('sichert nichts, wenn BACKUP_DIR in DATA_DIR/images liegt', async () => {
