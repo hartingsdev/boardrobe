@@ -132,7 +132,7 @@ test('ein früh gewählter Standort, Farbe und „Schon gespielt“ werden mit d
 	await page.getByLabel('Titel').fill(title);
 	await page.getByLabel('Standort').selectOption('Keller');
 	await page.getByRole('radio', { name: 'Ja', exact: true }).check();
-	await page.getByRole('group', { name: 'Farbe der Schachtel' }).getByRole('radio').nth(3).check();
+	await page.getByRole('group', { name: 'Farbe des Plakats' }).getByRole('radio').nth(3).check();
 	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
 	await release();
 	await expect(page).toHaveURL(/\/spiele\/\d+$/);

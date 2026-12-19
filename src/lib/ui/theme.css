@@ -4,14 +4,13 @@
  * Manifest nachziehen, denn dort gibt es keine CSS-Variablen (tests/unit/theme.test.ts prüft das).
  */
 
-/* Archivo mit Gewichts- und Breitenachse, aus dem Paket und damit von der App ausgeliefert. */
+/* Beide Schriften kommen aus Paketen und werden damit von der App ausgeliefert. */
 @font-face {
-	font-family: 'Archivo';
+	font-family: 'Caprasimo';
 	font-style: normal;
 	font-display: swap;
-	font-weight: 100 900;
-	font-stretch: 62% 125%;
-	src: url('@fontsource-variable/archivo/files/archivo-latin-ext-standard-normal.woff2')
+	font-weight: 400;
+	src: url('@fontsource/caprasimo/files/caprasimo-latin-ext-400-normal.woff2')
 		format('woff2');
 	unicode-range:
 		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
@@ -19,12 +18,35 @@
 		U+A720-A7FF;
 }
 @font-face {
-	font-family: 'Archivo';
+	font-family: 'Caprasimo';
 	font-style: normal;
 	font-display: swap;
-	font-weight: 100 900;
-	font-stretch: 62% 125%;
-	src: url('@fontsource-variable/archivo/files/archivo-latin-standard-normal.woff2') format('woff2');
+	font-weight: 400;
+	src: url('@fontsource/caprasimo/files/caprasimo-latin-400-normal.woff2')
+		format('woff2');
+	unicode-range:
+		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'Instrument Sans Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 400 700;
+	src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2')
+		format('woff2');
+	unicode-range:
+		U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+		U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+		U+A720-A7FF;
+}
+@font-face {
+	font-family: 'Instrument Sans Variable';
+	font-style: normal;
+	font-display: swap;
+	font-weight: 400 700;
+	src: url('@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2')
+		format('woff2');
 	unicode-range:
 		U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
 		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
@@ -34,42 +56,40 @@
 	color-scheme: light dark;
 
 	/* Flächen und Text */
-	--bg: #e8eef1;
-	--surface: #ffffff;
-	--ink: #15293a;
-	--muted: #506473;
-	--line: #c3cfd6;
-	/* Rand von Feldern und Knöpfen, 3:1 gegen --bg und --surface */
-	--line-control: #708390;
-	--action: #15527a;
+	--bg: #ffffff;
+	--surface: #f0eff8;
+	--ink: #1e1b3a;
+	--muted: #5b5776;
+	--line: #d9d6e8;
+	/* Rand von Feldern, 3:1 gegen --bg und --surface */
+	--line-control: #827d9e;
+	/* Rand von Knöpfen: Hier genügt ihre Fläche. */
+	--line-button: transparent;
+	--action: #1e1b3a;
 	--on-action: #ffffff;
-	--board: #8b9aa4;
-	--danger: #a5301f;
-	--backdrop: rgb(10 25 36 / 0.55);
-	--shade: rgb(0 0 0 / 0.28);
-
-	/* Akzente, jeweils mit lesbarer Schriftfarbe; in beiden Varianten gleich */
-	--accent-1: #a93a2a;
-	--accent-2: #e3ab2f;
-	--accent-3: #2b6a4d;
-	--accent-4: #2a5aa0;
-	--accent-5: #70406f;
-	--accent-6: #1d6c78;
-	--on-accent-1: #ffffff;
-	--on-accent-2: #15293a;
-	--on-accent-3: #ffffff;
-	--on-accent-4: #ffffff;
-	--on-accent-5: #ffffff;
-	--on-accent-6: #ffffff;
+	/* Die eine kräftige Farbe: wo man ist und womit man anfängt; in beiden Varianten gleich */
+	--brand: #d22b45;
+	--on-brand: #ffffff;
+	--danger: #b01b36;
+	--backdrop: rgb(18 14 45 / 0.65);
+	--shadow: 0 2px 10px rgb(60 0 20 / 0.35);
 
 	/* Schrift */
-	--font: 'Archivo', system-ui, sans-serif;
-	--narrow: 75%;
-	--text-small: 0.875rem;
+	--font: 'Instrument Sans Variable', system-ui, sans-serif;
+	--font-display: 'Caprasimo', serif;
+	--display-weight: 400;
+	--text-tiny: 0.8125rem;
+	--text-small: 0.9375rem;
 	--text: 1rem;
-	--text-h2: 1.1875rem;
-	--text-brand: 1.375rem;
-	--text-h1: 1.75rem;
+	/* Namen in Listen und unter Bildern */
+	--text-strong: 1.0625rem;
+	--text-big: 1.375rem;
+	--text-brand: 1.625rem;
+	/* Überschriften, jeweils schmal und ab 720 px */
+	--text-h2: 1.5625rem;
+	--text-h2-wide: 1.875rem;
+	--text-h1: 2.25rem;
+	--text-h1-wide: 2.875rem;
 
 	/* Abstände */
 	--s1: 4px;
@@ -78,35 +98,35 @@
 	--s4: 16px;
 	--s5: 24px;
 	--s6: 40px;
+	/* Rand der Seite links und rechts ab 720 px */
+	--gutter: 28px;
 
 	/* Höhe von Schaltflächen und Feldern; kleinste erlaubte Tippfläche */
-	--control: 46px;
+	--control: 48px;
 	--tap: 44px;
 
 	/* Rahmen der App; die Umbrüche bei 720 und 1100 px stehen in den Bausteinen */
-	--nav-width: 180px;
-	--nav-height: 58px;
-	--detail-width: 330px;
-	--sheet-width: 460px;
+	--nav-height: 62px;
+	--page-width: 1320px;
+	--sheet-width: 500px;
 
 	/* Radien */
-	--r-box: 3px;
-	--r-control: 8px;
-	--r-pill: 22px;
+	--r-image: 3px;
+	--r-card: 6px;
+	--r-control: 24px;
 	--r-sheet: 18px;
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--bg: #12212d;
-		--surface: #1b2e3c;
-		--ink: #e9f0f4;
-		--muted: #a3b5c1;
-		--line: #3a4f5e;
-		--line-control: #728a9b;
-		--action: #8cc5ea;
-		--on-action: #0f2230;
-		--board: #586d7b;
-		--danger: #f2a091;
+		--bg: #1b1833;
+		--surface: #29254a;
+		--ink: #f4f2ff;
+		--muted: #b9b3da;
+		--line: #3d3865;
+		--line-control: #8b85b5;
+		--action: #ffd761;
+		--on-action: #1e1b3a;
+		--danger: #ff9dab;
 	}
 }

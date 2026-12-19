@@ -43,7 +43,7 @@
 						<li>
 							<a href="/tagebuch/{play.id}{query}" data-sveltekit-reset="false">
 								<time datetime={play.playedOn}>{shortDay(play.playedOn)}</time>
-								<span class="entry" style:--color="var(--accent-{play.color})">
+								<span class="entry" style:--color={play.color}>
 									<b>{play.game.title}</b>
 									{#if play.locationName || people}
 										<span>{[play.locationName, people && `mit ${people}`].filter(Boolean).join(', ')}</span>

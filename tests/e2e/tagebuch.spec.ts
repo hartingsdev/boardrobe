@@ -399,6 +399,8 @@ test('Schließen führt dahin zurück, woher man kam', async ({ page }) => {
 	await expect(sheet(page)).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL(`/spiele/${game.id}`);
+	await page.getByRole('dialog', { name: 'Azul' }).getByRole('link', { name: 'Schließen' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Tagebuch' }).click();
 	const opener = page.getByRole('main').getByRole('link', { name: 'Partie eintragen' }).first();
 	await opener.click();

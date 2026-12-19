@@ -33,16 +33,13 @@
 	}
 </script>
 
-{#snippet detail()}<h2>Detailspalte</h2>{/snippet}
-
 <AppShell
 	title="Bausteine"
 	current={location.pathname}
 	nav={[
-		{ href: '/', label: 'Übersicht' },
-		{ href: '/zwei', label: 'Zwei' }
+		{ href: '/', label: 'Übersicht', icon: 'M4 12h16' },
+		{ href: '/zwei', label: 'Zwei', icon: 'M12 4v16' }
 	]}
-	{detail}
 >
 	<div class="page-head">
 		<h1>Bausteine</h1>

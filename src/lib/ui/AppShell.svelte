@@ -1,46 +1,37 @@
 <!--
-	Rahmen der App: Navigation bis 719 px unten, ab 720 px links. Ab 1100 px steht `detail`, wenn
-	angegeben und nicht leer, als feste Spalte rechts; darunter ist es ausgeblendet.
+	Rahmen der App: Navigation bis 719 px unten mit Symbol und Text, ab 720 px oben mit dem Namen der App links
+	und den Bereichen rechts.
 -->
-<script module lang="ts">
-	/** Ab hier gibt es die rechte Spalte; muss zur Media Query unten passen. */
-	export const WITH_DETAIL = 'min-width: 1100px';
-</script>
-
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Toast from './Toast.svelte';
 
 	interface Props {
-		/** Name der App, steht über der linken Leiste. */
+		/** Name der App, steht ab 720 px links oben. */
 		title: string;
-		nav: { href: string; label: string }[];
+		/** Bereiche; `icon` ist der Pfad eines Liniensymbols auf 24 x 24. */
+		nav: { href: string; label: string; icon: string }[];
 		/** Pfad der aktuellen Seite; markiert den Eintrag, unter dem sie liegt. */
 		current: string;
 		children: Snippet;
-		detail?: Snippet;
-		/** Name der rechten Spalte für Vorleseprogramme. */
-		detailLabel?: string;
 	}
 
-	let { title, nav, current, children, detail, detailLabel = 'Details' }: Props = $props();
+	let { title, nav, current, children }: Props = $props();
 
 	const isActive = (href: string) => current === href || current.startsWith(`${href}/`);
 </script>
 
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
-<div class="app">
-	<nav aria-label="Bereiche">
-		<div class="brand">{title}</div>
-		{#each nav as { href, label } (href)}
-			<a {href} aria-current={isActive(href) ? 'page' : undefined}>{label}</a>
-		{/each}
-	</nav>
-	<main id="inhalt" tabindex="-1">{@render children()}</main>
-	{#if detail}
-		<aside aria-label={detailLabel}>{@render detail()}</aside>
-	{/if}
-</div>
+<nav aria-label="Bereiche">
+	<div class="brand">{title}</div>
+	{#each nav as { href, label, icon } (href)}
+		<a {href} aria-current={isActive(href) ? 'page' : undefined}>
+			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={icon} /></svg>
+			{label}
+		</a>
+	{/each}
+</nav>
+<main id="inhalt" tabindex="-1">{@render children()}</main>
 <Toast />
 
 <style>
@@ -60,8 +51,10 @@
 	}
 
 	main {
+		max-width: var(--page-width);
 		min-width: 0;
-		padding: calc(var(--s4) + env(safe-area-inset-top))
+		margin: 0 auto;
+		padding: calc(var(--s3) + env(safe-area-inset-top))
 			calc(var(--s4) + env(safe-area-inset-right))
 			calc(var(--nav-height) + var(--s6) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
 	}
@@ -74,32 +67,47 @@
 		inset: auto 0 0;
 		z-index: 2;
 		display: flex;
-		padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+		padding: 0 calc(var(--s2) + env(safe-area-inset-right)) env(safe-area-inset-bottom)
+			calc(var(--s2) + env(safe-area-inset-left));
 		border-top: 1px solid var(--line);
-		background: var(--surface);
+		background: var(--bg);
 	}
 	nav a {
-		display: flex;
+		display: grid;
 		flex: 1;
-		align-items: center;
-		justify-content: center;
+		place-content: center;
+		place-items: center;
+		gap: 1px;
 		min-width: 0;
 		min-height: var(--nav-height);
-		border-top: 3px solid transparent;
 		color: var(--muted);
-		font-size: 0.8125rem;
+		font-size: var(--text-tiny);
 		font-weight: 600;
 		text-decoration: none;
 	}
 	nav a:focus-visible {
-		outline-offset: -3px;
+		outline-offset: -4px;
+	}
+	svg {
+		box-sizing: content-box;
+		padding: 3px var(--s4);
+		border-radius: var(--r-control);
+	}
+	path {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 	nav a[aria-current] {
-		border-color: var(--action);
-		color: var(--action);
+		color: var(--ink);
 	}
-	.brand,
-	aside {
+	nav a[aria-current] svg {
+		background: var(--brand);
+		color: var(--on-brand);
+	}
+	.brand {
 		display: none;
 	}
 
@@ -111,56 +119,57 @@
 	}
 
 	@media (min-width: 720px) {
-		.app {
-			display: grid;
-			grid-template-columns: calc(var(--nav-width) + env(safe-area-inset-left)) minmax(0, 1fr);
+		:global(html) {
+			scroll-padding-top: calc(var(--nav-height) + var(--s4));
 		}
 		main {
-			padding: var(--s5) calc(var(--s5) + env(safe-area-inset-right)) var(--s6) var(--s5);
+			padding: var(--s3) calc(var(--gutter) + env(safe-area-inset-right)) var(--s6)
+				calc(var(--gutter) + env(safe-area-inset-left));
 		}
 		nav {
 			position: sticky;
-			inset: 0 auto auto;
-			flex-direction: column;
-			height: 100dvh;
-			overflow-y: auto;
-			padding: var(--s5) 0 var(--s5) env(safe-area-inset-left);
+			inset: 0 0 auto;
+			align-items: center;
+			gap: var(--s1);
+			max-width: var(--page-width);
+			min-height: calc(var(--nav-height) + var(--s1));
+			margin: 0 auto;
+			padding: env(safe-area-inset-top) calc(var(--gutter) + env(safe-area-inset-right)) 0
+				calc(var(--gutter) + env(safe-area-inset-left));
 			border: 0;
-			border-right: 1px solid var(--line);
 		}
 		nav a {
+			display: flex;
 			flex: none;
-			justify-content: flex-start;
-			min-height: var(--control);
-			padding: 0 var(--s4) 0 var(--s3);
-			border: 0;
-			border-left: 4px solid transparent;
+			align-items: center;
+			min-height: var(--tap);
+			padding: 0 var(--s4);
+			border-radius: var(--r-control);
 			font-size: var(--text);
+		}
+		nav a:focus-visible {
+			outline-offset: 2px;
+		}
+		nav a[aria-current] {
+			background: var(--brand);
+			color: var(--on-brand);
+		}
+		svg {
+			display: none;
 		}
 		.brand {
 			display: block;
-			padding: 0 var(--s4) var(--s4);
+			margin-right: auto;
+			font-family: var(--font-display);
 			font-size: var(--text-brand);
-			font-weight: 800;
-			font-stretch: var(--narrow);
+			font-weight: var(--display-weight);
+			letter-spacing: -0.005em;
 		}
 	}
 
-	@media (min-width: 1100px) {
-		.app:has(> aside:not(:empty)) {
-			grid-template-columns:
-				calc(var(--nav-width) + env(safe-area-inset-left)) minmax(0, 1fr)
-				calc(var(--detail-width) + env(safe-area-inset-right));
-		}
-		aside:not(:empty) {
-			position: sticky;
-			top: 0;
-			display: block;
-			height: 100dvh;
-			overflow-y: auto;
-			padding: var(--s5) calc(var(--s5) + env(safe-area-inset-right)) var(--s5) var(--s5);
-			border-left: 1px solid var(--line);
-			background: var(--surface);
+	@media (forced-colors: active) {
+		nav a[aria-current] {
+			text-decoration: underline;
 		}
 	}
 </style>

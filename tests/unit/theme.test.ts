@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { PALETTES, posterTheme } from '#lib/games/poster.js';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(project + path, 'utf8');
@@ -38,8 +39,37 @@ const pairs: [string, string][] = [
 		[text, '--surface']
 	]),
 	['--on-action', '--action'],
-	...[1, 2, 3, 4, 5, 6].map((n): [string, string] => [`--on-accent-${n}`, `--accent-${n}`])
+	['--on-brand', '--brand'],
+	// Meldungen stehen umgekehrt: Schrift in der Farbe der Seite auf der Schriftfarbe.
+	['--bg', '--ink']
 ];
+
+test('die Farben sind die des Entwurfs (docs/design/plakat.html)', () => {
+	expect(light).toMatchObject({
+		'--bg': '#ffffff',
+		'--surface': '#f0eff8',
+		'--ink': '#1e1b3a',
+		'--muted': '#5b5776',
+		'--line': '#d9d6e8',
+		'--line-control': '#827d9e',
+		'--action': '#1e1b3a',
+		'--on-action': '#ffffff',
+		'--brand': '#d22b45',
+		'--danger': '#b01b36'
+	});
+	expect(dark).toMatchObject({
+		'--bg': '#1b1833',
+		'--surface': '#29254a',
+		'--ink': '#f4f2ff',
+		'--muted': '#b9b3da',
+		'--line': '#3d3865',
+		'--line-control': '#8b85b5',
+		'--action': '#ffd761',
+		'--on-action': '#1e1b3a',
+		'--brand': '#d22b45',
+		'--danger': '#ff9dab'
+	});
+});
 
 describe.each([
 	['hell', light],
@@ -59,38 +89,48 @@ test.each([
 	}
 });
 
-describe.each([
-	['hell', light],
-	['dunkel', dark]
-])('Schachteln %s', (_name, theme) => {
-	const css = read('src/lib/games/Box.svelte');
-	/** Die Farbvariablen, aus denen die Regel ihren Rahmen zeichnet. */
-	const ring = (selector: string) => {
-		const start = css.indexOf(`${selector} {`);
-		const rule = css.slice(start, css.indexOf('}', start));
-		return [...rule.matchAll(/(?:outline|border|box-shadow):[^;]*var\((--[\w-]+)\)/g)].map(([, v]) => v!);
-	};
-	const resolve = (variable: string, n: number) =>
-		theme[variable === '--on-color' ? `--on-accent-${n}` : variable];
+describe.each(PALETTES.map((palette, index) => [index + 1, palette] as const))('Spielseite im Farbsatz %i', (number) => {
+	const scope = posterTheme({ id: 1, motif: null, color: number });
 
-	test.each([1, 2, 3, 4, 5, 6])('Auswahl und Fokus heben sich von Farbe %i mit 3:1 ab', (n) => {
-		for (const selector of ['.box[aria-current]::after', '.box:focus-visible']) {
-			const colors = ring(selector);
-			expect(colors.length).toBeGreaterThan(0);
-			const best = Math.max(...colors.map((v) => contrast(resolve(v, n), theme[`--accent-${n}`])));
-			expect(best, selector).toBeGreaterThanOrEqual(3);
+	test('ersetzt nur Variablen, die es im Theme gibt', () => {
+		expect(Object.keys(scope).filter((name) => !(name in light))).toEqual([]);
+	});
+
+	test.each([...pairs.filter(([, background]) => background !== '--surface' && background !== '--brand')])(
+		'%s auf %s erreicht 4,5:1, auch Fehler und Gefahr',
+		(text, background) => {
+			expect(contrast(scope[text], scope[background])).toBeGreaterThanOrEqual(4.5);
 		}
-		expect(ring('.box:focus-visible')).not.toEqual(ring('.box[aria-current]::after'));
+	);
+
+	test('Flächen von Knöpfen sind durchsichtig, ihr Rand hebt sich mit 3:1 ab', () => {
+		expect(scope['--surface']).toBe('transparent');
+		for (const line of ['--line-control', '--line-button']) {
+			expect(contrast(scope[line], scope['--bg'])).toBeGreaterThanOrEqual(3);
+		}
 	});
 });
 
 test('die Maße des Rahmens stehen im Theme', () => {
 	expect(light).toMatchObject({
-		'--nav-width': '180px',
-		'--nav-height': '58px',
-		'--detail-width': '330px',
-		'--sheet-width': '460px'
+		'--nav-height': '62px',
+		'--page-width': '1320px',
+		'--sheet-width': '500px',
+		'--control': '48px',
+		'--tap': '44px',
+		'--r-image': '3px',
+		'--r-card': '6px',
+		'--r-control': '24px',
+		'--r-sheet': '18px'
 	});
+});
+
+test('die Schriften sind Caprasimo für Überschriften und Instrument Sans für alles andere', () => {
+	expect(light['--font']).toMatch(/^'Instrument Sans Variable'/);
+	expect(light['--font-display']).toMatch(/^'?Caprasimo'?/);
+	for (const name of ['caprasimo-latin-400', 'caprasimo-latin-ext-400', 'instrument-sans-latin-wght', 'instrument-sans-latin-ext-wght']) {
+		expect(themeCss).toContain(`files/${name}-normal.woff2`);
+	}
 });
 
 test('das Theme folgt der Systemeinstellung', () => {
@@ -107,7 +147,7 @@ test('die Bausteine sind vollständig', () => {
 	expect(uiFiles).toEqual(
 		expect.arrayContaining([
 			'base.css',
-			...['AppShell', 'Button', 'Field', 'Segmented', 'Toggle', 'Sheet', 'Toast', 'EmptyState'].map(
+			...['AppShell', 'Button', 'Field', 'Segmented', 'Toggle', 'Sheet', 'FullPage', 'Toast', 'EmptyState'].map(
 				(name) => `${name}.svelte`
 			)
 		])
@@ -144,9 +184,7 @@ test.each(pageFiles)('%s nimmt Farben nur aus dem Theme', (name) => {
 	const source = read(name);
 	expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i);
 	const used = [...source.matchAll(/var\((--[\w-]+)/g)].map(([, variable]) => variable!);
-	// `var(--accent-{n})` endet hier auf einen Strich; die Nummer kommt erst im Browser dazu.
-	const known = (v: string) => (v.endsWith('-') ? `${v}1` in light : v in light);
-	expect(used.filter((v) => !known(v) && !source.includes(`style:${v}`))).toEqual([]);
+	expect(used.filter((v) => !(v in light) && !source.includes(`style:${v}`))).toEqual([]);
 });
 
 test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
@@ -162,8 +200,22 @@ test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
 	expect(html).toContain(`content="${dark['--bg']}" media="(prefers-color-scheme: dark)"`);
 });
 
-test('die Lizenz der Schrift wird unverändert ausgeliefert', () => {
-	expect(read('static/licenses/archivo.txt')).toBe(
-		read('node_modules/@fontsource-variable/archivo/LICENSE')
-	);
+test('der Rahmen kennt keine Symbole: Die App übergibt sie', () => {
+	expect(read('src/lib/ui/AppShell.svelte')).not.toMatch(/\bd="/);
+});
+
+test('von den Schachteln, ihren Farben und der alten Schrift ist nichts übrig', () => {
+	const files = readdirSync(`${project}src`, { recursive: true, encoding: 'utf8' });
+	expect(files.filter((name) => /(?:Box|Shelf|Motif|DetailColumn)\.svelte$|motifs\.ts$|detail\.svelte\.ts$/.test(name))).toEqual([]);
+	const old = files
+		.filter((name) => /\.(css|svelte|ts|html)$/.test(name))
+		.filter((name) => /--accent-|--on-accent-|archivo|regalbrett|--detail-width/i.test(read(`src/${name}`)));
+	expect(old).toEqual([]);
+});
+
+test.each([
+	['caprasimo', '@fontsource/caprasimo'],
+	['instrument-sans', '@fontsource-variable/instrument-sans']
+])('die Lizenz der Schrift %s wird unverändert ausgeliefert', (name, folder) => {
+	expect(read(`static/licenses/${name}.txt`)).toBe(read(`node_modules/${folder}/LICENSE`));
 });

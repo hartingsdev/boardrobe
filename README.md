@@ -1,6 +1,6 @@
 # Brettspiele
 
-Eine kleine Web-App für die eigene Spielesammlung, gebaut für den Gebrauch am Handy. Sie hält fest, welche Spiele es gibt und an welchem Standort sie stehen, ordnet sie nach Dauer in Regale und kennt Personenzahl, Komplexität und die empfohlene Spielerzahl. Eine Partie ist in wenigen Tipps eingetragen (Tagebuch), die Statistik zeigt, was oft, lange nicht oder nie auf dem Tisch lag. Jede Person hat ihr eigenes Konto; fremde Daten sind nirgends zu sehen.
+Eine kleine Web-App für die eigene Spielesammlung, gebaut für den Gebrauch am Handy. Sie hält fest, welche Spiele es gibt und an welchem Standort sie stehen, zeigt jedes als gezeichnetes Plakat, nach Dauer gegliedert, und kennt Personenzahl, Komplexität und die empfohlene Spielerzahl. Eine Partie ist in wenigen Tipps eingetragen (Tagebuch), die Statistik zeigt, was oft, lange nicht oder nie auf dem Tisch lag. Jede Person hat ihr eigenes Konto; fremde Daten sind nirgends zu sehen.
 
 Die Sammlung füllt man nicht von Hand, sondern mit Hilfe einer KI: Sie liest Spiele vom Foto eines Regals und legt sie über die Schnittstelle an. Die Anmeldung läuft über einen beliebigen OpenID-Connect-Anbieter. SvelteKit, SQLite, ein Container.
 
@@ -45,9 +45,9 @@ Für den Betrieb gibt es ein `Dockerfile`. Variablen, Volumes, Reverse-Proxy, t�
 
 Die Oberfläche hat drei getrennte Ebenen:
 
-1. **Theme** – `src/lib/ui/theme.css` (mit `base.css`): Farben, Schrift, Abstände und Radien als CSS-Variablen, hell und dunkel nach Systemeinstellung. Alles Aussehen kommt von hier. Archivo wird als Paket ausgeliefert, nichts wird von fremden Servern geladen.
-2. **Allgemeine Bausteine** – `src/lib/ui/`: App-Rahmen, Schaltfläche, Feld, Filterknopf, Blatt/Dialog, Meldung, Leerzustand und mehr. Sie kennen keine Brettspielbegriffe und importieren nichts aus `src/lib/games/` oder `src/lib/server/`.
-3. **Brettspielspezifisch** – `src/lib/games/`: Schachtel, Regal, Details, Formulare.
+1. **Theme** – `src/lib/ui/theme.css` (mit `base.css`): Farben, Schrift, Abstände und Radien als CSS-Variablen, hell und dunkel nach Systemeinstellung. Alles Aussehen kommt von hier. Caprasimo und Instrument Sans werden als Pakete ausgeliefert, nichts wird von fremden Servern geladen.
+2. **Allgemeine Bausteine** – `src/lib/ui/`: App-Rahmen, Schaltfläche, Feld, Filterknopf, Blatt/Dialog, ganze Seite, Meldung, Leerzustand und mehr. Sie kennen keine Brettspielbegriffe und importieren nichts aus `src/lib/games/` oder `src/lib/server/`.
+3. **Brettspielspezifisch** – `src/lib/games/`: Plakate, Spielseite, Formulare.
 
 Für ein anderes Projekt kopierst du `src/lib/ui/` und tauschst nur `theme.css` aus; nach einer Änderung der Farben führt `node scripts/render-icons.ts` die Symbole nach, und `app.html` und das Manifest brauchen dieselben Farben (`tests/unit/theme.test.ts` prüft das). Eine Testseite mit allen Bausteinen liegt in `tests/support/ui/` (`npx vite --config tests/support/ui/vite.config.ts --port 4176`).
 

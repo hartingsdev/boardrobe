@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayText, minutesText, peopleText, playersText, ratingText, recommendationText } from '#lib/games/format.js';
+import { dayText, minutesText, peopleText, playersText, ratingText, recommendationText, shortFacts } from '#lib/games/format.js';
 
 describe('Angaben als Text', () => {
 	it('nennt Bereiche, einzelne Werte und offene Grenzen', () => {
@@ -17,7 +17,15 @@ describe('Angaben als Text', () => {
 		expect(minutesText(null, null)).toBe('unbekannt');
 	});
 
-	describe('Empfehlung auf der Schachtel', () => {
+	it('fasst Personen und Dauer für die Zeile unter dem Plakat zusammen', () => {
+		const none = { minPlayers: null, maxPlayers: null, minMinutes: null, maxMinutes: null };
+		expect(shortFacts({ ...none, minPlayers: 2, maxPlayers: 4, maxMinutes: 45, minMinutes: 30 })).toBe('2–4 Pers., 30–45 min');
+		expect(shortFacts({ ...none, minPlayers: 2, maxPlayers: 4 })).toBe('2–4 Pers., Dauer unbekannt');
+		expect(shortFacts({ ...none, minMinutes: 45, maxMinutes: 45 })).toBe('Personen unbekannt, 45 min');
+		expect(shortFacts(none)).toBe('Personen und Dauer unbekannt');
+	});
+
+	describe('Empfehlung unter dem Plakat', () => {
 		const game = { bestPlayers: [3, 4], poorPlayers: [1, 8] };
 
 		it('nennt „am besten“ und „eher nicht“ mit der Gruppe', () => {

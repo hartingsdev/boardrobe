@@ -22,15 +22,26 @@ body {
 	overflow-wrap: break-word;
 }
 
+h1,
+h2 {
+	font-family: var(--font-display);
+	font-weight: var(--display-weight);
+	letter-spacing: -0.005em;
+	text-wrap: balance;
+}
+
 h1 {
 	font-size: var(--text-h1);
-	line-height: 1.15;
-	font-weight: 700;
+	line-height: 1.1;
 }
 
 h2 {
 	font-size: var(--text-h2);
-	line-height: 1.25;
+	line-height: 1.15;
+}
+
+h3 {
+	font-size: var(--text);
 	font-weight: 700;
 }
 
@@ -47,12 +58,13 @@ button {
 }
 
 a {
-	color: var(--action);
+	color: inherit;
+	text-underline-offset: 3px;
 }
 
 :focus-visible {
-	outline: 3px solid var(--action);
-	outline-offset: 2px;
+	outline: 3px solid var(--ink);
+	outline-offset: 3px;
 }
 
 /*
@@ -67,13 +79,14 @@ a {
 	width: 100%;
 	min-width: 0;
 	min-height: var(--control);
-	padding: 0 var(--s3);
-	border: 1px solid var(--line-control);
+	padding: 0 var(--s4);
+	border: 1.5px solid var(--line-control);
 	border-radius: var(--r-control);
-	background: var(--surface);
+	background: var(--bg);
 }
 
 textarea {
+	border-radius: var(--r-sheet);
 	padding-block: var(--s3);
 	resize: vertical;
 }
@@ -124,9 +137,18 @@ textarea {
 	margin-bottom: var(--s4);
 }
 
-/* Solange ein modaler Dialog offen ist, rollt die Seite dahinter nicht. */
-:root:has(dialog:modal) {
+/* Solange ein Dialog offen ist, rollt die Seite dahinter nicht. */
+:root:has(dialog[open]) {
 	overflow: hidden;
+}
+
+@media (min-width: 720px) {
+	h1 {
+		font-size: var(--text-h1-wide);
+	}
+	h2 {
+		font-size: var(--text-h2-wide);
+	}
 }
 
 @media (prefers-reduced-motion: reduce) {

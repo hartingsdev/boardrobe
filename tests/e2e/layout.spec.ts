@@ -109,13 +109,11 @@ interface Area {
 	ready: (page: Page) => ReturnType<Page['locator']>;
 	/** Steht in einem Blatt (`dialog`), bei dieser Breite? */
 	sheet?: (width: number) => boolean;
-	/** Steht ab 1100 px in der rechten Spalte (`aside`)? */
-	column?: boolean;
 }
 
 const heading = (name: string) => (page: Page) => page.getByRole('heading', { name, level: 1 });
 const AREAS: Area[] = [
-	{ name: 'Spiele', path: () => '/spiele', ready: heading('Spiele'), column: true },
+	{ name: 'Spiele', path: () => '/spiele', ready: heading('Spiele') },
 	{ name: 'Tagebuch', path: () => '/tagebuch', ready: heading('Tagebuch') },
 	{ name: 'Statistik', path: () => '/statistik', ready: heading('Statistik') },
 	{ name: 'Statistik, ganze Liste', path: () => '/statistik?liste=offen', ready: (page) => page.getByRole('dialog'), sheet: () => true },
@@ -124,16 +122,14 @@ const AREAS: Area[] = [
 		name: 'Details',
 		path: () => `/spiele/${fx.game.id}`,
 		ready: (page) => page.getByRole('heading', { name: fx.game.title, level: 2 }),
-		// Bis 1099 px ein Blatt, darüber die rechte Spalte.
-		sheet: (width) => width < 1100,
-		column: true
+		// Bei jeder Breite eine ganze Seite über der Sammlung.
+		sheet: () => true
 	},
 	{
 		name: 'Details, Titel ohne Leerzeichen',
 		path: () => `/spiele/${fx.long.id}`,
 		ready: (page) => page.getByRole('heading', { name: fx.long.title, level: 2 }),
-		sheet: (width) => width < 1100,
-		column: true
+		sheet: () => true
 	},
 	{ name: 'Formular: Spiel anlegen', path: () => '/spiele/neu', ready: (page) => page.getByLabel('Titel') },
 	{
@@ -164,7 +160,7 @@ function inspectPage(tap: number) {
 	};
 
 	// 1. Seitliches Scrollen: die Seite selbst, der Inhalt, jedes offene Blatt und jeder Bereich, der innen scrollt
-	// (der Inhalt eines Blatts, die rechte Spalte, die Leiste): jedes sichtbare Element, dessen Überlauf nicht
+	// (der Inhalt eines Blatts, eine Spalte, die Leiste): jedes sichtbare Element, dessen Überlauf nicht
 	// sichtbar bleibt (`overflow-x` ist nicht `visible`) und dessen Inhalt breiter ist als es selbst. Was nur für
 	// Vorleseprogramme da ist (1 px, abgeschnitten), zählt nicht; das filtert `isVisible`.
 	const scrolling: string[] = [];
@@ -244,9 +240,9 @@ test.describe('Die Prüfung erkennt Verstöße', () => {
 		expect(axe.violations.map(({ id }) => id)).toEqual(expect.arrayContaining(['image-alt', 'color-contrast']));
 	});
 
-	// Bereiche, die innen scrollen, merkt `scrollWidth` der Seite nicht: Ein Blatt (`dialog`) und die rechte Spalte
+	// Bereiche, die innen scrollen, merkt `scrollWidth` der Seite nicht: Ein Blatt (`dialog`) und eine Spalte
 	// (`aside`) haben ihren eigenen Bildlauf, in dem etwas zu breit sein kann, ohne dass die Seite breiter wird.
-	test('ein zu breiter Inhalt in einem Blatt oder in der rechten Spalte', async ({ page }) => {
+	test('ein zu breiter Inhalt in einem Blatt oder in einer Spalte', async ({ page }) => {
 		await page.setViewportSize({ width: 320, height: 640 });
 		await page.setContent(`<!doctype html><html lang="de"><title>t</title><body style="margin:0">
 			<main><h1>Test</h1></main>
@@ -305,10 +301,9 @@ test.describe('Layout mit 100 Spielen', () => {
 						const found = await page.evaluate(inspectPage, TAP);
 						test.info().annotations.push({ type: 'geprüfte Bedienelemente', description: String(found.controls) });
 						test.info().annotations.push({ type: 'geprüfte innere Bereiche', description: [...new Set(found.areas)].join(', ') });
-						// Die Prüfung erreicht die inneren Bereiche der App: das Blatt (und sein Inhalt) und die rechte Spalte.
+						// Die Prüfung erreicht die inneren Bereiche der App: das Blatt und seinen Inhalt.
 						if (area.sheet?.(width)) expect(found.areas, 'das Blatt ist erfasst').toContain('dialog');
 						if (area.sheet?.(width)) expect(found.areas, 'sein Inhalt ist erfasst').toContain('div im Blatt');
-						if (area.column && width >= 1100) expect(found.areas, 'die rechte Spalte ist erfasst').toContain('aside');
 						expect(found.controls, 'es gibt Bedienelemente zu prüfen').toBeGreaterThan(0);
 						expect(found.scrolling, 'kein seitliches Scrollen').toEqual([]);
 						expect(found.small, `Bedienelemente mindestens ${TAP} px hoch`).toEqual([]);

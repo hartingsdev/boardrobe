@@ -5,7 +5,7 @@
 	import type { Snippet } from 'svelte';
 	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from 'svelte/elements';
 
-	type Common = { variant?: 'primary' | 'secondary' | 'outline' | 'danger'; children: Snippet };
+	type Common = { variant?: 'primary' | 'secondary' | 'danger'; children: Snippet };
 	type Props = Common &
 		(
 			| (Omit<HTMLButtonAttributes, 'class'> & { href?: undefined })
@@ -28,8 +28,8 @@
 		justify-content: center;
 		gap: var(--s2);
 		min-height: var(--control);
-		padding: var(--s1) var(--s4);
-		border: 1px solid var(--line-control);
+		padding: var(--s1) var(--s5);
+		border: 1.5px solid var(--line-button);
 		border-radius: var(--r-control);
 		background: var(--surface);
 		color: var(--ink);
@@ -42,12 +42,7 @@
 		background: var(--action);
 		color: var(--on-action);
 	}
-	.outline {
-		border-color: var(--action);
-		color: var(--action);
-	}
 	.danger {
-		border-color: var(--danger);
 		color: var(--danger);
 	}
 	.button:disabled {

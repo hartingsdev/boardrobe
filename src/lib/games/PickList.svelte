@@ -41,7 +41,7 @@
 						bind:checked={() => selected.includes(id), (on) => toggle(id, on)}
 					/>
 				</label>
-				<a href="/spiele/{id}" style:--color="var(--accent-{color})">
+				<a href="/spiele/{id}" style:--color={color}>
 					<b>{title}</b>
 					{#if playedBefore}<span>Schon gespielt</span>{/if}
 				</a>
@@ -101,8 +101,7 @@
 	b {
 		flex: 1;
 		min-width: 0;
-		font-size: var(--text-h2);
-		font-stretch: var(--narrow);
+		font-size: var(--text-strong);
 		line-height: 1.15;
 		overflow-wrap: anywhere;
 		hyphens: auto;

@@ -83,7 +83,7 @@
 			</header>
 			<div class="body">{@render children()}</div>
 		</div>
-		<Toast />
+		<Toast at="top" />
 	{/if}
 </dialog>
 
@@ -103,6 +103,15 @@
 	dialog::backdrop {
 		background: var(--backdrop);
 	}
+	dialog[open] {
+		animation: rise 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+	}
+	@keyframes rise {
+		from {
+			translate: 0 var(--s6);
+			opacity: 0;
+		}
+	}
 	.sheet {
 		display: flex;
 		flex-direction: column;
@@ -114,7 +123,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--s3);
-		padding: var(--s2) var(--s2) var(--s1) var(--s4);
+		padding: var(--s3) var(--s3) var(--s2) var(--s4);
 	}
 	h2 {
 		min-width: 0;
@@ -145,7 +154,7 @@
 		overscroll-behavior: contain;
 		/* Beim Fokus bleibt Platz für die Beschriftung darüber und eine feste Knopfzeile darunter. */
 		scroll-padding: var(--s6) 0 calc(var(--control) + var(--s6));
-		padding: var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+		padding: var(--s1) var(--s4) calc(var(--s5) + env(safe-area-inset-bottom));
 	}
 
 	@media (min-width: 720px) {
@@ -155,10 +164,10 @@
 			border-radius: var(--r-sheet);
 		}
 		header {
-			padding: var(--s4) var(--s4) var(--s1) var(--s5);
+			padding: var(--s4) var(--s4) var(--s2) var(--s5);
 		}
 		.body {
-			padding: var(--s2) var(--s5) var(--s5);
+			padding: var(--s1) var(--s5) var(--s5);
 		}
 	}
 </style>

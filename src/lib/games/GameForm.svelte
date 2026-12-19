@@ -173,9 +173,11 @@
 					return;
 				}
 				if (outcome.ok) {
-					showToast(done(current.title.trim()));
+					const message = done(current.title.trim());
 					// Zurück soll nicht wieder ins Formular führen.
 					await goto(result.location, { replace: true, refreshAll: true });
+					// Erst dort: Die neue Seite liegt als Dialog über allem und muss die Meldung selbst vorlesen.
+					showToast(message);
 					return;
 				}
 				// Die Angaben sind gespeichert, das Bild nicht: Das muss die Person immer erfahren.
@@ -312,7 +314,7 @@
 		label="Art"
 		hint={hint(
 			'tags',
-			'Mit Komma trennen. Legespiel, Kartenspiel, Würfelspiel und andere bestimmen das Bild auf der Schachtel.'
+			'Mit Komma trennen. Bleibt das Motiv auf „Automatisch“, richtet es sich nach der Art, etwa Legespiel, Kartenspiel oder Würfelspiel.'
 		)}
 		error={errorAt('tags')}
 	>
@@ -355,7 +357,7 @@
 	/>
 
 	<fieldset>
-		<legend>Farbe der Schachtel</legend>
+		<legend>Farbe des Plakats</legend>
 		<div class="colors">
 			{#each colors as name, n (n)}
 				<label>
@@ -447,7 +449,7 @@
 		width: var(--s5);
 		height: var(--s5);
 		border: 1px solid var(--line-control);
-		border-radius: var(--r-box);
+		border-radius: var(--r-image);
 		background: var(--color);
 	}
 	.buttons {

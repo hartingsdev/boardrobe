@@ -19,6 +19,17 @@ export function minutesText(min: number | null, max: number | null): string {
 	return text === null ? UNKNOWN : `${text} min`;
 }
 
+/** Personen und Dauer in einer Zeile, für die Sammlung: „2–4 Pers., 45 min“. */
+export function shortFacts(game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'minMinutes' | 'maxMinutes'>): string {
+	const players = range(game.minPlayers, game.maxPlayers);
+	const minutes = range(game.minMinutes, game.maxMinutes);
+	if (players === null && minutes === null) return `Personen und Dauer ${UNKNOWN}`;
+	return [
+		players === null ? `Personen ${UNKNOWN}` : `${players} Pers.`,
+		minutes === null ? `Dauer ${UNKNOWN}` : `${minutes} min`
+	].join(', ');
+}
+
 const GROUP = ['', 'Allein', 'Zu zweit', 'Zu dritt', 'Zu viert', 'Zu fünft', 'Zu sechst', 'Zu siebt'];
 
 /** „Zu fünft am besten“ oder „Zu fünft eher nicht“; leer, wenn die Empfehlung nichts hervorhebt. */

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import Box from '#lib/games/Box.svelte';
+	import AskCard from '#lib/games/AskCard.svelte';
 	import {
 		filterQuery,
 		MINUTE_CHOICES,
@@ -9,9 +9,9 @@
 		PLAYER_CHOICES,
 		type GameFilter
 	} from '#lib/games/filter.js';
-	import Shelf from '#lib/games/Shelf.svelte';
+	import PosterTile from '#lib/games/PosterTile.svelte';
+	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves } from '#lib/games/shelves.js';
-	import Button from '#lib/ui/Button.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -35,11 +35,13 @@
 	afterNavigate(({ type, from, to }) => {
 		// Links, Zurück und Vorwärts bringen eigene Filter mit; `goto` kommt von hier.
 		if (type === 'link' || type === 'popstate') filter = parseFilter(page.url.searchParams);
-		// Nach dem Schließen der Details geht es bei der Schachtel weiter.
+		// Nach dem Schließen eines Spiels geht es bei seinem Plakat weiter.
 		const closed = to?.params?.id ? undefined : from?.params?.id;
-		if (closed && document.activeElement === document.body) {
-			document.getElementById(`spiel-${closed}`)?.focus({ preventScroll: true });
-		}
+		if (!closed || document.activeElement !== document.body) return;
+		const tile = document.getElementById(`spiel-${closed}`);
+		tile?.focus({ preventScroll: true });
+		// Zurück stellt die alte Stelle selbst her. Wer das Spiel direkt geöffnet hat, hatte noch keine.
+		if (type === 'goto') tile?.scrollIntoView({ block: 'center' });
 	});
 
 	const main = $derived(data.locations.find((location) => location.isMain));
@@ -54,34 +56,16 @@
 		})
 	);
 	const found = $derived(shelves.reduce((sum, shelf) => sum + shelf.games.length, 0));
-	const selected = $derived(page.params.id ? Number(page.params.id) : null);
 	const query = $derived(filterQuery(filter));
 </script>
 
-<div class="page-head">
-	<h1>Spiele</h1>
-	{#if data.games.length}
-		<Button variant="outline" onclick={() => (asking = true)}>
-			<svg viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
-				<path d="M3 4h16v11H10l-4 4v-4H3z" />
-			</svg>
-			Was spielen wir?
-		</Button>
-	{/if}
-</div>
-
 {#if data.games.length}
-	<search>
-		<div class="filters">
-			<input
-				type="search"
-				aria-label="Spiel suchen"
-				placeholder="Spiel suchen"
-				autocomplete="off"
-				value={filter.text}
-				oninput={(event) => setFilter({ text: event.currentTarget.value })}
-			/>
+	<h1 class="visually-hidden">Spiele</h1>
+	<div class="start">
+		<AskCard games={data.games} onclick={() => (asking = true)} />
+		<search>
 			<Segmented
+				plain
 				label="Wie viele seid ihr?"
 				options={playerOptions}
 				bind:value={() => filter.players, (players) => setFilter({ players })}
@@ -91,37 +75,54 @@
 				options={minuteOptions}
 				bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
 			/>
-			{#if several && main}
-				<Toggle
-					label="Nur Spiele am Standort {main.name}"
-					bind:pressed={() => filter.main, (main) => setFilter({ main })}
-				/>
-			{/if}
-		</div>
-	</search>
+			<div class="row">
+				<div class="text">
+					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+						<path d="M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0zM15.5 15.5L20 20" />
+					</svg>
+					<input
+						type="search"
+						aria-label="Spiel suchen"
+						placeholder="Suchen"
+						autocomplete="off"
+						value={filter.text}
+						oninput={(event) => setFilter({ text: event.currentTarget.value })}
+					/>
+				</div>
+				{#if several && main}
+					<Toggle
+						slider
+						label="Nur zuhause"
+						description="Nur Spiele am Standort {main.name}"
+						bind:pressed={() => filter.main, (main) => setFilter({ main })}
+					/>
+				{/if}
+			</div>
+		</search>
+	</div>
 
 	<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 Treffer' : `${found} Treffer`}</p>
-	<div class="shelves">
+	<div class="walls">
 		{#each shelves as shelf (shelf.key)}
-			<Shelf title={shelf.title} count={shelf.games.length}>
+			<PosterWall title={shelf.title} count={shelf.games.length}>
 				{#each shelf.games as game (game.id)}
 					{@const { id, locationId } = game}
-					<Box
+					<PosterTile
 						{game}
 						href="/spiele/{id}{query}"
-						selected={id === selected}
-						replace={selected !== null}
 						players={filter.players}
 						elsewhere={locationId !== null && locationId !== main?.id
 							? (names.get(locationId) ?? null)
 							: null}
 					/>
 				{/each}
-			</Shelf>
+			</PosterWall>
 		{:else}
 			<p>Dazu passt kein Spiel. Ändere Personenzahl, Zeit oder Suche.</p>
 		{/each}
 	</div>
+{:else}
+	<div class="page-head"><h1>Spiele</h1></div>
 {/if}
 
 {@render children()}
@@ -131,49 +132,53 @@
 </Sheet>
 
 <style>
+	.start {
+		display: grid;
+		gap: 22px;
+		margin-bottom: 30px;
+	}
+	search {
+		display: grid;
+		gap: var(--s3);
+		align-content: space-between;
+		min-width: 0;
+	}
+	.row {
+		display: flex;
+		align-items: center;
+		gap: var(--s3);
+	}
+	.text {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+	}
+	.text input {
+		padding: 0 var(--s1) 0 46px;
+	}
+	svg {
+		position: absolute;
+		top: calc((var(--control) - 24px) / 2);
+		left: 14px;
+		color: var(--muted);
+		pointer-events: none;
+	}
 	path {
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 2;
-		stroke-linejoin: round;
+		stroke-linecap: round;
 	}
-	search {
-		container-type: inline-size;
-		margin-bottom: var(--s5);
-	}
-	.filters {
+	.walls {
 		display: grid;
-		gap: var(--s3);
-		align-items: end;
-	}
-	.shelves {
-		display: grid;
-		gap: var(--s5);
+		gap: var(--s6);
 	}
 
-	@media (min-width: 720px) {
-		.shelves {
-			grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-			align-items: start;
-		}
-	}
-
-	/* Wie breit die Filter sind, hängt auch an der rechten Spalte, nicht nur am Fenster. */
-	@container (min-width: 480px) {
-		.filters {
-			grid-template-columns: minmax(0, 1fr) fit-content(60%);
-		}
-		/* Suche und Personenzahl je über die ganze Zeile, sonst bräche die Personenzahl um. */
-		.filters > :global(:nth-child(-n + 2)) {
-			grid-column: 1 / -1;
-		}
-	}
-	@container (min-width: 680px) {
-		.filters {
-			grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-		}
-		.filters > :global(:nth-child(-n + 2)) {
-			grid-column: auto;
+	@media (min-width: 1100px) {
+		.start {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 36px;
+			margin-bottom: 26px;
 		}
 	}
 </style>

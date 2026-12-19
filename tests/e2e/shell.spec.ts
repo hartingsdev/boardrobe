@@ -38,14 +38,42 @@ test.describe('App-Rahmen', () => {
 	});
 
 	for (const width of [720, 768, 1280]) {
-		test(`bei ${width} px liegt die Navigation links`, async ({ page }) => {
+		test(`bei ${width} px liegt die Navigation oben, der Name links und die Bereiche rechts`, async ({ page }) => {
 			await page.setViewportSize({ width, height: 800 });
 			await signIn(page);
 			const box = (await navigation(page).boundingBox())!;
-			expect(box).toMatchObject({ x: 0, y: 0, width: 180, height: 800 });
+			expect(box).toMatchObject({ x: 0, y: 0 });
+			expect(box.height).toBeLessThan(80);
+			const brand = (await navigation(page).getByText('Brettspiele').boundingBox())!;
+			expect(brand.x).toBeLessThan(40);
+			const links = await navigation(page).getByRole('link').all();
+			const boxes = await Promise.all(links.map(async (link) => (await link.boundingBox())!));
+			expect(boxes[0].x).toBeGreaterThan(brand.x + brand.width);
+			const last = boxes.at(-1)!;
+			expect(last.x + last.width).toBeGreaterThan((await pageWidth(page)) - 40);
+			for (const { y } of boxes) expect(y).toBe(boxes[0].y);
+			// Beim Rollen bleibt sie da.
+			await page.evaluate(() => {
+				document.body.style.minHeight = '3000px';
+				scrollTo(0, 900);
+			});
+			expect((await navigation(page).boundingBox())!.y).toBe(0);
 			expect(await overflow(page)).toBe(0);
 		});
 	}
+
+	test('unten stehen Symbol und Text, oben nur der Text', async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 800 });
+		await signIn(page);
+		const icons = navigation(page).getByRole('link').locator('svg');
+		await expect(icons).toHaveCount(4);
+		for (const icon of await icons.all()) await expect(icon).toBeVisible();
+		await expect(navigation(page).getByText('Brettspiele')).toBeHidden();
+		const drawn = await icons.locator('path').evaluateAll((paths) => paths.map((path) => path.getAttribute('d')));
+		expect(new Set(drawn).size).toBe(4);
+		await page.setViewportSize({ width: 768, height: 800 });
+		for (const icon of await icons.all()) await expect(icon).toBeHidden();
+	});
 
 	test('jeder Eintrag führt zu einer Seite und ist dort markiert', async ({ page }) => {
 		await page.setViewportSize({ width: 390, height: 800 });
@@ -64,14 +92,6 @@ test.describe('App-Rahmen', () => {
 			await expect(page).toHaveTitle(`${name} – Brettspiele`);
 			await expect(navigation(page).locator('[aria-current=page]')).toHaveText(name);
 		}
-	});
-
-	test('ohne Inhalt gibt es keine rechte Spalte', async ({ page }) => {
-		await page.setViewportSize({ width: 1280, height: 800 });
-		await signIn(page, '/tagebuch');
-		await expect(page.getByRole('complementary')).toBeHidden();
-		const main = (await page.getByRole('main').boundingBox())!;
-		expect(main.x + main.width).toBe(await pageWidth(page));
 	});
 
 	test('der erste Tabstopp springt zum Inhalt', async ({ page }) => {
@@ -105,27 +125,51 @@ test.describe('App-Rahmen', () => {
 		await expect(page.getByRole('button', { name: 'anna' })).toBeVisible();
 	});
 
-	test('Archivo kommt von der App, und niemand sonst wird gefragt', async ({ page }) => {
+	test('Caprasimo und Instrument Sans kommen von der App, und niemand sonst wird gefragt', async ({ page }) => {
 		await signIn(page);
 		const urls: string[] = [];
 		page.on('request', (request) => urls.push(request.url()));
-		await page.reload();
+		await page.goto('/tagebuch');
 		await page.evaluate(() => document.fonts.ready);
 		const loaded = await page.evaluate(() =>
-			[...document.fonts].filter((f) => f.status === 'loaded').map((f) => [f.weight, f.stretch])
+			[...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replaceAll(/['"]/g, ''))
 		);
-		expect(loaded).toContainEqual(['100 900', '62% 125%']);
+		expect(loaded).toEqual(expect.arrayContaining(['Caprasimo', 'Instrument Sans Variable']));
+		await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Caprasimo/);
 		expect(urls.some((url) => url.endsWith('.woff2'))).toBe(true);
 		expect(urls.filter((url) => !url.startsWith('http://127.0.0.1:4173/') && !url.startsWith('data:'))).toEqual([]);
+	});
+
+	test('beide Schriften haben Umlaute, ß und deutsche Satzzeichen', async ({ page }) => {
+		await signIn(page);
+		const missing = await page.evaluate(async () => {
+			const context = document.createElement('canvas').getContext('2d')!;
+			const found: string[] = [];
+			// Caprasimo kennt kein großes ß und von den Zeichen östlicher Sprachen nur Š und š.
+			const german = 'ÄÖÜäöüß„“–…éèñçŠš';
+			for (const [family, text] of [['Caprasimo', german], ['Instrument Sans Variable', `${german}ẞŁőžş`]]) {
+				await document.fonts.load(`40px "${family}"`, text);
+				for (const char of text) {
+					// Fehlt das Zeichen, kommt es aus der Ersatzschrift, und die ist hier zweimal verschieden breit.
+					const widths = ['monospace', 'serif', 'sans-serif'].map((fallback) => {
+						context.font = `40px "${family}", ${fallback}`;
+						return context.measureText(char).width;
+					});
+					if (new Set(widths).size > 1) found.push(`${family}: ${char}`);
+				}
+			}
+			return found;
+		});
+		expect(missing).toEqual([]);
 	});
 
 	test('Farben folgen der Systemeinstellung', async ({ page }) => {
 		await page.emulateMedia({ colorScheme: 'light' });
 		await signIn(page);
 		const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-		expect(await background()).toBe('rgb(232, 238, 241)');
+		expect(await background()).toBe('rgb(255, 255, 255)');
 		await page.emulateMedia({ colorScheme: 'dark' });
-		expect(await background()).toBe('rgb(18, 33, 45)');
+		expect(await background()).toBe('rgb(27, 24, 51)');
 	});
 
 	test('Manifest, Symbole, Lizenz und robots.txt sind ohne Anmeldung da', async ({ request }) => {
@@ -144,7 +188,9 @@ test.describe('App-Rahmen', () => {
 			const size = (await response.body()).readUInt32BE(16);
 			expect(size).toBe(Number(/\d+/.exec(src)?.[0] ?? 180));
 		}
-		expect(await (await request.get('/licenses/archivo.txt')).text()).toContain('SIL Open Font License');
+		for (const font of ['caprasimo', 'instrument-sans']) {
+			expect(await (await request.get(`/licenses/${font}.txt`)).text()).toContain('SIL Open Font License');
+		}
 		expect(await (await request.get('/robots.txt')).text()).toMatch(/User-agent: \*\nDisallow: \/\n/);
 	});
 });
@@ -164,16 +210,6 @@ test.describe('Bausteine', () => {
 	});
 
 	test.afterEach(() => expect(errors).toEqual([]));
-
-	test('die Detailspalte steht erst ab 1100 px rechts', async ({ page }) => {
-		const detail = page.getByRole('complementary');
-		await page.setViewportSize({ width: 1099, height: 800 });
-		await expect(detail).toBeHidden();
-		await page.setViewportSize({ width: 1100, height: 800 });
-		await expect(detail).toBeVisible();
-		expect(await detail.boundingBox()).toMatchObject({ width: 330, y: 0, height: 800 });
-		expect(await overflow(page)).toBe(0);
-	});
 
 	test('Sheet fängt den Fokus, schließt mit Escape und gibt ihn zurück', async ({ page }) => {
 		await opener(page).focus();
@@ -253,8 +289,8 @@ test.describe('Bausteine', () => {
 
 		await page.setViewportSize({ width: 768, height: 800 });
 		const desktop = (await sheet(page).boundingBox())!;
-		expect(desktop.width).toBe(460);
-		expect(desktop.x).toBe(((await pageWidth(page)) - 460) / 2);
+		expect(desktop.width).toBe(500);
+		expect(desktop.x).toBe(((await pageWidth(page)) - 500) / 2);
 		expect(desktop.y).toBeCloseTo((800 - desktop.height) / 2, 0);
 
 		await page.keyboard.press('Escape');
@@ -402,7 +438,7 @@ test.describe('Bausteine', () => {
 		await expect(title).toHaveAccessibleDescription(
 			'Steht auf der Packung Bitte gib einen Titel an.'
 		);
-		await expect(title).toHaveCSS('border-top-color', 'rgb(165, 48, 31)');
+		await expect(title).toHaveCSS('border-top-color', 'rgb(176, 27, 54)');
 		const place = page.getByRole('combobox', { name: 'Ort' });
 		await expect(place).not.toHaveAttribute('aria-invalid');
 		await expect(place).not.toHaveAttribute('aria-describedby');

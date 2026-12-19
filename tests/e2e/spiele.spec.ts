@@ -15,7 +15,9 @@ const shelf = (page: Page, name: string) => page.getByRole('region', { name });
 const titles = (page: Page, name: string) => shelf(page, name).getByRole('link').locator('b');
 const choose = (page: Page, group: string, option: string) =>
 	page.getByRole('group', { name: group }).getByText(option, { exact: true }).click();
-const detail = (page: Page) => page.getByRole('complementary', { name: 'Ausgewähltes Spiel' });
+/** Das offene Spiel: eine ganze Seite über der Sammlung. */
+const detail = (page: Page) => page.getByRole('dialog');
+const close = (page: Page) => detail(page).getByRole('link', { name: 'Schließen' }).click();
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 test('leere Sammlung: erst ein Standort, dann das erste Spiel', async ({ page }) => {
@@ -117,7 +119,7 @@ test('der Schalter für den Hauptstandort erscheint ab zwei Standorten', async (
 	await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
 	await page.goto('/spiele');
 	await expect(titles(page, '30 bis 60 min')).toHaveText(['Azul']);
-	const toggle = page.getByRole('button', { name: 'Nur Spiele am Standort Zuhause' });
+	const toggle = page.getByRole('button', { name: 'Nur zuhause' });
 	await expect(toggle).toHaveCount(0);
 
 	const second = await newLocation(key, 'Standort 2');
@@ -125,57 +127,112 @@ test('der Schalter für den Hauptstandort erscheint ab zwei Standorten', async (
 	await page.reload();
 	await expect(page.getByRole('link', { name: /Catan/ })).toContainText('Steht hier: Standort 2');
 	await expect(page.getByRole('link', { name: /Azul/ })).not.toContainText('Steht hier');
+	await expect(toggle).toHaveAccessibleDescription('Nur Spiele am Standort Zuhause');
 	await toggle.click();
 	await expect(titles(page, '30 bis 60 min')).toHaveText(['Azul']);
 	await expect(page).toHaveURL('/spiele?ort=haupt');
 });
 
-test('Details stehen am Rechner rechts und am Handy als Blatt', async ({ page }) => {
+test('ein Spiel füllt bei jeder Breite den Bildschirm, in den Farben seines Plakats', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');
-	const azul = await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
-	const catan = await newGame(key, home, { title: 'Catan', maxMinutes: 45 });
+	const azul = await newGame(key, home, { title: 'Azul', maxMinutes: 45, color: 3 });
+	for (const width of [320, 390, 768, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto('/spiele');
+		const link = page.getByRole('link', { name: /Azul/ });
+		await link.focus();
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(`/spiele/${azul.id}`);
+		const game = page.getByRole('dialog', { name: 'Azul' });
+		await expect(game).toBeVisible();
+		await expect(game).toHaveCSS('background-color', 'rgb(255, 145, 102)');
+		await expect
+			.poll(() => game.boundingBox())
+			.toEqual({ x: 0, y: 0, width: await page.evaluate(() => document.body.getBoundingClientRect().width), height: 800 });
+		// Plakat oben, ab 720 px links; der Titel steht nie darauf.
+		const poster = (await game.locator('svg[viewBox="0 0 300 400"]').boundingBox())!;
+		const title = (await game.getByRole('heading', { name: 'Azul' }).boundingBox())!;
+		expect(poster.x).toBe(0);
+		expect(poster.y).toBe(0);
+		if (width < 720) expect(title.y).toBeGreaterThanOrEqual(poster.y + poster.height);
+		else expect(title.x).toBeGreaterThanOrEqual(poster.x + poster.width);
 
-	await page.setViewportSize(desktop);
-	await page.goto('/spiele');
-	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
-	const link = page.getByRole('link', { name: /Azul/ });
-	await link.click();
-	await expect(page).toHaveURL(`/spiele/${azul.id}`);
-	await expect(detail(page).getByRole('heading', { name: 'Azul' })).toBeVisible();
-	await expect(page.getByRole('dialog')).toHaveCount(0);
-	await expect(link).toHaveAttribute('aria-current', 'true');
-	await page.getByRole('link', { name: /Catan/ }).click();
-	await expect(detail(page).getByRole('heading', { name: 'Catan' })).toBeVisible();
-	// Ein Wechsel der Auswahl stapelt sich nicht: Zurück schließt sie.
-	await page.goBack();
-	await expect(page).toHaveURL('/spiele');
-	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
-
-	// Andere Bereiche haben keine rechte Spalte.
-	await page.getByRole('link', { name: 'Tagebuch' }).click();
-	await expect(page.getByRole('heading', { name: 'Tagebuch' })).toBeVisible();
-	await expect(detail(page)).toBeHidden();
-	await page.goBack();
-
-	await page.setViewportSize(phone);
-	const sheet = page.getByRole('dialog', { name: 'Azul' });
-	await link.focus();
-	await page.keyboard.press('Enter');
-	await expect(sheet).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(sheet).toHaveCount(0);
-	await expect(page).toHaveURL('/spiele');
-	await expect(link).toBeFocused();
-
-	// Auch ein direkter Link lässt sich schließen.
-	await page.goto(`/spiele/${catan.id}`);
-	await page.getByRole('dialog', { name: 'Catan' }).getByRole('button', { name: 'Schließen' }).click();
-	await expect(page).toHaveURL('/spiele');
-	await expect(page.getByRole('dialog')).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(detail(page)).toHaveCount(0);
+		await expect(page).toHaveURL('/spiele');
+		await expect(link).toBeFocused();
+	}
 });
 
-test('aus dem Blatt führt „Bearbeiten“ ins Formular und nicht zurück zur Liste', async ({ page }) => {
+test('ein direkter Link zeigt das Spiel; Schließen führt zu seinem Plakat in der Sammlung', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Zuhause');
+	const rows = Array.from({ length: 60 }, (_, i) => ({ title: `Spiel ${i + 10}`, location: 'Zuhause', maxMinutes: 45 }));
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+	const { id } = (await restOk(key, 'GET', '/games?text=Spiel%2060')).games[0];
+	for (const size of [phone, desktop]) {
+		await page.setViewportSize(size);
+		await page.goto(`/spiele/${id}`);
+		await expect(page.getByRole('dialog', { name: 'Spiel 60' })).toBeVisible();
+		// Das Spiel ist wirklich modal: Die Sammlung darunter lässt sich nicht bedienen.
+		await expect(page.locator('dialog:modal')).toHaveCount(1);
+		await expect(detail(page).getByRole('link', { name: 'Schließen' })).toBeFocused();
+		await close(page);
+		await expect(page).toHaveURL('/spiele');
+		await expect(detail(page)).toHaveCount(0);
+		const tile = page.getByRole('link', { name: /Spiel 60/ });
+		await expect(tile).toBeFocused();
+		await expect(tile).toBeInViewport();
+	}
+});
+
+test('auch nach einem direkten Aufruf liegt die Meldung über dem Spiel und nicht dahinter', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	await newLocation(key, 'Keller');
+	const game = await newGame(key, home, { title: 'Azul' });
+	for (const [size, target] of [[phone, 'Keller'], [desktop, 'Zuhause']] as const) {
+		await page.setViewportSize(size);
+		await page.goto(`/spiele/${game.id}`);
+		await detail(page).getByRole('button', { name: target }).click();
+		const message = page.getByText(`„Azul“ steht jetzt hier: ${target}`);
+		await expect(message).toBeVisible();
+		const onTop = await message.evaluate((element) => {
+			const box = element.getBoundingClientRect();
+			return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
+		});
+		expect(onTop).toBe(true);
+	}
+});
+
+test.describe('ohne JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('sind Sammlung, Spiel und Schließen da, und Umziehen geht', async ({ page }) => {
+		const key = await account(page);
+		const home = await newLocation(key, 'Zuhause');
+		await newLocation(key, 'Keller');
+		const azul = await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
+		for (const size of [phone, desktop]) {
+			await page.setViewportSize(size);
+			await page.goto('/spiele?zeit=60');
+			const link = page.getByRole('link', { name: /Azul/ });
+			await expect(link.locator('svg')).toBeVisible();
+			await link.click();
+			await expect(page).toHaveURL(`/spiele/${azul.id}?zeit=60`);
+			const game = page.getByRole('dialog', { name: 'Azul' });
+			expect(await game.boundingBox()).toMatchObject({ x: 0, y: 0, height: 800 });
+			await game.getByRole('button', { name: 'Keller' }).click();
+			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Keller' })).toHaveAttribute('aria-pressed', 'true');
+			await page.getByRole('link', { name: 'Schließen' }).click();
+			await expect(page).toHaveURL('/spiele?zeit=60');
+			await expect(page.getByRole('dialog')).toHaveCount(0);
+		}
+	});
+});
+
+test('aus dem Spiel führt „Bearbeiten“ ins Formular und nicht zurück zur Liste', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 	await page.setViewportSize(phone);
@@ -183,29 +240,38 @@ test('aus dem Blatt führt „Bearbeiten“ ins Formular und nicht zurück zur L
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await page.getByRole('dialog').getByRole('link', { name: 'Bearbeiten' }).click();
 	await expect(page.getByLabel('Titel')).toHaveValue('Azul');
-	// Ein spätes `close` des entfernten Blatts führte früher zurück.
+	// Ein spätes `close` des entfernten Dialogs führte früher zurück.
 	await page.waitForTimeout(300);
 	await expect(page).toHaveURL(`/spiele/${game.id}/bearbeiten`);
 });
 
-test('die Auswahl lässt die Liste an ihrer Stelle', async ({ page }) => {
-	const key = await account(page);
-	const home = await newLocation(key, 'Zuhause');
-	const rows = Array.from({ length: 40 }, (_, i) => ({ title: `Spiel ${i + 10}`, location: 'Zuhause', maxMinutes: 45 }));
-	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
-	expect(home).toBeGreaterThan(0);
-	await page.setViewportSize(phone);
-	await page.goto('/spiele');
-	const link = page.getByRole('link', { name: /Spiel 45/ });
-	await link.scrollIntoViewIfNeeded();
-	const before = await page.evaluate(() => scrollY);
-	expect(before).toBeGreaterThan(500);
-	await link.click();
-	await expect(page.getByRole('dialog', { name: 'Spiel 45' })).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(page).toHaveURL('/spiele');
-	await expect.poll(() => page.evaluate(() => scrollY)).toBe(before);
-});
+for (const [name, leave] of [
+	['Schließen', (page: Page) => close(page)],
+	['Escape', (page: Page) => page.keyboard.press('Escape')],
+	['Zurück', async (page: Page) => void (await page.goBack())]
+] as const) {
+	test(`${name} führt an dieselbe Stelle der Sammlung, der Fokus zum Plakat`, async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Zuhause');
+		const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Spiel ${i + 100}`, location: 'Zuhause', maxMinutes: 45 }));
+		await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+		for (const size of [phone, desktop]) {
+			await page.setViewportSize(size);
+			await page.goto('/spiele');
+			const link = page.getByRole('link', { name: /Spiel 175/ });
+			await link.scrollIntoViewIfNeeded();
+			const before = await page.evaluate(() => scrollY);
+			expect(before).toBeGreaterThan(500);
+			await link.click();
+			await expect(page.getByRole('dialog', { name: 'Spiel 175' })).toBeVisible();
+			await leave(page);
+			await expect(page).toHaveURL('/spiele');
+			await expect(detail(page)).toHaveCount(0);
+			await expect.poll(() => page.evaluate(() => scrollY)).toBe(before);
+			await expect(link).toBeFocused();
+		}
+	});
+}
 
 test('umziehen mit einem Tipp', async ({ page }) => {
 	const key = await account(page);
@@ -325,6 +391,7 @@ test('Details nennen die empfohlene Spielerzahl, Platz und die letzten Partien',
 		`/tagebuch/neu?spiel=${game.id}`
 	);
 
+	await close(page);
 	await page.getByRole('link', { name: /Catan/ }).click();
 	await expect(column.getByRole('heading', { name: 'Catan' })).toBeVisible();
 	await expect(column).not.toContainText('am besten');
@@ -395,7 +462,7 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen',
 	await expect(page.getByLabel('Motiv').getByRole('option')).toHaveCount(22);
 	await expect(page.getByLabel('Motiv')).toHaveValue('');
 	await page.getByLabel('Motiv').selectOption('Edelstein');
-	await choose(page, 'Farbe der Schachtel', 'Hellgrün');
+	await choose(page, 'Farbe des Plakats', 'Hellgrün');
 	await page.getByLabel('Notiz').fill('Für zwischendurch');
 	await page.getByRole('button', { name: 'Speichern' }).click();
 	await expect(max).toHaveAccessibleDescription(/darf nicht unter der niedrigsten/);
@@ -598,48 +665,24 @@ test('ist das Spiel inzwischen weg, sagt das Formular es und behält die Eingabe
 	await expect(page.getByLabel('Titel')).toHaveValue('Azul Mini');
 });
 
-test('Schließen in der rechten Spalte behält die jetzigen Filter', async ({ page }) => {
-	const key = await account(page);
-	await newGame(key, await newLocation(key), { title: 'Azul', maxMinutes: 45 });
-	await page.setViewportSize(desktop);
-	await page.goto('/spiele');
-	const link = page.getByRole('link', { name: /Azul/ });
-	await link.click();
-	await choose(page, 'Wie viel Zeit habt ihr?', '1 Std.');
-	const close = detail(page).getByRole('link', { name: 'Schließen' });
-	expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-	await close.click();
-	await expect(page).toHaveURL('/spiele?zeit=60');
-	await expect(page.getByRole('radio', { name: '1 Std.' })).toBeChecked();
-	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
-	await expect(link).toBeFocused();
-});
-
-test('Schließen in der rechten Spalte führt im Verlauf zurück, damit „Zurück“ danach nicht wirkungslos aussieht', async ({ page }) => {
+test('Schließen behält die Filter und führt im Verlauf zurück, damit „Zurück“ danach nicht wirkungslos aussieht', async ({ page }) => {
 	const key = await account(page);
 	await newGame(key, await newLocation(key), { title: 'Azul', maxMinutes: 45 });
 	await page.setViewportSize(desktop);
 	await page.goto('/mehr');
 	await page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: 'Spiele' }).click();
-	await expect(page).toHaveURL('/spiele');
-	const link = page.getByRole('link', { name: /Azul/ });
-	await link.click();
-	await expect(page).toHaveURL(/\/spiele\/\d+$/);
-	await detail(page).getByRole('link', { name: 'Schließen' }).click();
-	await expect(page).toHaveURL('/spiele');
-	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
-	await expect(link).toBeFocused();
+	await choose(page, 'Wie viel Zeit habt ihr?', '1 Std.');
+	await expect(page).toHaveURL('/spiele?zeit=60');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await expect(page).toHaveURL(/\/spiele\/\d+\?zeit=60$/);
+	const button = (await detail(page).getByRole('link', { name: 'Schließen' }).boundingBox())!;
+	expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+	await close(page);
+	await expect(page).toHaveURL('/spiele?zeit=60');
+	await expect(page.getByRole('radio', { name: '1 Std.' })).toBeChecked();
 	// Ein Eintrag für die Liste, nicht zwei: Zurück verlässt sie und bleibt nicht auf derselben Ansicht stehen.
 	await page.goBack();
 	await expect(page).toHaveURL('/mehr');
-
-	// Mit anderen Filtern als beim Öffnen führt Schließen nicht zurück, sondern ersetzt den Eintrag und behält sie.
-	await page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: 'Spiele' }).click();
-	await link.click();
-	await choose(page, 'Wie viel Zeit habt ihr?', '1 Std.');
-	await detail(page).getByRole('link', { name: 'Schließen' }).click();
-	await expect(page).toHaveURL('/spiele?zeit=60');
-	await expect(page.getByRole('radio', { name: '1 Std.' })).toBeChecked();
 });
 
 test('ohne Sitzung gibt auch __data.json keine Daten', async ({ request }) => {
@@ -656,19 +699,26 @@ test('ohne Sitzung gibt auch __data.json keine Daten', async ({ request }) => {
 	}
 });
 
-test('die Suche steht allein in ihrer Zeile, wo die Personenzahl sonst umbricht', async ({ page }) => {
+test('Einstieg und Filter stehen untereinander, ab 1100 px nebeneinander', async ({ page }) => {
 	const key = await account(page);
 	await newGame(key, await newLocation(key), { title: 'Azul' });
-	await page.setViewportSize({ width: 768, height: 800 });
 	await page.goto('/spiele');
-	const search = (await page.getByRole('searchbox').boundingBox())!;
-	const players = (await page.getByRole('group', { name: 'Wie viele seid ihr?' }).boundingBox())!;
-	expect(players.y).toBeGreaterThanOrEqual(search.y + search.height);
-	expect(players.height).toBeLessThan(90);
-	await page.setViewportSize(desktop);
-	const beside = (await page.getByRole('searchbox').boundingBox())!;
-	const wide = (await page.getByRole('group', { name: 'Wie viele seid ihr?' }).boundingBox())!;
-	expect(beside.y + beside.height).toBeCloseTo(wide.y + wide.height, 0);
+	const box = async (width: number) => {
+		await page.setViewportSize({ width, height: 800 });
+		return {
+			ask: (await page.getByRole('button', { name: 'Was spielen wir?' }).boundingBox())!,
+			players: (await page.getByRole('group', { name: 'Wie viele seid ihr?' }).boundingBox())!,
+			search: (await page.getByRole('searchbox').boundingBox())!
+		};
+	};
+	for (const width of [320, 390, 768, 1099]) {
+		const { ask, players, search } = await box(width);
+		expect(players.y, String(width)).toBeGreaterThanOrEqual(ask.y + ask.height);
+		expect(search.y).toBeGreaterThanOrEqual(players.y + players.height);
+	}
+	const { ask, players, search } = await box(1100);
+	expect(players.x).toBeGreaterThanOrEqual(ask.x + ask.width);
+	expect(search.y + search.height).toBeCloseTo(ask.y + ask.height, 0);
 });
 
 test('fällt der Server beim Speichern aus, bleiben die Eingaben', async ({ page }) => {
@@ -703,46 +753,85 @@ test('fremde Spiele gibt es nicht, auch nicht zum Ändern', async ({ page }) => 
 	expect((await restOk(foreign, 'GET', `/games/${game.id}`)).title).toBe('Geheim');
 });
 
-test('„Was spielen wir?“ kündigt den nächsten Schritt an', async ({ page }) => {
+test('„Was spielen wir?“ ist die Fläche oben mit drei Plakaten und kündigt den nächsten Schritt nur an', async ({ page }) => {
 	const key = await account(page);
-	await newGame(key, await newLocation(key), { title: 'Azul' });
+	const home = await newLocation(key);
+	await newGame(key, home, { title: 'Azul', motif: 'fliesen' });
+	await page.setViewportSize(desktop);
 	await page.goto('/spiele');
-	await page.getByRole('button', { name: 'Was spielen wir?' }).click();
+	const ask = page.getByRole('button', { name: 'Was spielen wir?' });
+	await expect(ask).toHaveCSS('background-color', 'rgb(210, 43, 69)');
+	const posters = ask.locator('svg');
+	// Ein eigenes Spiel, dazu feste Beispiele.
+	await expect(posters).toHaveCount(3);
+	await expect(ask).toContainText('Vorschläge kommen später dazu');
+	await expect(ask).not.toContainText(/heute/i);
+	const own = await page.getByRole('link', { name: /Azul/ }).locator('svg').innerHTML();
+	expect(await posters.first().innerHTML()).toBe(own);
+
+	await ask.click();
 	await expect(page.getByRole('dialog', { name: 'Was spielen wir?' })).toContainText(
 		'Vorschläge kommen im nächsten Schritt. Bis dahin helfen dir die Filter.'
 	);
 });
 
-test('schwere Spiele haben dickere Schachteln, und bei 320 px passt alles', async ({ page }) => {
+test('zwei Plakate nebeneinander am Handy, sechs am Rechner; alle Angaben stehen darunter', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');
 	const second = await newLocation(key, 'Ferienwohnung an der Ostseeküste');
-	const common = { minPlayers: 2, maxPlayers: 4, maxMinutes: 45 };
-	await newGame(key, home, { title: 'Ohne', ...common });
-	await newGame(key, home, { title: 'Leicht', complexity: 'leicht', ...common });
-	await newGame(key, home, { title: 'Mittel', complexity: 'mittel', ...common });
-	await newGame(key, home, { title: 'Schwer', complexity: 'schwer', ...common });
+	const common = { minPlayers: 2, maxPlayers: 5, maxMinutes: 45, bestPlayers: [5] };
+	for (const title of ['Azul', 'Catan', 'Dixit', 'Hanabi', 'Kingdomino', 'Muffin Time']) await newGame(key, home, { title, ...common });
 	await newGame(key, second, { title: 'Donaudampfschifffahrtsgesellschaftskapitänspatent', ...common });
-	await page.setViewportSize(desktop);
+	await page.goto('/spiele?personen=5');
+	const tiles = shelf(page, '30 bis 60 min').getByRole('link');
+	await expect(tiles).toHaveCount(7);
+	for (const [width, columns] of [[320, 2], [390, 2], [719, 2], [768, 4], [1280, 6]] as const) {
+		await page.setViewportSize({ width, height: 800 });
+		const boxes = await Promise.all((await tiles.all()).map(async (tile) => (await tile.boundingBox())!));
+		expect(boxes.filter(({ y }) => y === boxes[0].y), String(width)).toHaveLength(columns);
+		for (const tile of await tiles.all()) {
+			const picture = (await tile.locator('svg').boundingBox())!;
+			expect(picture.height / picture.width).toBeCloseTo(4 / 3, 2);
+			const texts = await tile.locator('b, .facts, .advice').all();
+			expect(texts.length).toBeGreaterThanOrEqual(3);
+			for (const text of texts) expect((await text.boundingBox())!.y).toBeGreaterThanOrEqual(picture.y + picture.height);
+		}
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth - document.body.getBoundingClientRect().width)
+		).toBeLessThanOrEqual(0);
+		for (const label of await page.locator('fieldset label').all()) {
+			expect((await label.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+		}
+	}
+	const far = page.getByRole('link', { name: /Donaudampf/ });
+	await expect(far).toContainText('2–5 Pers., bis 45 min');
+	await expect(far).toContainText('Zu fünft am besten');
+	await expect(far).toContainText('Steht hier: Ferienwohnung an der Ostseeküste');
+});
+
+test('bei 100 Spielen zeichnet der Browser nur, was zu sehen ist; die Plätze stehen trotzdem fest', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Zuhause');
+	const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Spiel ${i + 100}`, location: 'Zuhause', maxMinutes: 45 }));
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+	await page.setViewportSize(phone);
 	await page.goto('/spiele');
-	for (const [title, height] of [['Ohne', 46], ['Leicht', 46], ['Mittel', 56], ['Schwer', 70]] as const) {
-		expect((await page.getByRole('link', { name: title }).boundingBox())!.height).toBe(height);
-	}
-	// Das Motiv ist überall zu sehen, und kein Brett wird dafür zu schmal.
-	await newGame(key, home, { title: 'Kurz', ...common, maxMinutes: 20 });
-	await page.reload();
-	const box = page.getByRole('link', { name: 'Schwer' });
-	for (const width of [1280, 1100, 1024, 768, 720, 390, 320]) {
-		await page.setViewportSize({ width, height: 700 });
-		await expect(box.locator('svg')).toBeVisible();
-		expect((await box.boundingBox())!.width, String(width)).toBeGreaterThan(255);
-	}
-	expect(
-		await page.evaluate(
-			() => document.documentElement.scrollWidth - document.body.getBoundingClientRect().width
-		)
-	).toBeLessThanOrEqual(0);
-	for (const label of await page.locator('fieldset label').all()) {
-		expect((await label.boundingBox())!.width).toBeGreaterThanOrEqual(44);
-	}
+	const tiles = shelf(page, '30 bis 60 min').getByRole('link');
+	await expect(tiles).toHaveCount(100);
+	const drawn = () =>
+		tiles
+			.locator('svg')
+			.evaluateAll((all) => all.filter((svg) => svg.checkVisibility({ contentVisibilityAuto: true })).length);
+	await expect.poll(drawn).toBeLessThan(20);
+	expect(await drawn()).toBeGreaterThan(0);
+	// Auch ein nie gezeichnetes Plakat hat schon seine Größe: Die Seite wird beim Rollen nicht länger.
+	const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+	const before = await height();
+	await tiles.last().scrollIntoViewIfNeeded();
+	await expect(tiles.last().locator('svg')).toBeInViewport();
+	expect(await height()).toBe(before);
+	// Die Suche findet auch, was nie zu sehen war.
+	await page.getByRole('searchbox').fill('187');
+	await expect(tiles).toHaveCount(1);
+	await expect(tiles).toContainText('Spiel 187');
 });

@@ -134,7 +134,7 @@
 		min-height: var(--control);
 		margin-right: var(--s3);
 		padding: 0 var(--s4);
-		border: 1px solid var(--line-control);
+		border: 1.5px solid var(--line-button);
 		border-radius: var(--r-control);
 		background: var(--surface);
 		color: var(--ink);
@@ -148,7 +148,7 @@
 		max-height: 16rem;
 		object-fit: contain;
 		object-position: left;
-		border-radius: var(--r-control);
+		border-radius: var(--r-card);
 	}
 	.hint {
 		color: var(--muted);

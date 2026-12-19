@@ -9,18 +9,20 @@
 		options: { value: T; label: string }[];
 		value: T;
 		name?: string;
+		/** Ohne Flächen hinter den Optionen, kurze groß: für Zahlen. */
+		plain?: boolean;
 	}
 
-	let { label, options, value = $bindable(), name }: Props = $props();
+	let { label, options, value = $bindable(), name, plain = false }: Props = $props();
 
 	const id = $props.id();
 </script>
 
 <fieldset>
 	<legend>{label}</legend>
-	<div class="options" style:--count={options.length} style:--half={Math.ceil(options.length / 2)}>
+	<div class={['options', plain && 'plain']} style:--count={options.length} style:--half={Math.ceil(options.length / 2)}>
 		{#each options as option (option.value)}
-			<label>
+			<label class:short={option.label.length <= 2}>
 				<input type="radio" name={name ?? id} value={option.value} bind:group={value} />
 				{option.label}
 			</label>
@@ -36,21 +38,23 @@
 		border: 0;
 	}
 	legend {
-		margin-bottom: var(--s2);
+		margin-bottom: var(--s1);
 		padding: 0;
-		font-weight: 600;
+		font-weight: 650;
 	}
 	.options {
 		/* Spaltenbreite: alle in einer Zeile, sonst zwei Zeilen. Der große Faktor schaltet um. */
-		--row: calc(99.9% / var(--count));
-		--rows: calc(99.9% / var(--half));
-		--column: clamp(var(--row), (var(--count) * var(--tap) - 100%) * 999, var(--rows));
+		--gap: 6px;
+		--row: calc((100% - (var(--count) - 1) * var(--gap)) / var(--count) - 0.1px);
+		--rows: calc((100% - (var(--half) - 1) * var(--gap)) / var(--half) - 0.1px);
+		--needed: calc(var(--count) * var(--tap) + (var(--count) - 1) * var(--gap));
+		--column: clamp(var(--row), (var(--needed) - 100%) * 999, var(--rows));
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(var(--column), 1fr));
-		overflow: hidden;
-		border: 1px solid var(--line-control);
-		border-radius: var(--r-control);
-		background: var(--surface);
+		gap: var(--gap);
+	}
+	.plain {
+		--gap: 0px;
 	}
 	label {
 		position: relative;
@@ -58,13 +62,20 @@
 		place-items: center;
 		min-width: 0;
 		min-height: var(--control);
-		/* Trennlinien links und oben; die am Rand verschwinden unter dem Rahmen. */
-		box-shadow:
-			-1px 0 var(--line-control),
-			0 -1px var(--line-control);
+		padding: 0 var(--s1);
+		border-radius: var(--r-control);
+		background: var(--surface);
 		font-weight: 600;
+		line-height: 1.15;
 		text-align: center;
 		cursor: pointer;
+	}
+	.plain label {
+		background: none;
+	}
+	.plain .short {
+		font-size: var(--text-big);
+		font-weight: 650;
 	}
 	input {
 		position: absolute;
@@ -79,11 +90,9 @@
 		color: var(--on-action);
 	}
 	label:has(:focus-visible) {
-		outline: 3px solid var(--action);
-		outline-offset: -4px;
-	}
-	label:has(:checked:focus-visible) {
-		outline-color: var(--on-action);
+		z-index: 1;
+		outline: 3px solid var(--ink);
+		outline-offset: 2px;
 	}
 
 	@media (forced-colors: active) {

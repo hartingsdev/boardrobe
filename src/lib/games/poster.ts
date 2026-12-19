@@ -16,6 +16,9 @@ export interface Palette {
 	onButton: string;
 }
 
+/** Was ein gezeichnetes Plakat bestimmt. */
+export type PosterSource = Pick<Game, 'id' | 'title' | 'motif' | 'tags' | 'color'>;
+
 /** Die acht Farbsätze; `color` eines Spiels zählt sie ab 1. */
 export const PALETTES: readonly Palette[] = [
 	{ sky: '#FFCF5C', accent: '#E8503F', middle: '#1F7A8C', dark: '#10304A', light: '#FFF6DF', ink: '#10304A', button: '#10304A', onButton: '#ffffff' },
@@ -106,7 +109,7 @@ function seeded(text: string): Random {
  * besteht nur aus festen Zeichnungen, Farben und Zahlen. Der Titel bestimmt allein die Zufallszahlen,
  * die Schlagwörter nur, welche der Szenen es ist; beider Text kommt nicht vor.
  */
-export function posterSvg(game: Pick<Game, 'id' | 'title' | 'motif' | 'tags' | 'color'>): string {
+export function posterSvg(game: PosterSource): string {
 	const palette = paletteOf(game);
 	return (
 		'<svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
@@ -114,4 +117,59 @@ export function posterSvg(game: Pick<Game, 'id' | 'title' | 'motif' | 'tags' | '
 		SCENES[sceneOf(game)](seeded(game.title), palette) +
 		'</svg>'
 	);
+}
+
+/**
+ * Die Farben eines Plakats als Ersatz für die Farben des Themes: In einem Bereich mit diesen Variablen
+ * erscheinen alle Bausteine in den Farben des Spiels. Rot wäre auf den meisten dieser Flächen nicht lesbar,
+ * darum stehen Fehler und Gefährliches in der Schriftfarbe; was gemeint ist, sagt der Text.
+ */
+export function posterTheme(game: Pick<Game, 'id' | 'motif' | 'color'>): Record<string, string> {
+	const { sky, ink, button, onButton } = paletteOf(game);
+	return {
+		'--bg': sky,
+		'--surface': 'transparent',
+		'--ink': ink,
+		'--muted': ink,
+		'--line': `color-mix(in srgb, ${ink} 28%, transparent)`,
+		'--line-control': ink,
+		'--line-button': ink,
+		'--action': button,
+		'--on-action': onButton,
+		'--danger': ink
+	};
+}
+
+/** `posterTheme` als Wert für ein `style`-Attribut; enthält nur feste Werte. */
+export const posterStyle = (game: Pick<Game, 'id' | 'motif' | 'color'>): string =>
+	Object.entries(posterTheme(game))
+		.map(([name, value]) => `${name}:${value};`)
+		.join('');
+
+/** Stehen für Plakate, die eine kleine Sammlung noch nicht hat. */
+const SAMPLES: PosterSource[] = (['vogel', 'pyramide', 'kessel'] as const).map((motif, index) => ({
+	id: -1 - index,
+	title: motif,
+	motif,
+	tags: [],
+	color: null
+}));
+
+/**
+ * Drei Plakate als Schmuck: aus der Sammlung, möglichst mit verschiedenen Szenen und Farben. Hat sie weniger
+ * als drei Spiele, füllen feste Beispiele auf.
+ */
+export function featuredPosters<T extends PosterSource>(games: T[]): (T | PosterSource)[] {
+	const chosen: (T | PosterSource)[] = [];
+	const add = (candidates: (T | PosterSource)[], fits: (game: T | PosterSource) => boolean) => {
+		for (const game of candidates) {
+			if (chosen.length < 3 && !chosen.includes(game) && fits(game)) chosen.push(game);
+		}
+	};
+	const newScene = (game: T | PosterSource) => chosen.every((other) => sceneOf(other) !== sceneOf(game));
+	const newColor = (game: T | PosterSource) => chosen.every((other) => paletteOf(other) !== paletteOf(game));
+	add(games, (game) => newScene(game) && newColor(game));
+	add(games, () => true);
+	add(SAMPLES, newScene);
+	return chosen;
 }

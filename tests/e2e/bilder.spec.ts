@@ -5,7 +5,7 @@ import sharp from 'sharp';
 import { app, connect, keyFor, newGame, newLocation, provider, rest, restOk, signInAs, unique, withDb } from '../support/api';
 import { CAMERA, heic, inspect, photo, picture, pngHeader, renamedText, svg } from '../support/pictures';
 
-// Eigene Bilder: hochladen im Formular, Schachtel und Details, ersetzen, entfernen, fremde Konten und
+// Eigene Bilder: hochladen im Formular, Sammlung und Spielseite, ersetzen, entfernen, fremde Konten und
 // Grenzen. Alle Bilder entstehen im Test.
 
 const FORMAT = 'Dieses Format geht nicht. Nimm ein JPEG, PNG oder WebP.';
@@ -27,7 +27,7 @@ const accountOf = (game: number) =>
 	withDb((db) => (db.prepare('SELECT account_id AS id FROM games WHERE id = ?').get(game) as { id: number }).id);
 const filesOf = (account: number) => (existsSync(`${imagesDir}/${account}`) ? readdirSync(`${imagesDir}/${account}`).sort() : []);
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
-const detail = (page: Page) => page.getByRole('complementary', { name: 'Ausgewähltes Spiel' });
+const detail = (page: Page) => page.getByRole('dialog').locator('article');
 const chooser = (page: Page) => page.getByLabel('Eigenes Bild (optional)');
 const loaded = (image: Locator) => expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 
@@ -42,7 +42,7 @@ async function gameWithPicture(page: Page, key: string, title = 'Azul', bytes?: 
 	return { game, imageId: ((await reply.json()) as { imageId: string }).imageId };
 }
 
-test('ein neues Spiel mit Bild: Vorschau im Formular, danach Bild auf der Schachtel und in den Details statt des Motivs', async ({ page }) => {
+test('ein neues Spiel mit Bild: Vorschau im Formular, danach Bild in der Sammlung und auf der Spielseite statt des Plakats', async ({ page }) => {
 	const { key } = await account(page);
 	await newLocation(key, 'Zuhause');
 	await page.goto('/spiele/neu');
@@ -74,7 +74,7 @@ test('ein neues Spiel mit Bild: Vorschau im Formular, danach Bild auf der Schach
 	expect(imageIdOf(id)).toMatch(/^[0-9a-f]{32}$/);
 });
 
-test('ohne Bild bleibt das gezeichnete Motiv', async ({ page }) => {
+test('ohne Bild bleibt das gezeichnete Plakat', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul', tags: ['Legespiel'] });
 	await page.goto(`/spiele/${game.id}`);
@@ -127,7 +127,7 @@ test('ein Bild ersetzen: neue Adresse, die alte gibt es nicht mehr, die alten Da
 	await expect(page.locator(`#spiel-${game.id} img`)).toHaveAttribute('src', new RegExp(next));
 });
 
-test('ein Bild entfernen bringt das Motiv zurück und löscht die Dateien', async ({ page }) => {
+test('ein Bild entfernen bringt das Plakat zurück und löscht die Dateien', async ({ page }) => {
 	const { key } = await account(page);
 	const { game, imageId } = await gameWithPicture(page, key);
 	const owner = accountOf(game.id);
@@ -510,7 +510,7 @@ test('ein früher Tipp auf „Spiel hinzufügen“ nimmt das schon gewählte Bil
 	expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument === true)).toBe(true);
 });
 
-test('bei 320 px passt das Formular mit Bild, die Tippflächen sind groß genug, und die Schachtel bleibt in der Breite', async ({ page }) => {
+test('bei 320 px passt das Formular mit Bild, die Tippflächen sind groß genug, und das Plakat bleibt in der Breite', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 568 });
 	const { key } = await account(page);
 	const { game } = await gameWithPicture(page, key, 'Ein Spiel mit einem ziemlich langen Titel für schmale Bildschirme');
@@ -730,7 +730,7 @@ test('„Auswahl verwerfen“ nimmt auch den Hinweis zur fehlenden Vorschau weg'
 	await expect(chooser(page)).toBeFocused();
 });
 
-test('ein gespeichertes Bild, das nicht lädt, fällt in Schachtel und Details auf das Motiv zurück und hat im Formular einen eigenen Text', async ({ page }) => {
+test('ein gespeichertes Bild, das nicht lädt, fällt in Sammlung und Spielseite auf das Plakat zurück und hat im Formular einen eigenen Text', async ({ page }) => {
 	const { key } = await account(page);
 	const { game } = await gameWithPicture(page, key, 'Azul');
 	await page.route(/\/bild\?/, (route) => (route.request().method() === 'GET' ? route.abort() : route.continue()));

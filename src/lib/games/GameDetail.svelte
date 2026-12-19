@@ -1,6 +1,7 @@
 <!--
-	Angaben, letzte Partien und Aktionen zu einem Spiel, für die rechte Spalte und das Blatt. Die
-	Formulare gehen an die Aktionen der Seite /spiele/<id>.
+	Ein Spiel als ganze Seite: das Plakat oben, ab 720 px links, dazu Angaben, letzte Partien und Aktionen. Die
+	Formulare gehen an die Aktionen der Seite /spiele/<id>. Die Farben des Plakats setzt, wer es einbindet
+	(`posterStyle`).
 -->
 <script lang="ts">
 	import { tick } from 'svelte';
@@ -8,9 +9,7 @@
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
 	import { dayText, minutesText, peopleText, UNKNOWN } from '#lib/games/format.js';
-	import Motif from '#lib/games/Motif.svelte';
-	import { boxColor } from '#lib/games/motifs.js';
-	import { imageUrl } from '#lib/games/picture.js';
+	import Poster from '#lib/games/Poster.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -25,17 +24,12 @@
 		locations: { id: number; name: string }[];
 		/** Filter der Liste als Anhang für Adressen, mit `?`, oder leer. */
 		query: string;
-		/** Den Titel zeigen; im Blatt steht er schon oben. */
-		heading?: boolean;
+		/** Kennung der Überschrift. */
+		titleId: string;
 	}
 
-	let { game, rank, plays, locations, query, heading = false }: Props = $props();
+	let { game, rank, plays, locations, query, titleId }: Props = $props();
 
-	const color = $derived(boxColor(game));
-	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz; auch dann, wenn das Bild nicht lädt. */
-	const url = $derived(imageUrl(game, 'gross'));
-	let failed = $state<string | null>(null);
-	const picture = $derived(url !== failed ? url : null);
 	const complexity = { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' };
 
 	interface Fact {
@@ -92,10 +86,11 @@
 						const message = handleProblem(result, 'Das hat nicht geklappt. Versuch es noch einmal.');
 						if (message) showToast(message);
 					} else {
-						showToast(done);
 						// Das Spiel ist weg: Zurück soll nicht mehr dorthin führen.
 						if (result.type === 'redirect') await goto(result.location, { replace: true, refreshAll: true });
 						else await update();
+						// Danach, damit die Seite sie vorliest, die jetzt zu sehen ist.
+						showToast(done);
 					}
 				} finally {
 					busy = false;
@@ -122,8 +117,10 @@
 			return async (response) => {
 				await finish(response);
 				await tick();
-				if (document.activeElement !== document.body) return;
-				(pressed?.isConnected ? pressed : root.querySelector<HTMLElement>('.confirm, a, button'))?.focus();
+				// Ohne Fokus ist es die Seite oder der Dialog um alles herum.
+				if (!document.activeElement?.contains(root)) return;
+				const next = pressed?.isConnected ? pressed : root.querySelector<HTMLElement>('.confirm');
+				(next ?? root.querySelector<HTMLElement>('a, button'))?.focus();
 			};
 		};
 
@@ -136,155 +133,139 @@
 	const focus = (node: HTMLElement) => node.querySelector('button')?.focus();
 </script>
 
-<div class="detail" bind:this={root}>
-	<div
-		class="cover"
-		style:--color="var(--accent-{color})"
-		style:--on-color="var(--on-accent-{color})"
-	>
-		<div class={['art', picture && 'photo']}>
-			{#if picture}
-				<img src={picture} alt="Eigenes Bild von „{game.title}“" decoding="async" onerror={() => (failed = url)} />
-			{:else}
-				<Motif tags={game.tags} />
-			{/if}
-		</div>
-		{#if heading}<h2>{game.title}</h2>{/if}
-	</div>
+<article>
+	<div class="picture"><Poster {game} size="gross" alt="Eigenes Bild von „{game.title}“" fill /></div>
+	<div class="text" bind:this={root}>
+		<h2 id={titleId}>{game.title}</h2>
 
-	{#if game.archivedAt}<p class="archived">Im Archiv, steht nicht mehr im Regal.</p>{/if}
-
-	<dl>
-		{#each facts as { label, value, fields } (label)}
-			{@const estimated = fields.filter((field) => game.estimated.includes(field))}
-			<dt>{label}</dt>
-			<dd>
-				<span class:unknown={value === UNKNOWN}>{value}</span>
-				{#if estimated.length}
-					<div class="origin">
-						<small>geschätzt</small>
-						<form method="POST" action={action('bestaetigen')} use:enhance={confirm(label)}>
-							{#each estimated as field (field)}<input type="hidden" name="feld" value={field} />{/each}
-							<button class="confirm" aria-label="Stimmt so: {label}" disabled={busy}>Stimmt so</button>
-						</form>
-					</div>
-				{/if}
-			</dd>
-		{/each}
-		<dt>Gespielt</dt>
-		<dd>{played}</dd>
-	</dl>
-	{#if game.note}<p class="note">{game.note}</p>{/if}
-
-	{#if !game.archivedAt}
-		<Button variant="primary" href="/tagebuch/neu?spiel={game.id}{query.replace('?', '&')}">Partie eintragen</Button>
-
-		<section>
-			<h3>Steht hier</h3>
-			<form class="chips" method="POST" action={action('umziehen')} use:enhance={move}>
-				{#each locations as { id, name } (id)}
-					<Toggle type="submit" label={name} name="locationId" value={id} pressed={game.locationId === id} />
-				{/each}
-			</form>
-		</section>
-	{/if}
-
-	{#if plays.length}
-		<section>
-			<h3 id="partien-{game.id}">Letzte Partien</h3>
-			<ul aria-labelledby="partien-{game.id}">
-				{#each plays as play (play.id)}
-					{@const place = play.locationName ?? ''}
-					{@const people = play.players.map(({ name }) => name).join(', ')}
-					<li>
-						<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
-						<span>{[place, people && `mit ${people}`].filter(Boolean).join(', ')}</span>
-					</li>
-				{/each}
-			</ul>
-		</section>
-	{/if}
-
-	<div class="actions">
-		{#if asking === game.id}
-			<p>„{game.title}“ endgültig löschen?</p>
-			<div class="chips" {@attach focus}>
-				<Button onclick={keep}>Abbrechen</Button>
-				<form
-					method="POST"
-					action={action('loeschen')}
-					use:enhance={send(`„${game.title}“ ist gelöscht.`)}
-				>
-					<Button type="submit" variant="danger" disabled={busy}>Ja, löschen</Button>
-				</form>
-			</div>
+		{#if game.archivedAt}
+			<p class="archived">Im Archiv, steht nicht mehr im Regal.</p>
 		{:else}
-			<div class="chips">
-				<Button href="/spiele/{game.id}/bearbeiten{query}">Bearbeiten</Button>
-				{#if !rank}
-					<Button variant="danger" onclick={() => (asking = game.id)}>Löschen</Button>
-				{:else if !game.archivedAt}
-					<form
-						method="POST"
-						action={action('archivieren')}
-						use:enhance={send(`„${game.title}“ ist jetzt im Archiv.`)}
-					>
-						<Button type="submit" disabled={busy}>Archivieren</Button>
-					</form>
-				{/if}
+			<div class="main">
+				<Button variant="primary" href="/tagebuch/neu?spiel={game.id}{query.replace('?', '&')}">Partie eintragen</Button>
 			</div>
 		{/if}
+
+		<dl>
+			{#each facts as { label, value, fields } (label)}
+				{@const estimated = fields.filter((field) => game.estimated.includes(field))}
+				<div>
+					<dt>{label}</dt>
+					<dd>
+						<span class:unknown={value === UNKNOWN}>{value}</span>
+						{#if estimated.length}
+							<div class="origin">
+								<small>geschätzt</small>
+								<form method="POST" action={action('bestaetigen')} use:enhance={confirm(label)}>
+									{#each estimated as field (field)}<input type="hidden" name="feld" value={field} />{/each}
+									<button class="confirm" aria-label="Stimmt so: {label}" disabled={busy}>Stimmt so</button>
+								</form>
+							</div>
+						{/if}
+					</dd>
+				</div>
+			{/each}
+			<div>
+				<dt>Gespielt</dt>
+				<dd>{played}</dd>
+			</div>
+		</dl>
+		{#if game.note}<p class="note">{game.note}</p>{/if}
+
+		{#if !game.archivedAt}
+			<section>
+				<h3>Steht hier</h3>
+				<form class="chips" method="POST" action={action('umziehen')} use:enhance={move}>
+					{#each locations as { id, name } (id)}
+						<Toggle type="submit" label={name} name="locationId" value={id} pressed={game.locationId === id} />
+					{/each}
+				</form>
+			</section>
+		{/if}
+
+		{#if plays.length}
+			<section>
+				<h3 id="partien-{game.id}">Letzte Partien</h3>
+				<ul aria-labelledby="partien-{game.id}">
+					{#each plays as play (play.id)}
+						{@const place = play.locationName ?? ''}
+						{@const people = play.players.map(({ name }) => name).join(', ')}
+						<li>
+							<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
+							<span>{[place, people && `mit ${people}`].filter(Boolean).join(', ')}</span>
+						</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
+		<div class="actions">
+			{#if asking === game.id}
+				<p>„{game.title}“ endgültig löschen?</p>
+				<div class="chips" {@attach focus}>
+					<Button onclick={keep}>Abbrechen</Button>
+					<form
+						method="POST"
+						action={action('loeschen')}
+						use:enhance={send(`„${game.title}“ ist gelöscht.`)}
+					>
+						<Button type="submit" variant="danger" disabled={busy}>Ja, löschen</Button>
+					</form>
+				</div>
+			{:else}
+				<div class="chips">
+					<Button href="/spiele/{game.id}/bearbeiten{query}">Bearbeiten</Button>
+					{#if !rank}
+						<Button variant="danger" onclick={() => (asking = game.id)}>Löschen</Button>
+					{:else if !game.archivedAt}
+						<form
+							method="POST"
+							action={action('archivieren')}
+							use:enhance={send(`„${game.title}“ ist jetzt im Archiv.`)}
+						>
+							<Button type="submit" disabled={busy}>Archivieren</Button>
+						</form>
+					{/if}
+				</div>
+			{/if}
+		</div>
 	</div>
-</div>
+</article>
 
 <style>
-	.detail {
+	.picture {
+		height: min(112vw, 62dvh);
+	}
+	.text {
 		display: grid;
-		gap: var(--s4);
+		gap: var(--s5);
+		align-content: start;
+		min-width: 0;
+		max-width: 620px;
+		padding: 22px 20px calc(36px + env(safe-area-inset-bottom));
 		overflow-wrap: anywhere;
 	}
-	.cover {
-		display: grid;
-		gap: var(--s3);
-		padding: var(--s4);
-		border-radius: var(--s1);
-		background: var(--color);
-		color: var(--on-color);
-	}
-	.art {
-		justify-self: end;
-		width: 176px;
-		max-width: 100%;
-		opacity: 0.6;
-	}
-	/* Ein eigenes Bild füllt die Breite; der Titel steht darunter auf der Farbe der Schachtel, nie auf dem Bild. */
-	.photo {
-		justify-self: stretch;
-		width: auto;
-		opacity: 1;
-	}
-	.photo img {
-		display: block;
-		width: 100%;
-		max-height: 18rem;
-		object-fit: cover;
-		border-radius: var(--r-box);
-	}
 	h2 {
-		font-size: 2.25rem;
-		font-weight: 800;
-		font-stretch: var(--narrow);
-		line-height: 1;
+		margin-bottom: calc(-1 * var(--s1));
+		font-size: clamp(1.9375rem, 10vw, 2.875rem);
+		line-height: 1.02;
 		hyphens: auto;
+	}
+	.main {
+		display: grid;
+	}
+	.main > :global(.button) {
+		min-height: 52px;
 	}
 	h3 {
 		margin-bottom: var(--s2);
-		font-size: var(--text);
 	}
-	dl {
+	dl > div {
 		display: grid;
-		grid-template-columns: auto minmax(0, 1fr);
-		gap: var(--s2) var(--s4);
+		grid-template-columns: 108px minmax(0, 1fr);
+		gap: var(--s3);
+		padding: 9px 0;
+		border-bottom: 1px solid var(--line);
 	}
 	dt,
 	small,
@@ -293,7 +274,7 @@
 		color: var(--muted);
 	}
 	dd {
-		font-weight: 600;
+		font-weight: 650;
 	}
 	.origin {
 		display: flex;
@@ -313,12 +294,12 @@
 		padding: 0;
 		border: 0;
 		background: none;
-		color: var(--action);
-		font-weight: 600;
+		font-weight: 500;
 		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 	.archived {
-		font-weight: 600;
+		font-weight: 650;
 	}
 	.note {
 		white-space: pre-line;
@@ -333,16 +314,44 @@
 		list-style: none;
 	}
 	li {
-		padding: var(--s2) 0;
-		border-bottom: 1px solid var(--line);
+		padding: 3px 0;
 	}
 	time {
-		display: block;
-		font-weight: 600;
+		font-weight: 650;
 		font-variant-numeric: tabular-nums;
 	}
 	.actions {
 		display: grid;
 		gap: var(--s2);
+	}
+
+	@media (min-width: 720px) {
+		article {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.picture {
+			position: sticky;
+			top: 0;
+			height: 100dvh;
+		}
+		.text {
+			padding: 72px 36px 48px;
+		}
+		h2 {
+			font-size: clamp(2.125rem, 4.5vw, 3.75rem);
+		}
+	}
+	@media (min-width: 1100px) {
+		.text {
+			max-width: 680px;
+			padding: 80px 64px 48px;
+		}
+		.main {
+			justify-items: start;
+		}
+		.main > :global(.button) {
+			padding-inline: 36px;
+		}
 	}
 </style>

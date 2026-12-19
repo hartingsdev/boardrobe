@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest';
-import { paletteOf, PALETTES, posterSvg, sceneOf } from '#lib/games/poster.js';
+import { featuredPosters, paletteOf, PALETTES, posterStyle, posterSvg, sceneOf } from '#lib/games/poster.js';
 import { SCENES } from '#lib/games/scenes.js';
 import { MOTIFS, type Game, type MotifName } from '#lib/games/types.js';
 
@@ -135,4 +135,40 @@ test('es gibt acht Farbsätze, und ihre Schrift ist lesbar', () => {
 		expect(contrast(ink, sky), sky).toBeGreaterThanOrEqual(4.5);
 		expect(contrast(onButton, button), sky).toBeGreaterThanOrEqual(4.5);
 	}
+});
+
+test('posterStyle setzt die Farben des Plakats als Variablen für einen Bereich der Seite', () => {
+	const style = posterStyle({ id: 1, motif: 'kessel', color: null });
+	expect(style).toContain(`--bg:${PALETTES[2].sky};`);
+	expect(style).toContain(`--ink:${PALETTES[2].ink};`);
+	expect(style).not.toMatch(/undefined|["<>]/);
+});
+
+describe('featuredPosters', () => {
+	const scenes = (games: Poster[]) => featuredPosters(games).map(sceneOf);
+
+	it('nimmt drei Spiele mit verschiedenen Szenen und Farben, in ihrer Reihenfolge', () => {
+		const games = [
+			game({ id: 1, motif: 'planet' }),
+			game({ id: 2, motif: 'planet' }),
+			// Gleicher Farbsatz wie der Planet
+			game({ id: 3, motif: 'mars' }),
+			game({ id: 4, motif: 'burg' }),
+			game({ id: 5, motif: 'kessel' }),
+			game({ id: 6, motif: 'krone' })
+		];
+		expect(featuredPosters(games)).toEqual([games[0], games[3], games[4]]);
+	});
+
+	it('nimmt gleiche Szenen, wenn die Sammlung nichts anderes hat', () => {
+		const games = [1, 2, 3, 4].map((id) => game({ id, motif: 'zug' }));
+		expect(featuredPosters(games)).toEqual(games.slice(0, 3));
+	});
+
+	it('füllt kleine Sammlungen mit festen Beispielszenen auf, ohne eine Szene zu wiederholen', () => {
+		expect(scenes([])).toEqual(['vogel', 'pyramide', 'kessel']);
+		expect(scenes([game({ motif: 'kessel' })])).toEqual(['kessel', 'vogel', 'pyramide']);
+		const two = scenes([game({ motif: 'vogel' }), game({ id: 2, motif: 'burg' })]);
+		expect(two).toEqual(['vogel', 'burg', 'pyramide']);
+	});
 });

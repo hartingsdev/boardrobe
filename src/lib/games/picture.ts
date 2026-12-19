@@ -13,7 +13,7 @@ export const MAX_IMAGE_PIXELS = 50_000_000;
  */
 export const MAX_HEAVY_IMAGE_PIXELS = 25_000_000;
 
-/** Die zwei gespeicherten Größen: breit für die Details, schmal für die Schachtel. */
+/** Die zwei gespeicherten Größen: breit für die Details, schmal für die Sammlung. */
 export type ImageSize = 'gross' | 'klein';
 export const IMAGE_SIZES: readonly ImageSize[] = ['gross', 'klein'];
 

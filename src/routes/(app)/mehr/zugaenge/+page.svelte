@@ -149,7 +149,7 @@
 		max-width: 100%;
 		padding: var(--s2) var(--s3);
 		border: 1px solid var(--line);
-		border-radius: var(--r-control);
+		border-radius: var(--r-card);
 		background: var(--surface);
 		font-size: var(--text-small);
 		overflow-wrap: anywhere;
@@ -157,8 +157,8 @@
 	}
 	.created {
 		padding: var(--s4);
-		border: 2px solid var(--action);
-		border-radius: var(--r-control);
+		border: 2px solid var(--ink);
+		border-radius: var(--r-card);
 	}
 	.buttons {
 		display: flex;

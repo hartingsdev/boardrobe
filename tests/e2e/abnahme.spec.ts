@@ -132,7 +132,7 @@ test('Abnahme: ein Weg durch die ganze App, dieselben Daten über REST und MCP, 
 		gameId = Number(new URL(marta.url()).pathname.split('/').at(-1));
 	});
 
-	await test.step('eigenes Bild: auf der Schachtel und in den Details, nur im eigenen Konto', async () => {
+	await test.step('eigenes Bild: in der Sammlung und auf der Spielseite, nur im eigenen Konto', async () => {
 		const box = marta.locator(`#spiel-${gameId} img`);
 		await expect(box).toBeVisible();
 		await expect.poll(() => box.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);

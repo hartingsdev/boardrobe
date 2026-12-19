@@ -3,7 +3,6 @@
 	import NameForm from '#lib/games/NameForm.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
-	import DetailColumn from '../../DetailColumn.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -12,7 +11,7 @@
 <svelte:head><title>Spiele – Brettspiele</title></svelte:head>
 
 {#if data.games.length}
-	<DetailColumn><p class="quiet">Wähle ein Spiel aus dem Regal.</p></DetailColumn>
+	<!-- Die Sammlung selbst steht im Layout: Sie bleibt, wenn sich ein Spiel darüber öffnet. -->
 {:else if data.locations.length}
 	<EmptyState
 		title="Noch nichts im Regal"
@@ -35,9 +34,3 @@
 		{/snippet}
 	</EmptyState>
 {/if}
-
-<style>
-	.quiet {
-		color: var(--muted);
-	}
-</style>

@@ -143,8 +143,8 @@
 	}
 	.edit {
 		flex: none;
-		color: var(--action);
 		font-weight: 600;
+		text-decoration: underline;
 	}
 	.empty {
 		color: var(--muted);

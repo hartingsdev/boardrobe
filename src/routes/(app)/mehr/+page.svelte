@@ -40,7 +40,7 @@
 		width: 100%;
 		min-height: var(--control);
 		padding: var(--s1) var(--s4);
-		border: 1px solid var(--line-control);
+		border: 1.5px solid var(--line-button);
 		border-radius: var(--r-control);
 		background: var(--surface);
 		color: var(--ink);

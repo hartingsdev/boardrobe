@@ -48,7 +48,7 @@ test('Listen zeigen fünf Spiele, auf Wunsch alle, und ein Tipp öffnet die Deta
 	await expect(sheet.getByRole('listitem')).toHaveCount(16);
 	await sheet.getByRole('link', { name: /Spiel 03/ }).click();
 	await expect(page).toHaveURL(`/spiele/${games[2].id}`);
-	await expect(page.getByRole('complementary')).toContainText('6-mal, Platz 3 von 16');
+	await expect(page.getByRole('dialog')).toContainText('6-mal, Platz 3 von 16');
 	// Zurück führt in die offene Liste.
 	await page.goBack();
 	await expect(sheet.getByRole('listitem')).toHaveCount(16);

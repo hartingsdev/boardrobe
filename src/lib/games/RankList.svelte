@@ -8,15 +8,17 @@
 </script>
 
 <ul class:ranked>
-	{#each rows as { id, title, color, rank, value, share } (id)}
+	{#each rows as { id, title, rank, value, share } (id)}
 		<li>
 			{#if rank !== null}<span class="rank">{rank}.</span>{/if}
 			<a href="/spiele/{id}">
 				<b>{title}</b>
-				<span class="value">{value}</span>
-				<span class="bar" data-testid="balken" style:--color="var(--accent-{color})">
-					<span style:width="{share}%"></span>
-				</span>
+				{#if value}
+					<span class="value">{value}</span>
+					<span class="bar" data-testid="balken">
+						<span style:width="{share}%"></span>
+					</span>
+				{/if}
 			</a>
 		</li>
 	{/each}
@@ -35,7 +37,9 @@
 		align-items: center;
 	}
 	.rank {
-		font-weight: 700;
+		font-family: var(--font-display);
+		font-weight: var(--display-weight);
+		font-size: var(--text-strong);
 		font-variant-numeric: tabular-nums;
 	}
 	a {
@@ -53,8 +57,7 @@
 	b {
 		flex: 1;
 		min-width: 0;
-		font-size: var(--text-h2);
-		font-stretch: var(--narrow);
+		font-size: var(--text-strong);
 		line-height: 1.15;
 		overflow-wrap: anywhere;
 		hyphens: auto;
@@ -64,12 +67,15 @@
 	}
 	.bar {
 		flex-basis: 100%;
+		overflow: hidden;
+		border-radius: var(--s1);
+		background: var(--surface);
 	}
 	.bar span {
 		display: block;
-		height: 10px;
-		border-radius: 2px;
-		background: var(--color);
+		height: var(--s2);
+		border-radius: inherit;
+		background: var(--brand);
 	}
 	@media (hover: hover) {
 		a:hover b {

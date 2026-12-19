@@ -146,7 +146,7 @@ Den Abtransport der Sicherungen auf einen anderen Rechner übernimmst du mit dei
 
 ## Eigene Bilder
 
-Zu jedem Spiel lässt sich ein eigenes Bild hochladen (im Formular des Spiels; am Handy auch als Foto). Es steht dann am Platz des gezeichneten Motivs: klein auf der Schachtel, groß in den Details. Über REST und MCP lässt sich noch kein Bild hochladen; sie nennen bei einem Spiel nur `hasImage` (ja oder nein), nie die Kennung des Bildes.
+Zu jedem Spiel lässt sich ein eigenes Bild hochladen (im Formular des Spiels; am Handy auch als Foto). Es steht dann am Platz des gezeichneten Plakats: klein in der Sammlung, groß auf der Seite des Spiels. Über REST und MCP lässt sich noch kein Bild hochladen; sie nennen bei einem Spiel nur `hasImage` (ja oder nein), nie die Kennung des Bildes.
 
 - **Was angenommen wird:** JPEG, PNG und WebP bis 10 MB und 50 Megapixel. Das Format erkennt die App am Inhalt, nicht an Endung oder angegebenem Typ; HEIC, SVG, GIF, TIFF und alles andere lehnt sie ab. Von mehreren Bildern in einer Datei zählt nur das erste. Größe und Pixelzahl werden geprüft, bevor das Bild entpackt wird. **Über 25 Megapixel** lehnt die App PNG mit Interlace, progressive JPEG und alles mit mehr als 8 Bit je Farbe ab, mit der Meldung, das Bild brauche zu viel Speicher und solle kleiner gespeichert werden: Die Bibliothek muss solche Bilder beim Verkleinern ganz im Speicher halten (siehe „Rechenaufwand und Arbeitsspeicher“). Gewöhnliche Bilder gehen bis 50 Megapixel.
 - **Was gespeichert wird:** zwei WebP-Dateien, 1200 und 160 Pixel breit (kleinere Bilder werden nicht vergrößert), nach der Drehung der Aufnahme. Alle Metadaten (Aufnahmeort, Kamera, Zeit, Farbprofile) entfallen. Das Original bleibt nicht erhalten.

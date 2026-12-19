@@ -5,7 +5,6 @@
 	import { dropForeignDrafts, tabStorage } from '#lib/games/drafts.js';
 	import AppShell from '#lib/ui/AppShell.svelte';
 	import { appName, nav } from '../nav.js';
-	import { DetailSlot, setDetailSlot } from './detail.svelte.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -19,10 +18,6 @@
 		dropForeignDrafts(tabStorage(), account);
 		void refreshAll();
 	});
-
-	const slot = setDetailSlot(new DetailSlot());
 </script>
 
-<AppShell title={appName} {nav} current={page.url.pathname} detailLabel="Ausgewähltes Spiel" {children}>
-	{#snippet detail()}{@render slot.content?.()}{/snippet}
-</AppShell>
+<AppShell title={appName} {nav} current={page.url.pathname} {children} />

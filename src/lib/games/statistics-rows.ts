@@ -1,12 +1,11 @@
 // Reine Logik, läuft auch im Browser: nichts aus `src/lib/server` und keine Node-Module einbinden.
-import { boxColor } from '#lib/games/motifs.js';
+import { paletteOf } from '#lib/games/poster.js';
 import type { Game } from '#lib/games/types.js';
 
 /** Eine Zeile einer Statistik: Platz, Titel, Wert und ein Balken dazu. */
 export interface RankRow {
 	id: number;
 	title: string;
-	color: number;
 	rank: number | null;
 	value: string;
 	/** Länge des Balkens in Prozent, im Verhältnis zum größten Wert der Liste. */
@@ -17,7 +16,8 @@ export interface RankRow {
 export interface OpenRow {
 	id: number;
 	title: string;
-	color: number;
+	/** Farbe seines Plakats. */
+	color: string;
 	playedBefore: boolean | null;
 }
 
@@ -29,7 +29,7 @@ interface Source {
 	noPlayYet: Game[];
 }
 
-const basics = (game: Game) => ({ id: game.id, title: game.title, color: boxColor(game) });
+const basics = (game: Game) => ({ id: game.id, title: game.title });
 const daysText = (days: number) => (days === 0 ? 'heute' : days === 1 ? '1 Tag' : `${days} Tage`);
 
 /** Die Statistik als Zeilen zum Anzeigen; `nie` und `offen` haben keinen Platz und keinen Wert. */
@@ -54,7 +54,11 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
 			})
 		),
 		nie: neverPlayed.map((game): RankRow => ({ ...basics(game), rank: null, value: '', share: 100 })),
-		offen: noPlayYet.map((game): OpenRow => ({ ...basics(game), playedBefore: game.playedBefore }))
+		offen: noPlayYet.map((game): OpenRow => ({
+				...basics(game),
+				color: paletteOf(game).sky,
+				playedBefore: game.playedBefore
+			}))
 	};
 }
 

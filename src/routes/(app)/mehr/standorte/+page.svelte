@@ -9,7 +9,7 @@
 </script>
 
 <SubPage title="Standorte">
-	<p>Orte, an denen deine Spiele stehen. Spiele außerhalb des Hauptstandorts tragen ihren Ort auf der Schachtel.</p>
+	<p>Orte, an denen deine Spiele stehen. Spiele außerhalb des Hauptstandorts tragen ihren Ort unter dem Plakat.</p>
 	<NamedList
 		items={data.locations}
 		noun="Standort"
