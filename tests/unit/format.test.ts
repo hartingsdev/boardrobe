@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestText, dayText, minutesText, originText, playersText, ratingText } from '#lib/games/format.js';
+import { dayText, minutesText, playersText, ratingText, recommendationText } from '#lib/games/format.js';
 
 describe('Angaben als Text', () => {
 	it('nennt Bereiche, einzelne Werte und offene Grenzen', () => {
@@ -17,27 +17,41 @@ describe('Angaben als Text', () => {
 		expect(minutesText(null, null)).toBe('unbekannt');
 	});
 
-	it('nennt die Empfehlung nur, wenn sie etwas aussagt', () => {
-		const votes = {
-			'1': { best: 0, recommended: 1, notRecommended: 9 },
-			'3': { best: 9, recommended: 1, notRecommended: 0 },
-			'4': { best: 8, recommended: 1, notRecommended: 0 },
-			'5': { best: 0, recommended: 9, notRecommended: 0 }
-		};
-		expect(ratingText(votes, 1)).toBe('Allein eher nicht');
-		expect(ratingText(votes, 3)).toBe('Zu dritt am besten');
-		expect(ratingText(votes, 5)).toBe('');
-		expect(ratingText(votes, 6)).toBe('');
-		expect(ratingText(null, 3)).toBe('');
-		expect(bestText(votes)).toBe('am besten 3 oder 4');
-		expect(bestText(null)).toBe('');
+	describe('Empfehlung auf der Schachtel', () => {
+		const game = { bestPlayers: [3, 4], poorPlayers: [1, 8] };
+
+		it('nennt „am besten“ und „eher nicht“ mit der Gruppe', () => {
+			expect(ratingText(game, 3)).toBe('Zu dritt am besten');
+			expect(ratingText(game, 4)).toBe('Zu viert am besten');
+			expect(ratingText({ bestPlayers: [5], poorPlayers: [] }, 5)).toBe('Zu fünft am besten');
+			expect(ratingText({ bestPlayers: [], poorPlayers: [5] }, 5)).toBe('Zu fünft eher nicht');
+			expect(ratingText(game, 1)).toBe('Allein eher nicht');
+			expect(ratingText({ bestPlayers: [2], poorPlayers: [] }, 2)).toBe('Zu zweit am besten');
+			expect(ratingText({ bestPlayers: [6], poorPlayers: [7] }, 6)).toBe('Zu sechst am besten');
+			expect(ratingText({ bestPlayers: [6], poorPlayers: [7] }, 7)).toBe('Zu siebt eher nicht');
+		});
+
+		it('sagt nichts, wenn die Zahl in keiner Liste steht, keine Personenzahl gewählt ist oder es keine Gruppe gibt', () => {
+			expect(ratingText(game, 2)).toBe('');
+			expect(ratingText(game, 0)).toBe('');
+			expect(ratingText({ bestPlayers: [], poorPlayers: [] }, 3)).toBe('');
+			expect(ratingText({ bestPlayers: [8], poorPlayers: [] }, 8)).toBe('');
+		});
 	});
 
-	it('nennt die Herkunft, eigene Angaben brauchen keine', () => {
-		expect(originText(['own', null])).toBe('');
-		expect(originText(['estimate', 'estimate'])).toBe('geschätzt');
-		expect(originText(['bgg', 'own'])).toBe('von BoardGameGeek');
-		expect(originText(['bgg', 'estimate'])).toBe('von BoardGameGeek, geschätzt');
+	describe('Empfehlung in den Details', () => {
+		it('nennt „am besten“ und „eher nicht“ mit allen Zahlen', () => {
+			expect(recommendationText({ bestPlayers: [3, 4], poorPlayers: [2] })).toBe('am besten 3 oder 4, eher nicht 2');
+			expect(recommendationText({ bestPlayers: [3], poorPlayers: [] })).toBe('am besten 3');
+			expect(recommendationText({ bestPlayers: [], poorPlayers: [1, 2, 8] })).toBe('eher nicht 1, 2 oder 8');
+			expect(recommendationText({ bestPlayers: [2, 3, 4], poorPlayers: [6, 7] })).toBe(
+				'am besten 2, 3 oder 4, eher nicht 6 oder 7'
+			);
+		});
+
+		it('ist leer, wenn nichts bekannt ist', () => {
+			expect(recommendationText({ bestPlayers: [], poorPlayers: [] })).toBe('');
+		});
 	});
 
 	it('schreibt Tage deutsch und unabhängig von der Zeitzone', () => {

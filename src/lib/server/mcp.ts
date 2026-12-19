@@ -42,9 +42,19 @@ import {
 } from '#lib/server/operations.js';
 
 // Die Werkzeuge haben deutsche Namen und Beschreibungen, ihre Eingaben dieselben (englischen)
-// Feldnamen wie der Body der REST-Schnittstelle und stammen aus denselben Schemas. Der Server
-// bietet bewusst keine BGG-Werte an, nur die BGG-Kennung eines Spiels (`bggId`), die die KI setzen
-// darf.
+// Feldnamen wie der Body der REST-Schnittstelle und stammen aus denselben Schemas.
+
+/**
+ * Was `minPlayers`/`maxPlayers` und die beiden Listen der empfohlenen Spielerzahl bedeuten; steht in
+ * der Beschreibung von `spiel_anlegen`, die anderen Werkzeuge verweisen darauf. Das Beispiel kommt
+ * nur hier vor.
+ */
+const PLAYER_LISTS =
+	'minPlayers und maxPlayers sind die Spielerzahl, die die Schachtel erlaubt. bestPlayers und poorPlayers sagen dagegen, wie gut das Spiel funktioniert: ' +
+	'bestPlayers sind die Personenzahlen, mit denen es am besten funktioniert, poorPlayers die, mit denen es eher nicht gut funktioniert (jeweils Listen ganzer Zahlen). ' +
+	'Beispiel: ein Spiel für 2 bis 5 Personen, das zu dritt und zu viert am besten ist und zu zweit nicht überzeugt, hat minPlayers 2, maxPlayers 5, bestPlayers [3, 4], poorPlayers [2]. ' +
+	'Keine Zahl darf in beiden Listen stehen, und alle Zahlen müssen innerhalb von minPlayers bis maxPlayers liegen, soweit beide bekannt sind. ' +
+	'Fülle beide Listen nur, soweit du das Spiel kennst, und nenne sie in estimated, wenn du sie geschätzt hast. ';
 
 interface ToolContext {
 	db: Database;
@@ -94,7 +104,8 @@ const TOOLS: Tool[] = [
 			'Sucht Spiele im Regal, mit archived: true die archivierten. Alle Filter sind optional und gelten zusammen: ' +
 			'text (Teil des Titels), locationId, players (Spiele, die zu dieser Personenzahl passen), maxMinutes (höchstens so lange), ' +
 			'complexity (leicht, mittel, schwer) und tag (ganzes Schlagwort). Wer nach players oder maxMinutes filtert, bekommt keine Spiele, ' +
-			'bei denen diese Angabe fehlt. Die Antwort enthält kompakte Spiele (mit bggId, ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
+			'bei denen diese Angabe fehlt; players richtet sich nach der erlaubten Spielerzahl (minPlayers, maxPlayers), nicht nach bestPlayers und poorPlayers. ' +
+			'Die Antwort enthält kompakte Spiele (mit bestPlayers und poorPlayers, ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
 			`limit begrenzt die Liste (Standard ${LIST_LIMIT.default}, höchstens ${LIST_LIMIT.max}). Alles zu einem Spiel liefert spiel_lesen.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
@@ -111,8 +122,8 @@ const TOOLS: Tool[] = [
 		name: 'spiel_lesen',
 		title: 'Spiel lesen',
 		description:
-			'Liefert alle Angaben zu einem Spiel: Standort, Spielerzahl, Dauer, Komplexität, Schlagwörter, Notiz, Farbe, ' +
-			'playedBefore, bggId und in estimated die Felder, die geschätzt sind und nicht von einem Menschen stammen.',
+			'Liefert alle Angaben zu einem Spiel: Standort, Spielerzahl (minPlayers, maxPlayers), die empfohlene Spielerzahl (bestPlayers, poorPlayers), Dauer, Komplexität, Schlagwörter, Notiz, Farbe, ' +
+			'playedBefore und in estimated die Felder, die geschätzt sind und nicht von einem Menschen stammen.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
 		run: ({ id }, { db, accountId }) => getGame(db, accountId, id)
@@ -124,9 +135,10 @@ const TOOLS: Tool[] = [
 		description:
 			'Legt ein Spiel an einem Standort an (locationId aus standorte_auflisten oder standort_anlegen). ' +
 			'Nur title und locationId sind Pflicht. Trage nur ein, was du weißt. Hast du eine Angabe geschätzt, ' +
-			'nenne ihr Feld in estimated (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, tags); ' +
-			'so bleibt sichtbar, was nicht von der Schachtel oder vom Nutzer stammt. playedBefore sagt, ob das Spiel schon vor der App gespielt wurde. ' +
-			'bggId ist die Kennung auf BoardGameGeek. Mehrere Spiele auf einmal legt spiele_importieren an.',
+			'nenne ihr Feld in estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags); ' +
+			'so bleibt sichtbar, was nicht von der Schachtel oder vom Nutzer stammt. ' +
+			PLAYER_LISTS +
+			'playedBefore sagt, ob das Spiel schon vor der App gespielt wurde. Mehrere Spiele auf einmal legt spiele_importieren an.',
 		input: gameObjectSchema,
 		write: true,
 		destructive: false,
@@ -138,10 +150,12 @@ const TOOLS: Tool[] = [
 		title: 'Spiel ändern oder umziehen',
 		description:
 			'Ändert die genannten Angaben eines Spiels; alles andere bleibt. Mit locationId ziehst du das Spiel an einen anderen Standort um. ' +
-			'Ein Feld auf null zu setzen leert es (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, playedBefore, bggId). ' +
-			'Ausnahmen: title und locationId lassen sich nicht leeren, tags leerst du mit [], und estimated ist eine Liste (siehe unten). ' +
-			'Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast. ' +
-			'Ändert die Anfrage schätzbare Felder (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, tags), gilt estimated nur für diese; ' +
+			'Ein Feld auf null zu setzen leert es (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, playedBefore). ' +
+			'Ausnahmen: title und locationId lassen sich nicht leeren, tags, bestPlayers und poorPlayers leerst du mit [], und estimated ist eine Liste (siehe unten). ' +
+			'Die Listen bestPlayers (am besten mit) und poorPlayers (eher nicht mit) nennen, wie gut das Spiel mit welcher Personenzahl funktioniert, minPlayers und maxPlayers dagegen, was die Schachtel erlaubt; das Beispiel steht bei spiel_anlegen. ' +
+			'Trage sie nur ein, soweit du das Spiel kennst. Keine Zahl darf in beiden Listen stehen, alle müssen in der Spielerzahl liegen; ändere die Spielerzahl dann zusammen mit den Listen. ' +
+			'Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast, auch bestPlayers und poorPlayers. ' +
+			'Ändert die Anfrage schätzbare Felder (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags), gilt estimated nur für diese; ' +
 			'die Markierungen an den anderen Feldern bleiben. Ändert sie keines davon, ersetzt estimated die ganze Liste: ' +
 			'Mit estimated: [] bestätigst du alle Schätzungen, zum Beispiel wenn der Nutzer sagt, dass sie stimmen. ' +
 			'Archivierte Spiele lassen sich nicht umziehen; stelle sie mit spiel_wiederherstellen und einem Standort wieder her.',
@@ -199,7 +213,8 @@ const TOOLS: Tool[] = [
 		description:
 			'Legt bis zu 200 Spiele auf einmal an, zum Beispiel nach einem Foto vom Regal. Ablauf: ' +
 			'1. Lies die Titel vom Foto und frage nach dem Standort, falls er nicht klar ist; der Standort muss schon existieren (standorte_auflisten, standort_anlegen). ' +
-			'2. Ergänze Spielerzahl, Dauer, Komplexität und Schlagwörter nur, wenn du sie kennst, und nenne jedes Feld, das du geschätzt hast, in estimated der Zeile. ' +
+			'2. Ergänze Spielerzahl (minPlayers, maxPlayers), empfohlene Spielerzahl (bestPlayers: am besten mit, poorPlayers: eher nicht mit, jeweils eine Liste von Personenzahlen innerhalb der Spielerzahl; ein Beispiel steht bei spiel_anlegen), Dauer, Komplexität und Schlagwörter nur, soweit du sie kennst, ' +
+			'und nenne jedes Feld, das du geschätzt hast, in estimated der Zeile. ' +
 			'3. Rufe das Werkzeug zuerst mit dem Probelauf auf (probelauf ist standardmäßig true, es wird nichts gespeichert) und zeige dem Nutzer die Liste. ' +
 			'4. Importiere erst nach seiner Zustimmung mit probelauf: false. ' +
 			'Jede Zeile trägt location, den Namen des Standorts (nicht die Nummer), sonst dieselben Angaben wie spiel_anlegen. ' +

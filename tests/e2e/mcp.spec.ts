@@ -6,8 +6,7 @@ import {
 	newGame,
 	newLocation,
 	restOk,
-	unique,
-	withDb
+	unique
 } from '../support/api';
 
 // Die Konten dieser Datei heißen mcp-*; andere Dateien laufen parallel auf derselben Datenbank.
@@ -236,30 +235,30 @@ test('lesende Werkzeuge tragen readOnlyHint, die überschreibenden und löschend
 	}
 });
 
-test('Spiele mit BGG-Daten zeigen nur eigene Angaben und die BGG-Kennung', async () => {
-	// BGG_AI_ALLOWED ist im Testserver nicht gesetzt, also false.
+test('beide Listen der empfohlenen Spielerzahl gehen über MCP an, kommen zurück und lassen sich ändern', async () => {
 	const location = await newLocation(fx.a);
-	const game = await newGame(fx.a, location, { title: 'Mit BGG', minPlayers: 2, bggId: 515151 });
-	withDb((db) =>
-		db
-			.prepare(
-				`INSERT INTO bgg_data (bgg_id, name, min_players, max_players, min_minutes, max_minutes,
-				   average_weight, votes, fetched_at) VALUES (515151, 'Geheimer BGG-Name', 1, 77, 11, 888, 3.14159,
-				   '{"best":123456,"recommended":654321}', '2026-12-01T00:00:00.000Z')`
-			)
-			.run()
-	);
-	const read = await callAs(fx.a, 'spiel_lesen', { id: game.id });
-	expect(read.isError).toBe(false);
-	expect(read.data).toEqual(game);
-	expect(read.data).toMatchObject({ bggId: 515151, minPlayers: 2, maxPlayers: null, maxMinutes: null, complexity: null });
-	const found = await callAs(fx.a, 'spiele_suchen', { text: 'Mit BGG' });
-	expect(found.data.games).toHaveLength(1);
-	for (const outcome of [read, found, await callAs(fx.a, 'statistik')]) {
-		for (const leaked of ['Geheimer BGG-Name', '3.14159', '123456', '654321', 'votes', 'fetched', 'bgg_data']) {
-			expect(outcome.text, leaked).not.toContain(leaked);
-		}
-	}
+	const created = await callAs(fx.a, 'spiel_anlegen', {
+		title: 'Mit Empfehlung',
+		locationId: location,
+		minPlayers: 2,
+		maxPlayers: 5,
+		bestPlayers: [4, 3],
+		poorPlayers: [2],
+		estimated: ['bestPlayers']
+	});
+	expect(created.isError, created.text).toBe(false);
+	expect(created.data).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'] });
+	const id = created.data.id;
+	const read = await callAs(fx.a, 'spiel_lesen', { id });
+	expect(read.data).toEqual(created.data);
+	const found = await callAs(fx.a, 'spiele_suchen', { text: 'Mit Empfehlung' });
+	expect(found.data.games).toMatchObject([{ bestPlayers: [3, 4], poorPlayers: [2] }]);
+	const changed = await callAs(fx.a, 'spiel_aendern', { id, bestPlayers: [], estimated: [] });
+	expect(changed.data).toMatchObject({ bestPlayers: [], poorPlayers: [2], estimated: [] });
+	const wrong = await callAs(fx.a, 'spiel_aendern', { id, poorPlayers: [9] });
+	expect(wrong.isError).toBe(true);
+	expect(wrong.text).toContain('höchstens 5');
+	expect(wrong.text).toContain('(Angabe: poorPlayers)');
 });
 
 test('Daten sind über REST und MCP dieselben, und der Import läuft zuerst als Probelauf', async () => {
@@ -312,7 +311,7 @@ test('spiele_suchen liefert kompakte Spiele mit Gesamtzahl und Limit', async () 
 	expect(result.data.total).toBe(5);
 	expect(result.data.games).toHaveLength(3);
 	expect(Object.keys(result.data.games[0]).sort()).toEqual([
-		'bggId',
+		'bestPlayers',
 		'complexity',
 		'id',
 		'locationId',
@@ -321,6 +320,7 @@ test('spiele_suchen liefert kompakte Spiele mit Gesamtzahl und Limit', async () 
 		'minMinutes',
 		'minPlayers',
 		'playedBefore',
+		'poorPlayers',
 		'tags',
 		'title'
 	]);

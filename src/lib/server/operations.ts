@@ -1,6 +1,6 @@
 // Was REST und MCP gemeinsam brauchen: Eingabeschemata, Kurzformen und kleine Hilfen um die Fachlogik.
 // Die Fachlogik selbst prüft jede Eingabe noch einmal; hier steht nur, was beide Schnittstellen
-// gleich beschreiben. BGG-Werte gibt es hier nicht: Spiele erscheinen so, wie sie gespeichert sind.
+// gleich beschreiben.
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/games/dates.js';
 import { nameSchema, type Game } from '#lib/games/types.js';
@@ -50,12 +50,13 @@ export interface CompactGame {
 	locationId: number | null;
 	minPlayers: number | null;
 	maxPlayers: number | null;
+	bestPlayers: number[];
+	poorPlayers: number[];
 	minMinutes: number | null;
 	maxMinutes: number | null;
 	complexity: Game['complexity'];
 	tags: string[];
 	playedBefore: boolean | null;
-	bggId: number | null;
 }
 
 export function compactGame(game: Game): CompactGame {
@@ -65,12 +66,13 @@ export function compactGame(game: Game): CompactGame {
 		locationId: game.locationId,
 		minPlayers: game.minPlayers,
 		maxPlayers: game.maxPlayers,
+		bestPlayers: game.bestPlayers,
+		poorPlayers: game.poorPlayers,
 		minMinutes: game.minMinutes,
 		maxMinutes: game.maxMinutes,
 		complexity: game.complexity,
 		tags: game.tags,
-		playedBefore: game.playedBefore,
-		bggId: game.bggId
+		playedBefore: game.playedBefore
 	};
 }
 

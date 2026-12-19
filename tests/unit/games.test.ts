@@ -50,7 +50,8 @@ describe('createGame', () => {
 			note: null,
 			color: null,
 			playedBefore: null,
-			bggId: null,
+			bestPlayers: [],
+			poorPlayers: [],
 			imageId: null,
 			archivedAt: null
 		});
@@ -70,8 +71,9 @@ describe('createGame', () => {
 			note: 'Mit Erweiterung',
 			color: 3,
 			playedBefore: true,
-			bggId: 230802,
-			estimated: ['maxPlayers', 'complexity']
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			estimated: ['maxPlayers', 'bestPlayers', 'complexity']
 		};
 		const { id, imageId, archivedAt, ...stored } = createGame(fx.db, fx.a, input) as Game;
 		expect(stored).toEqual(input);
@@ -107,7 +109,10 @@ describe('createGame', () => {
 		['tags', ['x'.repeat(41)], 'tags'],
 		['note', 'x'.repeat(2001), 'note'],
 		['color', 7, 'color'],
-		['bggId', -1, 'bggId'],
+		['bestPlayers', [0], 'bestPlayers'],
+		['bestPlayers', 3, 'bestPlayers'],
+		['poorPlayers', [100], 'poorPlayers'],
+		['poorPlayers', null, 'poorPlayers'],
 		['estimated', ['title'], 'estimated'],
 		['id', 5, 'id'],
 		['archivedAt', 'x', 'archivedAt']
@@ -166,6 +171,97 @@ describe('createGame', () => {
 		});
 		expect(game.estimated).toEqual(['minPlayers', 'tags']);
 		expect(make('Leer', { tags: [], estimated: ['tags'] }).estimated).toEqual([]);
+	});
+
+	describe('empfohlene Spielerzahl', () => {
+		it('ordnet die Listen aufsteigend und lässt Doppelte weg', () => {
+			const game = make('Azul', { bestPlayers: [4, 3, 4], poorPlayers: [10, 2, 10] });
+			expect(game).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2, 10] });
+			expect(getGame(fx.db, fx.a, game.id)).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2, 10] });
+		});
+
+		it('lässt die Listen ohne Angabe leer und nimmt sie auch ohne bekannte Grenzen an', () => {
+			expect(make('A')).toMatchObject({ bestPlayers: [], poorPlayers: [] });
+			expect(make('B', { bestPlayers: [7], poorPlayers: [1] })).toMatchObject({ bestPlayers: [7], poorPlayers: [1] });
+		});
+
+		it('markiert beide Listen als geschätzt, aber nur mit Zahlen darin', () => {
+			const game = make('Azul', {
+				bestPlayers: [3],
+				estimated: ['poorPlayers', 'bestPlayers', 'tags']
+			});
+			expect(game.estimated).toEqual(['bestPlayers']);
+			expect(make('Beide', { bestPlayers: [3], poorPlayers: [2], estimated: ['poorPlayers', 'bestPlayers'] }).estimated).toEqual([
+				'bestPlayers',
+				'poorPlayers'
+			]);
+			expect(make('Leer', { bestPlayers: [], estimated: ['bestPlayers'] }).estimated).toEqual([]);
+		});
+
+		it('weist eine Zahl in beiden Listen ab, mit Feld poorPlayers, und nennt die Zahl', () => {
+			const error = expectDomainError(
+				() => make('Azul', { bestPlayers: [3, 4], poorPlayers: [4, 5] }),
+				'invalid',
+				'poorPlayers'
+			);
+			expect(error.message).toContain('4');
+			expect(error.message).not.toContain('5');
+			const several = expectDomainError(
+				() => make('Azul', { bestPlayers: [3, 4, 5], poorPlayers: [5, 3] }),
+				'invalid',
+				'poorPlayers'
+			);
+			expect(several.message).toContain('Die 3 und die 5 stehen');
+			expect(error.message).toContain('Die 4 steht');
+			expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+		});
+
+		it('weist Zahlen außerhalb bekannter Grenzen ab, je Liste mit deren Feld', () => {
+			const high = expectDomainError(
+				() => make('Azul', { minPlayers: 2, maxPlayers: 4, bestPlayers: [3, 5] }),
+				'invalid',
+				'bestPlayers'
+			);
+			expect(high.message).toContain('5');
+			expect(high.message).toContain('höchstens 4');
+			const low = expectDomainError(
+				() => make('Azul', { minPlayers: 2, maxPlayers: 4, poorPlayers: [1] }),
+				'invalid',
+				'poorPlayers'
+			);
+			expect(low.message).toContain('1');
+			expect(low.message).toContain('mindestens 2');
+			expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+		});
+
+		it('prüft auch eine einzelne bekannte Grenze', () => {
+			expectDomainError(() => make('A', { maxPlayers: 4, bestPlayers: [5] }), 'invalid', 'bestPlayers');
+			expectDomainError(() => make('B', { minPlayers: 3, poorPlayers: [2] }), 'invalid', 'poorPlayers');
+			expect(make('C', { maxPlayers: 4, bestPlayers: [4] }).bestPlayers).toEqual([4]);
+			expect(make('D', { minPlayers: 3, poorPlayers: [3, 9] }).poorPlayers).toEqual([3, 9]);
+		});
+
+		it('nimmt die Grenzen selbst an', () => {
+			expect(make('Azul', { minPlayers: 2, maxPlayers: 4, bestPlayers: [2, 4], poorPlayers: [3] })).toMatchObject({
+				bestPlayers: [2, 4],
+				poorPlayers: [3]
+			});
+		});
+
+		it('meldet zuerst einen umgekehrten Bereich, dann die Listen', () => {
+			expectDomainError(
+				() => make('Azul', { minPlayers: 5, maxPlayers: 2, bestPlayers: [9] }),
+				'invalid',
+				'maxPlayers'
+			);
+		});
+
+		it('kennt die Listen auch im Import-Weg über createGame, ohne Filter in der Suche', () => {
+			const game = make('Azul', { minPlayers: 2, maxPlayers: 5, bestPlayers: [4], poorPlayers: [2] });
+			expect(searchGames(fx.db, fx.a, {})).toEqual([game]);
+			expect(searchGames(fx.db, fx.a, { players: 3 })).toEqual([game]);
+			expect(() => searchGames(fx.db, fx.a, { bestPlayers: 4 } as never)).toThrow();
+		});
 	});
 });
 
@@ -373,15 +469,14 @@ describe('updateGame', () => {
 	});
 
 	it('lässt Angaben auf null setzen und mit leerem Patch alles stehen', () => {
-		const game = make('Azul', { maxPlayers: 4, note: 'x', color: 2, playedBefore: true, bggId: 5 });
+		const game = make('Azul', { maxPlayers: 4, note: 'x', color: 2, playedBefore: true });
 		const cleared = updateGame(fx.db, fx.a, game.id, {
 			maxPlayers: null,
 			note: null,
 			color: null,
-			playedBefore: null,
-			bggId: null
+			playedBefore: null
 		});
-		expect(cleared).toEqual({ ...game, maxPlayers: null, note: null, color: null, playedBefore: null, bggId: null });
+		expect(cleared).toEqual({ ...game, maxPlayers: null, note: null, color: null, playedBefore: null });
 		expect(updateGame(fx.db, fx.a, game.id, {})).toEqual(cleared);
 	});
 
@@ -442,6 +537,139 @@ describe('updateGame', () => {
 		const game = make('Azul', { minPlayers: 3 });
 		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { maxPlayers: 2 }), 'invalid', 'maxPlayers');
 		expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: 3 }).maxPlayers).toBe(3);
+	});
+
+	describe('empfohlene Spielerzahl', () => {
+		const withLists = () =>
+			make('Azul', { minPlayers: 2, maxPlayers: 6, bestPlayers: [3, 5], poorPlayers: [2] });
+
+		it('ändert eine Liste, ordnet sie und lässt die andere stehen', () => {
+			const game = withLists();
+			expect(updateGame(fx.db, fx.a, game.id, { bestPlayers: [4, 3, 4] })).toEqual({
+				...game,
+				bestPlayers: [3, 4]
+			});
+			expect(updateGame(fx.db, fx.a, game.id, { poorPlayers: [] }).poorPlayers).toEqual([]);
+		});
+
+		it('lässt die Listen vertauschen und leeren', () => {
+			const game = make('Azul', { bestPlayers: [3], poorPlayers: [4] });
+			expect(updateGame(fx.db, fx.a, game.id, { bestPlayers: [4], poorPlayers: [3] })).toMatchObject({
+				bestPlayers: [4],
+				poorPlayers: [3]
+			});
+			expect(updateGame(fx.db, fx.a, game.id, { bestPlayers: [], poorPlayers: [] })).toMatchObject({
+				bestPlayers: [],
+				poorPlayers: []
+			});
+		});
+
+		it('weist eine Zahl ab, die schon in der anderen Liste steht, mit dem Feld, das geändert wird', () => {
+			const game = withLists();
+			const poor = expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { poorPlayers: [2, 3] }),
+				'invalid',
+				'poorPlayers'
+			);
+			expect(poor.message).toContain('3');
+			const best = expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { bestPlayers: [2, 3] }),
+				'invalid',
+				'bestPlayers'
+			);
+			expect(best.message).toContain('2');
+			expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { bestPlayers: [4], poorPlayers: [4] }),
+				'invalid',
+				'poorPlayers'
+			);
+			expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+		});
+
+		it('weist eine Liste ab, die die bekannten Grenzen verletzt, auch wenn nur die Liste geändert wird', () => {
+			const game = withLists();
+			const high = expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { bestPlayers: [3, 7] }),
+				'invalid',
+				'bestPlayers'
+			);
+			expect(high.message).toContain('7');
+			expect(high.message).toContain('höchstens 6');
+			const low = expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { poorPlayers: [1] }),
+				'invalid',
+				'poorPlayers'
+			);
+			expect(low.message).toContain('1');
+			expect(low.message).toContain('mindestens 2');
+			expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+		});
+
+		it('weist Grenzen ab, zwischen denen eine gespeicherte Zahl nicht mehr liegt, mit dem Feld der Grenze', () => {
+			const game = withLists();
+			const max = expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { maxPlayers: 4 }),
+				'invalid',
+				'maxPlayers'
+			);
+			expect(max.message).toContain('5');
+			expect(max.message).toContain('am besten');
+			expect(max.message).not.toContain('3');
+			const min = expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { minPlayers: 4 }),
+				'invalid',
+				'minPlayers'
+			);
+			expect(min.message).toContain('3');
+			expect(min.message).toContain('am besten');
+			expectDomainError(() => updateGame(fx.db, fx.a, game.id, { minPlayers: 3, maxPlayers: 4 }), 'invalid', 'maxPlayers');
+			expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+		});
+
+		it('nennt bei Liste und Grenze im selben Patch die Liste', () => {
+			const game = withLists();
+			expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { maxPlayers: 4, bestPlayers: [5] }),
+				'invalid',
+				'bestPlayers'
+			);
+		});
+
+		it('lässt Grenzen und Listen zusammen ändern, wenn sie danach zusammenpassen', () => {
+			const game = withLists();
+			expect(
+				updateGame(fx.db, fx.a, game.id, { minPlayers: 3, maxPlayers: 4, bestPlayers: [3, 4], poorPlayers: [] })
+			).toMatchObject({ minPlayers: 3, maxPlayers: 4, bestPlayers: [3, 4], poorPlayers: [] });
+		});
+
+		it('lässt eine Grenze leeren, die eine Zahl ausschließen würde', () => {
+			const game = withLists();
+			expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: null }).maxPlayers).toBeNull();
+			expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: 8, minPlayers: null }).bestPlayers).toEqual([3, 5]);
+		});
+
+		it('prüft nur, wenn ein Patch Grenzen oder Listen berührt', () => {
+			const game = withLists();
+			expect(updateGame(fx.db, fx.a, game.id, { title: 'Azul Duell', note: 'x', maxMinutes: 30 })).toMatchObject({
+				bestPlayers: [3, 5],
+				poorPlayers: [2]
+			});
+		});
+
+		it('legt beim Patch eines Spiels ohne Grenzen keine Grenze fest', () => {
+			const game = make('Azul');
+			expect(updateGame(fx.db, fx.a, game.id, { bestPlayers: [12], poorPlayers: [1] })).toMatchObject({
+				bestPlayers: [12],
+				poorPlayers: [1]
+			});
+		});
+
+		it('weist ungültige Listen ab', () => {
+			const game = withLists();
+			expectDomainError(() => updateGame(fx.db, fx.a, game.id, { bestPlayers: [0] }), 'invalid', 'bestPlayers');
+			expectDomainError(() => updateGame(fx.db, fx.a, game.id, { poorPlayers: null } as never), 'invalid', 'poorPlayers');
+			expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
+		});
 	});
 
 	describe('Markierung „geschätzt“', () => {
@@ -556,6 +784,67 @@ describe('updateGame', () => {
 			expect(
 				updateGame(fx.db, fx.a, game.id, { estimated: ['tags', 'complexity', 'minPlayers', 'tags'] }).estimated
 			).toEqual(['minPlayers', 'complexity', 'tags']);
+		});
+
+		it('ordnet estimated immer gleich, auch mit den Listen der empfohlenen Spielerzahl', () => {
+			const game = make('Azul', { minPlayers: 2, tags: ['a'], bestPlayers: [3], poorPlayers: [2] });
+			expect(
+				updateGame(fx.db, fx.a, game.id, {
+					estimated: ['tags', 'poorPlayers', 'minPlayers', 'bestPlayers', 'poorPlayers']
+				}).estimated
+			).toEqual(['minPlayers', 'bestPlayers', 'poorPlayers', 'tags']);
+		});
+
+		describe('bei den Listen der empfohlenen Spielerzahl', () => {
+			const listed = () =>
+				make('Azul', {
+					minPlayers: 2,
+					maxPlayers: 6,
+					bestPlayers: [3, 4],
+					poorPlayers: [2],
+					estimated: ['minPlayers', 'bestPlayers', 'poorPlayers']
+				});
+
+			it('nimmt eine geänderte Liste aus estimated, die andere Markierungen bleiben', () => {
+				const game = listed();
+				expect(updateGame(fx.db, fx.a, game.id, { bestPlayers: [4] }).estimated).toEqual([
+					'minPlayers',
+					'poorPlayers'
+				]);
+				expect(updateGame(fx.db, fx.a, listed().id, { poorPlayers: [] }).estimated).toEqual([
+					'minPlayers',
+					'bestPlayers'
+				]);
+			});
+
+			it('behält die Markierung, wenn der Patch die Liste in estimated nennt', () => {
+				const game = listed();
+				expect(
+					updateGame(fx.db, fx.a, game.id, { bestPlayers: [4], estimated: ['bestPlayers'] }).estimated
+				).toEqual(['minPlayers', 'bestPlayers', 'poorPlayers']);
+			});
+
+			it('lässt die Markierungen der Listen stehen, wenn nur eine Grenze geändert wird', () => {
+				const game = listed();
+				expect(updateGame(fx.db, fx.a, game.id, { maxPlayers: 8 }).estimated).toEqual([
+					'minPlayers',
+					'bestPlayers',
+					'poorPlayers'
+				]);
+			});
+
+			it('nimmt mit „Stimmt so“ (estimated ohne weitere Änderung) beide Listen auf einmal heraus', () => {
+				const game = listed();
+				expect(updateGame(fx.db, fx.a, game.id, { estimated: ['minPlayers'] }).estimated).toEqual(['minPlayers']);
+				expect(updateGame(fx.db, fx.a, game.id, { estimated: [] })).toEqual({ ...game, estimated: [] });
+			});
+
+			it('wirft die Markierung einer geleerten Liste weg', () => {
+				const game = listed();
+				expect(
+					updateGame(fx.db, fx.a, game.id, { bestPlayers: [], estimated: ['bestPlayers'] }).estimated
+				).toEqual(['minPlayers', 'poorPlayers']);
+			});
 		});
 	});
 

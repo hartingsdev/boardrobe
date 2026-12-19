@@ -14,6 +14,8 @@ export type Complexity = (typeof COMPLEXITIES)[number];
 export const ESTIMABLE = [
 	'minPlayers',
 	'maxPlayers',
+	'bestPlayers',
+	'poorPlayers',
 	'minMinutes',
 	'maxMinutes',
 	'complexity',
@@ -24,8 +26,16 @@ export type Estimable = (typeof ESTIMABLE)[number];
 export interface GameInput {
 	title: string;
 	locationId: number;
+	/** Wie viele Personen die Schachtel erlaubt. */
 	minPlayers?: number | null;
 	maxPlayers?: number | null;
+	/**
+	 * Mit wie vielen Personen das Spiel am besten und mit wie vielen eher nicht gut funktioniert:
+	 * aufsteigend, ohne Doppelte, keine Zahl in beiden Listen und, wo die erlaubte Spielerzahl bekannt
+	 * ist, alle darin. Leer heißt: unbekannt.
+	 */
+	bestPlayers?: number[];
+	poorPlayers?: number[];
 	minMinutes?: number | null;
 	maxMinutes?: number | null;
 	complexity?: Complexity | null;
@@ -33,7 +43,6 @@ export interface GameInput {
 	note?: string | null;
 	color?: number | null;
 	playedBefore?: boolean | null;
-	bggId?: number | null;
 	estimated?: Estimable[];
 }
 
@@ -87,8 +96,14 @@ const noteSchema = z
 	.nullable()
 	.optional();
 
+/** Liste von Personenzahlen, aufsteigend und ohne Doppelte; höchstens 20 Einträge in der Eingabe. */
+const playerListSchema = z
+	.array(playerCountSchema, { error: 'Die Personenzahlen müssen eine Liste sein.' })
+	.max(20, 'Es sind höchstens 20 Personenzahlen möglich.')
+	.transform((counts) => [...new Set(counts)].sort((a, b) => a - b));
+
 const ESTIMATED_MESSAGE =
-	'Geschätzt sein können nur Spielerzahl, Dauer, Komplexität und Schlagwörter (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, tags).';
+	'Geschätzt sein können nur Spielerzahl, empfohlene Spielerzahl, Dauer, Komplexität und Schlagwörter (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags).';
 
 const gameObject = z.strictObject(
 	{
@@ -99,6 +114,8 @@ const gameObject = z.strictObject(
 			.positive('Wähle einen Standort.'),
 		minPlayers: playerCountSchema.nullable().optional(),
 		maxPlayers: playerCountSchema.nullable().optional(),
+		bestPlayers: playerListSchema.optional(),
+		poorPlayers: playerListSchema.optional(),
 		minMinutes: minutesSchema.nullable().optional(),
 		maxMinutes: minutesSchema.nullable().optional(),
 		complexity: complexitySchema.nullable().optional(),
@@ -110,12 +127,6 @@ const gameObject = z.strictObject(
 		color: whole('Die Farbe muss eine Zahl von 1 bis 6 sein.', 1, 6).nullable().optional(),
 		playedBefore: z
 			.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' })
-			.nullable()
-			.optional(),
-		bggId: z
-			.number({ error: 'Die BGG-Kennung muss eine positive ganze Zahl sein.' })
-			.int('Die BGG-Kennung muss eine positive ganze Zahl sein.')
-			.positive('Die BGG-Kennung muss eine positive ganze Zahl sein.')
 			.nullable()
 			.optional(),
 		// Die rohe Liste ist begrenzt; doppelte Einträge entfallen, danach sind es höchstens so viele

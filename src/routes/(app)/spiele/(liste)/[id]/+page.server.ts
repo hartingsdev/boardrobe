@@ -1,6 +1,5 @@
 import { redirect } from '@sveltejs/kit';
 import { ESTIMABLE, type Estimable } from '#lib/games/types.js';
-import { loadBggValues } from '#lib/server/domain/bgg-data.js';
 import { archiveGame, deleteGame, getGame, updateGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { gameRank } from '#lib/server/domain/stats.js';
@@ -11,10 +10,8 @@ export const load: PageServerLoad = ({ locals, params }) => {
 	const { db, accountId } = session(locals);
 	const id = gameId(params.id);
 	return orNotFound(() => {
-		const game = getGame(db, accountId, id);
 		return {
-			game,
-			bgg: game.bggId === null ? null : (loadBggValues(db, [game.bggId]).get(game.bggId) ?? null),
+			game: getGame(db, accountId, id),
 			rank: gameRank(db, accountId, id),
 			plays: listPlays(db, accountId, { gameId: id, limit: 5 })
 		};

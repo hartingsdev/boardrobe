@@ -17,19 +17,23 @@ import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
-	max_players AS maxPlayers, min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity,
-	tags, estimated, note, color, played_before AS playedBefore, bgg_id AS bggId,
-	image_id AS imageId, archived_at AS archivedAt`;
+	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
+	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, tags, estimated, note, color,
+	played_before AS playedBefore, image_id AS imageId, archived_at AS archivedAt`;
 
-type GameRow = Omit<Game, 'tags' | 'estimated' | 'playedBefore'> & {
+type GameRow = Omit<Game, 'tags' | 'estimated' | 'playedBefore' | 'bestPlayers' | 'poorPlayers'> & {
 	tags: string;
 	estimated: string;
 	playedBefore: number | null;
+	bestPlayers: string;
+	poorPlayers: string;
 };
 
 function toGame(row: GameRow): Game {
 	return {
 		...row,
+		bestPlayers: JSON.parse(row.bestPlayers) as number[],
+		poorPlayers: JSON.parse(row.poorPlayers) as number[],
 		tags: JSON.parse(row.tags) as string[],
 		estimated: JSON.parse(row.estimated) as Estimable[],
 		playedBefore: row.playedBefore === null ? null : row.playedBefore === 1
@@ -47,8 +51,11 @@ function uniqueTags(tags: string[]): string[] {
 	});
 }
 
-const hasValue = (game: Pick<Game, Estimable>, field: Estimable): boolean =>
-	field === 'tags' ? game.tags.length > 0 : game[field] !== null;
+/** Listen (Schlagwörter, empfohlene Spielerzahl) haben einen Wert, sobald sie nicht leer sind. */
+const hasValue = (game: Pick<Game, Estimable>, field: Estimable): boolean => {
+	const value = game[field];
+	return Array.isArray(value) ? value.length > 0 : value !== null;
+};
 
 /** Markierungen in fester Reihenfolge, ohne Wiederholung und nur für Felder, die einen Wert haben. */
 function markEstimated(listed: readonly Estimable[], game: Pick<Game, Estimable>): Estimable[] {
@@ -74,6 +81,65 @@ function checkRanges(game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'minMinutes'
 	}
 }
 
+type PlayerFields = Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>;
+type ListField = 'bestPlayers' | 'poorPlayers';
+
+const LIST_NAMES: Record<ListField, string> = {
+	bestPlayers: 'am besten mit',
+	poorPlayers: 'eher nicht mit'
+};
+
+const and = new Intl.ListFormat('de', { type: 'conjunction' });
+/** „die 5“ oder „die 5 und die 6“. */
+const these = (list: number[]) => and.format(list.map((count) => `die ${count}`));
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+const verb = (list: number[], one: string, many: string) => (list.length === 1 ? one : many);
+
+/**
+ * Keine Personenzahl steht in beiden Listen, und wo die erlaubte Spielerzahl bekannt ist, liegen
+ * alle Zahlen darin (auch bei nur einer bekannten Grenze). `changed` nennt die Felder, die die
+ * Anfrage ändert; der Fehler nennt das Feld, das die Person gerade ändert: bei einer Zahl außerhalb
+ * der Grenzen die Liste, wenn sie geändert wird, sonst die Grenze, und bei einer Zahl in beiden Listen
+ * die geänderte Liste. Beim Anlegen zählt alles als geändert. Bei mehreren Verstößen kommt der erste:
+ * erst die Grenzen (je Liste), dann die Überschneidung.
+ */
+function checkPlayerLists(game: PlayerFields, changed: ReadonlySet<keyof PlayerFields>): void {
+	const { minPlayers, maxPlayers } = game;
+	for (const field of ['bestPlayers', 'poorPlayers'] as const) {
+		const tooHigh = maxPlayers === null ? [] : game[field].filter((count) => count > maxPlayers);
+		const tooLow = minPlayers === null ? [] : game[field].filter((count) => count < minPlayers);
+		const name = `„${LIST_NAMES[field]}“`;
+		const listChanged = changed.has(field);
+		if (tooHigh.length > 0) {
+			throw new DomainError(
+				'invalid',
+				listChanged
+					? `Bei ${name} ${verb(tooHigh, 'passt', 'passen')} ${these(tooHigh)} nicht: Das Spiel erlaubt höchstens ${maxPlayers} Personen.`
+					: `Die höchste Spielerzahl (${maxPlayers}) passt nicht zu ${name}: Dort ${verb(tooHigh, 'steht', 'stehen')} ${these(tooHigh)}. Nimm sie dort heraus oder erhöhe die Spielerzahl.`,
+				listChanged ? field : 'maxPlayers'
+			);
+		}
+		if (tooLow.length > 0) {
+			throw new DomainError(
+				'invalid',
+				listChanged
+					? `Bei ${name} ${verb(tooLow, 'passt', 'passen')} ${these(tooLow)} nicht: Das Spiel erlaubt mindestens ${minPlayers} Personen.`
+					: `Die niedrigste Spielerzahl (${minPlayers}) passt nicht zu ${name}: Dort ${verb(tooLow, 'steht', 'stehen')} ${these(tooLow)}. Nimm sie dort heraus oder senke die Spielerzahl.`,
+				listChanged ? field : 'minPlayers'
+			);
+		}
+	}
+	const both = game.bestPlayers.filter((count) => game.poorPlayers.includes(count));
+	if (both.length > 0) {
+		const [best, poor] = [LIST_NAMES.bestPlayers, LIST_NAMES.poorPlayers];
+		throw new DomainError(
+			'invalid',
+			`${capitalized(these(both))} ${verb(both, 'steht', 'stehen')} bei „${best}“ und bei „${poor}“. Eine Personenzahl gehört nur in eine der Listen.`,
+			changed.has('poorPlayers') ? 'poorPlayers' : 'bestPlayers'
+		);
+	}
+}
+
 /** Das Spiel mit dieser Nummer im Konto, auch archiviert. */
 export function getGame(db: Database, accountId: number, id: number): Game {
 	const row = db
@@ -92,18 +158,22 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 			const game = {
 				minPlayers: data.minPlayers ?? null,
 				maxPlayers: data.maxPlayers ?? null,
+				bestPlayers: data.bestPlayers ?? [],
+				poorPlayers: data.poorPlayers ?? [],
 				minMinutes: data.minMinutes ?? null,
 				maxMinutes: data.maxMinutes ?? null,
 				complexity: data.complexity ?? null,
 				tags: uniqueTags(data.tags ?? [])
 			};
 			checkRanges(game);
+			checkPlayerLists(game, new Set(['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']));
 			const estimated = markEstimated(data.estimated ?? [], game);
 			const { lastInsertRowid } = db
 				.prepare(
 					`INSERT INTO games (account_id, title, title_key, location_id, min_players, max_players,
-					   min_minutes, max_minutes, complexity, tags, estimated, note, color, played_before, bgg_id)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+					   best_players, poor_players, min_minutes, max_minutes, complexity, tags, estimated, note,
+					   color, played_before)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 				)
 				.run(
 					accountId,
@@ -112,6 +182,8 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 					data.locationId,
 					game.minPlayers,
 					game.maxPlayers,
+					JSON.stringify(game.bestPlayers),
+					JSON.stringify(game.poorPlayers),
 					game.minMinutes,
 					game.maxMinutes,
 					game.complexity,
@@ -121,8 +193,7 @@ export function createGame(db: Database, accountId: number, input: GameInput): G
 					data.color ?? null,
 					data.playedBefore === undefined || data.playedBefore === null
 						? null
-						: Number(data.playedBefore),
-					data.bggId ?? null
+						: Number(data.playedBefore)
 				);
 			return getGame(db, accountId, Number(lastInsertRowid));
 		})
@@ -166,10 +237,9 @@ export interface GameQuery {
 /**
  * Sucht Spiele des Kontos, deutsch nach Titel sortiert. Wer `players` oder `maxMinutes` angibt,
  * bekommt keine Spiele, deren Angabe dazu unbekannt ist. Bei `players` müssen beide Grenzen bekannt
- * sein und die Zahl einschließen. Das gleiche Urteil fällt der Regalfilter (`buildShelves`), mit
- * zwei Unterschieden: Er zeigt Spiele mit unbekannter Angabe unter „Angaben fehlen“, statt sie
- * wegzulassen, und er rechnet mit den wirksamen Werten, also auch mit denen von BGG. Diese Suche
- * kennt nur die gespeicherten Angaben des Spiels.
+ * sein und die Zahl einschließen. Das gleiche Urteil fällt der Regalfilter (`buildShelves`); er zeigt
+ * nur Spiele mit unbekannter Angabe unter „Angaben fehlen“, statt sie wegzulassen. Die Listen der
+ * empfohlenen Spielerzahl sind kein Filter: Sie ordnen nur das Regal.
  */
 export function searchGames(db: Database, accountId: number, query: GameQuery): Game[] {
 	const q = parseInput(gameSearchSchema, query);
@@ -245,6 +315,9 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 			if (['minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes'].some((key) => key in fields)) {
 				checkRanges(next);
 			}
+			if (['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers'].some((key) => key in fields)) {
+				checkPlayerLists(next, new Set(Object.keys(fields) as (keyof PlayerFields)[]));
+			}
 			const patched = ESTIMABLE.filter((field) => field in fields);
 			next.estimated = markEstimated(
 				patched.length === 0
@@ -258,8 +331,8 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 
 			db.prepare(
 				`UPDATE games SET title = ?, title_key = ?, location_id = ?, min_players = ?, max_players = ?,
-				   min_minutes = ?, max_minutes = ?, complexity = ?, tags = ?, estimated = ?, note = ?, color = ?,
-				   played_before = ?, bgg_id = ?
+				   best_players = ?, poor_players = ?, min_minutes = ?, max_minutes = ?, complexity = ?, tags = ?,
+				   estimated = ?, note = ?, color = ?, played_before = ?
 				 WHERE id = ? AND account_id = ?`
 			).run(
 				next.title,
@@ -267,6 +340,8 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 				next.locationId,
 				next.minPlayers,
 				next.maxPlayers,
+				JSON.stringify(next.bestPlayers),
+				JSON.stringify(next.poorPlayers),
 				next.minMinutes,
 				next.maxMinutes,
 				next.complexity,
@@ -275,7 +350,6 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 				next.note,
 				next.color,
 				next.playedBefore === null ? null : Number(next.playedBefore),
-				next.bggId,
 				id,
 				accountId
 			);

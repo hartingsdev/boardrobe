@@ -3,10 +3,10 @@
 	import { minutesText, playersText, ratingText, UNKNOWN } from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
 	import { boxColor } from '#lib/games/motifs.js';
-	import type { ShelfGame } from '#lib/games/shelves.js';
+	import type { Game } from '#lib/games/types.js';
 
 	interface Props {
-		entry: ShelfGame;
+		game: Game;
 		href: string;
 		selected: boolean;
 		/** Beim Wechsel der Auswahl: den Eintrag im Verlauf ersetzen. */
@@ -17,18 +17,17 @@
 		elsewhere: string | null;
 	}
 
-	let { entry, href, selected, replace, players, elsewhere }: Props = $props();
+	let { game, href, selected, replace, players, elsewhere }: Props = $props();
 
-	const { game, eff, votes } = $derived(entry);
 	const color = $derived(boxColor(game));
-	const advice = $derived(ratingText(votes, players));
-	const playerRange = $derived(playersText(eff.minPlayers, eff.maxPlayers));
-	const duration = $derived(minutesText(eff.minMinutes, eff.maxMinutes));
+	const advice = $derived(ratingText(game, players));
+	const playerRange = $derived(playersText(game.minPlayers, game.maxPlayers));
+	const duration = $derived(minutesText(game.minMinutes, game.maxMinutes));
 </script>
 
 <a
 	id="spiel-{game.id}"
-	class={['box', eff.complexity]}
+	class={['box', game.complexity]}
 	style:--color="var(--accent-{color})"
 	style:--on-color="var(--on-accent-{color})"
 	{href}

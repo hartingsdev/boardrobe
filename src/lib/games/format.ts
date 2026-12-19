@@ -1,6 +1,6 @@
 // Reine Logik, läuft auch im Browser: nichts aus `src/lib/server` und keine Node-Module einbinden.
-import type { Source } from '#lib/games/effective.js';
-import { bestWith, rating, type Votes } from '#lib/games/rating.js';
+import { rating } from '#lib/games/rating.js';
+import type { Game } from '#lib/games/types.js';
 
 export const UNKNOWN = 'unbekannt';
 
@@ -22,26 +22,23 @@ export function minutesText(min: number | null, max: number | null): string {
 const GROUP = ['', 'Allein', 'Zu zweit', 'Zu dritt', 'Zu viert', 'Zu fünft', 'Zu sechst', 'Zu siebt'];
 
 /** „Zu fünft am besten“ oder „Zu fünft eher nicht“; leer, wenn die Empfehlung nichts hervorhebt. */
-export function ratingText(votes: Votes | null, players: number): string {
+export function ratingText(game: Pick<Game, 'bestPlayers' | 'poorPlayers'>, players: number): string {
 	const group = GROUP[players];
-	const result = rating(votes, players);
-	if (!group || result === null || result === 'recommended') return '';
+	const result = rating(game, players);
+	if (!group || result === null) return '';
 	return `${group} ${result === 'best' ? 'am besten' : 'eher nicht'}`;
 }
 
-/** „am besten 3 oder 4“; leer, wenn nichts bekannt ist. */
-export function bestText(votes: Votes | null): string {
-	const best = bestWith(votes);
-	if (best.length === 0) return '';
-	return `am besten ${new Intl.ListFormat('de', { type: 'disjunction' }).format(best.map(String))}`;
-}
+const or = new Intl.ListFormat('de', { type: 'disjunction' });
 
-/** Herkunft der Werte, die nicht vom Menschen stammen. */
-export function originText(sources: Source[]): string {
-	const parts = [];
-	if (sources.includes('bgg')) parts.push('von BoardGameGeek');
-	if (sources.includes('estimate')) parts.push('geschätzt');
-	return parts.join(', ');
+/** „am besten 3 oder 4, eher nicht 2“; leer, wenn nichts bekannt ist. */
+export function recommendationText({ bestPlayers, poorPlayers }: Pick<Game, 'bestPlayers' | 'poorPlayers'>): string {
+	return [
+		bestPlayers.length > 0 && `am besten ${or.format(bestPlayers.map(String))}`,
+		poorPlayers.length > 0 && `eher nicht ${or.format(poorPlayers.map(String))}`
+	]
+		.filter(Boolean)
+		.join(', ');
 }
 
 const day = new Intl.DateTimeFormat('de', {

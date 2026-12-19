@@ -1,7 +1,7 @@
 <!--
 	Knopf mit zwei Zuständen, etwa für einen Filter. Mit `name` geht `value` im Formular mit, solange
 	er gedrückt ist. Mit `type="submit"` schaltet er nicht selbst um, sondern sendet das Formular mit
-	`name` und `value` ab.
+	`name` und `value` ab. `disabled` sperrt ihn; ein gesperrter, gedrückter Knopf sendet weiter.
 -->
 <script lang="ts">
 	interface Props {
@@ -10,15 +10,16 @@
 		name?: string;
 		value?: string | number;
 		type?: 'button' | 'submit';
+		disabled?: boolean;
 	}
 
-	let { label, pressed = $bindable(), name, value = 'on', type = 'button' }: Props = $props();
+	let { label, pressed = $bindable(), name, value = 'on', type = 'button', disabled = false }: Props = $props();
 </script>
 
 {#if type === 'submit'}
-	<button {name} {value} aria-pressed={pressed}>{label}</button>
+	<button {name} {value} aria-pressed={pressed} {disabled}>{label}</button>
 {:else}
-	<button type="button" aria-pressed={pressed} onclick={() => (pressed = !pressed)}>{label}</button>
+	<button type="button" aria-pressed={pressed} {disabled} onclick={() => (pressed = !pressed)}>{label}</button>
 	{#if name && pressed}<input type="hidden" {name} {value} />{/if}
 {/if}
 
@@ -40,6 +41,13 @@
 		border-color: var(--ink);
 		background: var(--ink);
 		color: var(--bg);
+	}
+	/* Gesperrt: gestrichelt und blass, ohne Fläche; gedrückt bleibt gedrückt. */
+	button:disabled:not([aria-pressed='true']) {
+		border-style: dashed;
+		background: transparent;
+		color: var(--muted);
+		opacity: 0.6;
 	}
 
 	@media (forced-colors: active) {

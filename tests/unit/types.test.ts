@@ -64,8 +64,9 @@ describe('gameInputSchema', () => {
 			note: 'Mit Erweiterung',
 			color: 2,
 			playedBefore: null,
-			bggId: 230802,
-			estimated: ['maxPlayers' as const]
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			estimated: ['maxPlayers' as const, 'bestPlayers' as const]
 		};
 		expect(gameInputSchema.parse(full)).toEqual(full);
 	});
@@ -104,12 +105,24 @@ describe('gameInputSchema', () => {
 		['color', 0],
 		['color', 7],
 		['playedBefore', 'ja'],
-		['bggId', 0],
+		['bestPlayers', [0]],
+		['bestPlayers', [100]],
+		['bestPlayers', [2.5]],
+		['bestPlayers', ['3']],
+		['bestPlayers', 3],
+		['bestPlayers', null],
+		['bestPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
+		['poorPlayers', [-1]],
+		['poorPlayers', [1, 100]],
+		['poorPlayers', 'viele'],
+		['poorPlayers', null],
+		['poorPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
 		['tags', 'Legespiel'],
 		['tags', Array.from({ length: 21 }, (_, i) => `t${i}`)],
 		['tags', ['x'.repeat(41)]],
 		['tags', ['  ']],
-		['estimated', ['title']]
+		['estimated', ['title']],
+		['estimated', ['bestPlayer']]
 	])('lehnt %s = %j ab', (field, value) => {
 		fails({ ...minimal, [field]: value }, field);
 	});
@@ -127,7 +140,12 @@ describe('gameInputSchema', () => {
 		['complexity', null],
 		['note', null],
 		['color', null],
-		['bggId', null]
+		['bestPlayers', []],
+		['bestPlayers', [1, 99]],
+		['bestPlayers', Array.from({ length: 20 }, (_, i) => i + 1)],
+		['poorPlayers', []],
+		['poorPlayers', [8]],
+		['poorPlayers', Array.from({ length: 20 }, (_, i) => i + 80)]
 	])('nimmt %s = %j an', (field, value) => {
 		expect(gameInputSchema.safeParse({ ...minimal, [field]: value }).success).toBe(true);
 	});
@@ -145,8 +163,29 @@ describe('gameInputSchema', () => {
 		expect(gameInputPatchSchema.parse({ estimated: ['tags', 'tags'] })).toEqual({ estimated: ['tags'] });
 	});
 
+	it('ordnet die Listen der empfohlenen Spielerzahl aufsteigend und lässt Doppelte weg', () => {
+		expect(gameInputSchema.parse({ ...minimal, bestPlayers: [4, 3, 4], poorPlayers: [10, 2, 10, 2] })).toEqual({
+			...minimal,
+			bestPlayers: [3, 4],
+			poorPlayers: [2, 10]
+		});
+		expect(gameInputPatchSchema.parse({ bestPlayers: [5, 1, 5] })).toEqual({ bestPlayers: [1, 5] });
+		expect(importRowSchema.parse({ title: 'Azul', location: 'Regal', poorPlayers: [3, 2] }).poorPlayers).toEqual([2, 3]);
+	});
+
+	it('zählt bei den Listen die Einträge der Eingabe: höchstens 20', () => {
+		const twentyOne = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+		fails({ ...minimal, bestPlayers: twentyOne }, 'bestPlayers');
+		expect(gameInputPatchSchema.safeParse({ poorPlayers: twentyOne }).success).toBe(false);
+	});
+
 	it('prüft die Reihenfolge von Mindest- und Höchstwerten nicht; das ist Sache der Domäne', () => {
 		expect(gameInputSchema.safeParse({ ...minimal, minPlayers: 5, maxPlayers: 2 }).success).toBe(true);
+	});
+
+	it('prüft nicht, ob eine Zahl in beiden Listen steht oder außerhalb der Grenzen liegt; das ist Sache der Domäne', () => {
+		const result = gameInputSchema.parse({ ...minimal, maxPlayers: 4, bestPlayers: [3, 7], poorPlayers: [3] });
+		expect(result).toMatchObject({ bestPlayers: [3, 7], poorPlayers: [3] });
 	});
 
 	it('trägt deutsche Meldungen', () => {
@@ -159,6 +198,11 @@ describe('gameInputSchema', () => {
 			'Der Titel ist zu lang (höchstens 200 Zeichen).'
 		);
 		expect(message({ ...minimal, minPlayers: 0 })).toMatch(/1 bis 99/u);
+		expect(message({ ...minimal, bestPlayers: [0] })).toMatch(/1 bis 99/u);
+		expect(message({ ...minimal, bestPlayers: 3 })).toBe('Die Personenzahlen müssen eine Liste sein.');
+		expect(message({ ...minimal, poorPlayers: Array.from({ length: 21 }, (_, i) => i + 1) })).toBe(
+			'Es sind höchstens 20 Personenzahlen möglich.'
+		);
 		expect(message({ ...minimal, extra: 1 })).toMatch(/extra/u);
 	});
 });

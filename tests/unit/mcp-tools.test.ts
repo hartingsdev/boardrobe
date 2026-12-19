@@ -146,7 +146,7 @@ describe('Werkzeugliste', () => {
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
 		expect(schema('spiel_anlegen').required?.sort()).toEqual(['locationId', 'title']);
 		expect(Object.keys(schema('spiel_anlegen').properties).sort()).toEqual(
-			['bggId', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'tags', 'title']
+			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
 		);
 		expect(schema('spiel_aendern').required).toEqual(['id']);
 		expect(schema('spiel_aendern').properties).toHaveProperty('locationId');
@@ -159,6 +159,10 @@ describe('Werkzeugliste', () => {
 		expect(schema('spiele_importieren').required).toEqual(['rows']);
 		expect(Object.keys(rows.items?.properties ?? {})).toContain('location');
 		expect(Object.keys(rows.items?.properties ?? {})).not.toContain('locationId');
+		expect(Object.keys(rows.items?.properties ?? {})).toEqual(expect.arrayContaining(['bestPlayers', 'poorPlayers']));
+		expect(Object.keys(schema('spiel_aendern').properties)).toEqual(expect.arrayContaining(['bestPlayers', 'poorPlayers']));
+		const lists = schema('spiel_anlegen').properties.bestPlayers as { type?: string; items?: { type?: string } };
+		expect([lists.type, lists.items?.type]).toEqual(['array', 'integer']);
 	});
 
 	it('erklärt in den Beschreibungen, worauf es ankommt', async () => {
@@ -173,7 +177,8 @@ describe('Werkzeugliste', () => {
 		// Was „null leert das Feld“ nicht gilt: Titel, Standort, Schlagwörter (mit []) und estimated.
 		expect(text('spiel_aendern')).toMatch(/null[^]*leert/);
 		expect(text('spiel_aendern')).toMatch(/Ausnahmen[^]*title[^]*locationId[^]*tags[^]*\[\][^]*estimated/);
-		expect(text('spiele_suchen')).toContain('bggId');
+		expect(text('spiele_suchen')).toMatch(/bestPlayers[^]*poorPlayers/);
+		expect(text('spiel_lesen')).toMatch(/bestPlayers[^]*poorPlayers/);
 		// Archivieren behält den Standort; nur das Löschen des Standorts leert ihn.
 		expect(text('spiel_archivieren')).toMatch(/behält[^]*Standort/);
 		expect(text('spiel_archivieren')).not.toMatch(/verliert/);
@@ -185,8 +190,27 @@ describe('Werkzeugliste', () => {
 		expect(text('partie_eintragen')).toContain('requestId');
 		expect(text('spiele_suchen')).toMatch(/limit/);
 		expect(text('statistik')).toContain('mostPlayed');
-		// Keine BGG-Werte, nur die Kennung.
-		for (const tool of tools) expect(tool.description).not.toMatch(/Stimmen|votes|averageWeight/);
+	});
+
+	it('erklärt die empfohlene Spielerzahl mit einem Beispiel und bittet um beide Listen, soweit die KI sie kennt', async () => {
+		const { tools } = await (await connect(fixture.a)).listTools();
+		const text = (name: string) => tools.find((tool) => tool.name === name)!.description!;
+		// Die Schachtel erlaubt eine Spielerzahl; die Listen sagen, wie gut das Spiel mit ihr läuft.
+		const create = text('spiel_anlegen');
+		expect(create).toMatch(/minPlayers[^]*maxPlayers[^]*Schachtel[^]*erlaubt/);
+		expect(create).toMatch(/bestPlayers[^]*am besten/);
+		expect(create).toMatch(/poorPlayers[^]*eher nicht/);
+		expect(create).toContain('minPlayers 2, maxPlayers 5, bestPlayers [3, 4], poorPlayers [2]');
+		expect(create).toMatch(/innerhalb[^]*minPlayers[^]*maxPlayers/);
+		expect(create).toMatch(/keine Zahl[^]*beiden Listen/i);
+		for (const name of ['spiel_anlegen', 'spiel_aendern', 'spiele_importieren']) {
+			expect(text(name), name).toMatch(/bestPlayers[^]*poorPlayers/);
+			expect(text(name), name).toMatch(/nur[^]*(soweit|wenn)[^]*(kennst|weißt)/);
+			expect(text(name), name).toMatch(/estimated[^]*bestPlayers|bestPlayers[^]*estimated/);
+		}
+		// Das Beispiel steht nur einmal.
+		expect(tools.filter((tool) => tool.description!.includes('bestPlayers [3, 4]'))).toHaveLength(1);
+		expect(text('spiel_aendern')).toMatch(/bestPlayers und poorPlayers leerst du mit \[\]/);
 	});
 });
 
@@ -355,16 +379,17 @@ describe('Spiele', () => {
 		const wohn = place('Wohnzimmer');
 		const keller = place('Keller');
 		const azul = game(wohn, 'Azul', {
-			bggId: 4711,
 			minPlayers: 2,
 			maxPlayers: 4,
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
 			maxMinutes: 45,
 			complexity: 'mittel',
 			tags: ['Legespiel'],
 			note: 'Notiz',
 			color: 2,
 			playedBefore: true,
-			estimated: ['complexity']
+			estimated: ['complexity', 'bestPlayers']
 		});
 		game(keller, 'Catan', { minPlayers: 3, maxPlayers: 4, maxMinutes: 90, complexity: 'schwer' });
 
@@ -377,20 +402,25 @@ describe('Spiele', () => {
 				locationId: wohn,
 				minPlayers: 2,
 				maxPlayers: 4,
+				bestPlayers: [3, 4],
+				poorPlayers: [2],
 				minMinutes: null,
 				maxMinutes: 45,
 				complexity: 'mittel',
 				tags: ['Legespiel'],
-				playedBefore: true,
-				bggId: 4711
+				playedBefore: true
 			},
-			expect.objectContaining({ title: 'Catan', bggId: null })
+			expect.objectContaining({ title: 'Catan', bestPlayers: [], poorPlayers: [] })
 		]);
 		const titles = async (args: Record<string, unknown>) =>
 			(await ok(client, 'spiele_suchen', args)).games.map((g: { title: string }) => g.title);
 		expect(await titles({ text: 'aZ' })).toEqual(['Azul']);
 		expect(await titles({ locationId: keller })).toEqual(['Catan']);
 		expect(await titles({ players: 2 })).toEqual(['Azul']);
+		// Die Listen sind kein Filter: Die Empfehlung ändert die Auswahl nicht.
+		expect(await titles({ players: 3 })).toEqual(['Azul', 'Catan']);
+		const rejected = await call(client, 'spiele_suchen', { bestPlayers: 3 });
+		expect(rejected.isError).toBe(true);
 		expect(await titles({ maxMinutes: 60 })).toEqual(['Azul']);
 		expect(await titles({ complexity: 'schwer' })).toEqual(['Catan']);
 		expect(await titles({ tag: 'legespiel' })).toEqual(['Azul']);
@@ -416,31 +446,57 @@ describe('Spiele', () => {
 		expect([filtered.total, filtered.games.length]).toEqual([10, 5]);
 	});
 
-	it('spiel_lesen liefert das ganze Spiel, auch mit BGG-Kennung, aber ohne BGG-Werte', async () => {
+	it('spiel_lesen liefert das ganze Spiel mit beiden Listen der empfohlenen Spielerzahl', async () => {
 		const client = await connect(fixture.a);
-		const target = game(place(), 'Mit BGG', { minPlayers: 2, bggId: 4711, note: 'Meine Notiz' });
-		fixture.db
-			.prepare(
-				`INSERT INTO bgg_data (bgg_id, name, min_players, max_players, min_minutes, max_minutes,
-				   average_weight, votes, fetched_at) VALUES (4711, 'Geheimer BGG-Name', 1, 77, 11, 888, 3.14159,
-				   '{"best":123456}', '2026-12-01T00:00:00.000Z')`
-			)
-			.run();
+		const target = game(place(), 'Azul', {
+			minPlayers: 2,
+			maxPlayers: 5,
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			note: 'Meine Notiz',
+			estimated: ['bestPlayers']
+		});
 		const read = await ok(client, 'spiel_lesen', { id: target.id });
 		expect(read).toEqual({ ...target });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bggId', 'color', 'complexity', 'estimated', 'id', 'imageId', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'tags', 'title']
+			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'id', 'imageId', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
 		);
-		expect(read).toMatchObject({ bggId: 4711, maxPlayers: null, complexity: null, note: 'Meine Notiz' });
-		const everything = JSON.stringify([
-			read,
-			await ok(client, 'spiele_suchen'),
-			await ok(client, 'statistik'),
-			await ok(client, 'spiel_aendern', { id: target.id, bggId: 4711 })
-		]);
-		for (const leaked of ['Geheimer BGG-Name', '3.14159', '123456', 'votes', 'fetched']) {
-			expect(everything, leaked).not.toContain(leaked);
-		}
+		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'Meine Notiz' });
+	});
+
+	it('legt Spiele mit beiden Listen an, ändert sie und bestätigt sie mit estimated', async () => {
+		const client = await connect(fixture.a);
+		const where = place();
+		const created = await ok(client, 'spiel_anlegen', {
+			title: 'Azul',
+			locationId: where,
+			minPlayers: 2,
+			maxPlayers: 4,
+			bestPlayers: [4, 3, 4],
+			poorPlayers: [2],
+			estimated: ['bestPlayers', 'poorPlayers']
+		});
+		expect(created).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers', 'poorPlayers'] });
+		const changed = await ok(client, 'spiel_aendern', { id: created.id, poorPlayers: [] });
+		expect(changed).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [], estimated: ['bestPlayers'] });
+		const confirmed = await ok(client, 'spiel_aendern', { id: created.id, estimated: [] });
+		expect(confirmed).toMatchObject({ bestPlayers: [3, 4], estimated: [] });
+	});
+
+	it('meldet Listen, die nicht zusammenpassen, mit dem Feld', async () => {
+		const client = await connect(fixture.a);
+		const where = place();
+		const both = await call(client, 'spiel_anlegen', { title: 'A', locationId: where, bestPlayers: [3], poorPlayers: [3] });
+		expect(both).toMatchObject({ isError: true });
+		expect(both.text).toContain('Die 3 steht');
+		expect(both.text).toContain('(Angabe: poorPlayers)');
+		const outside = await call(client, 'spiel_anlegen', { title: 'B', locationId: where, maxPlayers: 4, poorPlayers: [5] });
+		expect(outside.text).toContain('höchstens 4');
+		expect(outside.text).toContain('(Angabe: poorPlayers)');
+		const target = game(where, 'C', { minPlayers: 2, maxPlayers: 6, bestPlayers: [5] });
+		const narrowed = await call(client, 'spiel_aendern', { id: target.id, maxPlayers: 4 });
+		expect(narrowed.text).toContain('(Angabe: maxPlayers)');
+		expect(fixture.db.prepare('SELECT COUNT(*) AS n FROM games').get()).toEqual({ n: 1 });
 	});
 
 	it('legt Spiele an, ändert, zieht um, archiviert und stellt wieder her', async () => {
@@ -504,7 +560,7 @@ describe('Spiele', () => {
 
 describe('Sammelimport', () => {
 	const rows = [
-		{ title: 'Azul', location: 'Wohnzimmer', minPlayers: 2, estimated: ['minPlayers'] },
+		{ title: 'Azul', location: 'Wohnzimmer', minPlayers: 2, bestPlayers: [3], poorPlayers: [2], estimated: ['minPlayers', 'bestPlayers'] },
 		{ title: 'Catan', location: 'wohnzimmer' },
 		{ title: '', location: 'Wohnzimmer' },
 		{ title: 'Nirgends', location: 'Keller' }
@@ -528,11 +584,11 @@ describe('Sammelimport', () => {
 		const result = await ok(client, 'spiele_importieren', { rows, probelauf: false });
 		expect(result.dryRun).toBe(false);
 		expect(result.rows.map((row: { status: string }) => row.status)).toEqual(['created', 'created', 'error', 'created']);
-		const games = fixture.db.prepare('SELECT title, estimated FROM games ORDER BY id').all();
+		const games = fixture.db.prepare('SELECT title, estimated, best_players, poor_players FROM games ORDER BY id').all();
 		expect(games).toEqual([
-			{ title: 'Azul', estimated: '["minPlayers"]' },
-			{ title: 'Catan', estimated: '[]' },
-			{ title: 'Nirgends', estimated: '[]' }
+			{ title: 'Azul', estimated: '["minPlayers","bestPlayers"]', best_players: '[3]', poor_players: '[2]' },
+			{ title: 'Catan', estimated: '[]', best_players: '[]', poor_players: '[]' },
+			{ title: 'Nirgends', estimated: '[]', best_players: '[]', poor_players: '[]' }
 		]);
 		const again = await ok(client, 'spiele_importieren', {
 			probelauf: false,

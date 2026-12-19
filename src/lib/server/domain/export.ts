@@ -17,9 +17,8 @@ export interface AccountExport {
 }
 
 /**
- * Alle eigenen Daten des Kontos zum Mitnehmen. Nicht dabei sind Schlüssel, Sitzungen und die Kennung
- * beim Anmeldedienst, ebenso Werte von BGG: Die gehören nicht dem Konto. Die BGG-Kennung eines Spiels
- * ist eine eigene Angabe und bleibt.
+ * Alle eigenen Daten des Kontos zum Mitnehmen, auch die Listen der empfohlenen Spielerzahl. Nicht dabei
+ * sind Schlüssel, Sitzungen und die Kennung beim Anmeldedienst.
  */
 export function exportAccount(db: Database, accountId: number, now: Date = new Date()): AccountExport {
 	return db.transaction(

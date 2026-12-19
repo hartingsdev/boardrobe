@@ -64,8 +64,6 @@ Die App prüft alle Variablen beim Start. Ist eine fehlerhaft, startet sie nicht
 | `OIDC_CLIENT_SECRET` | ja | – | Geheimnis des OIDC-Clients. |
 | `SESSION_SECRET` | ja | – | Signiert die kurzlebigen Anmelde-Cookies. Mindestens 32 Zeichen, zufällig, geheim, zum Beispiel aus `openssl rand -base64 48`. Wechselst du den Wert, brechen nur laufende Anmeldungen ab; bestehende Sitzungen bleiben gültig. |
 | `MCP_AUDIENCES` | nein | Client-ID und `<ORIGIN>/mcp` | Erlaubte Empfänger (`aud`) für Zugriffstokens von KI-Programmen, kommagetrennt. Setzt du die Variable, ersetzt sie beide Standardwerte. Zum ID-Token siehe „Anforderungen an den OIDC-Client“. |
-| `BGG_TOKEN` | nein | – | Token für die BoardGameGeek-API. Ohne Token läuft die App ohne BGG-Daten. |
-| `BGG_AI_ALLOWED` | nein | `false` | Nur der Wert `true` erlaubt, BGG-Werte und -Treffer an KI-Programme und die REST-Schnittstelle zu liefern. |
 
 Für den Node-Server (adapter-node) gelten diese Variablen. Die Voreinstellungen des Images sind für den Betrieb hinter einem Proxy gedacht:
 

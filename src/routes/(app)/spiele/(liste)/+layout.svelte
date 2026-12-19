@@ -2,7 +2,6 @@
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Box from '#lib/games/Box.svelte';
-	import { effective } from '#lib/games/effective.js';
 	import {
 		filterQuery,
 		MINUTE_CHOICES,
@@ -46,11 +45,8 @@
 	const main = $derived(data.locations.find((location) => location.isMain));
 	const several = $derived(data.locations.length > 1);
 	const names = $derived(new Map(data.locations.map(({ id, name }) => [id, name])));
-	const entries = $derived(
-		data.games.map(({ game, bgg }) => ({ game, eff: effective(game, bgg), votes: bgg?.votes ?? null }))
-	);
 	const shelves = $derived(
-		buildShelves(entries, {
+		buildShelves(data.games, {
 			text: filter.text,
 			players: filter.players || null,
 			minutes: filter.minutes || null,
@@ -64,7 +60,7 @@
 
 <div class="page-head">
 	<h1>Spiele</h1>
-	{#if entries.length}
+	{#if data.games.length}
 		<Button variant="outline" onclick={() => (asking = true)}>
 			<svg viewBox="0 0 22 22" width="20" height="20" aria-hidden="true">
 				<path d="M3 4h16v11H10l-4 4v-4H3z" />
@@ -74,7 +70,7 @@
 	{/if}
 </div>
 
-{#if entries.length}
+{#if data.games.length}
 	<search>
 		<div class="filters">
 			<input
@@ -108,10 +104,10 @@
 	<div class="shelves">
 		{#each shelves as shelf (shelf.key)}
 			<Shelf title={shelf.title} count={shelf.games.length}>
-				{#each shelf.games as entry (entry.game.id)}
-					{@const { id, locationId } = entry.game}
+				{#each shelf.games as game (game.id)}
+					{@const { id, locationId } = game}
 					<Box
-						{entry}
+						{game}
 						href="/spiele/{id}{query}"
 						selected={id === selected}
 						replace={selected !== null}

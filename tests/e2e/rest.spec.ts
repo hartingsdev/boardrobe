@@ -7,14 +7,13 @@ import {
 	rest,
 	restOk,
 	unique,
-	withDb,
 	type Reply
 } from '../support/api';
 
 // Die Konten dieser Datei heißen rest-*; andere Dateien laufen parallel auf derselben Datenbank.
 const GAME_FIELDS = [
 	'archivedAt',
-	'bggId',
+	'bestPlayers',
 	'color',
 	'complexity',
 	'estimated',
@@ -27,6 +26,7 @@ const GAME_FIELDS = [
 	'minPlayers',
 	'note',
 	'playedBefore',
+	'poorPlayers',
 	'tags',
 	'title'
 ];
@@ -388,41 +388,35 @@ test('ein Sitzungscookie allein genügt für /api/v1 nicht', async ({ page }) =>
 	expect(write.status()).toBe(401);
 });
 
-test('Spiele mit BGG-Daten zeigen nur eigene Angaben und die BGG-Kennung', async () => {
-	// BGG_AI_ALLOWED ist im Testserver nicht gesetzt, also false. Eine Kennung darf die KI setzen.
+test('beide Listen der empfohlenen Spielerzahl gehen über REST an, ändern und kommen zurück', async () => {
 	const location = await newLocation(fx.a);
-	const game = await newGame(fx.a, location, { title: 'Mit BGG', minPlayers: 2, bggId: 424242 });
-	withDb((db) =>
-		db
-			.prepare(
-				`INSERT INTO bgg_data (bgg_id, name, min_players, max_players, min_minutes, max_minutes,
-				   average_weight, votes, fetched_at) VALUES (424242, 'Geheimer BGG-Name', 1, 77, 11, 888, 3.14159,
-				   '{"best":123456,"recommended":654321}', '2026-12-01T00:00:00.000Z')`
-			)
-			.run()
-	);
-
-	const one = await rest(fx.a, 'GET', `/games/${game.id}`);
-	expect(one.status).toBe(200);
-	expect(Object.keys(one.body).sort()).toEqual(GAME_FIELDS);
-	// Die Werte von BGG (1 bis 77 Spieler, 11 bis 888 Minuten, Gewicht 3,14) tauchen nirgends auf.
-	expect(one.body).toMatchObject({
-		bggId: 424242,
+	const game = await newGame(fx.a, location, {
+		title: 'Mit Empfehlung',
 		minPlayers: 2,
-		maxPlayers: null,
-		minMinutes: null,
-		maxMinutes: null,
-		complexity: null
+		maxPlayers: 5,
+		bestPlayers: [4, 3, 4],
+		poorPlayers: [2],
+		estimated: ['bestPlayers', 'poorPlayers']
 	});
-	const list = await rest(fx.a, 'GET', '/games?text=Mit%20BGG');
-	for (const reply of [one, list, await rest(fx.a, 'PATCH', `/games/${game.id}`, { note: 'x' })]) {
-		const text = JSON.stringify(reply.body);
-		for (const leaked of ['Geheimer BGG-Name', '3.14159', '123456', '654321', 'votes', 'fetched', 'bgg_data']) {
-			expect(text, leaked).not.toContain(leaked);
-		}
-	}
-	// Setzen darf die KI die Kennung auch später und auch wieder entfernen.
-	expect((await restOk(fx.a, 'PATCH', `/games/${game.id}`, { bggId: null })).bggId).toBeNull();
+	expect(Object.keys(game).sort()).toEqual(GAME_FIELDS);
+	expect(game).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers', 'poorPlayers'] });
+
+	// Auch die Liste der Treffer trägt beide Listen, ohne dass es dafür einen Filter gibt.
+	const list = await rest(fx.a, 'GET', '/games?text=Mit%20Empfehlung');
+	expect(list.body.games).toMatchObject([{ bestPlayers: [3, 4], poorPlayers: [2] }]);
+	expect((await rest(fx.a, 'GET', '/games?bestPlayers=3')).status).toBe(400);
+
+	// Ändern, leeren und bestätigen („estimated: []“ gilt für beide Listen).
+	const changed = await restOk(fx.a, 'PATCH', `/games/${game.id}`, { poorPlayers: [] });
+	expect(changed).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [], estimated: ['bestPlayers'] });
+	expect(await restOk(fx.a, 'PATCH', `/games/${game.id}`, { estimated: [] })).toMatchObject({ estimated: [] });
+
+	// Widersprüche nennen das Feld, das die Anfrage ändert.
+	const both = await rest(fx.a, 'PATCH', `/games/${game.id}`, { poorPlayers: [3] });
+	expect([both.status, both.body.error.field]).toEqual([400, 'poorPlayers']);
+	const outside = await rest(fx.a, 'PATCH', `/games/${game.id}`, { maxPlayers: 3 });
+	expect([outside.status, outside.body.error.field]).toEqual([400, 'maxPlayers']);
+	expect(outside.body.error.message).toContain('die 4');
 });
 
 test.describe('Spiele', () => {
@@ -629,8 +623,9 @@ test.describe('Sammelimport', () => {
 			note,
 			color: 3,
 			playedBefore: true,
-			bggId: 100000 + index,
-			estimated: ['minMinutes', 'maxMinutes', 'complexity', 'tags']
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			estimated: ['bestPlayers', 'poorPlayers', 'minMinutes', 'maxMinutes', 'complexity', 'tags']
 		}));
 		const bytes = Buffer.byteLength(JSON.stringify({ dryRun: true, rows }));
 		// Der Adapter lehnt Bodys über 512 KB ab. Realistische Zeilen bleiben weit darunter, sind aber

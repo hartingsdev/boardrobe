@@ -1,17 +1,18 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { effective, type BggValues } from '#lib/games/effective.js';
-import { bestWith, rating, type Votes } from '#lib/games/rating.js';
-import { buildShelves, type ShelfFilter, type ShelfGame } from '#lib/games/shelves.js';
+import { rating } from '#lib/games/rating.js';
+import { buildShelves, type ShelfFilter } from '#lib/games/shelves.js';
 import type { Game } from '#lib/games/types.js';
 
 let nextId = 1;
-const game = (title: string, over: Partial<Game> = {}): Game => ({
+const item = (title: string, over: Partial<Game> = {}): Game => ({
 	id: nextId++,
 	title,
 	locationId: 1,
 	minPlayers: null,
 	maxPlayers: null,
+	bestPlayers: [],
+	poorPlayers: [],
 	minMinutes: null,
 	maxMinutes: null,
 	complexity: null,
@@ -20,353 +21,44 @@ const game = (title: string, over: Partial<Game> = {}): Game => ({
 	note: null,
 	color: null,
 	playedBefore: null,
-	bggId: null,
 	imageId: null,
 	archivedAt: null,
 	...over
 });
 
-const bgg = (over: Partial<BggValues> = {}): BggValues => ({
-	minPlayers: null,
-	maxPlayers: null,
-	minMinutes: null,
-	maxMinutes: null,
-	averageWeight: null,
-	votes: {},
-	...over
-});
-
-const votes = (best: number, recommended: number, notRecommended: number) => ({
-	best,
-	recommended,
-	notRecommended
-});
-
-/** Ein Spiel fürs Regal; die Stimmen kommen, falls nicht genannt, aus den BGG-Werten. */
-const item = (
-	title: string,
-	over: Partial<Game> = {},
-	values: BggValues | null = null,
-	stimmen: Votes | null = values?.votes ?? null
-): ShelfGame => {
-	const g = game(title, over);
-	return { game: g, eff: effective(g, values), votes: stimmen };
-};
-
 const NO_FILTER: ShelfFilter = { text: '', players: null, minutes: null, locationId: null };
-const shelves = (games: ShelfGame[], f: Partial<ShelfFilter> = {}) =>
+const shelves = (games: Game[], f: Partial<ShelfFilter> = {}) =>
 	buildShelves(games, { ...NO_FILTER, ...f });
 const shelf = (result: ReturnType<typeof shelves>, key: string) =>
-	result.find((entry) => entry.key === key)?.games.map((entry) => entry.game.title);
+	result.find((entry) => entry.key === key)?.games.map((game) => game.title);
 const keys = (result: ReturnType<typeof shelves>) => result.map((entry) => entry.key);
 
-describe('effective', () => {
-	it('nimmt eigene Angaben und nennt sie „own“', () => {
-		const g = game('Azul', {
-			minPlayers: 2,
-			maxPlayers: 4,
-			minMinutes: 30,
-			maxMinutes: 45,
-			complexity: 'mittel',
-			tags: ['Legespiel']
-		});
-		expect(effective(g, null)).toEqual({
-			minPlayers: 2,
-			maxPlayers: 4,
-			minMinutes: 30,
-			maxMinutes: 45,
-			complexity: 'mittel',
-			source: {
-				minPlayers: 'own',
-				maxPlayers: 'own',
-				minMinutes: 'own',
-				maxMinutes: 'own',
-				complexity: 'own',
-				tags: 'own'
-			}
-		});
-	});
-
-	it('lässt unbekannte Angaben leer, ohne Quelle', () => {
-		expect(effective(game('Azul'), null)).toEqual({
-			minPlayers: null,
-			maxPlayers: null,
-			minMinutes: null,
-			maxMinutes: null,
-			complexity: null,
-			source: {
-				minPlayers: null,
-				maxPlayers: null,
-				minMinutes: null,
-				maxMinutes: null,
-				complexity: null,
-				tags: null
-			}
-		});
-	});
-
-	it('füllt leere Angaben aus BGG', () => {
-		const eff = effective(
-			game('Azul'),
-			bgg({ minPlayers: 2, maxPlayers: 4, minMinutes: 30, maxMinutes: 45, averageWeight: 1.8 })
-		);
-		expect(eff).toMatchObject({
-			minPlayers: 2,
-			maxPlayers: 4,
-			minMinutes: 30,
-			maxMinutes: 45,
-			complexity: 'leicht'
-		});
-		expect(eff.source).toEqual({
-			minPlayers: 'bgg',
-			maxPlayers: 'bgg',
-			minMinutes: 'bgg',
-			maxMinutes: 'bgg',
-			complexity: 'bgg',
-			tags: null
-		});
-	});
-
-	it('leitet die Komplexität aus dem BGG-Gewicht ab: unter 2,0 leicht, unter 3,0 mittel, sonst schwer', () => {
-		const complexity = (averageWeight: number | null) =>
-			effective(game('Azul'), bgg({ averageWeight })).complexity;
-		expect(complexity(1)).toBe('leicht');
-		expect(complexity(1.99)).toBe('leicht');
-		expect(complexity(2)).toBe('mittel');
-		expect(complexity(2.99)).toBe('mittel');
-		expect(complexity(3)).toBe('schwer');
-		expect(complexity(4.6)).toBe('schwer');
-		expect(complexity(null)).toBeNull();
-	});
-
-	it('zählt ein BGG-Gewicht von 0 (noch nicht bewertet) als unbekannt', () => {
-		const unrated = effective(game('Azul'), bgg({ averageWeight: 0 }));
-		expect(unrated.complexity).toBeNull();
-		expect(unrated.source.complexity).toBeNull();
-		const own = effective(game('Azul', { complexity: 'schwer' }), bgg({ averageWeight: 0 }));
-		expect([own.complexity, own.source.complexity]).toEqual(['schwer', 'own']);
-		const estimated = effective(
-			game('Azul', { complexity: 'mittel', estimated: ['complexity'] }),
-			bgg({ averageWeight: 0 })
-		);
-		expect([estimated.complexity, estimated.source.complexity]).toEqual(['mittel', 'estimate']);
-		expect(effective(game('Azul'), bgg({ averageWeight: 0.01 })).complexity).toBe('leicht');
-	});
-
-	describe('widersprüchliche Bereiche aus verschiedenen Quellen', () => {
-		const range = (min: number | null, max: number | null, minMinutes = false) => {
-			const [lo, hi] = minMinutes ? ['minMinutes', 'maxMinutes'] : ['minPlayers', 'maxPlayers'];
-			return { [lo]: min, [hi]: max };
-		};
-
-		it.each([
-			['Spielerzahl', false],
-			['Dauer', true]
-		])('lässt bei %s die Angabe niedrigerer Rangfolge weg', (_, minutes) => {
-			const [lo, hi] = minutes ? (['minMinutes', 'maxMinutes'] as const) : (['minPlayers', 'maxPlayers'] as const);
-			// Eigenes Minimum 6, BGG-Maximum 5: BGG steht niedriger, das Maximum entfällt.
-			const ownMin = effective(game('Azul', range(6, null, minutes)), bgg(range(null, 5, minutes)));
-			expect([ownMin[lo], ownMin.source[lo]]).toEqual([6, 'own']);
-			expect([ownMin[hi], ownMin.source[hi]]).toEqual([null, null]);
-			// Eigenes Maximum 3, BGG-Minimum 4: das Minimum entfällt.
-			const ownMax = effective(game('Azul', range(null, 3, minutes)), bgg(range(4, null, minutes)));
-			expect([ownMax[lo], ownMax.source[lo]]).toEqual([null, null]);
-			expect([ownMax[hi], ownMax.source[hi]]).toEqual([3, 'own']);
-			// Geschätztes Minimum 6, BGG-Maximum 5: die Schätzung steht niedriger.
-			const estimate = effective(
-				game('Azul', { ...range(6, null, minutes), estimated: [lo] }),
-				bgg(range(null, 5, minutes))
-			);
-			expect([estimate[lo], estimate.source[lo]]).toEqual([null, null]);
-			expect([estimate[hi], estimate.source[hi]]).toEqual([5, 'bgg']);
-			// Eigenes Maximum 3, geschätztes Minimum 4: die Schätzung entfällt.
-			const ownVsEstimate = effective(
-				game('Azul', { ...range(4, 3, minutes), estimated: [lo] }),
-				null
-			);
-			expect([ownVsEstimate[lo], ownVsEstimate.source[lo]]).toEqual([null, null]);
-			expect([ownVsEstimate[hi], ownVsEstimate.source[hi]]).toEqual([3, 'own']);
-		});
-
-		it.each([
-			['Spielerzahl', false],
-			['Dauer', true]
-		])('fällt bei %s auf die nächste Angabe zurück, die nicht widerspricht', (_, minutes) => {
-			const [lo, hi] = minutes ? (['minMinutes', 'maxMinutes'] as const) : (['minPlayers', 'maxPlayers'] as const);
-			// Eigenes Minimum 4, BGG-Maximum 3, geschätztes Maximum 6: BGG entfällt, die Schätzung gilt.
-			const maxFallback = effective(
-				game('Azul', { ...range(4, 6, minutes), estimated: [hi] }),
-				bgg(range(null, 3, minutes))
-			);
-			expect([maxFallback[lo], maxFallback.source[lo]]).toEqual([4, 'own']);
-			expect([maxFallback[hi], maxFallback.source[hi]]).toEqual([6, 'estimate']);
-			// Eigenes Maximum 3, BGG-Minimum 4, geschätztes Minimum 2: BGG entfällt, die Schätzung gilt.
-			const minFallback = effective(
-				game('Azul', { ...range(2, 3, minutes), estimated: [lo] }),
-				bgg(range(4, null, minutes))
-			);
-			expect([minFallback[lo], minFallback.source[lo]]).toEqual([2, 'estimate']);
-			expect([minFallback[hi], minFallback.source[hi]]).toEqual([3, 'own']);
-			// Auch die Schätzung widerspricht: dann bleibt die Angabe leer.
-			const none = effective(
-				game('Azul', { ...range(6, 4, minutes), estimated: [hi] }),
-				bgg(range(null, 5, minutes))
-			);
-			expect([none[lo], none.source[lo]]).toEqual([6, 'own']);
-			expect([none[hi], none.source[hi]]).toEqual([null, null]);
-			// Gleich ist kein Widerspruch: das geschätzte Maximum 4 passt zum eigenen Minimum 4.
-			const equal = effective(
-				game('Azul', { ...range(4, 4, minutes), estimated: [hi] }),
-				bgg(range(null, 3, minutes))
-			);
-			expect([equal[hi], equal.source[hi]]).toEqual([4, 'estimate']);
-		});
-
-		it('lässt Bereiche, die sich nicht widersprechen, und gleiche Quellen unberührt', () => {
-			const fine = effective(game('Azul', { minPlayers: 2 }), bgg({ maxPlayers: 4 }));
-			expect(fine).toMatchObject({ minPlayers: 2, maxPlayers: 4 });
-			const equal = effective(game('Azul', { minPlayers: 4 }), bgg({ maxPlayers: 4 }));
-			expect(equal).toMatchObject({ minPlayers: 4, maxPlayers: 4 });
-			// Beides von BGG: BGG selbst widerspricht sich, wir ändern daran nichts.
-			const same = effective(game('Azul'), bgg({ minPlayers: 5, maxPlayers: 3 }));
-			expect(same).toMatchObject({ minPlayers: 5, maxPlayers: 3 });
-		});
-
-		it('wirkt auf die Regale: das widersprüchliche Maximum zählt nicht mehr', () => {
-			// Eigenes „ab 6“, BGG „bis 5“: ohne das BGG-Maximum ist die Obergrenze unbekannt.
-			const entry = item('Azul', { minPlayers: 6, maxMinutes: 20 }, bgg({ maxPlayers: 5 }));
-			expect(entry.eff.maxPlayers).toBeNull();
-			expect(shelf(shelves([entry], { players: 7 }), 'unbekannt')).toEqual(['Azul']);
-		});
-	});
-
-	it('lässt eigene Angaben vor BGG gelten, auch wenn BGG etwas anderes sagt', () => {
-		const eff = effective(
-			game('Azul', { minPlayers: 3, maxMinutes: 90, complexity: 'schwer' }),
-			bgg({ minPlayers: 2, maxPlayers: 4, maxMinutes: 45, averageWeight: 1.2 })
-		);
-		expect(eff).toMatchObject({ minPlayers: 3, maxPlayers: 4, maxMinutes: 90, complexity: 'schwer' });
-		expect(eff.source).toMatchObject({
-			minPlayers: 'own',
-			maxPlayers: 'bgg',
-			maxMinutes: 'own',
-			complexity: 'own'
-		});
-	});
-
-	it('lässt BGG vor einer Schätzung gelten, die Schätzung vor dem Nichts', () => {
-		const g = game('Azul', {
-			minPlayers: 2,
-			maxPlayers: 5,
-			maxMinutes: 60,
-			complexity: 'schwer',
-			estimated: ['minPlayers', 'maxPlayers', 'maxMinutes', 'complexity']
-		});
-		const eff = effective(g, bgg({ minPlayers: 3, maxMinutes: 40, averageWeight: 1.2 }));
-		expect(eff).toMatchObject({ minPlayers: 3, maxPlayers: 5, maxMinutes: 40, complexity: 'leicht' });
-		expect(eff.source).toMatchObject({
-			minPlayers: 'bgg',
-			maxPlayers: 'estimate',
-			maxMinutes: 'bgg',
-			complexity: 'bgg'
-		});
-		const alone = effective(g, null);
-		expect(alone).toMatchObject({ minPlayers: 2, maxPlayers: 5, maxMinutes: 60, complexity: 'schwer' });
-		expect(alone.source).toMatchObject({
-			minPlayers: 'estimate',
-			maxPlayers: 'estimate',
-			maxMinutes: 'estimate',
-			complexity: 'estimate'
-		});
-	});
-
-	it('zählt eine Angabe nur als Schätzung, wenn ihr Feld in estimated steht', () => {
-		const g = game('Azul', { minPlayers: 2, maxPlayers: 4, estimated: ['maxPlayers'] });
-		const eff = effective(g, bgg({ minPlayers: 1, maxPlayers: 6 }));
-		expect(eff.minPlayers).toBe(2);
-		expect(eff.maxPlayers).toBe(6);
-		expect(eff.source).toMatchObject({ minPlayers: 'own', maxPlayers: 'bgg' });
-	});
-
-	it('nennt Schlagwörter eigen oder geschätzt und nimmt sie nie von BGG', () => {
-		const source = (g: Game) => effective(g, bgg({ minPlayers: 1 })).source.tags;
-		expect(source(game('Azul', { tags: ['Legespiel'] }))).toBe('own');
-		expect(source(game('Azul', { tags: ['Legespiel'], estimated: ['tags'] }))).toBe('estimate');
-		expect(source(game('Azul'))).toBeNull();
-		expect(source(game('Azul', { estimated: ['tags'] }))).toBeNull();
-	});
-
-	it('ignoriert die Markierung „geschätzt“ an einem Feld ohne Wert', () => {
-		const eff = effective(game('Azul', { estimated: ['minPlayers'] }), null);
-		expect(eff.minPlayers).toBeNull();
-		expect(eff.source.minPlayers).toBeNull();
-	});
-});
-
 describe('rating', () => {
-	const poll = (key: string, best: number, recommended: number, notRecommended: number): Votes => ({
-		[key]: votes(best, recommended, notRecommended)
+	const lists = (bestPlayers: number[], poorPlayers: number[]) => ({ bestPlayers, poorPlayers });
+
+	it('nennt „best“, wenn die Personenzahl in der Liste „am besten“ steht', () => {
+		expect(rating(lists([3, 4], [2]), 3)).toBe('best');
+		expect(rating(lists([3, 4], [2]), 4)).toBe('best');
 	});
 
-	it('nimmt die Einstufung mit den meisten Stimmen', () => {
-		expect(rating(poll('4', 10, 5, 1), 4)).toBe('best');
-		expect(rating(poll('4', 2, 9, 1), 4)).toBe('recommended');
-		expect(rating(poll('4', 1, 2, 7), 4)).toBe('not');
-		expect(rating(poll('4', 4, 3, 3), 4)).toBe('best');
+	it('nennt „poor“, wenn die Personenzahl in der Liste „eher nicht“ steht', () => {
+		expect(rating(lists([3, 4], [2, 6]), 2)).toBe('poor');
+		expect(rating(lists([3, 4], [2, 6]), 6)).toBe('poor');
 	});
 
-	it('gibt bei Gleichstand an der Spitze keine Aussage', () => {
-		expect(rating(poll('4', 5, 5, 0), 4)).toBeNull();
-		expect(rating(poll('4', 3, 5, 5), 4)).toBeNull();
-		expect(rating(poll('4', 5, 0, 5), 4)).toBeNull();
-		expect(rating(poll('4', 3, 3, 3), 4)).toBeNull();
+	it('sagt sonst nichts: weder in einer Liste noch mit leeren Listen', () => {
+		expect(rating(lists([3, 4], [2]), 5)).toBeNull();
+		expect(rating(lists([], []), 3)).toBeNull();
+		expect(rating(lists([3], []), 2)).toBeNull();
 	});
 
-	it('gibt ohne Stimmen keine Aussage', () => {
-		expect(rating(poll('4', 0, 0, 0), 4)).toBeNull();
-		expect(rating({}, 4)).toBeNull();
-		expect(rating(null, 4)).toBeNull();
-		expect(rating(poll('3', 10, 0, 0), 4)).toBeNull();
+	it('vergleicht ganze Zahlen, nicht Teile: 1 steht nicht in [10, 11]', () => {
+		expect(rating(lists([10, 11], []), 1)).toBeNull();
+		expect(rating(lists([], [10]), 10)).toBe('poor');
 	});
 
-	it('zieht „4+“ für 4 nicht heran, nur die Zahl selbst', () => {
-		expect(rating(poll('4+', 9, 0, 0), 4)).toBeNull();
-		expect(rating({ '4+': votes(9, 0, 0), '4': votes(0, 0, 2) }, 4)).toBe('not');
-		expect(rating(poll('4+', 9, 0, 0), 5)).toBeNull();
-	});
-
-	it('sucht die Zahl als ganzen Schlüssel, nicht als Teil eines anderen', () => {
-		expect(rating(poll('10', 9, 0, 0), 1)).toBeNull();
-		expect(rating(poll('10', 9, 0, 0), 10)).toBe('best');
-	});
-});
-
-describe('bestWith', () => {
-	it('liefert alle Personenzahlen mit „am besten“, aufsteigend', () => {
-		const v: Votes = {
-			'10': votes(6, 1, 0),
-			'2': votes(8, 3, 0),
-			'3': votes(2, 6, 1),
-			'4': votes(9, 2, 0),
-			'5': votes(1, 2, 8)
-		};
-		expect(bestWith(v)).toEqual([2, 4, 10]);
-	});
-
-	it('lässt „n+“, Gleichstände und leere Stimmen aus', () => {
-		const v: Votes = {
-			'2': votes(5, 5, 0),
-			'3': votes(0, 0, 0),
-			'4': votes(7, 0, 0),
-			'4+': votes(9, 0, 0)
-		};
-		expect(bestWith(v)).toEqual([4]);
-	});
-
-	it('liefert nichts ohne Stimmen', () => {
-		expect(bestWith(null)).toEqual([]);
-		expect(bestWith({})).toEqual([]);
-		expect(bestWith({ '3': votes(0, 4, 0) })).toEqual([]);
+	it('braucht vom Spiel nur die beiden Listen', () => {
+		expect(rating(item('Azul', { bestPlayers: [2] }), 2)).toBe('best');
 	});
 });
 
@@ -420,15 +112,6 @@ describe('buildShelves', () => {
 			expect(shelf(result, 'kurz')).toEqual(['Nur ab']);
 			expect(shelf(result, 'mittel')).toEqual(['Spanne']);
 			expect(shelf(result, 'lang')).toEqual(['Nur bis']);
-		});
-
-		it('nutzt die wirksamen Werte: BGG füllt eine fehlende Dauer', () => {
-			const result = shelves([
-				item('Mit BGG', {}, bgg({ maxMinutes: 120 })),
-				item('Eigen vor BGG', { maxMinutes: 20 }, bgg({ maxMinutes: 120 }))
-			]);
-			expect(shelf(result, 'lang')).toEqual(['Mit BGG']);
-			expect(shelf(result, 'kurz')).toEqual(['Eigen vor BGG']);
 		});
 
 		it('sortiert alphabetisch nach deutscher Sortierung, bei Gleichstand nach Nummer', () => {
@@ -518,16 +201,6 @@ describe('buildShelves', () => {
 			expect(shelf(result, 'kurz')).toEqual(['Ohne', 'Zu viele']);
 		});
 
-		it('nutzt die wirksamen Werte: BGG füllt die Spielerzahl', () => {
-			const result = shelves(
-				[
-					item('Mit BGG', { maxMinutes: 20 }, bgg({ minPlayers: 2, maxPlayers: 4 })),
-					item('Zu klein', { maxMinutes: 20 }, bgg({ minPlayers: 1, maxPlayers: 2 }))
-				],
-				{ players: 4 }
-			);
-			expect(shelf(result, 'kurz')).toEqual(['Mit BGG']);
-		});
 	});
 
 	describe('Zeit', () => {
@@ -558,7 +231,7 @@ describe('buildShelves', () => {
 
 	describe('Suche und Standort', () => {
 		const titlesIn = (result: ReturnType<typeof shelves>) =>
-			result.flatMap((entry) => entry.games.map((g) => g.game.title));
+			result.flatMap((entry) => entry.games.map((game) => game.title));
 		const library = () => [
 			item('Zug um Zug', { maxMinutes: 60 }),
 			item('Azul', { maxMinutes: 30 }),
@@ -613,91 +286,83 @@ describe('buildShelves', () => {
 	});
 
 	describe('Reihenfolge nach Empfehlung', () => {
-		const rated = (title: string, entry: ReturnType<typeof votes> | null) =>
-			item(title, { maxMinutes: 20 }, null, entry ? { '3': entry, '4': votes(0, 9, 0) } : null);
+		const order = (result: ReturnType<typeof shelves>, key = 'kurz') => shelf(result, key);
+		const rated = (title: string, bestPlayers: number[], poorPlayers: number[] = [], over: Partial<Game> = {}) =>
+			item(title, { minPlayers: 1, maxPlayers: 8, maxMinutes: 20, bestPlayers, poorPlayers, ...over });
 		const games = () => [
-			rated('Anker', votes(0, 1, 9)),
-			rated('Berg', null),
-			rated('Cafe', votes(9, 1, 0)),
-			rated('Dorf', votes(1, 9, 0)),
-			rated('Eis', votes(7, 2, 1)),
-			rated('Fisch', votes(4, 4, 0))
+			rated('Anker', [], [5]),
+			rated('Berg', []),
+			rated('Cafe', [5]),
+			rated('Dorf', [3], [4]),
+			rated('Eis', [5, 6]),
+			rated('Fisch', [], [4, 5])
 		];
 
-		it('stellt bei gewählter Personenzahl „am besten“ nach oben und „eher nicht“ nach unten', () => {
-			const result = shelves(games(), { players: 3 });
-			// Spielerzahl unbekannt, also unter „Angaben fehlen“; die Reihenfolge gilt auf jedem Brett.
-			expect(shelf(result, 'unbekannt')).toEqual(['Cafe', 'Eis', 'Berg', 'Dorf', 'Fisch', 'Anker']);
-		});
-
-		it('ordnet „empfohlen“, keine Aussage und Gleichstand gemeinsam alphabetisch ein', () => {
-			const result = shelves(games(), { players: 3 });
-			const order = result[0].games.map((g) => g.game.title);
-			expect(order.slice(2, 5)).toEqual(['Berg', 'Dorf', 'Fisch']);
+		it('stellt bei 5 Personen „am besten“ nach oben, „eher nicht“ nach unten, den Rest alphabetisch dazwischen', () => {
+			expect(order(shelves(games(), { players: 5 }))).toEqual(['Cafe', 'Eis', 'Berg', 'Dorf', 'Anker', 'Fisch']);
 		});
 
 		it('wertet nur die gewählte Personenzahl', () => {
-			const result = shelves(games(), { players: 4 });
-			// Bei 4 sind alle „empfohlen“ oder ohne Stimmen: rein alphabetisch.
-			expect(result[0].games.map((g) => g.game.title)).toEqual([
-				'Anker',
-				'Berg',
-				'Cafe',
-				'Dorf',
-				'Eis',
-				'Fisch'
-			]);
+			expect(order(shelves(games(), { players: 3 }))).toEqual(['Dorf', 'Anker', 'Berg', 'Cafe', 'Eis', 'Fisch']);
+			expect(order(shelves(games(), { players: 4 }))).toEqual(['Anker', 'Berg', 'Cafe', 'Eis', 'Dorf', 'Fisch']);
 		});
 
 		it('sortiert ohne gewählte Personenzahl nur alphabetisch', () => {
-			const result = shelves(games());
-			expect(result[0].games.map((g) => g.game.title)).toEqual([
-				'Anker',
-				'Berg',
-				'Cafe',
-				'Dorf',
-				'Eis',
-				'Fisch'
-			]);
+			expect(order(shelves(games()))).toEqual(['Anker', 'Berg', 'Cafe', 'Dorf', 'Eis', 'Fisch']);
 		});
 
 		it('ordnet innerhalb der Gruppen deutsch alphabetisch', () => {
 			const list = [
-				item('Zoo', { maxMinutes: 20 }, null, { '2': votes(9, 0, 0) }),
-				item('Älter', { maxMinutes: 20 }, null, { '2': votes(9, 0, 0) }),
-				item('Azul', { maxMinutes: 20 }, null, { '2': votes(0, 0, 9) }),
-				item('Ärger', { maxMinutes: 20 }, null, { '2': votes(0, 0, 9) })
+				rated('Zoo', [2]),
+				rated('Älter', [2]),
+				rated('Azul', [], [2]),
+				rated('Ärger', [], [2])
 			];
-			const result = shelves(list, { players: 2 });
-			expect(result[0].games.map((g) => g.game.title)).toEqual(['Älter', 'Zoo', 'Ärger', 'Azul']);
+			expect(order(shelves(list, { players: 2 }))).toEqual(['Älter', 'Zoo', 'Ärger', 'Azul']);
 		});
 
 		it('gilt auf jedem Brett und nach dem Filtern', () => {
-			const withRange = (title: string, entry: ReturnType<typeof votes> | null, minutes: number) =>
-				item(
-					title,
-					{ minPlayers: 2, maxPlayers: 4, maxMinutes: minutes },
-					null,
-					entry ? { '3': entry } : null
-				);
+			const withRange = (title: string, best: number[], poor: number[], minutes: number) =>
+				rated(title, best, poor, { minPlayers: 2, maxPlayers: 4, maxMinutes: minutes });
 			const result = shelves(
 				[
-					withRange('Kurz nicht', votes(0, 0, 9), 20),
-					withRange('Kurz best', votes(9, 0, 0), 20),
-					withRange('Lang nicht', votes(0, 0, 9), 90),
-					withRange('Lang ohne', null, 90),
-					withRange('Lang best', votes(9, 0, 0), 90)
+					withRange('Kurz nicht', [], [3], 20),
+					withRange('Kurz best', [3], [], 20),
+					withRange('Lang nicht', [], [3], 90),
+					withRange('Lang ohne', [], [], 90),
+					withRange('Lang best', [3], [], 90),
+					withRange('Kurz neutral', [], [], 20)
 				],
 				{ players: 3 }
 			);
-			expect(shelf(result, 'kurz')).toEqual(['Kurz best', 'Kurz nicht']);
+			expect(shelf(result, 'kurz')).toEqual(['Kurz best', 'Kurz neutral', 'Kurz nicht']);
 			expect(shelf(result, 'lang')).toEqual(['Lang best', 'Lang ohne', 'Lang nicht']);
+		});
+
+		it('ordnet auch das Brett „Angaben fehlen“ nach Empfehlung, wenn die Spielerzahl unbekannt ist', () => {
+			const result = shelves(
+				[
+					item('Zebra', { maxMinutes: 20, poorPlayers: [3] }),
+					item('Mitte', { maxMinutes: 20 }),
+					item('Spitze', { maxMinutes: 20, bestPlayers: [3] })
+				],
+				{ players: 3 }
+			);
+			expect(shelf(result, 'unbekannt')).toEqual(['Spitze', 'Mitte', 'Zebra']);
+		});
+
+		it('schließt nichts wegen der Listen aus: Aussortiert wird nur nach der erlaubten Spielerzahl', () => {
+			const result = shelves(
+				[rated('Passt', [], [4], { minPlayers: 2, maxPlayers: 4 }), rated('Zu klein', [2], [], { minPlayers: 1, maxPlayers: 2 })],
+				{ players: 4 }
+			);
+			expect(shelf(result, 'kurz')).toEqual(['Passt']);
 		});
 	});
 });
 
 describe('Module im Browser', () => {
-	it.each(['effective', 'rating', 'shelves'])('%s.ts importiert nichts vom Server', (name) => {
+	it.each(['rating', 'shelves'])('%s.ts importiert nichts vom Server', (name) => {
 		const source = readFileSync(new URL(`../../src/lib/games/${name}.ts`, import.meta.url), 'utf8');
 		const imports = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gmu)].map(
 			(match) => match[1]

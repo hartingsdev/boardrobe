@@ -7,13 +7,11 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
-	import { effective, type BggValues } from '#lib/games/effective.js';
 	import {
-		bestText,
 		dayText,
 		minutesText,
-		originText,
 		playersText,
+		recommendationText,
 		UNKNOWN
 	} from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
@@ -26,7 +24,6 @@
 
 	interface Props {
 		game: Game;
-		bgg: BggValues | null;
 		rank: { rank: number; of: number; count: number } | null;
 		/** Die letzten Partien, neueste zuerst. */
 		plays: Play[];
@@ -37,11 +34,8 @@
 		heading?: boolean;
 	}
 
-	let { game, bgg, rank, plays, locations, query, heading = false }: Props = $props();
+	let { game, rank, plays, locations, query, heading = false }: Props = $props();
 
-	const eff = $derived(effective(game, bgg));
-	const votes = $derived(bgg?.votes ?? null);
-	const best = $derived(bestText(votes));
 	const color = $derived(boxColor(game));
 	const complexity = { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' };
 
@@ -53,22 +47,23 @@
 	const facts = $derived<Fact[]>([
 		{
 			label: 'Personen',
-			value: [playersText(eff.minPlayers, eff.maxPlayers), best].filter(Boolean).join(', '),
-			fields: ['minPlayers', 'maxPlayers']
+			value: [playersText(game.minPlayers, game.maxPlayers), recommendationText(game)]
+				.filter(Boolean)
+				.join(', '),
+			fields: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']
 		},
 		{
 			label: 'Dauer',
-			value: minutesText(eff.minMinutes, eff.maxMinutes),
+			value: minutesText(game.minMinutes, game.maxMinutes),
 			fields: ['minMinutes', 'maxMinutes']
 		},
 		{
 			label: 'Komplexität',
-			value: eff.complexity ? complexity[eff.complexity] : UNKNOWN,
+			value: game.complexity ? complexity[game.complexity] : UNKNOWN,
 			fields: ['complexity']
 		},
 		{ label: 'Art', value: game.tags.join(', ') || UNKNOWN, fields: ['tags'] }
 	]);
-	const usesBgg = $derived(best !== '' || Object.values(eff.source).includes('bgg'));
 	const played = $derived(
 		rank
 			? `${rank.count}-mal, Platz ${rank.rank} von ${rank.of}`
@@ -154,20 +149,17 @@
 
 	<dl>
 		{#each facts as { label, value, fields } (label)}
-			{@const origin = originText(fields.map((field) => eff.source[field]))}
-			{@const estimated = fields.filter((field) => eff.source[field] === 'estimate')}
+			{@const estimated = fields.filter((field) => game.estimated.includes(field))}
 			<dt>{label}</dt>
 			<dd>
 				<span class:unknown={value === UNKNOWN}>{value}</span>
-				{#if origin}
+				{#if estimated.length}
 					<div class="origin">
-						<small>{origin}</small>
-						{#if estimated.length}
-							<form method="POST" action={action('bestaetigen')} use:enhance={confirm(label)}>
-								{#each estimated as field (field)}<input type="hidden" name="feld" value={field} />{/each}
-								<button class="confirm" aria-label="Stimmt so: {label}" disabled={busy}>Stimmt so</button>
-							</form>
-						{/if}
+						<small>geschätzt</small>
+						<form method="POST" action={action('bestaetigen')} use:enhance={confirm(label)}>
+							{#each estimated as field (field)}<input type="hidden" name="feld" value={field} />{/each}
+							<button class="confirm" aria-label="Stimmt so: {label}" disabled={busy}>Stimmt so</button>
+						</form>
 					</div>
 				{/if}
 			</dd>
@@ -175,7 +167,6 @@
 		<dt>Gespielt</dt>
 		<dd>{played}</dd>
 	</dl>
-	{#if usesBgg}<p class="source">Quelle: BoardGameGeek</p>{/if}
 	{#if game.note}<p class="note">{game.note}</p>{/if}
 
 	{#if !game.archivedAt}
@@ -278,7 +269,6 @@
 	dt,
 	small,
 	.unknown,
-	.source,
 	li span {
 		color: var(--muted);
 	}
@@ -306,9 +296,6 @@
 		color: var(--action);
 		font-weight: 600;
 		text-decoration: underline;
-	}
-	.source {
-		font-size: var(--text-small);
 	}
 	.archived {
 		font-weight: 600;

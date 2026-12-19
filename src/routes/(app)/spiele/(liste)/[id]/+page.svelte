@@ -38,7 +38,6 @@
 {#snippet detail(heading: boolean)}
 	<GameDetail
 		game={data.game}
-		bgg={data.bgg}
 		rank={data.rank}
 		plays={data.plays}
 		locations={data.locations}

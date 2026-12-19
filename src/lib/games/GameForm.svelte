@@ -4,13 +4,20 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
-	import type { GameFormValues } from '#lib/games/form.js';
+	import {
+		chooseCount,
+		countAvailable,
+		countChoices,
+		type CountList,
+		type GameFormValues
+	} from '#lib/games/form.js';
 	import { handleProblem, keepDraft, KEPT } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
+	import Toggle from '#lib/ui/Toggle.svelte';
 
 	interface Props {
 		/** Anfangswerte; danach gilt, was im Formular steht. */
@@ -27,6 +34,7 @@
 
 	let { values, locations, estimated = [], error, submitLabel, cancelHref, done }: Props = $props();
 
+	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
 	let busy = $state(false);
 	/** Meldung, wenn das Senden selbst gescheitert ist. */
@@ -37,12 +45,24 @@
 		'spiel',
 		() => $state.snapshot(current),
 		(values) => {
-			current = values;
+			// Ein Entwurf aus einer älteren Fassung kennt vielleicht nicht alle Felder.
+			current = { ...current, ...values };
 			restored = true;
 		}
 	);
 
-	const fields = ['title', 'locationId', 'minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes', 'tags', 'note'];
+	const fields = [
+		'title',
+		'locationId',
+		'minPlayers',
+		'maxPlayers',
+		'bestPlayers',
+		'poorPlayers',
+		'minMinutes',
+		'maxMinutes',
+		'tags',
+		'note'
+	];
 	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
 	const general = $derived(
 		problem ?? (error && !fields.includes(error.field ?? '') ? error.message : null)
@@ -51,6 +71,26 @@
 		[text, estimated.includes(field) && 'Geschätzt. Wenn du es änderst, gilt deine Angabe.']
 			.filter(Boolean)
 			.join(' ') || undefined;
+
+	// Die Personenzahlen: 1 bis 8 und gespeicherte darüber. Eine Zahl steht nur in einer der beiden Listen.
+	const kept = untrack(() => [...values.bestPlayers, ...values.poorPlayers]);
+	const counts = $derived(countChoices(kept, current.bestPlayers, current.poorPlayers));
+	/** Gibt es Zahlen, die die erlaubte Spielerzahl ausschließt? */
+	const limited = $derived(counts.some((count) => !countAvailable(current, 'bestPlayers', count)));
+	const lists: { name: CountList; label: string }[] = [
+		{ name: 'bestPlayers', label: 'Am besten mit' },
+		{ name: 'poorPlayers', label: 'Eher nicht mit' }
+	];
+	/** Ansage für Screenreader, wenn eine Zahl in die andere Liste wechselt. */
+	let announcement = $state('');
+	function choose(list: CountList, count: number, on: boolean) {
+		const other = list === 'bestPlayers' ? 'poorPlayers' : 'bestPlayers';
+		const moved = on && current[other].includes(count);
+		Object.assign(current, chooseCount(current, list, count, on));
+		announcement = moved
+			? `${count} steht jetzt bei „${lists.find(({ name }) => name === list)?.label}“ und nicht mehr bei „${lists.find(({ name }) => name === other)?.label}“.`
+			: '';
+	}
 
 	const colors = ['Automatisch', 'Rot', 'Gelb', 'Grün', 'Blau', 'Violett', 'Türkis'];
 
@@ -79,7 +119,7 @@
 			}
 			await update({ reset: false });
 			await tick();
-			formElement.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+			formElement.querySelector<HTMLElement>('[aria-invalid=true], fieldset[data-invalid]')?.focus();
 		};
 	};
 </script>
@@ -116,6 +156,42 @@
 			{/snippet}
 		</Field>
 	</div>
+
+	<fieldset class="recommended" aria-describedby="{id}-recommended">
+		<legend>Empfohlene Spielerzahl <span>(optional)</span></legend>
+		<p class="hint" id="{id}-recommended">
+			Mit wie vielen Personen funktioniert das Spiel am besten, mit wie vielen eher nicht? Das ist etwas
+			anderes als die Spielerzahl auf der Schachtel.{limited
+				? ' Zahlen außerhalb der Spielerzahl sind gesperrt.'
+				: ''}
+		</p>
+		{#each lists as { name, label } (name)}
+			<fieldset
+				class="counts"
+				tabindex="-1"
+				data-invalid={errorAt(name) ? '' : undefined}
+				aria-describedby={[hint(name) && `${id}-${name}-hint`, errorAt(name) && `${id}-${name}-error`]
+					.filter(Boolean)
+					.join(' ') || undefined}
+			>
+				<legend>{label}</legend>
+				{#if hint(name)}<p class="hint" id="{id}-{name}-hint">{hint(name)}</p>{/if}
+				<div class="numbers">
+					{#each counts as count (count)}
+						<Toggle
+							label={String(count)}
+							{name}
+							value={count}
+							disabled={!countAvailable(current, name, count)}
+							bind:pressed={() => current[name].includes(count), (on) => choose(name, count, on)}
+						/>
+					{/each}
+				</div>
+				{#if errorAt(name)}<p class="error" id="{id}-{name}-error">{errorAt(name)}</p>{/if}
+			</fieldset>
+		{/each}
+		<p class="visually-hidden" aria-live="polite">{announcement}</p>
+	</fieldset>
 
 	<div class="pair">
 		<Field label="Minuten mindestens" hint={hint('minMinutes')} error={errorAt('minMinutes')}>
@@ -223,6 +299,39 @@
 	}
 	legend {
 		padding: 0;
+		font-weight: 600;
+	}
+	legend span {
+		color: var(--muted);
+		font-weight: 400;
+	}
+	.recommended,
+	.counts {
+		display: grid;
+		gap: var(--s2);
+	}
+	.recommended {
+		gap: var(--s4);
+	}
+	.recommended legend,
+	.counts legend {
+		margin-bottom: var(--s2);
+	}
+	.counts legend {
+		font-weight: 500;
+	}
+	/* In den Gruppen trägt der Abstand der Gruppe, nicht der Hinweis. */
+	.recommended .hint {
+		margin-top: 0;
+	}
+	.numbers {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+	}
+	.error {
+		color: var(--danger);
+		font-size: var(--text-small);
 		font-weight: 600;
 	}
 	.colors {

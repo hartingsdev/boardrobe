@@ -83,8 +83,9 @@ describe('Anlegen', () => {
 			note: 'Mit Erweiterung',
 			color: 3,
 			playedBefore: false,
-			bggId: 230802,
-			estimated: ['maxPlayers', 'tags']
+			bestPlayers: [4, 3, 4],
+			poorPlayers: [2],
+			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'tags']
 		};
 		const [result] = run([row('  Azul ', ' zuhause ', full)]).rows;
 		expect(result).toMatchObject({ title: 'Azul', status: 'created' });
@@ -94,6 +95,19 @@ describe('Anlegen', () => {
 			id: result.gameId,
 			title: 'Azul'
 		});
+		expect(expected).toMatchObject({
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'tags']
+		});
+	});
+
+	it('nimmt beide Listen der empfohlenen Spielerzahl an, auch im Probelauf', () => {
+		const rows = [row('Azul', 'Zuhause', { minPlayers: 2, maxPlayers: 4, bestPlayers: [3], poorPlayers: [2] })];
+		expect(statuses(run(rows, true))).toEqual(['created']);
+		expect(gameCount()).toBe(0);
+		const [result] = run(rows).rows;
+		expect(getGame(fx.db, fx.a, result.gameId as number)).toMatchObject({ bestPlayers: [3], poorPlayers: [2] });
 	});
 
 	it('findet den Standort über textKey: Groß- und Kleinschreibung, Leerraum, Unicode', () => {
@@ -293,9 +307,11 @@ describe('Fehler in einzelnen Zeilen', () => {
 			row('Azul', 'Zuhause', { complexity: 'extrem' }),
 			row('Azul', 'Zuhause', { note: 'x'.repeat(2001) }),
 			row('Azul', 'Zuhause', { estimated: ['title'] }),
+			row('Azul', 'Zuhause', { bestPlayers: [0] }),
+			row('Azul', 'Zuhause', { poorPlayers: '4' }),
 			row('Gut')
 		]);
-		expect(statuses(result)).toEqual([...Array(11).fill('error'), 'created']);
+		expect(statuses(result)).toEqual([...Array(13).fill('error'), 'created']);
 		expect(result.rows[0]).toMatchObject({ title: '', message: 'Gib einen Titel ein.' });
 		expect(result.rows[1]).toMatchObject({ title: 'Azul', message: expect.stringMatching(/Standort/u) });
 		expect(result.rows[3].message).toMatch(/1 bis 99/u);
@@ -305,7 +321,9 @@ describe('Fehler in einzelnen Zeilen', () => {
 		expect(result.rows[8].message).toMatch(/leicht, mittel oder schwer/u);
 		expect(result.rows[9].message).toMatch(/2000/u);
 		expect(result.rows[10].message).toMatch(/minPlayers/u);
-		for (const r of result.rows.slice(0, 11)) expect(r.message).toMatch(/\S/u);
+		expect(result.rows[11].message).toMatch(/1 bis 99/u);
+		expect(result.rows[12].message).toBe('Die Personenzahlen müssen eine Liste sein.');
+		for (const r of result.rows.slice(0, 13)) expect(r.message).toMatch(/\S/u);
 		expect(gameCount()).toBe(1);
 	});
 
@@ -318,6 +336,18 @@ describe('Fehler in einzelnen Zeilen', () => {
 		expect(statuses(result)).toEqual(['error', 'error', 'created']);
 		expect(result.rows[0].message).toMatch(/Spielerzahl/u);
 		expect(result.rows[1].message).toMatch(/Dauer/u);
+		expect(gameCount()).toBe(1);
+	});
+
+	it('meldet widersprüchliche Listen als Zeilenfehler: in beiden Listen und außerhalb der Grenzen', () => {
+		const result = run([
+			row('Azul', 'Zuhause', { bestPlayers: [3, 4], poorPlayers: [4] }),
+			row('Catan', 'Zuhause', { minPlayers: 2, maxPlayers: 4, bestPlayers: [5] }),
+			row('Wizard', 'Zuhause', { bestPlayers: [3], poorPlayers: [2] })
+		]);
+		expect(statuses(result)).toEqual(['error', 'error', 'created']);
+		expect(result.rows[0].message).toMatch(/Die 4 steht/u);
+		expect(result.rows[1].message).toMatch(/die 5/u);
 		expect(gameCount()).toBe(1);
 	});
 

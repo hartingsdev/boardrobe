@@ -15,7 +15,17 @@ describe('exportAccount', () => {
 		const { db, a } = testDb();
 		const home = createLocation(db, a, 'Zuhause');
 		const away = createLocation(db, a, 'Ferienhaus');
-		const azul = createGame(db, a, { title: 'Azul', locationId: home, note: 'Geschenk', bggId: 77, estimated: ['tags'], tags: ['Legespiel'] });
+		const azul = createGame(db, a, {
+			title: 'Azul',
+			locationId: home,
+			note: 'Geschenk',
+			minPlayers: 2,
+			maxPlayers: 4,
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			estimated: ['tags', 'bestPlayers', 'poorPlayers'],
+			tags: ['Legespiel']
+		});
 		const old = createGame(db, a, { title: 'Monopoly', locationId: away });
 		archiveGame(db, a, old.id);
 		const anna = createPlayer(db, a, 'Anna');
@@ -30,20 +40,22 @@ describe('exportAccount', () => {
 		]);
 		expect(data.players).toEqual([{ id: anna, name: 'Anna' }]);
 		expect(data.games).toEqual([getGame(db, a, azul.id), getGame(db, a, old.id)]);
+		expect(data.games[0]).toMatchObject({
+			bestPlayers: [3, 4],
+			poorPlayers: [2],
+			estimated: ['bestPlayers', 'poorPlayers', 'tags']
+		});
+		expect(data.games[1]).toMatchObject({ bestPlayers: [], poorPlayers: [] });
 		expect(data.plays).toHaveLength(505);
 		expect(data.plays).toEqual(newestPlays(db, a));
 	});
 
-	it('enthält nichts Fremdes, keine Schlüssel, Sitzungen und BGG-Werte', () => {
+	it('enthält nichts Fremdes, keine Schlüssel und Sitzungen', () => {
 		const { db, a, b } = testDb();
 		const home = createLocation(db, b, 'Geheimort');
-		const game = createGame(db, b, { title: 'Geheimspiel', locationId: home });
+		const game = createGame(db, b, { title: 'Geheimspiel', locationId: home, bestPlayers: [7] });
 		createPlay(db, b, { gameId: game.id, newPlayers: ['Geheimperson'], note: 'Geheimnotiz' }, NOW);
-		const mine = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Zuhause'), bggId: 77 });
-		db.prepare(
-			`INSERT INTO bgg_data (bgg_id, name, min_players, average_weight, votes, fetched_at)
-			 VALUES (77, 'BGG-Name', 2, 1.77, '{"2":{"best":4242,"recommended":0,"notRecommended":0}}', '2026-12-01')`
-		).run();
+		const mine = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Zuhause') });
 		const key = createKey(db, a, 'Schlüsselname', false);
 		const session = createSession(db, a, NOW);
 		const hashes = [
@@ -53,10 +65,10 @@ describe('exportAccount', () => {
 
 		const data = exportAccount(db, a, NOW);
 		const text = JSON.stringify(data);
-		for (const secret of ['Geheim', 'BGG-Name', '1.77', '4242', 'Schlüsselname', key.secret, session, ...hashes, 'konto-a', 'id.test']) {
+		for (const secret of ['Geheim', '"bestPlayers":[7]', 'Schlüsselname', key.secret, session, ...hashes, 'konto-a', 'id.test']) {
 			expect(text, secret).not.toContain(secret);
 		}
-		expect(data.games).toMatchObject([{ id: mine.id, bggId: 77, minPlayers: null }]);
+		expect(data.games).toMatchObject([{ id: mine.id, minPlayers: null, bestPlayers: [], poorPlayers: [] }]);
 		expect(data.plays).toEqual([]);
 	});
 });

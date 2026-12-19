@@ -13,6 +13,8 @@
 	let count = $state(0);
 	let time = $state('kurz');
 	let only = $state(location.search === '?gedrueckt');
+	let locked = $state(false);
+	let fixed = $state(true);
 	let sent = $state('');
 	const autofocus = location.search === '?autofokus';
 
@@ -50,6 +52,8 @@
 		<Segmented label="Anzahl" name="anzahl" options={counts} bind:value={count} />
 		<Segmented label="Dauer" name="dauer" options={times} bind:value={time} />
 		<Toggle label="Nur hier" name="hier" value="ja" bind:pressed={only} />
+		<Toggle label="Gesperrt" name="gesperrt" value="ja" disabled bind:pressed={locked} />
+		<Toggle label="Gesperrt und gedrückt" name="fest" value="ja" disabled bind:pressed={fixed} />
 		<Field label="Titel" hint="Steht auf der Packung" error="Bitte gib einen Titel an.">
 			{#snippet children(control)}<input name="titel" {...control} />{/snippet}
 		</Field>

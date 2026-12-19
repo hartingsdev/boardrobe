@@ -36,8 +36,22 @@ describe('loadConfig', () => {
 		expect(config.dataDir).toBe('/data');
 		expect(config.backupDir).toBe('/backup');
 		expect(config.mcpAudiences).toEqual(['client-1', 'https://spiele.example.org/mcp']);
-		expect(config.bggToken).toBeNull();
-		expect(config.bggAiAllowed).toBe(false);
+	});
+
+	it('kennt nur diese Einstellungen', () => {
+		expect(Object.keys(loadConfig(valid)).sort()).toEqual(
+			[
+				'backupDir',
+				'dataDir',
+				'mcpAudiences',
+				'oidcClientId',
+				'oidcClientSecret',
+				'oidcIssuer',
+				'oidcIssuerText',
+				'origin',
+				'sessionSecret'
+			].sort()
+		);
 	});
 
 	it('liest MCP_AUDIENCES kommagetrennt und ohne Leerraum', () => {
@@ -123,15 +137,6 @@ describe('loadConfig', () => {
 		expect(loadConfig({ ...valid, ORIGIN: 'http://spiele.example.org' }).origin.protocol).toBe(
 			'http:'
 		);
-	});
-
-	it('übernimmt BGG_TOKEN und schaltet BGG_AI_ALLOWED nur bei genau „true“ ein', () => {
-		expect(loadConfig({ ...valid, BGG_TOKEN: ' tok ' }).bggToken).toBe('tok');
-		expect(loadConfig({ ...valid, BGG_TOKEN: '  ' }).bggToken).toBeNull();
-		expect(loadConfig({ ...valid, BGG_AI_ALLOWED: 'true' }).bggAiAllowed).toBe(true);
-		for (const value of ['false', '1', 'yes', 'TRUE', '']) {
-			expect(loadConfig({ ...valid, BGG_AI_ALLOWED: value }).bggAiAllowed).toBe(false);
-		}
 	});
 });
 

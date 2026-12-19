@@ -13,8 +13,6 @@ export interface Config {
 	/** Erlaubte Empfänger (`aud`) von Zugriffstokens; Standard: Client-ID und `<ORIGIN>/mcp`. */
 	mcpAudiences: string[];
 	sessionSecret: string;
-	bggToken: string | null;
-	bggAiAllowed: boolean;
 	backupDir: string;
 }
 
@@ -92,8 +90,6 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		mcpAudiences:
 			audiences.length > 0 ? audiences : [oidcClientId!, new URL('/mcp', origin!).href],
 		sessionSecret: sessionSecret!,
-		bggToken: text('BGG_TOKEN') ?? null,
-		bggAiAllowed: text('BGG_AI_ALLOWED') === 'true',
 		backupDir: backupDir!
 	};
 }

@@ -18,41 +18,6 @@ const choose = (page: Page, group: string, option: string) =>
 const detail = (page: Page) => page.getByRole('complementary', { name: 'Ausgewähltes Spiel' });
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
-/** BGG-Werte gehören keinem Konto; jede Kennung kommt nur in einem Test vor. */
-function bgg(id: number, votes: Record<string, [number, number, number]>, extra: Partial<Bgg> = {}) {
-	const row = { minPlayers: null, maxPlayers: null, minMinutes: null, maxMinutes: null, weight: null, ...extra };
-	withDb((db) =>
-		db
-			.prepare(
-				`INSERT OR REPLACE INTO bgg_data (bgg_id, name, min_players, max_players, min_minutes,
-				   max_minutes, average_weight, votes, fetched_at) VALUES (?, 'x', ?, ?, ?, ?, ?, ?, '2026-12-01')`
-			)
-			.run(
-				id,
-				row.minPlayers,
-				row.maxPlayers,
-				row.minMinutes,
-				row.maxMinutes,
-				row.weight,
-				JSON.stringify(
-					Object.fromEntries(
-						Object.entries(votes).map(([n, [best, recommended, notRecommended]]) => [
-							n,
-							{ best, recommended, notRecommended }
-						])
-					)
-				)
-			)
-	);
-}
-interface Bgg {
-	minPlayers: number | null;
-	maxPlayers: number | null;
-	minMinutes: number | null;
-	maxMinutes: number | null;
-	weight: number | null;
-}
-
 test('leere Sammlung: erst ein Standort, dann das erste Spiel', async ({ page }) => {
 	await account(page);
 	await page.goto('/spiele');
@@ -78,12 +43,10 @@ test('5 Personen und 1 Std. zeigen genau die passenden Spiele, nach Empfehlung g
 }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');
-	bgg(900001, { '5': [9, 1, 0] });
-	bgg(900002, { '5': [0, 1, 9] });
 	const range = { minPlayers: 2, maxPlayers: 5 };
-	await newGame(key, home, { title: 'Abseits', ...range, maxMinutes: 45, bggId: 900002 });
-	await newGame(key, home, { title: 'Mittendrin', ...range, maxMinutes: 45 });
-	await newGame(key, home, { title: 'Zenit', ...range, maxMinutes: 60, bggId: 900001 });
+	await newGame(key, home, { title: 'Abseits', ...range, maxMinutes: 45, poorPlayers: [5] });
+	await newGame(key, home, { title: 'Mittendrin', ...range, maxMinutes: 45, bestPlayers: [3], poorPlayers: [2] });
+	await newGame(key, home, { title: 'Zenit', ...range, maxMinutes: 60, bestPlayers: [5] });
 	await newGame(key, home, { title: 'Zu lang', ...range, maxMinutes: 90 });
 	await newGame(key, home, { title: 'Nur zu viert', minPlayers: 2, maxPlayers: 4, maxMinutes: 45 });
 	await newGame(key, home, { title: 'Rätsel', maxMinutes: 45 });
@@ -104,6 +67,7 @@ test('5 Personen und 1 Std. zeigen genau die passenden Spiele, nach Empfehlung g
 	await expect(titles(page, 'Angaben fehlen')).toHaveText(['Rätsel']);
 	await expect(page.getByRole('link', { name: /Zenit/ })).toContainText('Zu fünft am besten');
 	await expect(page.getByRole('link', { name: /Abseits/ })).toContainText('Zu fünft eher nicht');
+	await expect(page.getByRole('link', { name: /Mittendrin/ })).not.toContainText('Zu fünft');
 	await expect(page).toHaveURL('/spiele?personen=5&zeit=60');
 
 	const search = page.getByRole('searchbox', { name: 'Spiel suchen' });
@@ -267,11 +231,15 @@ test('Geschätztes ist gekennzeichnet und lässt sich bestätigen', async ({ pag
 		title: 'Azul',
 		minPlayers: 2,
 		maxPlayers: 4,
+		bestPlayers: [3, 4],
+		poorPlayers: [2],
 		maxMinutes: 45,
-		estimated: ['minPlayers', 'maxPlayers', 'maxMinutes']
+		estimated: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers', 'maxMinutes']
 	});
 	await page.goto(`/spiele/${game.id}`);
 	const confirm = detail(page).getByRole('button', { name: /Stimmt so/ });
+	// Die Spielerzahl und beide Listen der Empfehlung stehen in einer Zeile und werden zusammen bestätigt.
+	await expect(detail(page)).toContainText('2–4, am besten 3 oder 4, eher nicht 2');
 	await expect(confirm).toHaveCount(2);
 	await expect(detail(page).getByText('geschätzt', { exact: true })).toHaveCount(2);
 	await detail(page).getByRole('button', { name: 'Stimmt so: Personen' }).click();
@@ -284,13 +252,16 @@ test('Geschätztes ist gekennzeichnet und lässt sich bestätigen', async ({ pag
 	await expect(detail(page).getByRole('link', { name: 'Partie eintragen' })).toBeFocused();
 });
 
-test('Details nennen Herkunft, Platz und die letzten Partien', async ({ page }) => {
+test('Details nennen die empfohlene Spielerzahl, Platz und die letzten Partien', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');
-	bgg(900003, { '3': [9, 1, 0] }, { minPlayers: 2, maxPlayers: 4, weight: 2.5 });
 	const game = await newGame(key, home, {
 		title: 'Azul',
-		bggId: 900003,
+		minPlayers: 2,
+		maxPlayers: 4,
+		bestPlayers: [3, 4],
+		poorPlayers: [2],
+		complexity: 'mittel',
 		tags: ['Legespiel', 'Familie'],
 		note: '<b>Fliesen</b>\nzweite Zeile'
 	});
@@ -302,9 +273,8 @@ test('Details nennen Herkunft, Platz und die letzten Partien', async ({ page }) 
 
 	await page.goto(`/spiele/${game.id}`);
 	const column = detail(page);
-	await expect(column).toContainText('2–4, am besten 3');
-	await expect(column).toContainText('von BoardGameGeek');
-	await expect(column).toContainText('Quelle: BoardGameGeek');
+	await expect(column).toContainText('2–4, am besten 3 oder 4, eher nicht 2');
+	await expect(column).not.toContainText('geschätzt');
 	await expect(column).toContainText('Mittel');
 	await expect(column).toContainText('Legespiel, Familie');
 	await expect(column).toContainText('<b>Fliesen</b>');
@@ -320,7 +290,7 @@ test('Details nennen Herkunft, Platz und die letzten Partien', async ({ page }) 
 
 	await page.getByRole('link', { name: /Catan/ }).click();
 	await expect(column.getByRole('heading', { name: 'Catan' })).toBeVisible();
-	await expect(column).not.toContainText('BoardGameGeek');
+	await expect(column).not.toContainText('am besten');
 });
 
 test('mit Partien lässt sich ein Spiel archivieren, ohne nur nach Rückfrage löschen', async ({
@@ -370,7 +340,6 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen',
 		minPlayers: 2,
 		maxPlayers: 4,
 		tags: ['Legespiel'],
-		bggId: 77,
 		estimated: ['minPlayers', 'maxPlayers', 'tags']
 	});
 	await page.goto(`/spiele/${game.id}?zeit=60`);
@@ -410,9 +379,171 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen',
 		color: 3,
 		note: 'Für zwischendurch',
 		tags: ['Legespiel'],
-		bggId: 77,
 		estimated: ['minPlayers', 'tags']
 	});
+});
+
+const counts = (page: Page, list: string) => page.getByRole('group', { name: list, exact: true });
+const count = (page: Page, list: string, n: number) =>
+	counts(page, list).getByRole('button', { name: String(n), exact: true });
+
+test('das Formular ändert beide Listen der empfohlenen Spielerzahl; eine Zahl steht nur in einer', async ({
+	page
+}) => {
+	await page.setViewportSize(desktop);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		bestPlayers: [3],
+		poorPlayers: [2],
+		estimated: ['minPlayers', 'bestPlayers', 'poorPlayers']
+	});
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+
+	// Nur die erlaubte Spielerzahl lässt sich wählen; die gespeicherten Zahlen sind gewählt.
+	for (const list of ['Am besten mit', 'Eher nicht mit']) {
+		for (const n of [1, 5, 6, 7, 8]) await expect(count(page, list, n)).toBeDisabled();
+		for (const n of [2, 3, 4]) await expect(count(page, list, n)).toBeEnabled();
+		await expect(counts(page, list).getByRole('button')).toHaveCount(8);
+		await expect(counts(page, list)).toHaveAccessibleDescription('Geschätzt. Wenn du es änderst, gilt deine Angabe.');
+	}
+	await expect(count(page, 'Am besten mit', 3)).toHaveAttribute('aria-pressed', 'true');
+	await expect(count(page, 'Eher nicht mit', 2)).toHaveAttribute('aria-pressed', 'true');
+
+	// Eine Zahl, die in die andere Liste wechselt, verschwindet aus der ersten.
+	await count(page, 'Am besten mit', 4).click();
+	await count(page, 'Eher nicht mit', 3).click();
+	await expect(count(page, 'Am besten mit', 3)).toHaveAttribute('aria-pressed', 'false');
+	await expect(count(page, 'Eher nicht mit', 3)).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByText('3 steht jetzt bei „Eher nicht mit“ und nicht mehr bei „Am besten mit“.')).toBeAttached();
+	await count(page, 'Am besten mit', 3).click();
+	await expect(count(page, 'Eher nicht mit', 3)).toHaveAttribute('aria-pressed', 'false');
+	await count(page, 'Am besten mit', 3).click();
+	await count(page, 'Eher nicht mit', 3).click();
+
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page).toHaveURL(`/spiele/${game.id}`);
+	// Beide Listen wurden geändert und gelten damit als eigene Angaben; die Spielerzahl bleibt geschätzt.
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		bestPlayers: [4],
+		poorPlayers: [2, 3],
+		estimated: ['minPlayers']
+	});
+	await expect(detail(page)).toContainText('2–4, am besten 4, eher nicht 2 oder 3');
+});
+
+test('ein neues Spiel nimmt die Listen der empfohlenen Spielerzahl aus dem Formular', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Zuhause');
+	await page.goto('/spiele/neu');
+	await page.waitForLoadState('networkidle');
+	await page.getByLabel('Titel').fill('Wingspan');
+	// Ohne Grenzen ist jede Zahl wählbar; mit Grenzen sperren sich die übrigen.
+	await expect(count(page, 'Am besten mit', 8)).toBeEnabled();
+	await page.getByLabel('Personen mindestens').fill('1');
+	await page.getByLabel('Personen höchstens').fill('5');
+	await expect(count(page, 'Am besten mit', 6)).toBeDisabled();
+	await count(page, 'Am besten mit', 4).click();
+	await count(page, 'Am besten mit', 5).click();
+	await count(page, 'Eher nicht mit', 1).click();
+	await count(page, 'Eher nicht mit', 5).click();
+	await page.getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await expect(page).toHaveURL(/\/spiele\/\d+$/);
+	const [created] = (await restOk(key, 'GET', '/games?text=Wingspan')).games;
+	expect(created).toMatchObject({ minPlayers: 1, maxPlayers: 5, bestPlayers: [4], poorPlayers: [1, 5] });
+	await expect(detail(page)).toContainText('1–5, am besten 4, eher nicht 1 oder 5');
+	expect((await restOk(key, 'GET', `/games/${created.id}`)).estimated).toEqual([]);
+});
+
+test('ohne Änderung bleiben die Listen samt „geschätzt“ und gespeicherte Zahlen über 8 erhalten', async ({
+	page
+}) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), {
+		title: 'Großrunde',
+		bestPlayers: [3, 12],
+		poorPlayers: [10],
+		estimated: ['bestPlayers']
+	});
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	// Ohne bekannte Spielerzahl ist jede Zahl wählbar, und die Zahlen über 8 sind zu sehen.
+	await expect(counts(page, 'Am besten mit').getByRole('button')).toHaveCount(10);
+	for (const n of [1, 8, 10, 12]) await expect(count(page, 'Am besten mit', n)).toBeEnabled();
+	await expect(count(page, 'Am besten mit', 12)).toHaveAttribute('aria-pressed', 'true');
+	await expect(count(page, 'Eher nicht mit', 10)).toHaveAttribute('aria-pressed', 'true');
+	for (const n of [9, 11]) await expect(count(page, 'Am besten mit', n)).toHaveCount(0);
+
+	await page.getByLabel('Notiz').fill('Nur die Notiz');
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page).toHaveURL(`/spiele/${game.id}`);
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		bestPlayers: [3, 12],
+		poorPlayers: [10],
+		note: 'Nur die Notiz',
+		estimated: ['bestPlayers']
+	});
+});
+
+test('Zahlen außerhalb der Spielerzahl melden den Fehler an der Liste, die Eingaben bleiben', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), {
+		title: 'Azul',
+		bestPlayers: [3, 12],
+		poorPlayers: [1]
+	});
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await page.getByLabel('Personen höchstens').fill('4');
+	// Die gewählte 12 bleibt wählbar, damit sie sich abwählen lässt; die freie 9 nicht.
+	await expect(count(page, 'Am besten mit', 12)).toBeEnabled();
+	await expect(count(page, 'Am besten mit', 9)).toHaveCount(0);
+	await expect(count(page, 'Am besten mit', 5)).toBeDisabled();
+	await page.getByRole('button', { name: 'Speichern' }).click();
+
+	const best = counts(page, 'Am besten mit');
+	await expect(best).toBeFocused();
+	await expect(best).toHaveAccessibleDescription('Bei „am besten mit“ passt die 12 nicht: Das Spiel erlaubt höchstens 4 Personen.');
+	await expect(page.getByLabel('Personen höchstens')).toHaveValue('4');
+	await expect(count(page, 'Am besten mit', 12)).toHaveAttribute('aria-pressed', 'true');
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).bestPlayers).toEqual([3, 12]);
+
+	await count(page, 'Am besten mit', 12).click();
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page).toHaveURL(`/spiele/${game.id}`);
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		maxPlayers: 4,
+		bestPlayers: [3],
+		poorPlayers: [1]
+	});
+});
+
+test('bei 320 px bricht das Formular die Personenzahlen um, ohne seitlich zu scrollen, mit großen Tippflächen', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 320, height: 700 });
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), {
+		title: 'Großrunde',
+		bestPlayers: [3, 12, 99],
+		poorPlayers: [10, 11]
+	});
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	await page.waitForLoadState('networkidle');
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+	).toBeLessThanOrEqual(0);
+	for (const list of ['Am besten mit', 'Eher nicht mit']) {
+		const buttons = await counts(page, list).getByRole('button').all();
+		expect(buttons).toHaveLength(12);
+		for (const button of buttons) {
+			const box = (await button.boundingBox())!;
+			expect(box.width).toBeGreaterThanOrEqual(44);
+			expect(box.height).toBeGreaterThanOrEqual(44);
+			expect(box.x + box.width).toBeLessThanOrEqual(320);
+		}
+	}
 });
 
 test('ist das Spiel inzwischen weg, sagt das Formular es und behält die Eingaben', async ({ page }) => {

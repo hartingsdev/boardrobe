@@ -12,7 +12,5 @@ export const variables = defineEnvVars({
 	OIDC_CLIENT_ID: { schema: raw },
 	OIDC_CLIENT_SECRET: { schema: raw },
 	MCP_AUDIENCES: { schema: raw },
-	SESSION_SECRET: { schema: raw },
-	BGG_TOKEN: { schema: raw },
-	BGG_AI_ALLOWED: { schema: raw }
+	SESSION_SECRET: { schema: raw }
 });

@@ -1,5 +1,5 @@
 // Hilfen der Browsertests für REST und MCP: Schlüssel anlegen, die Schnittstelle aufrufen, Testdaten
-// anlegen. Die Tests sprechen die laufende App nur über HTTP an; allein Konten, Schlüssel und BGG-Werte
+// anlegen. Die Tests sprechen die laufende App nur über HTTP an; allein Konten und Schlüssel
 // schreiben sie direkt in die Datenbank, weil es dafür (noch) keine Schnittstelle gibt.
 import Database from 'better-sqlite3';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';

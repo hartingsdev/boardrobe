@@ -370,12 +370,30 @@ test.describe('Bausteine', () => {
 		await title.fill('Azur');
 		await page.getByRole('button', { name: 'Speichern' }).click();
 		await expect(page.getByTestId('gesendet')).toHaveText(
-			'[["anzahl","0"],["dauer","kurz"],["titel","Azur"],["ort","Hier"]]'
+			'[["anzahl","0"],["dauer","kurz"],["fest","ja"],["titel","Azur"],["ort","Hier"]]'
 		);
 		await toggle.click();
 		await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 		await page.getByRole('button', { name: 'Speichern' }).click();
 		await expect(page.getByTestId('gesendet')).toContainText('["hier","ja"]');
+	});
+
+	test('ein gesperrter Toggle lässt sich nicht schalten und behält seinen Zustand im Formular', async ({ page }) => {
+		const locked = page.getByRole('button', { name: 'Gesperrt', exact: true });
+		await expect(locked).toBeDisabled();
+		await expect(locked).toHaveAttribute('aria-pressed', 'false');
+		await locked.click({ force: true });
+		await expect(locked).toHaveAttribute('aria-pressed', 'false');
+		// Gedrückt bleibt er gedrückt und sendet seinen Wert; ungedrückt sendet er nichts.
+		const fixed = page.getByRole('button', { name: 'Gesperrt und gedrückt' });
+		await expect(fixed).toBeDisabled();
+		await expect(fixed).toHaveAttribute('aria-pressed', 'true');
+		await expect(fixed).toHaveCSS('border-top-style', 'solid');
+		await expect(locked).toHaveCSS('border-top-style', 'dashed');
+		await page.getByRole('button', { name: 'Speichern' }).click();
+		const sent = await page.getByTestId('gesendet').textContent();
+		expect(sent).toContain('["fest","ja"]');
+		expect(sent).not.toContain('gesperrt');
 	});
 
 	test('Field verbindet Beschriftung, Hinweis und Fehler mit dem Eingabefeld', async ({ page }) => {
