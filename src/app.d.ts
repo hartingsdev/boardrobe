@@ -20,6 +20,8 @@ declare global {
 	interface Window {
 		/** Formulare, die vor der Bereitschaft der Seite abgeschickt wurden; `undefined`, sobald sie bereit ist. */
 		earlySubmits?: import('#lib/ui/early-submit.js').EarlySubmit[];
+		/** Was vor der Bereitschaft der Seite gewählt wurde (src/app.html). */
+		earlyChoices?: import('#lib/ui/early-submit.js').EarlyChoice[];
 	}
 }
 

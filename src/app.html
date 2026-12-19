@@ -8,11 +8,42 @@
 		<meta name="theme-color" content="#e8eef1" media="(prefers-color-scheme: light)" />
 		<meta name="theme-color" content="#12212d" media="(prefers-color-scheme: dark)" />
 		<script>
-			// Wer ein Formular abschickt, bevor die Seite bereit ist, schickt es ohne JavaScript ab: Die Seite
-			// lädt neu, Eingaben und Meldungen gehen verloren. Stattdessen merkt sich dieses Skript das
-			// Formular und zeigt die Schaltfläche als beschäftigt. `releaseEarlySubmits` schickt es ab, sobald
-			// die Seite bereit ist (src/lib/ui/early-submit.ts).
+			// Wer etwas tut, bevor die Seite bereit ist, tut es für die Seite, wie sie vom Server kam:
+			//  - Ein abgeschicktes Formular ginge ohne JavaScript ab. Die Seite lädt neu, Eingaben und
+			//    Meldungen gehen verloren. Stattdessen merkt sich dieses Skript es und sperrt die Schaltfläche.
+			//  - Eine Auswahl (Liste, Kästchen, Auswahlknopf, Knopf mit zwei Zuständen) würde beim Start
+			//    zurückgesetzt. Auch sie wird gemerkt, mit oder ohne Abschicken.
+			// `releaseEarlySubmits` (src/lib/ui/early-submit.ts) gibt alles wieder, sobald die Seite bereit ist.
+			// Wird sie nie bereit (Datei nicht ladbar, Verbindung hängt), geht es nach einem Ladefehler oder
+			// einigen Sekunden so ab, wie es ohne JavaScript abginge.
 			window.earlySubmits = [];
+			window.earlyChoices = [];
+
+			function remember(choice) {
+				const choices = window.earlyChoices;
+				if (!choices) return;
+				// Es zählt die letzte Wahl je Element, und sie steht hinten.
+				const known = choices.findIndex((other) => other.element === choice.element);
+				if (known >= 0) choices.splice(known, 1);
+				choices.push(choice);
+			}
+
+			function giveUp() {
+				const queue = window.earlySubmits;
+				if (!queue) return;
+				window.earlySubmits = undefined;
+				window.earlyChoices = undefined;
+				for (const { form, submitter } of queue) {
+					try {
+						form.removeAttribute('aria-busy');
+						if (submitter) submitter.disabled = false;
+						if (form.isConnected) form.requestSubmit(submitter);
+					} catch {
+						// Die übrigen sollen trotzdem abgehen.
+					}
+				}
+			}
+
 			document.addEventListener(
 				'submit',
 				(event) => {
@@ -21,12 +52,50 @@
 					event.preventDefault();
 					const { target: form, submitter } = event;
 					if (queue.some((early) => early.form === form)) return;
+					if (queue.length === 0) setTimeout(giveUp, 8000);
 					queue.push({ form, submitter });
 					form.setAttribute('aria-busy', 'true');
 					if (submitter) submitter.disabled = true;
 				},
 				true
 			);
+
+			document.addEventListener(
+				'change',
+				({ target: element }) => {
+					if (!window.earlyChoices) return;
+					if (element instanceof HTMLSelectElement) {
+						remember({ kind: 'select', element, values: Array.from(element.selectedOptions, (option) => option.value) });
+					} else if (element instanceof HTMLInputElement && (element.type === 'checkbox' || element.type === 'radio')) {
+						remember({ kind: 'check', element, checked: element.checked });
+					}
+				},
+				true
+			);
+
+			// Ein Knopf mit zwei Zuständen tut vor der Bereitschaft nichts; der Druck wird gezählt und gleich
+			// sichtbar gemacht.
+			document.addEventListener(
+				'click',
+				({ target }) => {
+					const button = window.earlyChoices && target instanceof Element && target.closest('button[aria-pressed][type="button"]');
+					if (!button) return;
+					const before = window.earlyChoices.find((choice) => choice.element === button);
+					remember({ kind: 'toggle', element: button, clicks: (before ? before.clicks : 0) + 1 });
+					button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
+				},
+				true
+			);
+
+			// Lässt sich eine Datei der App nicht laden, wird die Seite nie bereit.
+			window.addEventListener(
+				'error',
+				({ target }) => {
+					if (target instanceof HTMLScriptElement || (target instanceof HTMLLinkElement && target.rel === 'modulepreload')) giveUp();
+				},
+				true
+			);
+			window.addEventListener('unhandledrejection', giveUp);
 		</script>
 		%sveltekit.head%
 	</head>

@@ -8,8 +8,8 @@
 
 	let { children }: LayoutProps = $props();
 
-	// Die Seite ist bereit: Formulare, die schon früher abgeschickt wurden, gehen jetzt ab.
-	onMount(() => releaseEarlySubmits(window));
+	// Die Seite ist bereit: frühe Auswahlen kommen zurück, früh abgeschickte Formulare gehen jetzt ab.
+	onMount(() => void releaseEarlySubmits(window));
 </script>
 
 <svelte:head>
