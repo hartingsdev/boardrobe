@@ -26,7 +26,8 @@ async function openWithoutScripts(page: Page, path: string) {
 	return {
 		release: async () => {
 			open();
-			await expect.poll(() => page.evaluate(() => !(window as any).earlySubmits)).toBe(true);
+			// Ein Formular, das gleich zu einer anderen Seite führt (Abmelden), zerstört den Kontext schon hier.
+			await expect.poll(() => page.evaluate(() => !(window as any).earlySubmits).catch(() => true)).toBe(true);
 		}
 	};
 }
@@ -51,7 +52,7 @@ test('ein früher Tipp auf „Standort anlegen“ ohne Namen zeigt die Meldung, 
 
 test('ein früher Tipp auf „Standort anlegen“ legt den eingegebenen Namen an', async ({ page }) => {
 	await account(page);
-	const name = unique('Zuhause');
+	const name = `${unique('Zuhause')} ${process.pid}`;
 	const { release } = await openWithoutScripts(page, '/spiele');
 	await page.getByLabel('Name des Standorts').fill(name);
 	await page.getByRole('button', { name: 'Standort anlegen' }).click();
@@ -64,7 +65,7 @@ test('ein früher Tipp auf „Standort anlegen“ legt den eingegebenen Namen an
 
 test('ein früher Tipp mit Enter im Namensfeld geht ebenso nicht verloren', async ({ page }) => {
 	await account(page);
-	const name = unique('Keller');
+	const name = `${unique('Keller')} ${process.pid}`;
 	const { release } = await openWithoutScripts(page, '/spiele');
 	await page.getByLabel('Name des Standorts').fill(name);
 	await page.getByLabel('Name des Standorts').press('Enter');
