@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Fehler außerhalb der Seiten, etwa bei der Anmeldung. Das Theme steht hier nicht zur Verfügung,
+     darum nur Systemfarben und Systemschrift. -->
+<html lang="de">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="color-scheme" content="light dark" />
+		<title>Fehler %sveltekit.status% – Brettspiele</title>
+		<style>
+			body {
+				max-width: 34rem;
+				margin: 15vh auto;
+				padding: 0 1rem;
+				font: 1rem/1.5 system-ui, sans-serif;
+			}
+			a {
+				display: inline-block;
+				padding: 0.75rem 0;
+			}
+		</style>
+	</head>
+	<body>
+		<h1>Das hat nicht geklappt</h1>
+		<p>%sveltekit.error.message%</p>
+		<a href="/spiele">Noch einmal versuchen</a>
+	</body>
+</html>

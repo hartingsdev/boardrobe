@@ -1,0 +1,111 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, test } from 'vitest';
+
+const project = fileURLToPath(new URL('../../', import.meta.url));
+const read = (path: string) => readFileSync(project + path, 'utf8');
+const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+const themeCss = withoutComments(read('src/lib/ui/theme.css'));
+
+/** Liest die Variablen aus allen Blöcken in `css`. */
+function variables(css: string): Record<string, string> {
+	return Object.fromEntries(
+		[...css.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value!.trim()])
+	);
+}
+
+const darkStart = themeCss.indexOf('@media (prefers-color-scheme: dark)');
+const light = variables(themeCss.slice(0, darkStart));
+const dark = { ...light, ...variables(themeCss.slice(darkStart)) };
+
+function luminance(hex: string | undefined): number {
+	if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`keine Farbe: ${hex}`);
+	const [r, g, b] = [1, 3, 5]
+		.map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+		.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+	return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+}
+
+function contrast(a: string | undefined, b: string | undefined): number {
+	const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+	return (hi! + 0.05) / (lo! + 0.05);
+}
+
+const pairs: [string, string][] = [
+	...['--ink', '--muted', '--action', '--danger'].flatMap((text): [string, string][] => [
+		[text, '--bg'],
+		[text, '--surface']
+	]),
+	['--on-action', '--action'],
+	...[1, 2, 3, 4, 5, 6].map((n): [string, string] => [`--on-accent-${n}`, `--accent-${n}`])
+];
+
+describe.each([
+	['hell', light],
+	['dunkel', dark]
+])('Theme %s', (_name, theme) => {
+	test.each(pairs)('%s auf %s erreicht 4,5:1', (text, background) => {
+		expect(contrast(theme[text], theme[background])).toBeGreaterThanOrEqual(4.5);
+	});
+});
+
+test('das Theme folgt der Systemeinstellung', () => {
+	expect(darkStart).toBeGreaterThan(0);
+	expect(dark['--bg']).not.toBe(light['--bg']);
+	expect(themeCss).toMatch(/color-scheme:\s*light dark/);
+});
+
+const uiFiles = readdirSync(`${project}src/lib/ui`, { recursive: true, encoding: 'utf8' }).filter(
+	(name) => /\.(css|svelte|ts)$/.test(name) && name !== 'theme.css'
+);
+
+test('die Bausteine sind vollständig', () => {
+	expect(uiFiles).toEqual(
+		expect.arrayContaining([
+			'base.css',
+			...['AppShell', 'Button', 'Field', 'Segmented', 'Toggle', 'Sheet', 'Toast', 'EmptyState'].map(
+				(name) => `${name}.svelte`
+			)
+		])
+	);
+});
+
+describe.each(uiFiles)('src/lib/ui/%s', (name) => {
+	const source = read(`src/lib/ui/${name}`);
+
+	test('nennt keine Farben', () => {
+		expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i);
+	});
+
+	test('weiß nichts von der App', () => {
+		expect(source).not.toMatch(/spiel|partie|standort/i);
+		expect(source).not.toMatch(/#lib\/(?:games|server)/);
+	});
+
+	test('benutzt nur Variablen, die es im Theme gibt', () => {
+		const own = Object.keys(variables(source));
+		const used = [...source.matchAll(/var\((--[\w-]+)/g)].map(([, variable]) => variable!);
+		const unknown = used.filter((v) => !(v in light) && !own.includes(v) && !source.includes(`style:${v}`));
+		expect(unknown).toEqual([]);
+	});
+});
+
+test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
+	const manifest = JSON.parse(read('static/manifest.webmanifest'));
+	expect(manifest).toMatchObject({
+		name: 'Brettspiele',
+		display: 'standalone',
+		background_color: light['--bg'],
+		theme_color: light['--bg']
+	});
+	const html = read('src/app.html');
+	expect(html).toContain(`content="${light['--bg']}" media="(prefers-color-scheme: light)"`);
+	expect(html).toContain(`content="${dark['--bg']}" media="(prefers-color-scheme: dark)"`);
+});
+
+test('die Lizenz der Schrift wird unverändert ausgeliefert', () => {
+	expect(read('static/licenses/archivo.txt')).toBe(
+		read('node_modules/@fontsource-variable/archivo/LICENSE')
+	);
+});

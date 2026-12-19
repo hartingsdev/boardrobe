@@ -1,0 +1,112 @@
+/* Grundlagen für alle Seiten. Alle Werte kommen aus dem Theme. */
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+	margin: 0;
+}
+
+html {
+	/* Das Hochformat am Handy soll Text nicht eigenmächtig vergrößern. */
+	-webkit-text-size-adjust: 100%;
+	text-size-adjust: 100%;
+}
+
+body {
+	min-height: 100dvh;
+	background: var(--bg);
+	color: var(--ink);
+	font: 400 var(--text) / 1.45 var(--font);
+	overflow-wrap: break-word;
+}
+
+h1 {
+	font-size: var(--text-h1);
+	line-height: 1.15;
+	font-weight: 700;
+}
+
+h2 {
+	font-size: var(--text-h2);
+	line-height: 1.25;
+	font-weight: 700;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button {
+	cursor: pointer;
+}
+
+a {
+	color: var(--action);
+}
+
+:focus-visible {
+	outline: 3px solid var(--action);
+	outline-offset: 2px;
+}
+
+/*
+ * Eingabefelder; Auswahlkästchen und Radioknöpfe behalten ihr Aussehen. Mit `:where` gewinnt jede
+ * gezieltere Regel, auch die für Fehler weiter unten.
+ */
+:where(
+	input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden']),
+	select,
+	textarea
+) {
+	width: 100%;
+	min-width: 0;
+	min-height: var(--control);
+	padding: 0 var(--s3);
+	border: 1px solid var(--line);
+	border-radius: var(--r-control);
+	background: var(--surface);
+}
+
+textarea {
+	padding-block: var(--s3);
+	resize: vertical;
+}
+
+[aria-invalid='true'] {
+	border-color: var(--danger);
+}
+
+::placeholder {
+	color: var(--muted);
+	opacity: 1;
+}
+
+/* Kopf einer Seite: Überschrift links, wichtigste Aktion rechts */
+.page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--s3);
+	min-height: var(--control);
+	margin-bottom: var(--s4);
+}
+
+/* Solange ein modaler Dialog offen ist, rollt die Seite dahinter nicht. */
+:root:has(dialog:modal) {
+	overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}

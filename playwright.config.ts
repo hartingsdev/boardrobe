@@ -5,6 +5,8 @@ const port = 4173;
 const origin = `http://127.0.0.1:${port}`;
 const oidcPort = 4174;
 const oidcIssuer = `http://127.0.0.1:${oidcPort}`;
+// Testseite für die allgemeinen Bausteine, siehe tests/support/ui/. Kein Teil der App.
+const uiPort = 4176;
 
 export default defineConfig({
 	testDir: 'tests/e2e',
@@ -18,6 +20,12 @@ export default defineConfig({
 			timeout: 30_000,
 			stdout: 'ignore',
 			env: { OIDC_PORT: String(oidcPort), ORIGIN: origin }
+		},
+		{
+			command: `npx --silent vite --config tests/support/ui/vite.config.ts --port ${uiPort} --strictPort`,
+			url: `http://127.0.0.1:${uiPort}`,
+			timeout: 30_000,
+			stdout: 'ignore'
 		},
 		{
 			// Baut die App und startet den Produktionsserver mit einer frischen Datenbank. Dessen Log

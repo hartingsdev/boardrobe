@@ -1,0 +1,147 @@
+<!--
+	Blatt: bis 719 px von unten, sonst mittiger Dialog. Der Inhalt entsteht bei jedem Öffnen neu.
+	Ein Element mit `autofocus` im Inhalt bekommt den Fokus, sonst der Schließen-Knopf.
+-->
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import Toast from './Toast.svelte';
+
+	interface Props {
+		open: boolean;
+		title: string;
+		children: Snippet;
+	}
+
+	let { open = $bindable(), title, children }: Props = $props();
+
+	const titleId = $props.id();
+	let dialog: HTMLDialogElement;
+	let pressedOutside = false;
+
+	$effect(() => {
+		if (!open) return;
+		const element = dialog;
+		const opener = document.activeElement;
+		element.showModal();
+		return () => {
+			element.close();
+			// Der Browser gibt den Fokus selbst zurück, außer das Blatt wurde offen entfernt.
+			if (document.activeElement === document.body && opener instanceof HTMLElement) {
+				opener.focus({ preventScroll: true });
+			}
+		};
+	});
+</script>
+
+<!-- Tastatur: Escape und der Schließen-Knopf. Die Mausereignisse gelten nur der Fläche daneben:
+     Der Inhalt füllt das Blatt, `dialog` selbst ist also nur außerhalb getroffen. Beide Ereignisse
+     zählen, damit das Markieren von Text bis nach draußen nicht schließt. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog
+	bind:this={dialog}
+	aria-labelledby={titleId}
+	oncancel={(event) => {
+		// Escape: gleich den Zustand ändern, denn `close` kommt erst später und träfe sonst ein schon
+		// wieder geöffnetes Blatt. Auch ein abgebrochener Dateidialog im Inhalt meldet `cancel`.
+		if (event.target !== dialog) return;
+		event.preventDefault();
+		open = false;
+	}}
+	onclose={(event) => {
+		// Kommt auch nach dem Entfernen des Blatts noch an, dann gibt es `dialog` nicht mehr.
+		if (!event.currentTarget.open) open = false;
+	}}
+	onpointerdown={(event) => (pressedOutside = event.target === dialog)}
+	onclick={(event) => {
+		if (pressedOutside && event.target === dialog) open = false;
+	}}
+>
+	{#if open}
+		<div class="sheet">
+			<header>
+				<h2 id={titleId}>{title}</h2>
+				<button type="button" aria-label="Schließen" onclick={() => (open = false)}>
+					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+						<path d="M6 6l12 12M18 6L6 18" />
+					</svg>
+				</button>
+			</header>
+			<div class="body">{@render children()}</div>
+		</div>
+		<Toast />
+	{/if}
+</dialog>
+
+<style>
+	dialog {
+		width: 100%;
+		max-width: none;
+		max-height: 92dvh;
+		margin: auto 0 0;
+		padding: 0;
+		overflow: hidden;
+		border: 0;
+		border-radius: var(--r-sheet) var(--r-sheet) 0 0;
+		background: var(--bg);
+		color: inherit;
+	}
+	dialog::backdrop {
+		background: var(--backdrop);
+	}
+	.sheet {
+		display: flex;
+		flex-direction: column;
+		max-height: inherit;
+	}
+	header {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--s3);
+		padding: var(--s2) var(--s2) var(--s1) var(--s4);
+	}
+	h2 {
+		min-width: 0;
+	}
+	header button {
+		display: grid;
+		flex: none;
+		place-items: center;
+		width: var(--tap);
+		height: var(--tap);
+		padding: 0;
+		border: 0;
+		border-radius: var(--r-control);
+		background: none;
+	}
+	header button:focus-visible {
+		outline-offset: -3px;
+	}
+	path {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2;
+		stroke-linecap: round;
+	}
+	.body {
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+	}
+
+	@media (min-width: 720px) {
+		dialog {
+			width: 460px;
+			margin: auto;
+			border-radius: var(--r-sheet);
+		}
+		header {
+			padding: var(--s4) var(--s4) var(--s1) var(--s5);
+		}
+		.body {
+			padding: var(--s2) var(--s5) var(--s5);
+		}
+	}
+</style>
