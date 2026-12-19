@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '../support/test';
 import { app, connect, provider, rest, restOk } from '../support/api';
 import { tokensFor } from '../support/oidc';
 import { CAMERA, photo } from '../support/pictures';

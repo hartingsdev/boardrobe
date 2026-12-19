@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { keyFor, restOk, signInAs } from '../support/api';
 
 // Qualität des Layouts, unabhängig vom jetzigen Aussehen: Es gilt für jede Gestaltung der App. Die Prüfung

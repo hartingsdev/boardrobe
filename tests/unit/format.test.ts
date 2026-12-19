@@ -19,9 +19,10 @@ describe('Angaben als Text', () => {
 
 	it('fasst Personen und Dauer für die Zeile unter dem Plakat zusammen', () => {
 		const none = { minPlayers: null, maxPlayers: null, minMinutes: null, maxMinutes: null };
-		expect(shortFacts({ ...none, minPlayers: 2, maxPlayers: 4, maxMinutes: 45, minMinutes: 30 })).toBe('2–4 Pers., 30–45 min');
-		expect(shortFacts({ ...none, minPlayers: 2, maxPlayers: 4 })).toBe('2–4 Pers., Dauer unbekannt');
-		expect(shortFacts({ ...none, minMinutes: 45, maxMinutes: 45 })).toBe('Personen unbekannt, 45 min');
+		expect(shortFacts({ ...none, minPlayers: 2, maxPlayers: 4, maxMinutes: 45, minMinutes: 30 })).toBe('2–4\u00a0Pers., 30–45\u00a0min');
+		expect(shortFacts({ ...none, minPlayers: 2, maxPlayers: 4 })).toBe('2–4\u00a0Pers., Dauer\u00a0unbekannt');
+		expect(shortFacts({ ...none, minMinutes: 45, maxMinutes: 45 })).toBe('Personen unbekannt, 45\u00a0min');
+		expect(shortFacts({ ...none, minPlayers: 2, maxMinutes: 45 })).toBe('ab\u00a02\u00a0Pers., bis\u00a045\u00a0min');
 		expect(shortFacts(none)).toBe('Personen und Dauer unbekannt');
 	});
 

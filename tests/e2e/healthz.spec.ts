@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 
 test('GET /healthz antwortet mit 200 und {"ok":true}', async ({ request }) => {
 	const response = await request.get('/healthz');

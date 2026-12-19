@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { app, keyFor, newGame, newLocation, provider, rest, restOk, signInAs, unique, withDb } from '../support/api';
 
 async function account(page: Page) {

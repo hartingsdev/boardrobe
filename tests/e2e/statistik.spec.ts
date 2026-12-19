@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 async function account(page: Page) {

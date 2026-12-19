@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import { createKey } from '../../src/lib/server/auth/keys';
 import { accountFor } from '../../src/lib/server/auth/session';
 import { tokensFor } from '../support/oidc';

@@ -6,7 +6,7 @@
 	`theme` überschreibt Variablen des Themes für alles darin, als Wert eines `style`-Attributs.
 -->
 <script lang="ts">
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { onMount, tick, untrack, type Snippet } from 'svelte';
 	import Toast from './Toast.svelte';
 
 	interface Props {
@@ -28,6 +28,8 @@
 	const served = server || document.getElementById(id) !== null;
 	let dialog: HTMLDialogElement;
 	let closer = $state<HTMLElement>();
+	let removed = false;
+	onMount(() => () => (removed = true));
 
 	$effect(() => {
 		if (!open) return;
@@ -51,12 +53,16 @@
 		};
 	});
 
-	/** Bei wiederholtem Escape schließt der Browser den Dialog, ohne zu fragen. */
-	async function closedByBrowser() {
-		if (dialog.open || !open) return;
+	/**
+	 * Bei wiederholtem Escape schließt der Browser den Dialog, ohne zu fragen. Das Ereignis kommt auch nach dem
+	 * Entfernen noch an. Dann hat niemand geschlossen: Die Seite darunter ist schon eine andere, und `onclose` darf
+	 * dort nicht weiterblättern.
+	 */
+	async function closedByBrowser(event: Event & { currentTarget: HTMLDialogElement }) {
+		if (removed || event.currentTarget.open || !open) return;
 		onclose();
 		await tick();
-		if (open && dialog.isConnected && !dialog.open) dialog.showModal();
+		if (open && !removed && !dialog.open) dialog.showModal();
 	}
 
 	function follow(event: MouseEvent) {
@@ -140,9 +146,7 @@
 		border-radius: 50%;
 		background: var(--action);
 		color: var(--on-action);
-	}
-	/* Zweifarbig, denn der Knopf kann über jedem Bild liegen. */
-	.close:focus-visible {
+		/* Hebt ihn von allem ab, worüber er beim Rollen liegt, auch von Knöpfen in derselben Farbe. */
 		box-shadow: 0 0 0 3px var(--bg);
 	}
 	path {

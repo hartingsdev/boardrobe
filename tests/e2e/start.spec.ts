@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 
 // Der Server aus `npm run build` (vom Test-Webserver gebaut) muss bei einem Fehler gar nicht erst
 // starten. Sonst liefe ein Container weiter und meldete nur über /healthz, dass etwas nicht stimmt.

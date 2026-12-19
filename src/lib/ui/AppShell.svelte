@@ -14,15 +14,17 @@
 		/** Pfad der aktuellen Seite; markiert den Eintrag, unter dem sie liegt. */
 		current: string;
 		children: Snippet;
+		/** Eine ganze Seite liegt über allem, und noch macht kein Dialog den Rahmen unbedienbar. */
+		covered?: boolean;
 	}
 
-	let { title, nav, current, children }: Props = $props();
+	let { title, nav, current, children, covered = false }: Props = $props();
 
 	const isActive = (href: string) => current === href || current.startsWith(`${href}/`);
 </script>
 
-<a class="skip" href="#inhalt">Zum Inhalt springen</a>
-<nav aria-label="Bereiche">
+<a class="skip" href="#inhalt" inert={covered}>Zum Inhalt springen</a>
+<nav aria-label="Bereiche" inert={covered}>
 	<div class="brand">{title}</div>
 	{#each nav as { href, label, icon } (href)}
 		<a {href} aria-current={isActive(href) ? 'page' : undefined}>

@@ -24,9 +24,12 @@ export function shortFacts(game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'minMi
 	const players = range(game.minPlayers, game.maxPlayers);
 	const minutes = range(game.minMinutes, game.maxMinutes);
 	if (players === null && minutes === null) return `Personen und Dauer ${UNKNOWN}`;
+	const whole = (part: string) => part.replaceAll(' ', '\u00a0');
+	// Umbrechen soll die Zeile nur zwischen den beiden Angaben. „Personen unbekannt“ ist dafür bei 320 px zu breit
+	// und bräche sonst mitten im Wort.
 	return [
-		players === null ? `Personen ${UNKNOWN}` : `${players} Pers.`,
-		minutes === null ? `Dauer ${UNKNOWN}` : `${minutes} min`
+		players === null ? `Personen ${UNKNOWN}` : whole(`${players} Pers.`),
+		whole(minutes === null ? `Dauer ${UNKNOWN}` : `${minutes} min`)
 	].join(', ');
 }
 

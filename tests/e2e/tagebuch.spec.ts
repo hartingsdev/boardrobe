@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { createKey } from '../../src/lib/server/auth/keys';
 import { accountFor } from '../../src/lib/server/auth/session';
 import { app, keyFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';

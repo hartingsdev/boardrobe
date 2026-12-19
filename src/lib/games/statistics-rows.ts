@@ -53,12 +53,14 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
 				share: (days * 100) / longest
 			})
 		),
-		nie: neverPlayed.map((game): RankRow => ({ ...basics(game), rank: null, value: '', share: 100 })),
-		offen: noPlayYet.map((game): OpenRow => ({
+		nie: neverPlayed.map((game): RankRow => ({ ...basics(game), rank: null, value: '', share: 0 })),
+		offen: noPlayYet.map(
+			(game): OpenRow => ({
 				...basics(game),
 				color: paletteOf(game).sky,
 				playedBefore: game.playedBefore
-			}))
+			})
+		)
 	};
 }
 

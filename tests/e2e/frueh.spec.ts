@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { keyFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
 
 // Ein Formular, das abgeschickt wird, bevor die Seite bereit ist (langsames Netz, kalter Start),
@@ -205,6 +205,9 @@ test('ein früh gewählter Standort beim Wiederherstellen eines archivierten Spi
 // Lädt das JavaScript der Seite nie (Verbindung weg, Datei fehlt), sind Formulare nicht tot: Nach einem
 // Ladefehler oder einigen Sekunden gehen sie so ab, wie sie ohne JavaScript abgehen würden.
 test.describe('wenn das JavaScript nie bereit wird', () => {
+	// Die Tests brechen das Laden selbst ab.
+	test.use({ expectedErrors: /Failed to fetch dynamically imported module/ });
+
 	test('ein Ladefehler lässt den frühen Tipp sofort ohne JavaScript abgehen', async ({ page }) => {
 		await account(page);
 		const name = `${unique('Ohne')} ${process.pid}`;

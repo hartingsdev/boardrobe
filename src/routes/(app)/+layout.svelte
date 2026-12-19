@@ -10,7 +10,16 @@
 	let { data, children }: LayoutProps = $props();
 
 	let account = untrack(() => data.account);
-	onMount(() => dropForeignDrafts(tabStorage(), account));
+	/**
+	 * Ein Spiel kommt vom Server schon offen, aber erst das JavaScript macht es zum Dialog. Bis dahin sperrt
+	 * `inert` alles dahinter; danach nie wieder, sonst bekäme das Plakat beim Schließen den Fokus nicht zurück.
+	 */
+	let ready = $state(false);
+	const covered = $derived(!ready && page.route.id === '/(app)/spiele/(liste)/[id]');
+	onMount(() => {
+		ready = true;
+		dropForeignDrafts(tabStorage(), account);
+	});
 	// In einem anderen Tab hat sich jemand anderes angemeldet: Auch alles schon Geladene ist überholt.
 	afterNavigate(() => {
 		if (data.account === account) return;
@@ -20,4 +29,4 @@
 	});
 </script>
 
-<AppShell title={appName} {nav} current={page.url.pathname} {children} />
+<AppShell title={appName} {nav} current={page.url.pathname} {covered} {children} />

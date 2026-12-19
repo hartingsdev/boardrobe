@@ -6,6 +6,7 @@ import {
 	type Tool as ProtocolTool
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { COLOR_NAMES } from '#lib/games/form.js';
 import { gameObjectSchema, importRowSchema, playObjectSchema } from '#lib/games/types.js';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import type { Config } from '#lib/server/config.js';
@@ -60,6 +61,10 @@ const PLAYER_LISTS =
 /** Bitte um das Motiv; gilt für alle Werkzeuge, die es setzen. */
 const MOTIF =
 	'motif bestimmt die Zeichnung auf dem Plakat des Spiels: Wähle das Motiv, das am besten zum Thema des Spiels passt, und lass es weg, wenn keines passt; in estimated gehört es nicht. ';
+
+/** Was die Farbnummern bedeuten; gilt für dieselben Werkzeuge. */
+const COLOR =
+	`color ist der Farbsatz des Plakats: ${COLOR_NAMES.map((name, index) => `${index + 1} ${name}`).join(', ')}. Ohne color wählt die App einen, der zum Motiv passt. `;
 
 interface ToolContext {
 	db: Database;
@@ -144,6 +149,7 @@ const TOOLS: Tool[] = [
 			'so bleibt sichtbar, was nicht von der Schachtel oder vom Nutzer stammt. ' +
 			PLAYER_LISTS +
 			MOTIF +
+			COLOR +
 			'playedBefore sagt, ob das Spiel schon vor der App gespielt wurde. Mehrere Spiele auf einmal legt spiele_importieren an.',
 		input: gameObjectSchema,
 		write: true,
@@ -161,6 +167,7 @@ const TOOLS: Tool[] = [
 			'Die Listen bestPlayers (am besten mit) und poorPlayers (eher nicht mit) nennen, wie gut das Spiel mit welcher Personenzahl funktioniert, minPlayers und maxPlayers dagegen, was die Schachtel erlaubt; das Beispiel steht bei spiel_anlegen. ' +
 			'Trage sie nur ein, soweit du das Spiel kennst. Keine Zahl darf in beiden Listen stehen, alle müssen in der Spielerzahl liegen; ändere die Spielerzahl dann zusammen mit den Listen. ' +
 			MOTIF +
+			COLOR +
 			'Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast, auch bestPlayers und poorPlayers. ' +
 			'Ändert die Anfrage schätzbare Felder (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags), gilt estimated nur für diese; ' +
 			'die Markierungen an den anderen Feldern bleiben. Ändert sie keines davon, ersetzt estimated die ganze Liste: ' +
@@ -223,6 +230,7 @@ const TOOLS: Tool[] = [
 			'2. Ergänze Spielerzahl (minPlayers, maxPlayers), empfohlene Spielerzahl (bestPlayers: am besten mit, poorPlayers: eher nicht mit, jeweils eine Liste von Personenzahlen innerhalb der Spielerzahl; ein Beispiel steht bei spiel_anlegen), Dauer, Komplexität und Schlagwörter nur, soweit du sie kennst, ' +
 			'und nenne jedes Feld, das du geschätzt hast, in estimated der Zeile. ' +
 			MOTIF +
+			COLOR +
 			'3. Rufe das Werkzeug zuerst mit dem Probelauf auf (probelauf ist standardmäßig true, es wird nichts gespeichert) und zeige dem Nutzer die Liste. ' +
 			'4. Importiere erst nach seiner Zustimmung mit probelauf: false. ' +
 			'Jede Zeile trägt location, den Namen des Standorts (nicht die Nummer), sonst dieselben Angaben wie spiel_anlegen. ' +

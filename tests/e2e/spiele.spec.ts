@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 // Jeder Test hat ein eigenes Konto (spiele-*); andere Dateien laufen parallel auf derselben Datenbank.
@@ -119,7 +119,7 @@ test('der Schalter für den Hauptstandort erscheint ab zwei Standorten', async (
 	await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
 	await page.goto('/spiele');
 	await expect(titles(page, '30 bis 60 min')).toHaveText(['Azul']);
-	const toggle = page.getByRole('button', { name: 'Nur zuhause' });
+	const toggle = page.getByRole('button', { name: 'Nur Zuhause', exact: true });
 	await expect(toggle).toHaveCount(0);
 
 	const second = await newLocation(key, 'Standort 2');
@@ -127,7 +127,6 @@ test('der Schalter für den Hauptstandort erscheint ab zwei Standorten', async (
 	await page.reload();
 	await expect(page.getByRole('link', { name: /Catan/ })).toContainText('Steht hier: Standort 2');
 	await expect(page.getByRole('link', { name: /Azul/ })).not.toContainText('Steht hier');
-	await expect(toggle).toHaveAccessibleDescription('Nur Spiele am Standort Zuhause');
 	await toggle.click();
 	await expect(titles(page, '30 bis 60 min')).toHaveText(['Azul']);
 	await expect(page).toHaveURL('/spiele?ort=haupt');
@@ -222,6 +221,9 @@ test.describe('ohne JavaScript', () => {
 			await link.click();
 			await expect(page).toHaveURL(`/spiele/${azul.id}?zeit=60`);
 			const game = page.getByRole('dialog', { name: 'Azul' });
+			// Die Sammlung dahinter ist unbedienbar: Der erste Tabstopp ist im Spiel.
+			await page.keyboard.press('Tab');
+			await expect(game.getByRole('link', { name: 'Schließen' })).toBeFocused();
 			expect(await game.boundingBox()).toMatchObject({ x: 0, y: 0, height: 800 });
 			await game.getByRole('button', { name: 'Keller' }).click();
 			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Keller' })).toHaveAttribute('aria-pressed', 'true');
@@ -489,6 +491,134 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen',
 		tags: ['Legespiel'],
 		estimated: ['minPlayers', 'tags']
 	});
+});
+
+for (const [name, leave, target] of [
+	['Zurück', (page: Page) => page.goBack(), /\/spiele$/],
+	['Bearbeiten', (page: Page) => detail(page).getByRole('link', { name: 'Bearbeiten' }).click(), /\/spiele\/\d+\/bearbeiten$/],
+	['Partie eintragen', (page: Page) => detail(page).getByRole('link', { name: 'Partie eintragen' }).click(), /\/tagebuch\/neu\?spiel=\d+$/],
+	[
+		'Löschen',
+		async (page: Page) => {
+			await detail(page).getByRole('button', { name: 'Löschen' }).click();
+			await detail(page).getByRole('button', { name: 'Ja, löschen' }).click();
+		},
+		/\/spiele$/
+	]
+] as const) {
+	test(`${name} verlässt das offene Spiel ohne Fehler und bleibt am Ziel`, async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		const key = await account(page);
+		const home = await newLocation(key, 'Zuhause');
+		await newGame(key, home, { title: 'Azul' });
+		await newGame(key, home, { title: 'Catan' });
+		await page.goto('/mehr');
+		await page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: 'Spiele' }).click();
+		await page.getByRole('link', { name: /Azul/ }).click();
+		await expect(page.getByRole('dialog', { name: 'Azul' })).toBeVisible();
+		await leave(page);
+		await expect(page).toHaveURL(target);
+		// Das `close` des entfernten Dialogs kommt später an und darf nicht noch einmal zurückführen.
+		await page.waitForTimeout(300);
+		await expect(page).toHaveURL(target);
+		expect(errors).toEqual([]);
+	});
+}
+
+test('nach dem Löschen bleibt die Sammlung an ihrer Stelle, der Fokus geht zur Überschrift', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Zuhause');
+	const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Spiel ${i + 100}`, location: 'Zuhause', maxMinutes: 45 }));
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+	await page.setViewportSize(phone);
+	await page.goto('/spiele');
+	const link = page.getByRole('link', { name: /Spiel 150/ });
+	await link.scrollIntoViewIfNeeded();
+	const before = await page.evaluate(() => scrollY);
+	expect(before).toBeGreaterThan(500);
+	await link.click();
+	await detail(page).getByRole('button', { name: 'Löschen' }).click();
+	await detail(page).getByRole('button', { name: 'Ja, löschen' }).click();
+	await expect(toast(page, '„Spiel 150“ ist gelöscht.')).toBeVisible();
+	await expect(link).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Spiele' })).toBeFocused();
+	expect(await page.evaluate(() => scrollY)).toBe(before);
+});
+
+test('passt ein umgezogenes Spiel nicht mehr zum Filter, geht der Fokus beim Schließen zur Überschrift', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	await newLocation(key, 'Keller');
+	await newGame(key, home, { title: 'Azul' });
+	await newGame(key, home, { title: 'Catan' });
+	await page.goto('/spiele?ort=haupt');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await detail(page).getByRole('button', { name: 'Keller' }).click();
+	await expect(detail(page).getByRole('button', { name: 'Keller' })).toHaveAttribute('aria-pressed', 'true');
+	await close(page);
+	await expect(page).toHaveURL('/spiele?ort=haupt');
+	await expect(page.getByRole('link', { name: /Azul/ })).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Spiele' })).toBeFocused();
+});
+
+test('der Schalter nennt den Hauptstandort und kürzt lange Namen bei 320 px, ohne die Suche zu verdrängen', async ({ page }) => {
+	const key = await account(page);
+	const name = 'Ferienwohnung an der Ostseeküste';
+	await newGame(key, await newLocation(key, name), { title: 'Azul' });
+	await newLocation(key, 'Keller');
+	await page.setViewportSize({ width: 320, height: 700 });
+	await page.goto('/spiele');
+	const toggle = page.getByRole('button', { name: `Nur ${name}`, exact: true });
+	const box = (await toggle.boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(await page.evaluate(() => document.body.clientWidth - 16));
+	expect(box.height).toBeLessThanOrEqual(48);
+	const label = toggle.getByText(`Nur ${name}`);
+	await expect(label).toHaveCSS('text-overflow', 'ellipsis');
+	expect(await label.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+	expect((await page.getByRole('searchbox').boundingBox())!.width).toBeGreaterThanOrEqual(100);
+
+	// Der übliche Name passt ganz hinein.
+	withDb((db) => db.prepare('UPDATE locations SET name = ? WHERE name = ?').run('Zuhause', name));
+	await page.reload();
+	await page.evaluate(() => document.fonts.ready);
+	const usual = page.getByRole('button', { name: 'Nur Zuhause', exact: true }).getByText('Nur Zuhause');
+	// In Bruchteilen gemessen: Schon ein halber Pixel zu viel kürzt den Text.
+	const [needed, available] = await usual.evaluate((node) => {
+		const range = document.createRange();
+		range.selectNodeContents(node);
+		return [range.getBoundingClientRect().width, node.getBoundingClientRect().width];
+	});
+	expect(needed).toBeLessThanOrEqual(available);
+});
+
+test('gewöhnliche Wörter im Titel eines Spiels bleiben ganz, sehr lange werden getrennt', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	const usual = await newGame(key, home, { title: 'Städte und Ritter, Erweiterung für sechs (Sonderausgabe)' });
+	const long = await newGame(key, home, { title: 'Donaudampfschifffahrtsgesellschaftskapitänspatent' });
+	/** Wörter der Überschrift, die auf mehr als einer Zeile stehen. */
+	const split = () =>
+		page.getByRole('dialog').getByRole('heading', { level: 2 }).evaluate((heading) => {
+			const text = heading.firstChild as Text;
+			return [...text.data.matchAll(/\S+/g)]
+				.filter(({ 0: word, index }) => {
+					const range = document.createRange();
+					range.setStart(text, index);
+					range.setEnd(text, index + word.length);
+					return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+				})
+				.map(([word]) => word);
+		});
+	for (const width of [320, 390, 768, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/spiele/${usual.id}`);
+		await page.evaluate(() => document.fonts.ready);
+		expect(await split(), String(width)).toEqual([]);
+	}
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/spiele/${long.id}`);
+	expect(await split()).toHaveLength(1);
 });
 
 const counts = (page: Page, list: string) => page.getByRole('group', { name: list, exact: true });

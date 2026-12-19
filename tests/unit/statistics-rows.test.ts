@@ -29,7 +29,7 @@ describe('statisticsRows', () => {
 			[2, '1 Tag', 10],
 			[3, 'heute', 0]
 		]);
-		expect(rows.nie).toEqual([{ id: 4, title: 'Spiel 4', rank: null, value: '', share: 100 }]);
+		expect(rows.nie).toEqual([{ id: 4, title: 'Spiel 4', rank: null, value: '', share: 0 }]);
 		expect(rows.offen).toEqual([{ id: 5, title: 'Spiel 5', color: PALETTES[0].sky, playedBefore: true }]);
 	});
 

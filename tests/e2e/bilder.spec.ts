@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
-import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '../support/test';
 import sharp from 'sharp';
 import { app, connect, keyFor, newGame, newLocation, provider, rest, restOk, signInAs, unique, withDb } from '../support/api';
 import { CAMERA, heic, inspect, photo, picture, pngHeader, renamedText, svg } from '../support/pictures';

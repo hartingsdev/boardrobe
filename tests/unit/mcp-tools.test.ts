@@ -1,3 +1,4 @@
+import { COLOR_NAMES } from '#lib/games/form.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -198,6 +199,8 @@ describe('Werkzeugliste', () => {
 			const tool = tools.find((entry) => entry.name === name)!;
 			expect(tool.description, name).toMatch(/motif[^]*am besten zum Thema[^]*passt[^]*weg[^]*keines passt/);
 			expect(JSON.stringify(tool.inputSchema), name).toContain('"edelstein"');
+			// Auch die Farbnummern sagen für sich nichts.
+			for (const [index, color] of COLOR_NAMES.entries()) expect(tool.description, name).toContain(`${index + 1} ${color}`);
 		}
 	});
 

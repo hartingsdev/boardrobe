@@ -87,8 +87,9 @@
 						if (message) showToast(message);
 					} else {
 						// Das Spiel ist weg: Zurück soll nicht mehr dorthin führen.
-						if (result.type === 'redirect') await goto(result.location, { replace: true, refreshAll: true });
-						else await update();
+						if (result.type === 'redirect') {
+							await goto(result.location, { replace: true, refreshAll: true, reset: false });
+						} else await update();
 						// Danach, damit die Seite sie vorliest, die jetzt zu sehen ist.
 						showToast(done);
 					}
@@ -136,7 +137,7 @@
 <article>
 	<div class="picture"><Poster {game} size="gross" alt="Eigenes Bild von „{game.title}“" fill /></div>
 	<div class="text" bind:this={root}>
-		<h2 id={titleId}>{game.title}</h2>
+		<h2 id={titleId} class:long={/\p{L}{14}/u.test(game.title)}>{game.title}</h2>
 
 		{#if game.archivedAt}
 			<p class="archived">Im Archiv, steht nicht mehr im Regal.</p>
@@ -247,9 +248,13 @@
 	}
 	h2 {
 		margin-bottom: calc(-1 * var(--s1));
-		font-size: clamp(1.9375rem, 10vw, 2.875rem);
+		font-size: clamp(1.875rem, 11vw - 6px, 2.875rem);
 		line-height: 1.02;
+	}
+	/* Nur Wörter, die sonst nicht in eine Zeile passen; gewöhnliche rutschen ganz in die nächste. */
+	.long {
 		hyphens: auto;
+		hyphenate-limit-chars: 14 4 4;
 	}
 	.main {
 		display: grid;

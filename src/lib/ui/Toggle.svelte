@@ -11,10 +11,8 @@
 		value?: string | number;
 		type?: 'button' | 'submit';
 		disabled?: boolean;
-		/** Als Schieber statt als Pille. */
+		/** Als Schieber statt als Pille; ein zu langer Text ist gekürzt. */
 		slider?: boolean;
-		/** Genauere Erklärung für Vorleseprogramme. */
-		description?: string;
 	}
 
 	let {
@@ -24,30 +22,25 @@
 		value = 'on',
 		type = 'button',
 		disabled = false,
-		slider = false,
-		description
+		slider = false
 	}: Props = $props();
 
-	const id = $props.id();
-	const describedBy = $derived(description ? `${id}-description` : undefined);
 </script>
 
-{#snippet content()}{#if slider}<span class="track"></span>{/if}{label}{/snippet}
+{#snippet content()}{#if slider}<span class="track"></span><span class="text">{label}</span>{:else}{label}{/if}{/snippet}
 
 {#if type === 'submit'}
-	<button class:slider {name} {value} aria-pressed={pressed} aria-describedby={describedBy} {disabled}>{@render content()}</button>
+	<button class:slider {name} {value} aria-pressed={pressed} {disabled}>{@render content()}</button>
 {:else}
 	<button
 		class:slider
 		type="button"
 		aria-pressed={pressed}
-		aria-describedby={describedBy}
 		{disabled}
 		onclick={() => (pressed = !pressed)}>{@render content()}</button
 	>
 	{#if name && pressed}<input type="hidden" {name} {value} />{/if}
 {/if}
-{#if description}<span class="visually-hidden" id={describedBy}>{description}</span>{/if}
 
 <style>
 	button {
@@ -82,11 +75,19 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--s2);
+		min-width: 0;
 		min-height: var(--control);
 		padding: 0;
 		border-color: transparent;
 		background: none;
 		color: var(--ink);
+	}
+	/* Zu lang für den Platz: gekürzt. Der ganze Text bleibt der Name des Knopfs. */
+	.text {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.track {
 		position: relative;

@@ -1,5 +1,5 @@
 import { readdirSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test } from '../support/test';
 import Database from 'better-sqlite3';
 
 // Der Server holt beim Start eine fehlende Sicherung nach (src/hooks.server.ts). Wie eine Sicherung
