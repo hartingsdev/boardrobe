@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../support/test';
-import { keyFor, restOk, signInAs, withDb } from '../support/api';
+import { freshUser, keyFor, restOk, signInAs, withDb } from '../support/api';
 
 // Qualität des Layouts, unabhängig vom jetzigen Aussehen: Es gilt für jede Gestaltung der App. Die Prüfung
 // wählt darum nach Rolle, Text und Aufbau der Seite, nie nach Klassen, Farben oder Maßen aus dem Theme.
@@ -37,7 +37,7 @@ interface Fixture {
 }
 let fx: Fixture;
 
-// Jeder Prozess legt sein eigenes Konto an (`keyFor` hängt die Prozessnummer an); die Tests laufen parallel.
+// Jeder Aufruf von `seed` legt eigene Konten an (siehe `freshUser`); die Tests laufen parallel.
 test.describe.configure({ mode: 'parallel' });
 
 /** 100 Spiele, wie eine Sammlung sie hat: alle Dauern, Komplexitäten und Schlagwörter, lange Titel, an zwei Standorten. */
@@ -78,7 +78,7 @@ function collection() {
 }
 
 async function seed() {
-	const user = 'layout';
+	const user = freshUser('layout');
 	const key = keyFor(user);
 	const location: number = (await restOk(key, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;
 	await restOk(key, 'POST', '/locations', { name: 'Keller' }, 201);
@@ -111,7 +111,7 @@ async function seed() {
 	await restOk(key, 'POST', '/players', { name: 'Maximiliane-Theodora-Wilhelmine-von-Hohenlohe' }, 201);
 	const player: number = (await restOk(key, 'POST', '/players', { name: 'Dana' }, 201)).id;
 	withDb((db) => db.prepare('UPDATE games SET location_id = NULL WHERE id = ?').run(games[61].id));
-	const empty = { nothing: 'layout-nichts', location: 'layout-ort', game: 'layout-spiel' };
+	const empty = { nothing: freshUser('layout-nichts'), location: freshUser('layout-ort'), game: freshUser('layout-spiel') };
 	await restOk(keyFor(empty.location), 'POST', '/locations', { name: 'Zuhause' }, 201);
 	const single = keyFor(empty.game);
 	const shelf: number = (await restOk(single, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;

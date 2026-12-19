@@ -681,6 +681,32 @@ test('ein Titel mit Bindestrichen heißt auch für Vorleseprogramme so, wie er g
 	}
 });
 
+test('die Textsuche des Browsers findet Titel aus mehreren Wörtern in Sammlung, Tagebuch und Statistik', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	for (const title of ['Die Quacksalber von Quedlinburg', 'Catan – Das Spiel', 'Rock-Paper-Scissors Deluxe']) {
+		const game = await newGame(key, home, { title });
+		await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-12-01' }, 201);
+	}
+	const missed: string[] = [];
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of ['/spiele', '/tagebuch', '/statistik']) {
+			await page.goto(path);
+			await expect(page.getByRole('main').getByText('Deluxe').first()).toBeVisible();
+			for (const text of ['Die Quacksalber von Quedlinburg', 'Catan – Das Spiel', 'Rock-Paper-Scissors Deluxe', 'von Quedlinburg']) {
+				const found = await page.evaluate((text) => {
+					getSelection()!.removeAllRanges();
+					// Text, Groß- und Kleinschreibung, rückwärts, am Ende von vorn
+					return (window as unknown as { find(...options: unknown[]): boolean }).find(text, true, false, true);
+				}, text);
+				if (!found) missed.push(`${path} bei ${width} px: ${text}`);
+			}
+		}
+	}
+	expect(missed).toEqual([]);
+});
+
 test('Auswahl zurücksetzen leert alle Filter und setzt den Fokus auf die Überschrift', async ({ page }) => {
 	const key = await account(page);
 	await newGame(key, await newLocation(key, 'Zuhause'), { title: 'Azul' });

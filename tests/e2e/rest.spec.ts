@@ -1,6 +1,7 @@
 import { expect, test } from '../support/test';
 import {
 	app,
+	freshUser,
 	keyFor,
 	newGame,
 	newLocation,
@@ -57,7 +58,8 @@ async function seen(token: string) {
 }
 
 test.beforeAll(async () => {
-	const a = keyFor('rest-a');
+	const user = freshUser('rest-a');
+	const a = keyFor(user);
 	const location = await newLocation(a, 'Wohnzimmer');
 	const game = await newGame(a, location, {
 		title: 'Azul',
@@ -78,8 +80,8 @@ test.beforeAll(async () => {
 	);
 	fx = {
 		a,
-		aReadOnly: keyFor('rest-a', true),
-		b: keyFor('rest-b'),
+		aReadOnly: keyFor(user, true),
+		b: keyFor(freshUser('rest-b')),
 		location,
 		game: game.id,
 		play: play.id

@@ -88,6 +88,12 @@ let counter = 0;
 /** Ein Name, den es in diesem Testlauf nur einmal gibt. */
 export const unique = (prefix: string): string => `${prefix} ${++counter}`;
 
+/**
+ * Ein Nutzer für `beforeAll`, bei jedem Aufruf ein anderer: Playwright kann `beforeAll` im selben Prozess
+ * mehrmals ausführen, und dann gibt es die Testdaten des Kontos schon.
+ */
+export const freshUser = (prefix: string): string => unique(prefix).replace(' ', '-');
+
 /** Legt einen Standort an und liefert seine Nummer. */
 export async function newLocation(token: string, name = unique('Ort')): Promise<number> {
 	return (await restOk(token, 'POST', '/locations', { name }, 201)).id;

@@ -1,21 +1,25 @@
 <!--
-	Ein Titel oder kurzer Text, jedes Wort als eigener Kasten: Es rutscht ganz in die nächste Zeile und trennt sich,
-	mit Trennstrich, nur, wenn es allein zu lang ist. Silbentrennung ohne Kästen kann nur eines von beiden. Auch nach
-	dem Bindestrich einer Zusammensetzung darf die Zeile enden; ein geschütztes Leerzeichen hält Wörter zusammen.
+	Ein Titel oder kurzer Text, dessen Wörter ganz in die nächste Zeile rutschen und sich, mit Trennstrich, nur
+	trennen, wenn sie allein zu lang sind. Auch nach dem Bindestrich einer Zusammensetzung darf die Zeile enden; ein
+	geschütztes Leerzeichen hält Wörter zusammen.
 
-	Zwischen Kästen setzt der Browser für Vorleseprogramme ein Leerzeichen („Mensch- ärgere-“). Die Teile einer
-	Zusammensetzung stehen deshalb im Fließtext, solange sie sicher in eine Zeile passen. Wie breit die ist, weiß das
-	umgebende Element: Es braucht `container-type: inline-size`, sonst bleiben alle Teile Kästen.
+	Silbentrennung im Fließtext trennt auch Wörter, die in die nächste Zeile passten. Ein Wort, das zu lang sein könnte,
+	ist deshalb ein eigener Kasten. Alle anderen stehen im Fließtext: An einem Kasten endet die Textsuche des Browsers,
+	und Vorleseprogramme bekommen davor und danach ein Leerzeichen („Mensch- ärgere-“). Wie viel in eine Zeile passt,
+	weiß das umgebende Element: Es braucht `container-type: inline-size`, sonst ist jedes Wort ein Kasten.
 -->
 <script lang="ts">
 	let { text }: { text: string } = $props();
 
 	const words = $derived(text.split(/[^\S\u00a0]+/).map((word) => word.split(/(?<=\p{L}-)(?=\p{L})/u)));
-	/** Bis 8 und bis 11 Buchstaben, dazu der Bindestrich; passend zu den Breiten unten. */
-	const size = (part: string) => (part.length <= 9 ? 'short' : part.length <= 12 ? 'medium' : undefined);
+	/** Bis 8 und bis 11 Zeichen ohne den Bindestrich am Ende, passend zu den Breiten unten. */
+	const size = (part: string) => {
+		const { length } = part.replace(/-$/, '');
+		return length <= 8 ? 'short' : length <= 11 ? 'medium' : undefined;
+	};
 </script>
 
-{#each words as parts, n (n)}{n ? ' ' : ''}{#each parts as part, k (k)}<span class={parts.length > 1 ? size(part) : undefined}>{part}</span>{/each}{/each}
+{#each words as parts, n (n)}{n ? ' ' : ''}{#each parts as part, k (k)}<span class={size(part)}>{part}</span>{/each}{/each}
 
 <style>
 	span {

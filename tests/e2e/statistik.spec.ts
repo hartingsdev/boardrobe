@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../support/test';
-import { brokenWords, extraLines, wordsWithoutUnderline } from '../support/words';
+import { brokenWords, extraLines, lineOnHover, underlines } from '../support/words';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 async function account(page: Page) {
@@ -110,17 +110,38 @@ test('unter dem Mauszeiger ist der ganze Titel unterstrichen, auf Platz 1 und in
 	}
 	await page.goto('/statistik');
 	const rows = list(page, 'Am häufigsten gespielt').getByRole('listitem');
-	for (const n of [0, 1]) {
-		const link = rows.nth(n).getByRole('link');
-		const title = link.locator('b');
-		expect(await wordsWithoutUnderline(title)).not.toEqual([]);
-		await link.hover();
-		expect(await wordsWithoutUnderline(title)).toEqual([]);
+	// Am Handy ist ein Teil der Wörter auf Platz 1 ein eigener Kasten, am Rechner keines.
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const n of [0, 1]) {
+			const link = rows.nth(n).getByRole('link');
+			const title = link.locator('b');
+			await page.mouse.move(0, 0);
+			expect((await underlines(title)).flatMap(({ lines }) => lines)).toEqual([]);
+			await link.hover();
+			// Genau eine Linie unter jedem Stück, auch unter den Leerzeichen, und auf Platz 1 überall 2 px stark.
+			const pieces = await underlines(title);
+			expect(pieces).toEqual(pieces.map(({ text }) => ({ text, lines: [n === 0 ? '2px' : 'auto'] })));
+		}
 	}
-	// Auf Platz 1 ist die Linie überall gleich stark, sonst wäre sie zwischen den Wörtern versetzt.
-	await rows.first().getByRole('link').hover();
-	const strengths = await rows.first().locator('b, b *').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).textDecorationThickness));
-	expect(new Set(strengths)).toEqual(new Set(['2px']));
+});
+
+test('die Linie unter einem Titel hat keine Lücke, auch zwischen kurzen und langen Wörtern', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	// Ohne Unterlängen; in der Zeile stehen Wörter im Fließtext neben einem im eigenen Kasten.
+	for (const [title, count] of [['Das Haus', 2], ['Carcassonne und Millionenstadt am Meer', 1]] as const) {
+		const game = await newGame(key, home, { title });
+		for (let i = 0; i < count; i++) await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(1 + i) }, 201);
+	}
+	await page.setViewportSize({ width: 700, height: 800 });
+	await page.goto('/statistik');
+	await page.evaluate(() => document.fonts.ready);
+	const rows = list(page, 'Am häufigsten gespielt').getByRole('listitem');
+	expect(await lineOnHover(page, rows.nth(0).locator('b'))).toBe(2);
+	const mixed = rows.nth(1).locator('b');
+	expect(new Set(await mixed.locator('span').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).display)))).toEqual(new Set(['inline', 'inline-block']));
+	expect(await lineOnHover(page, mixed)).toBeGreaterThanOrEqual(1);
 });
 
 test('mehrere Spiele ohne Partie gemeinsam markieren', async ({ page }) => {

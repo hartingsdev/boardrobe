@@ -2,6 +2,7 @@ import { expect, test } from '../support/test';
 import {
 	app,
 	connect,
+	freshUser,
 	keyFor,
 	newGame,
 	newLocation,
@@ -71,11 +72,12 @@ async function seen(token: string) {
 }
 
 test.beforeAll(async () => {
-	const a = keyFor('mcp-a');
+	const user = freshUser('mcp-a');
+	const a = keyFor(user);
 	const location = await newLocation(a, 'Wohnzimmer');
 	const game = await newGame(a, location, { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
 	const play = await restOk(a, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-15', newPlayers: ['Ben'] }, 201);
-	fx = { a, aReadOnly: keyFor('mcp-a', true), b: keyFor('mcp-b'), location, game: game.id, play: play.id };
+	fx = { a, aReadOnly: keyFor(user, true), b: keyFor(freshUser('mcp-b')), location, game: game.id, play: play.id };
 	snapshot = await seen(a);
 });
 
