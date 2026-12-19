@@ -1,10 +1,10 @@
 import { error, redirect } from '@sveltejs/kit';
 import {
 	LOGIN_ATTEMPT_LIFETIME_S,
-	LOGIN_COOKIE,
 	RELOGIN_COOKIE,
 	safeNext,
-	startLogin
+	startLogin,
+	surplusLoginCookies
 } from '#lib/server/auth/oidc.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { RequestHandler } from './$types';
@@ -26,7 +26,11 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		);
 	}
 
-	cookies.set(LOGIN_COOKIE, attempt.cookie, {
+	const added = { name: attempt.cookieName, value: attempt.cookie };
+	for (const name of surplusLoginCookies(config, cookies.getAll(), added, new Date())) {
+		cookies.delete(name, { path: '/auth' });
+	}
+	cookies.set(added.name, added.value, {
 		// Nur für die Rückkehr unter /auth/callback nötig.
 		path: '/auth',
 		httpOnly: true,

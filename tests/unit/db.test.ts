@@ -174,6 +174,44 @@ describe('openDb', () => {
 		db.close();
 	});
 
+	it('öffnet keine Datenbank, die eine neuere Version der App schon weiter migriert hat, und lässt sie unverändert', () => {
+		const path = join(dir, 'app.db');
+		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		openDb(path, [m1, m2]).close();
+
+		expect(() => openDb(path, [m1])).toThrow(/neueren Version der App.*Datenbankstand 2.*kennt nur 1/);
+
+		const db = openDb(path, [m1, m2]);
+		expect(userVersion(db)).toBe(2);
+		expect(tableNames(db).sort()).toEqual(['a', 'b']);
+		db.close();
+	});
+
+	it('bemerkt auch eine neuere Version, die erst während der eigenen Migration weiter migriert', () => {
+		const path = join(dir, 'app.db');
+		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const older = new BetterSqlite3(path);
+		const newer = new BetterSqlite3(path);
+		const lagging = new Proxy(older, {
+			get(target, property) {
+				const value = Reflect.get(target, property, target);
+				if (typeof value !== 'function') return value;
+				if (property !== 'transaction') return value.bind(target);
+				return (...args: unknown[]) => {
+					migrate(newer, [m1, m2]);
+					return value.apply(target, args);
+				};
+			}
+		});
+
+		expect(() => migrate(lagging, [m1])).toThrow(/^Die Datenbank stammt aus einer neueren Version der App/);
+
+		older.close();
+		newer.close();
+	});
+
 	it('lehnt doppelte Migrationsnummern ab', () => {
 		const m: Migration = { version: 1, name: 'a', sql: 'SELECT 1;' };
 		expect(() => openDb(':memory:', [m, { ...m, name: 'b' }])).toThrow(/doppelt/);

@@ -601,6 +601,7 @@ test.describe('Sammelimport', () => {
 		const missing = await rest(token, 'POST', '/games/import', { rows: [] });
 		expect(missing.status).toBe(400);
 		expect(missing.body.error.field).toBe('dryRun');
+		expect(missing.body.error.message).toBe('Der Probelauf muss ja oder nein sein.');
 		expect((await rest(token, 'POST', '/games/import', { dryRun: true })).body.error.field).toBe('rows');
 		expect((await rest(token, 'POST', '/games/import', { dryRun: true, rows: [], x: 1 })).body.error.field).toBe('x');
 		const tooMany = await rest(token, 'POST', '/games/import', {

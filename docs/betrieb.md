@@ -36,7 +36,7 @@ volumes:
   backup:
 ```
 
-Die Datei `brettspiele.env` legst du neu an. Kopiere nicht `.env.example`: Diese Vorlage ist für die Entwicklung gedacht, ihre Pfade (`./data`) überschreiben die Pfade des Images, und der Container könnte dort nicht schreiben. Für den Betrieb genügt dieser Block, in dem du die Werte mit `<…>` ersetzt:
+Die Datei `brettspiele.env` legst du neu an. Kopiere nicht `.env.example`: Diese Vorlage ist für die Entwicklung gedacht, ihre Pfade (`./data`) überschreiben die Pfade des Images, und der Container könnte dort nicht schreiben. Für den Betrieb genügen dieser Block, in dem du die Werte mit `<…>` ersetzt, und das Sitzungsgeheimnis aus dem Befehl darunter:
 
 ```sh
 ORIGIN=https://spiele.example.org
@@ -45,10 +45,13 @@ BACKUP_DIR=/backup
 OIDC_ISSUER=https://id.example.org/application/o/brettspiele/
 OIDC_CLIENT_ID=<Client-ID aus dem Anmeldedienst>
 OIDC_CLIENT_SECRET=<Client-Geheimnis aus dem Anmeldedienst>
-SESSION_SECRET=<Ausgabe von: openssl rand -base64 48>
 ```
 
-Das Geheimnis hängst du am einfachsten so an: `echo "SESSION_SECRET=$(openssl rand -base64 48)" >> brettspiele.env`. Weitere Variablen stehen im nächsten Abschnitt. Schreibe die Werte ohne Anführungszeichen, denn `docker run --env-file` wertet sie nicht aus. `BACKUP_DIR=/backup` passt zum zweiten Volume oben; mit nur einem Volume lässt du die Zeile weg, dann gilt `/data/backup` (siehe „Volume und Sicherung“). Veröffentliche Port 3000 nicht ins Netz, sondern nur auf `127.0.0.1` oder in einem internen Docker-Netz; der Reverse-Proxy ist der einzige Weg von außen.
+```sh
+echo "SESSION_SECRET=$(openssl rand -base64 48)" >> brettspiele.env
+```
+
+Führe den Befehl nur einmal aus, damit `SESSION_SECRET` genau einmal in der Datei steht. Weitere Variablen stehen im nächsten Abschnitt. Schreibe die Werte ohne Anführungszeichen, denn `docker run --env-file` wertet sie nicht aus. `BACKUP_DIR=/backup` passt zum zweiten Volume oben; mit nur einem Volume lässt du die Zeile weg, dann gilt `/data/backup` (siehe „Volume und Sicherung“). Veröffentliche Port 3000 nicht ins Netz, sondern nur auf `127.0.0.1` oder in einem internen Docker-Netz; der Reverse-Proxy ist der einzige Weg von außen.
 
 ## Umgebungsvariablen
 
@@ -62,7 +65,7 @@ Die App prüft alle Variablen beim Start. Ist eine fehlerhaft, startet sie nicht
 | `OIDC_ISSUER` | ja | – | Aussteller des Anmeldedienstes. Er muss dieselbe Adresse sein wie der Eintrag `issuer` im Discovery-Dokument. Hat die Adresse einen Pfad, zählt jedes Zeichen, auch der Schrägstrich am Ende (`…/brettspiele/` ist nicht `…/brettspiele`); bei einer Adresse ohne Pfad ist er gleichgültig. Die Tokens tragen den `issuer` des Dokuments unverändert in `iss`. Alles Weitere liest die App unter `<OIDC_ISSUER>/.well-known/openid-configuration`. `https` ist Pflicht; `http` gilt nur für `localhost` und `127.0.0.1`. |
 | `OIDC_CLIENT_ID` | ja | – | Kennung des OIDC-Clients. |
 | `OIDC_CLIENT_SECRET` | ja | – | Geheimnis des OIDC-Clients. |
-| `SESSION_SECRET` | ja | – | Signiert die kurzlebigen Anmelde-Cookies. Mindestens 32 Zeichen, zufällig, geheim, zum Beispiel aus `openssl rand -base64 48`. Wechselst du den Wert, brechen nur laufende Anmeldungen ab; bestehende Sitzungen bleiben gültig. |
+| `SESSION_SECRET` | ja | – | Signiert die kurzlebigen Anmelde-Cookies. Mindestens 32 Zeichen, zufällig, geheim, zum Beispiel aus `openssl rand -base64 48`. Einen Platzhalter, der mit `<` beginnt, lehnt die App ab. Wechselst du den Wert, brechen nur laufende Anmeldungen ab; bestehende Sitzungen bleiben gültig. |
 | `MCP_AUDIENCES` | nein | Client-ID und `<ORIGIN>/mcp` | Erlaubte Empfänger (`aud`) für Zugriffstokens von KI-Programmen, kommagetrennt. Setzt du die Variable, ersetzt sie beide Standardwerte. Zum ID-Token siehe „Anforderungen an den OIDC-Client“. |
 
 Für den Node-Server (adapter-node) gelten diese Variablen. Die Voreinstellungen des Images sind für den Betrieb hinter einem Proxy gedacht:
@@ -197,6 +200,8 @@ Der Proxy stellt `ORIGIN` unter HTTPS bereit und gibt alles an den Container wei
 - **Zeitlimits und Puffer:** Die App antwortet mit gewöhnlichem JSON, ohne Websockets und ohne Ereignisströme. Die üblichen Zeitlimits (60 Sekunden) genügen, besondere Einstellungen gegen Pufferung brauchst du nicht.
 - **Header:** `Host` und `X-Forwarded-*` darfst du setzen, die App wertet sie nicht aus (siehe `ORIGIN`).
 
+- **Antwort-Header:** Setze `Content-Security-Policy: frame-ancestors 'none'` und `X-Content-Type-Options: nosniff` wie im Beispiel; die App schickt den ersten nie und den zweiten nur bei Bildern. Bei nginx gilt: Steht in `location` ein eigenes `add_header`, gelten dort die aus `server` nicht mehr.
+
 Beispiel für nginx:
 
 ```nginx
@@ -206,6 +211,10 @@ server {
     # ssl_certificate und ssl_certificate_key wie bei deinen anderen Seiten
 
     client_max_body_size 11m;
+
+    # Keine fremde Seite darf die App einrahmen, und der Browser rät keine Dateitypen.
+    add_header Content-Security-Policy "frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
 
     location / {
         proxy_pass http://127.0.0.1:3000;
@@ -278,17 +287,88 @@ curl -X POST https://spiele.example.org/api/v1/games/12/archive \
 
 Lesende Anfragen (GET) brauchen den Kopf nicht. Auch beim Reverse-Proxy gilt: Er darf `Content-Type` und `Authorization` nicht entfernen.
 
+## Zugang einer Person beenden
+
+Wer die App benutzen darf, regelt der Anmeldedienst. Nimmst du einer Person dort den Zugang, kann sie sich nicht neu anmelden. **Was schon besteht, beendet das nicht:** Ihre Sitzung im Browser gilt bis zu 30 Tage nach der letzten Anmeldung, und ihre Schlüssel für KI und API gelten, bis jemand sie widerruft. Das erledigst du von Hand, ohne die App zu stoppen:
+
+1. Sperre die Person zuerst beim Anmeldedienst und beende dort auch ihre Sitzungen und Refresh-Tokens, sonst meldet sie sich (oder Claude für sie) gleich wieder an. Ein Zugriffstoken, das Claude schon hat, gilt noch, bis es abläuft; die Laufzeit bestimmt der Anmeldedienst. Mach erst danach weiter.
+2. Finde die Nummer ihres Kontos. Die App kennt keine Namen, nur die Kennung beim Anmeldedienst (`sub`); Datum und Zahl der Spiele helfen beim Zuordnen:
+
+   ```sh
+   docker exec brettspiele node -e '
+     const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
+     console.table(db.prepare("SELECT id AS Konto, sub, created_at AS angelegt, (SELECT count(*) FROM games WHERE account_id = accounts.id) AS Spiele FROM accounts").all());
+   '
+   ```
+
+3. Wähle einen der beiden Wege. Die `2` am Ende steht für die Nummer des Kontos.
+
+**Nur den Zugang beenden.** Das löscht die Sitzungen und Schlüssel, die Daten bleiben. Darf die Person sich später wieder anmelden, findet sie alles vor und legt neue Schlüssel an.
+
+```sh
+docker exec brettspiele node -e '
+  const id = Number(process.argv[1]);
+  const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
+  console.log("Sitzungen gelöscht:", db.prepare("DELETE FROM sessions WHERE account_id = ?").run(id).changes);
+  console.log("Schlüssel gelöscht:", db.prepare("DELETE FROM api_keys WHERE account_id = ?").run(id).changes);
+' 2
+```
+
+**Das Konto mit allen Daten löschen.** Das löscht unwiderruflich auch Spiele, Standorte, Mitspieler, Partien und eigene Bilder dieser Person. Prüfe die Nummer genau und lege vorher eine Sicherung an (siehe „Aktualisieren“).
+
+```sh
+docker exec brettspiele node -e '
+  const id = Number(process.argv[1]);
+  const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
+  db.pragma("foreign_keys = ON");
+  const { changes } = db.prepare("DELETE FROM accounts WHERE id = ?").run(id);
+  if (changes) require("node:fs").rmSync(process.env.DATA_DIR + "/images/" + id, { recursive: true, force: true });
+  console.log(changes ? "Konto " + id + " ist gelöscht." : "Dieses Konto gibt es nicht.");
+' 2
+```
+
+Nimm dafür diesen Befehl und nicht ein `DELETE` mit dem Programm `sqlite3`: Das beachtet die Verweise zwischen den Tabellen nur nach `PRAGMA foreign_keys = ON`, sonst bleiben die Daten ohne Konto zurück. Auch die Bilder löscht nur der Befehl; die App selbst rührt Ordner von Konten, die es nicht mehr gibt, nie an. Mit einem noch gültigen Zugriffstoken entstünde beim nächsten Aufruf ein neues, leeres Konto; sieh deshalb später noch einmal in die Liste aus Schritt 2.
+
+In den Sicherungen stehen die Daten und die Hashes der Schlüssel weiter, bis die Sicherungen gelöscht sind (die App behält die letzten 14, eigene löschst du selbst). Stellst du eine davon wieder her, gelten die Schlüssel erneut: Wiederhole dann diesen Schritt.
+
+Mit Compose heißt es jeweils `docker compose exec brettspiele node -e …`.
+
 ## Aktualisieren
 
-1. Prüfe, dass es eine Sicherung von heute oder gestern gibt (`ls /backup`, oder im Protokoll `Sicherung … ist fertig.`). Die neue Version wendet beim Start Migrationen an; zurück zur alten Version geht es danach nur mit dieser Sicherung (`npm run restore` nimmt keine Sicherung aus einer neueren Version an).
+Lege **unmittelbar vor dem Start einer neuen Version** eine Sicherung an. Verlass dich nicht auf die Sicherung, die die App beim Start nachholt: Sie läuft erst nach den Migrationen und enthält schon den neuen Stand. Zurück zur alten Version geht es nur mit einer Sicherung von vorher, denn eine ältere Version startet nicht auf einer Datenbank, die eine neuere schon migriert hat, und `npm run restore` nimmt keine Sicherung aus einer neueren Version an.
+
+1. Lege die Sicherung an, solange die alte Version noch läuft:
+
+   ```sh
+   docker exec brettspiele node -e '
+     const { cpSync, existsSync, mkdirSync } = require("node:fs");
+     const Database = require("better-sqlite3");
+     const { DATA_DIR, BACKUP_DIR } = process.env;
+     const target = BACKUP_DIR + "/vor-update-" + new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+     mkdirSync(target, { recursive: true, mode: 0o700 });
+     new Database(DATA_DIR + "/app.db", { fileMustExist: true }).backup(target + "/app.db").then(() => {
+       const copy = new Database(target + "/app.db");
+       copy.pragma("journal_mode = DELETE");
+       copy.exec("DELETE FROM sessions; VACUUM");
+       if (copy.pragma("integrity_check", { simple: true }) !== "ok") throw new Error("Die Kopie ist beschädigt.");
+       copy.close();
+       if (existsSync(DATA_DIR + "/images")) cpSync(DATA_DIR + "/images", target + "/images", { recursive: true });
+       console.log("Sicherung fertig: " + target);
+     });
+   '
+   ```
+
+   Mach nur weiter, wenn am Ende `Sicherung fertig: …` steht. Der Ordner lässt sich mit `npm run restore` zurückspielen wie eine tägliche Sicherung. Die App löscht ihn nie; räume ihn selbst weg, wenn die neue Version läuft.
 2. Baue das neue Image und starte den Container neu (`docker compose up -d --build`).
 3. Die App wendet fehlende Datenbank-Migrationen beim Start an. Jede läuft in einer eigenen Transaktion; schlägt eine fehl, startet die App nicht (der Prozess endet mit einem Fehlercode) und der Fehler steht im Protokoll.
+4. Eine ältere Version startet auf der migrierten Datenbank nicht mehr, sondern endet mit einem Fehlercode. Willst du zurück, stelle die Sicherung aus Schritt 1 mit der alten Version wieder her (siehe „Wiederherstellen“).
 
 ## Wenn etwas nicht geht
 
 | Beobachtung | Mögliche Ursache |
 |---|---|
 | Der Container startet immer wieder neu (`Restarting`) | Der Server bricht beim Start ab: Variable fehlt oder ist fehlerhaft, `/data` ist nicht beschreibbar (Rechte für uid 1000), die Datenbank ist beschädigt, eine Migration schlägt fehl oder `better-sqlite3` lässt sich nicht laden. `docker logs brettspiele` nennt den Grund. |
+| Im Protokoll steht `Die Datenbank stammt aus einer neueren Version der App …` | Du hast eine ältere Version auf einer Datenbank gestartet, die eine neuere schon migriert hat; die Meldung nennt beide Stände. Starte die neuere Version, oder stelle mit der älteren die Sicherung von vor der Aktualisierung wieder her. |
 | `/healthz` antwortet mit 503 | Die Datenbank antwortet im laufenden Betrieb nicht mehr, zum Beispiel weil das Volume nicht mehr da ist. Das Protokoll nennt den Grund. |
 | Im Protokoll steht `Sicherung: BACKUP_DIR liegt in DATA_DIR/images …` | `BACKUP_DIR` zeigt in den Ordner der Bilder. Wähle einen anderen Ordner (zum Beispiel `/backup` oder `/data/backup`) und starte neu; bis dahin gibt es keine Sicherungen. |
 | Im Protokoll steht `Sicherung: In BACKUP_DIR lässt sich nichts schreiben …` oder `Sicherung fehlgeschlagen: Error EACCES` | Rechte: Der Prozess läuft als uid 1000 und muss in `BACKUP_DIR` schreiben dürfen. Bei einem Bind-Mount hilft `chown 1000:1000 /pfad/zum/ordner`. Die App versucht es stündlich neu. |

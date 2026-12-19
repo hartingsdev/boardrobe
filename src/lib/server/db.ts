@@ -41,7 +41,10 @@ export function openDb(path: string, available: Migration[] = migrations): Datab
 	return db;
 }
 
-/** Wendet die Migrationen an, die der Stand der Datenbank noch nicht kennt. `openDb` ruft es auf. */
+/**
+ * Wendet die Migrationen an, die der Stand der Datenbank noch nicht kennt. `openDb` ruft es auf. Wirft,
+ * wenn eine neuere Version der App die Datenbank schon weiter migriert hat: Diese kennt ihre Form nicht.
+ */
 export function migrate(db: Database, available: Migration[]): void {
 	const ordered = [...available].sort((a, b) => a.version - b.version);
 	ordered.forEach((migration, index) => {
@@ -55,8 +58,9 @@ export function migrate(db: Database, available: Migration[]): void {
 
 	// Der gewöhnliche Start: Der Stand ist schon erreicht. Dann gibt es nichts zu schreiben, also auch keine
 	// Schreibsperre, auf die man warten oder an der man scheitern könnte. Dieses Lesen ist nur die Abkürzung.
-	const newest = ordered.at(-1)?.version ?? 0;
-	if ((db.pragma('user_version', { simple: true }) as number) >= newest) return;
+	// Ohne eine einzige Migration gibt es keinen eigenen Stand, mit dem sich etwas vergleichen ließe.
+	const newest = ordered.at(-1)?.version;
+	if (newest === undefined || reached(db, newest)) return;
 
 	for (const migration of ordered) {
 		try {
@@ -74,4 +78,17 @@ export function migrate(db: Database, available: Migration[]): void {
 			});
 		}
 	}
+	// Eine neuere Version, die zur selben Zeit startet, kann die Datenbank inzwischen weiter migriert haben.
+	reached(db, newest);
+}
+
+/** Hat die Datenbank den Stand `newest`? Wirft, wenn sie schon weiter ist. */
+function reached(db: Database, newest: number): boolean {
+	const version = db.pragma('user_version', { simple: true }) as number;
+	if (version > newest) {
+		throw new Error(
+			`Die Datenbank stammt aus einer neueren Version der App (Datenbankstand ${version}, diese App kennt nur ${newest}). Starte die neuere Version oder stelle eine Sicherung von vor der Aktualisierung wieder her.`
+		);
+	}
+	return version === newest;
 }

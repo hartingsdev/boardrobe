@@ -53,6 +53,10 @@
 			Client-ID und Geheimnis des Anmeldedienstes ein. Danach meldest du dich dort mit demselben Konto an wie
 			hier.
 		</p>
+		<p>
+			Client-ID und Geheimnis gibt dir die Person, die diese App betreibt. Ohne die beiden geht es mit einem
+			Schlüssel (siehe unten), wenn dein Programm einen mitsenden kann, zum Beispiel Claude Code.
+		</p>
 		<code>{data.mcpUrl}</code>
 		<CopyButton value={data.mcpUrl} label="Adresse kopieren" />
 	</section>

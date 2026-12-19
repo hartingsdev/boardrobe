@@ -102,6 +102,17 @@ describe('loadConfig', () => {
 		expect(() => loadConfig({ ...valid, SESSION_SECRET: 'x'.repeat(31) })).toThrow(/SESSION_SECRET/);
 	});
 
+	it('lehnt den Platzhalter aus der Anleitung als Sitzungsgeheimnis ab, auch wenn er lang genug ist', () => {
+		const placeholder = '<Ausgabe von: openssl rand -base64 48>';
+		expect(placeholder.length).toBeGreaterThanOrEqual(32);
+		for (const SESSION_SECRET of [placeholder, ` ${placeholder}`]) {
+			expect(() => loadConfig({ ...valid, SESSION_SECRET })).toThrow(/SESSION_SECRET.*Platzhalter/);
+			expect(() => loadConfig({ ...valid, SESSION_SECRET })).not.toThrow(/openssl/);
+		}
+		// Nur am Anfang: Base64 enthält das Zeichen nie, ein selbst gewähltes Geheimnis vielleicht.
+		expect(loadConfig({ ...valid, SESSION_SECRET: `${'x'.repeat(32)}<` }).sessionSecret).toHaveLength(33);
+	});
+
 	it('lehnt Adressen ab, die keine http(s)-Adressen sind', () => {
 		expect(() => loadConfig({ ...valid, ORIGIN: 'spiele.example.org' })).toThrow(/ORIGIN/);
 		expect(() => loadConfig({ ...valid, OIDC_ISSUER: 'ftp://id.example.org' })).toThrow(

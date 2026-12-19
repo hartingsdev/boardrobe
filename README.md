@@ -33,9 +33,11 @@ npx playwright test      # Browsertests; baut die App und startet sie samt Testd
 ## Bauen und betreiben
 
 ```sh
-npm run build                                        # erzeugt build/
-BODY_SIZE_LIMIT=11M node --env-file=.env build       # startet den Server; die Variablen wie in .env.example
+npm run build                                                # erzeugt build/
+PORT=5173 BODY_SIZE_LIMIT=11M node --env-file=.env build    # startet den Server mit der .env von oben
 ```
+
+`PORT` muss zu `ORIGIN` passen, sonst scheitert die Anmeldung: Ohne die Variable lauscht der Server auf 3000, die Vorlage nennt aber `http://localhost:5173`. Beende vorher `npm run dev`, das denselben Port belegt; `npm run dev:oidc` muss laufen.
 
 `BODY_SIZE_LIMIT=11M` gehört dazu: Ohne die Variable nimmt der Node-Server nur Anfragen bis 512 KB an, und kein eigenes Bild über 512 KB lässt sich hochladen (der Server meldet es beim Start). Das Image setzt sie selbst. `node build` liest keine `.env`; `--env-file` tut es.
 

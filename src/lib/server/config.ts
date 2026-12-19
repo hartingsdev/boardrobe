@@ -65,7 +65,10 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		problems.push('OIDC_ISSUER muss https verwenden (http nur für localhost und 127.0.0.1)');
 	}
 
-	if (sessionSecret !== undefined && sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
+	// Der Platzhalter `<…>` aus docs/betrieb.md ist lang genug, aber öffentlich bekannt.
+	if (sessionSecret?.startsWith('<')) {
+		problems.push('SESSION_SECRET ist noch der Platzhalter aus der Anleitung');
+	} else if (sessionSecret !== undefined && sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
 		problems.push(`SESSION_SECRET muss mindestens ${MIN_SESSION_SECRET_LENGTH} Zeichen lang sein`);
 	}
 

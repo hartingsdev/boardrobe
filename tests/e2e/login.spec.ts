@@ -86,6 +86,23 @@ test('Callback ohne vorherige Anmeldung ergibt 400', async ({ request }) => {
 	expect(callback.status()).toBe(400);
 });
 
+for (const [name, order] of [['erste', [0, 1]], ['zweite', [1, 0]]] as const) {
+	test(`zwei Tabs melden sich zugleich an, der ${name} zuerst: beide kommen an ihr Ziel`, async ({ page, context }) => {
+		const tabs = [page, await context.newPage()];
+		const targets = ['/spiele', '/tagebuch'];
+		for (const [i, tab] of tabs.entries()) {
+			await tab.goto(targets[i]);
+			await expect(tab).toHaveURL(new RegExp(`^${provider}/interaction/`));
+		}
+		for (const i of order) {
+			await signIn(tabs[i], 'anna');
+			await expect(tabs[i]).toHaveURL(targets[i]);
+		}
+		const names = (await context.cookies(`${app}/auth/callback`)).map((cookie) => cookie.name);
+		expect(names.filter((name) => name.startsWith('bs_login'))).toEqual([]);
+	});
+}
+
 test('Abmelden geht nur per POST von der eigenen Seite aus', async ({ page }) => {
 	await page.goto('/spiele');
 	await signIn(page, 'anna');
@@ -147,8 +164,8 @@ test('Sitzungscookie: HttpOnly, SameSite=Lax, 30 Tage, ohne Secure bei http', as
 	expect(days).toBeLessThanOrEqual(30);
 
 	// Das Cookie mit dem Zwischenzustand ist nach der Anmeldung weg.
-	const names = (await page.context().cookies(app)).map((c) => c.name);
-	expect(names).not.toContain('bs_login');
+	const names = (await page.context().cookies(`${app}/auth/callback`)).map((c) => c.name);
+	expect(names.filter((name) => name.startsWith('bs_login'))).toEqual([]);
 });
 
 test('die Datenbank kennt nur den Hash des Tokens und den konfigurierten Aussteller', async ({

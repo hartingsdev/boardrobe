@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { finishLogin, LOGIN_COOKIE, LoginError, RELOGIN_COOKIE } from '#lib/server/auth/oidc.js';
+import { finishLogin, loginCookieName, LoginError, RELOGIN_COOKIE } from '#lib/server/auth/oidc.js';
 import {
 	accountFor,
 	createSession,
@@ -14,8 +14,10 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	const { config, db } = getRuntime();
 
 	// Der Zwischenzustand gilt für genau einen Versuch, egal wie er ausgeht.
-	const attemptCookie = cookies.get(LOGIN_COOKIE);
-	cookies.delete(LOGIN_COOKIE, { path: '/auth' });
+	// Andere Anmeldungen, die in diesem Browser noch laufen, behalten ihren.
+	const attemptName = loginCookieName(url.searchParams.get('state'));
+	const attemptCookie = attemptName === null ? undefined : cookies.get(attemptName);
+	if (attemptName !== null && attemptCookie !== undefined) cookies.delete(attemptName, { path: '/auth' });
 
 	let identity;
 	try {

@@ -2,11 +2,17 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as client from 'openid-client';
 import { allowsInsecureRequests, type Config } from '#lib/server/config.js';
 
-/** Cookie mit dem signierten Zwischenzustand einer laufenden Anmeldung. */
-export const LOGIN_COOKIE = 'bs_login';
+/**
+ * Anfang der Cookies mit dem signierten Zwischenzustand. Jede laufende Anmeldung hat ihr eigenes, benannt
+ * nach ihrem `state`: Meldet man sich in zwei Tabs zugleich an, nimmt keiner dem anderen seines weg.
+ */
+const LOGIN_COOKIE = 'bs_login';
 /** Cookie, das nach dem Abmelden die nächste Anmeldung beim Anbieter erzwingt. */
 export const RELOGIN_COOKIE = 'bs_relogin';
 export const LOGIN_ATTEMPT_LIFETIME_S = 10 * 60;
+/** So viele laufende Anmeldungen behält ein Browser, und so viele Zeichen dürfen ihre Cookies zusammen haben. */
+const MAX_LOGIN_ATTEMPTS = 10;
+const MAX_LOGIN_COOKIES_LENGTH = 6000;
 
 const DEFAULT_NEXT = '/spiele';
 const DISCOVERY_LIFETIME_MS = 60 * 60 * 1000;
@@ -102,6 +108,39 @@ export function openLoginAttempt(
 	}
 }
 
+/** Name des Cookies zu einem `state`, oder `null`, wenn die App diesen Wert nie vergeben haben kann. */
+export function loginCookieName(state: string | null): string | null {
+	return state !== null && /^[\w-]{1,128}$/.test(state) ? `${LOGIN_COOKIE}_${state}` : null;
+}
+
+/**
+ * Die Namen der Cookies, die weichen, wenn `added` hinzukommt: abgelaufene und unlesbare immer, von den
+ * übrigen die ältesten, bis Anzahl und Länge passen. Abgebrochene Anmeldungen räumt sonst erst der Ablauf
+ * weg, und eine zu lange Kopfzeile lehnen Server und Proxy ab.
+ */
+export function surplusLoginCookies(
+	config: Config,
+	cookies: { name: string; value: string }[],
+	added: { name: string; value: string },
+	now: Date
+): string[] {
+	const length = ({ name, value }: { name: string; value: string }) => name.length + value.length + 3;
+	const attempts = cookies
+		.filter(({ name }) => name !== added.name && /^bs_login(_[\w-]+)?$/.test(name))
+		.map((cookie) => ({ cookie, attempt: openLoginAttempt(config, cookie.value, now) }))
+		.sort((a, b) => (b.attempt?.expires ?? 0) - (a.attempt?.expires ?? 0));
+	let count = 1;
+	let total = length(added);
+	return attempts
+		.filter(({ cookie, attempt }) => {
+			count += 1;
+			total += length(cookie);
+			const known = attempt !== null && cookie.name === loginCookieName(attempt.state);
+			return !known || count > MAX_LOGIN_ATTEMPTS || total > MAX_LOGIN_COOKIES_LENGTH;
+		})
+		.map(({ cookie }) => cookie.name);
+}
+
 // --- Anbieter ------------------------------------------------------------------------------
 
 const discovered = new WeakMap<Config, { at: number; configuration: Promise<client.Configuration> }>();
@@ -186,7 +225,8 @@ function describe(error: unknown): string {
 
 /**
  * Beginnt eine Anmeldung: Authorization Code mit PKCE (S256), `state` und `nonce`, Scope `openid`.
- * `url` ist die Adresse beim Anbieter, `cookie` der signierte Zwischenzustand, der 10 Minuten gilt.
+ * `url` ist die Adresse beim Anbieter, `cookie` der signierte Zwischenzustand, der 10 Minuten gilt,
+ * `cookieName` der Name dafür.
  * Mit `forceLogin` verlangt der Anbieter eine neue Anmeldung, auch wenn er die Person noch kennt.
  */
 export async function startLogin(
@@ -194,7 +234,7 @@ export async function startLogin(
 	next: string,
 	options: { forceLogin: boolean },
 	now: Date
-): Promise<{ url: URL; cookie: string }> {
+): Promise<{ url: URL; cookieName: string; cookie: string }> {
 	const oidc = await getOidcConfiguration(config);
 	const attempt: LoginAttempt = {
 		state: client.randomState(),
@@ -214,6 +254,7 @@ export async function startLogin(
 	if (options.forceLogin) parameters.prompt = 'login';
 	return {
 		url: client.buildAuthorizationUrl(oidc, parameters),
+		cookieName: `${LOGIN_COOKIE}_${attempt.state}`,
 		cookie: sealLoginAttempt(config, attempt)
 	};
 }

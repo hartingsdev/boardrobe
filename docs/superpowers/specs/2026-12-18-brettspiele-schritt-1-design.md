@@ -52,7 +52,7 @@ Regeln [Vorschlag]:
 
 - Ein Eintrag steht für ein Exemplar. Wer ein Spiel doppelt besitzt, legt es zweimal an.
 - Nur Titel und Standort sind Pflicht. Fehlende Angaben werden als unbekannt gezeigt. Passt deshalb die Einordnung oder die Auswahl von Personenzahl und Zeit nicht, erscheinen diese Spiele getrennt unter „Angaben fehlen“.
-- Von der KI geschätzte Angaben tragen pro Feld die Markierung „geschätzt“. Sie verschwindet, sobald man das Feld in der Oberfläche speichert oder bestätigt.
+- Von der KI geschätzte Angaben tragen pro Feld die Markierung „geschätzt“. Sie verschwindet, sobald man das Feld in der Oberfläche ändert oder bestätigt.
 - Spiele mit Partien werden archiviert statt gelöscht, damit das Tagebuch vollständig bleibt. Spiele ohne Partien lassen sich löschen.
 - Ein Standort lässt sich erst löschen, wenn dort kein Spiel mehr steht. Frühere Partien behalten seinen Namen.
 - „Schon vor der App gespielt“ ist ohne Angabe unbekannt. Es lässt sich im Formular, im Import und über die Schnittstellen setzen, auch für viele Spiele auf einmal. Einzelne frühere Partien müssen nicht nachgetragen werden.

@@ -26,9 +26,9 @@ export const restoreBodySchema = strict({ locationId: locationIdSchema.optional(
 
 /**
  * Body von `POST /games/import`: nur die Form des Objekts. Die Fachlogik prüft `dryRun` und `rows`
- * selbst und meldet fehlerhafte Zeilen einzeln, statt den ganzen Import abzulehnen.
+ * selbst, auch ob sie fehlen, und meldet fehlerhafte Zeilen einzeln, statt den ganzen Import abzulehnen.
  */
-export const importBodySchema = strict({ dryRun: z.unknown(), rows: z.unknown() });
+export const importBodySchema = strict({ dryRun: z.unknown().optional(), rows: z.unknown().optional() });
 
 /** Was die Fachlogik für eine Nummer meldet, die es im Konto nicht gibt. */
 export const NO_GAME = 'Dieses Spiel gibt es nicht.';
