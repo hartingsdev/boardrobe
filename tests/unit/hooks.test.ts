@@ -17,6 +17,7 @@ const configFor = (origin: string) =>
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 vi.mock('#lib/server/backup-schedule.js', () => ({ startBackups: vi.fn() }));
+vi.mock('#lib/server/images.js', () => ({ cleanUpImages: vi.fn() }));
 // `building` ist beim Bauen wahr, `dev` im Entwicklungsserver; hier lassen sie sich je Test umschalten.
 const environment = vi.hoisted(() => ({ building: false, dev: false }));
 vi.mock('$app/env', () => ({
@@ -29,6 +30,7 @@ vi.mock('$app/env', () => ({
 }));
 
 import { startBackups } from '#lib/server/backup-schedule.js';
+import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import { handle, handleError, init } from '../../src/hooks.server';
 
@@ -41,6 +43,9 @@ function call(options: {
 	/** Name, unter dem das Cookie kommt; Standard bs_session */
 	cookieName?: string;
 	headers?: Record<string, string>;
+	body?: string | Uint8Array;
+	/** Was `resolve` tut; Standard: „ok“ antworten. */
+	resolve?: (event: RequestEvent) => Promise<Response>;
 }) {
 	const url = new URL(options.url ?? 'http://127.0.0.1:4173/spiele');
 	const locals: { accountId?: number | null } = {};
@@ -48,12 +53,16 @@ function call(options: {
 		url,
 		locals,
 		route: { id: options.routeId },
-		request: new Request(url, { method: options.method ?? 'GET', headers: options.headers }),
+		request: new Request(url, {
+			method: options.method ?? 'GET',
+			headers: options.headers,
+			body: options.body as BodyInit | undefined
+		}),
 		cookies: {
 			get: (name: string) => (name === (options.cookieName ?? 'bs_session') ? options.cookie : undefined)
 		}
 	} as unknown as RequestEvent;
-	const resolve = vi.fn(async () => new Response('ok'));
+	const resolve = vi.fn(options.resolve ?? (async () => new Response('ok')));
 	return { response: handle({ event, resolve }) as Promise<Response>, locals, resolve };
 }
 
@@ -129,6 +138,70 @@ describe('handle', () => {
 		}
 		const outside = await call({ routeId: '/healthz', cookie: token }).response;
 		expect(outside.headers.get('cache-control')).toBeNull();
+	});
+
+	it('lässt dem Bild eines Spiels seinen eigenen Zwischenspeicher, sonst nichts unter (app)', async () => {
+		const token = createSession(fixture.db, fixture.a, new Date());
+		const immutable = 'private, max-age=31536000, immutable';
+		const own = async () => new Response('bild', { headers: { 'cache-control': immutable } });
+
+		const image = await call({ routeId: '/(app)/spiele/[id]/bild', cookie: token, resolve: own }).response;
+		expect(image.headers.get('cache-control')).toBe(immutable);
+
+		// Jede andere Seite behält nichts von dem, was sie selbst setzt.
+		const page = await call({ routeId: '/(app)/spiele/[id]', cookie: token, resolve: own }).response;
+		expect(page.headers.get('cache-control')).toBe('private, no-store');
+
+		// Auch das Bild: ohne eigene Angabe, bei einer Fehlerseite und ohne Sitzung gilt no-store.
+		const plain = await call({ routeId: '/(app)/spiele/[id]/bild', cookie: token }).response;
+		expect(plain.headers.get('cache-control')).toBe('private, no-store');
+		const signedOut = await call({ routeId: '/(app)/spiele/[id]/bild', resolve: own }).response;
+		expect(signedOut.status).toBe(303);
+		expect(signedOut.headers.get('cache-control')).toBe('private, no-store');
+	});
+
+	it('sagt auch einem Upload im Hintergrund, dass niemand angemeldet ist, statt ihn umzuleiten', async () => {
+		const { response, resolve } = call({
+			routeId: '/(app)/spiele/[id]/bild',
+			method: 'POST',
+			headers: { accept: 'application/json', 'content-type': 'application/octet-stream' },
+			body: 'bild'
+		});
+		const result = await response;
+		expect(result.status).toBe(401);
+		expect(await result.json()).toMatchObject({ status: 401 });
+		expect(resolve).not.toHaveBeenCalled();
+		// Lesen wird weiter umgeleitet und merkt sich das Ziel.
+		const read = await call({ routeId: '/(app)/spiele/[id]/bild', headers: { accept: 'application/json' } }).response;
+		expect(read.status).toBe(303);
+	});
+
+	describe('Größe des Bodys', () => {
+		const big = new Uint8Array(600 * 1024).fill(97);
+		const reading = async (event: RequestEvent) => new Response((await event.request.arrayBuffer()).byteLength.toString());
+		const signedIn = () => createSession(fixture.db, fixture.a, new Date());
+		const post = (routeId: string | null, body: Uint8Array, headers: Record<string, string> = {}) =>
+			call({ routeId, method: 'POST', body, headers, cookie: signedIn(), resolve: reading }).response;
+
+		it('lässt außer beim Bild nur 512 KB zu', async () => {
+			for (const routeId of ['/api/v1/games', '/mcp', '/(app)/spiele/neu', '/auth/login', null]) {
+				const small = await post(routeId, big.subarray(0, 512 * 1024));
+				expect(await small.text(), String(routeId)).toBe(String(512 * 1024));
+				await expect(post(routeId, big), String(routeId)).rejects.toMatchObject({ status: 413 });
+			}
+		});
+
+		it('lehnt auch ein angekündigtes zu großes Body ab, ohne es zu lesen', async () => {
+			await expect(
+				post('/api/v1/games', big, { 'content-length': String(big.length) })
+			).rejects.toMatchObject({ status: 413 });
+		});
+
+		it('lässt das Bild bis zur Grenze des Servers durch; das Bild selbst prüft die Route', async () => {
+			const eleven = new Uint8Array(11 * 1024 * 1024).fill(1);
+			const response = await post('/(app)/spiele/[id]/bild', eleven, { 'content-type': 'application/octet-stream' });
+			expect(await response.text()).toBe(String(eleven.length));
+		});
 	});
 
 	it.each([
@@ -233,6 +306,7 @@ describe('init', () => {
 		environment.dev = false;
 		vi.mocked(getRuntime).mockReset();
 		vi.mocked(startBackups).mockReset();
+		vi.mocked(cleanUpImages).mockReset();
 	});
 
 	it('startet beim Start die tägliche Sicherung mit Konfiguration und Datenbank', async () => {
@@ -240,6 +314,21 @@ describe('init', () => {
 		vi.mocked(getRuntime).mockReturnValue(runtime);
 		await init();
 		expect(startBackups).toHaveBeenCalledExactlyOnceWith(runtime);
+	});
+
+	it('räumt beim Start verwaiste Bilder auf, nicht im Entwicklungsserver und nicht beim Bauen', async () => {
+		const runtime = {} as ReturnType<typeof getRuntime>;
+		vi.mocked(getRuntime).mockReturnValue(runtime);
+		await init();
+		expect(cleanUpImages).toHaveBeenCalledExactlyOnceWith(runtime);
+
+		vi.mocked(cleanUpImages).mockReset();
+		environment.dev = true;
+		await init();
+		environment.dev = false;
+		environment.building = true;
+		await init();
+		expect(cleanUpImages).not.toHaveBeenCalled();
 	});
 
 	it('sichert nicht im Entwicklungsserver, der seine Module bei jeder Änderung neu lädt', async () => {

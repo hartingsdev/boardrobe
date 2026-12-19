@@ -989,11 +989,14 @@ describe('archiveGame und restoreGame', () => {
 	});
 });
 
+// Hier gibt es keine Bilder; deren Dateien prüft images.test.ts.
+const noImages = { dataDir: '/nicht/vorhanden' };
+
 describe('deleteGame', () => {
 	it('löscht ein Spiel ohne Partie', () => {
 		const game = make('Azul');
 		make('Anderes');
-		deleteGame(fx.db, fx.a, game.id);
+		deleteGame(fx.db, noImages, fx.a, game.id);
 		expectDomainError(() => getGame(fx.db, fx.a, game.id), 'not_found');
 		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Anderes']);
 	});
@@ -1001,14 +1004,14 @@ describe('deleteGame', () => {
 	it('löscht auch ein archiviertes Spiel ohne Partie', () => {
 		const game = make('Azul');
 		archiveGame(fx.db, fx.a, game.id);
-		deleteGame(fx.db, fx.a, game.id);
+		deleteGame(fx.db, noImages, fx.a, game.id);
 		expectDomainError(() => getGame(fx.db, fx.a, game.id), 'not_found');
 	});
 
 	it('ergibt conflict bei einem Spiel mit Partie und lässt es stehen', () => {
 		const game = make('Azul');
 		addPlay(game.id);
-		const error = expectDomainError(() => deleteGame(fx.db, fx.a, game.id), 'conflict');
+		const error = expectDomainError(() => deleteGame(fx.db, noImages, fx.a, game.id), 'conflict');
 		expect(error.message).toBe('Zu diesem Spiel gibt es Partien. Archiviere es stattdessen.');
 		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
 	});
@@ -1021,7 +1024,7 @@ describe('fremde Spiele', () => {
 		['updateGame', (db, account, id) => updateGame(db, account, id, { note: 'x' })],
 		['archiveGame', (db, account, id) => archiveGame(db, account, id)],
 		['restoreGame', (db, account, id) => restoreGame(db, account, id, homeB)],
-		['deleteGame', (db, account, id) => deleteGame(db, account, id)],
+		['deleteGame', (db, account, id) => deleteGame(db, noImages, account, id)],
 		['setPlayedBefore', (db, account, id) => setPlayedBefore(db, account, [id], true)]
 	];
 

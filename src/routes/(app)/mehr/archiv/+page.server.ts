@@ -3,6 +3,7 @@ import { deleteGame, restoreGame, searchGames } from '#lib/server/domain/games.j
 import { listLocations } from '#lib/server/domain/locations.js';
 import { statistics } from '#lib/server/domain/stats.js';
 import { formAction, session } from '#lib/server/pages.js';
+import { getRuntime } from '#lib/server/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
@@ -27,5 +28,6 @@ export const actions = {
 			const place = form.get('locationId');
 			restoreGame(db, accountId, id(), place ? Number(place) : undefined);
 		}),
-	loeschen: (event) => formAction(event, ({ db, accountId, id }) => deleteGame(db, accountId, id()))
+	loeschen: (event) =>
+		formAction(event, ({ db, accountId, id }) => deleteGame(db, getRuntime().config, accountId, id()))
 } satisfies Actions;

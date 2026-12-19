@@ -3,7 +3,15 @@ import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
+import { limitBody } from '#lib/server/body-limit.js';
+import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
+
+/**
+ * Die Route, die Bilder liefert und annimmt (src/routes/(app)/spiele/[id]/bild). Sie darf als einzige
+ * einen großen Body annehmen und ihre Bilder lange zwischenspeichern lassen.
+ */
+const IMAGE_ROUTE = '/(app)/spiele/[id]/bild';
 
 /**
  * Läuft einmal beim Start des Servers. Konfiguration und Datenbank (samt Migrationen) werden hier
@@ -12,13 +20,15 @@ import { getRuntime } from '#lib/server/runtime.js';
  * Bauen gibt es weder Konfiguration noch Datenbank. Im Entwicklungsserver meldet SvelteKit den
  * Fehler bei jeder Anfrage, statt zu beenden.
  *
- * Danach beginnt die tägliche Sicherung. Der Entwicklungsserver sichert nicht: Er lädt dieses Modul
- * bei jeder Änderung neu und bekäme dann mehrere Zeitpläne.
+ * Danach beginnt die tägliche Sicherung, und verwaiste Bilder werden entfernt. Der Entwicklungsserver
+ * tut beides nicht: Er lädt dieses Modul bei jeder Änderung neu und bekäme dann mehrere Zeitpläne.
  */
 export const init: ServerInit = async () => {
 	if (building) return;
 	const runtime = getRuntime();
-	if (!dev) startBackups(runtime);
+	if (dev) return;
+	startBackups(runtime);
+	cleanUpImages(runtime);
 };
 
 /**
@@ -28,6 +38,9 @@ export const init: ServerInit = async () => {
  */
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.accountId = null;
+	// Der Node-Server erlaubt für alle Routen bis 11 MB (wegen der Bilder); sonst gelten 512 KB.
+	// (`request` ist nur im Typ schreibgeschützt; SvelteKit liest es erst später aus dem Ereignis.)
+	if (event.route.id !== IMAGE_ROUTE) (event as { request: Request }).request = limitBody(event.request);
 	// Der Produktionsserver startet mit fehlerhafter Konfiguration gar nicht (siehe `init`). Im
 	// Entwicklungsserver und bei einer Datenbank, die später ausfällt, kennt niemand eine Sitzung.
 	// Seiten unter (app) leiten dann zur Anmeldung, die den Fehler meldet; /healthz meldet ihn
@@ -41,20 +54,26 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
 	const response = isPrivate && event.locals.accountId === null ? signedOut(event) : await resolve(event);
 	// Seiten und Daten eines Kontos gehören in keinen Zwischenspeicher, auch nicht in den des Browsers.
-	if (isPrivate) response.headers.set('cache-control', 'private, no-store');
+	// Nur ein Bild (dessen Adresse seine Kennung enthält) darf der Browser behalten, und nur, wenn die
+	// Route es selbst so festgelegt hat.
+	const keep = event.route.id === IMAGE_ROUTE && response.ok && response.headers.has('cache-control');
+	if (isPrivate && !keep) response.headers.set('cache-control', 'private, no-store');
 	return response;
 };
 
 /** Antwort auf Seiten unter `(app)`, wenn niemand angemeldet ist: zur Anmeldung. */
 function signedOut(event: RequestEvent): Response {
-	// Formulare im Hintergrund könnten der Weiterleitung zum Anbieter nicht folgen. Sie bekommen eine
-	// Antwort, die der Browser versteht; dort geht es samt Entwurf zur Anmeldung (submit.ts).
-	if (event.request.headers.get('x-sveltekit-action') === 'true') {
+	// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
+	const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';
+	// Formulare und Uploads im Hintergrund könnten der Weiterleitung zum Anbieter nicht folgen. Sie
+	// bekommen eine Antwort, die der Browser versteht; dort geht es samt Entwurf zur Anmeldung (submit.ts).
+	const background =
+		event.request.headers.get('x-sveltekit-action') === 'true' ||
+		(!readOnly && (event.request.headers.get('accept') ?? '').includes('application/json'));
+	if (background) {
 		const error = { status: 401, message: 'Bitte melde dich an.' };
 		return Response.json({ type: 'error', status: 401, error }, { status: 401 });
 	}
-	// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
-	const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';
 	const next = readOnly
 		? `?next=${encodeURIComponent(event.url.pathname + event.url.search)}`
 		: '';

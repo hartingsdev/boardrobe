@@ -6,7 +6,7 @@ Alle Adressen in diesem Dokument sind Platzhalter: `spiele.example.org` für die
 
 ## Image bauen und starten
 
-Im Repository liegt ein mehrstufiges `Dockerfile` auf Basis von `node:24-bookworm-slim`. Es baut die Anwendung, installiert nur die Laufzeitpakete und startet `node build` als Nutzer `node` (uid 1000), nicht als root. Der Server lauscht auf Port 3000, Daten liegen unter `/data`.
+Im Repository liegt ein mehrstufiges `Dockerfile` auf Basis von `node:24-bookworm-slim`. Es baut die Anwendung, installiert nur die Laufzeitpakete und startet `node build` als Nutzer `node` (uid 1000), nicht als root. Der Server lauscht auf Port 3000, Daten liegen unter `/data`. Das Image muss auf einer glibc-Basis (Debian) laufen: `better-sqlite3` und `sharp` (für eigene Bilder) bringen ihre nativen Dateien je Plattform und libc mit.
 
 ```sh
 docker build -t brettspiele .
@@ -71,7 +71,7 @@ Für den Node-Server (adapter-node) gelten diese Variablen. Die Voreinstellungen
 |---|---|---|
 | `HOST` | `0.0.0.0` (Image) | Adresse, auf der der Server lauscht. Ändere sie nicht: Der Healthcheck im Image fragt `127.0.0.1` ab. |
 | `PORT` | `3000` (Image) | Port des Servers im Container. |
-| `BODY_SIZE_LIMIT` | nicht gesetzt (512 KB) | Größte erlaubte Anfrage. Das Image ändert den Standard nicht; mit der Funktion für eigene Bilder (bis 10 MB) wird ein höherer Wert nötig, dann wird diese Anleitung ergänzt. |
+| `BODY_SIZE_LIMIT` | `11M` (Image) | Größte erlaubte Anfrage des Node-Servers, für alle Routen gemeinsam: Eigene Bilder dürfen bis 10 MB haben, dazu kommt etwas Spielraum. Alle Anfragen außer dem Hochladen eines Bildes begrenzt die App selbst auf 512 KB (REST, MCP und Formulare); daran ändert dieser Wert nichts. Ohne die Variable gilt der Standard des Servers, 512 KB, und kein Bild über 512 KB lässt sich hochladen. Setzt du sie niedriger als `11M`, scheitern größere Bilder mit der Meldung, das Bild sei zu groß. |
 | `SHUTDOWN_TIMEOUT` | nicht gesetzt (30 s) | So lange wartet der Server beim Beenden auf offene Anfragen. `docker stop` wartet nur 10 Sekunden, bevor es den Container hart beendet. |
 | `ADDRESS_HEADER`, `XFF_DEPTH` | nicht gesetzt | Würden die Adresse des Besuchers aus einem Header wie `X-Forwarded-For` lesen. Die App braucht sie bisher nicht; setze die Variablen nur, wenn dein Proxy den Header selbst setzt und nicht von außen durchreicht. |
 
@@ -79,7 +79,7 @@ Setze nicht `PROTOCOL_HEADER`, `HOST_HEADER` und `PORT_HEADER`. Solange `ORIGIN`
 
 ## Volume und Sicherung
 
-`/data` enthält die Datenbank `app.db` mit den Hilfsdateien `app.db-wal` und `app.db-shm` und später die Bilder. Lege dafür ein Volume an, sonst gehen die Daten mit dem Container verloren. Das Volume muss auf einem lokalen Dateisystem liegen, nicht auf NFS oder SMB, weil SQLite im WAL-Modus arbeitet.
+`/data` enthält die Datenbank `app.db` mit den Hilfsdateien `app.db-wal` und `app.db-shm` und die Bilder (siehe „Eigene Bilder“). Lege dafür ein Volume an, sonst gehen die Daten mit dem Container verloren. Das Volume muss auf einem lokalen Dateisystem liegen, nicht auf NFS oder SMB, weil SQLite im WAL-Modus arbeitet.
 
 Der Prozess läuft als uid 1000. Ein benanntes Docker-Volume übernimmt die Rechte aus dem Image. Bei einem eingehängten Ordner (Bind-Mount) setzt du sie selbst: `chown 1000:1000 /pfad/zum/ordner`.
 
@@ -94,7 +94,7 @@ Die App sichert jeden Tag um 04:00 Uhr Berlin, auch nach dem Wechsel zwischen So
 ```
 /backup/2026-12-19/
 ├── app.db      die Datenbank, eine einzige Datei
-└── images/     die Bilder (leer, solange es noch keine gibt)
+└── images/     die eigenen Bilder (leer, solange es noch keine gibt)
 ```
 
 - **Sie ist beim Lesen vollständig und stimmig.** Die Datenbank wird mit der Sicherungsfunktion von SQLite kopiert, auch während die App schreibt, und danach geprüft (`integrity_check`). Die Bilder werden danach kopiert, sodass jedes Bild, auf das die Datenbank zeigt und das noch existiert, dabei ist.
@@ -112,7 +112,7 @@ Das geht mit dem Skript `npm run restore -- <Ordner>`. Es läuft auch im Image. 
 - prüft die Datenbank der Sicherung (`integrity_check`) und lehnt eine ab, die von einer neueren Version der App stammt;
 - **bricht ab, wenn das Ziel schon Daten enthält** (`app.db`, `app.db-wal`, `app.db-shm` oder Dateien in `images/`) und überschreibt nie etwas;
 - kopiert zuerst in einen Arbeitsordner im Ziel und rückt erst dann alles an seinen Platz, damit nie eine halbe Wiederherstellung dort liegt;
-- nennt am Ende die Zahl der Spiele, Partien und Bilder, die du mit deinen Erwartungen vergleichst, und beendet sich bei jedem Fehler mit einem Fehlercode.
+- nennt am Ende die Zahl der Spiele, Partien und Bilder, die du mit deinen Erwartungen vergleichst (ein Bild zählt einmal, nicht mit seiner kleinen Kopie), und beendet sich bei jedem Fehler mit einem Fehlercode.
 
 Das Ziel ist `DATA_DIR`. Im Image ist das `/data`. So stellst du die Sicherung vom 19.12.2026 her:
 
@@ -142,13 +142,26 @@ Prüfe danach, dass `GET /healthz` `200` meldet und die Anmeldung funktioniert; 
 
 Den Abtransport der Sicherungen auf einen anderen Rechner übernimmst du mit deiner Server-Infrastruktur; die App erledigt ihn nicht.
 
+## Eigene Bilder
+
+Zu jedem Spiel lässt sich ein eigenes Bild hochladen (im Formular des Spiels; am Handy auch als Foto). Es steht dann am Platz des gezeichneten Motivs: klein auf der Schachtel, groß in den Details. Über REST und MCP lässt sich noch kein Bild hochladen.
+
+- **Was angenommen wird:** JPEG, PNG und WebP bis 10 MB und 50 Megapixel. Das Format erkennt die App am Inhalt, nicht an Endung oder angegebenem Typ; HEIC, SVG, GIF, TIFF und alles andere lehnt sie ab. Von mehreren Bildern in einer Datei zählt nur das erste. Größe und Pixelzahl werden geprüft, bevor das Bild entpackt wird.
+- **Was gespeichert wird:** zwei WebP-Dateien, 1200 und 160 Pixel breit (kleinere Bilder werden nicht vergrößert), nach der Drehung der Aufnahme. Alle Metadaten (Aufnahmeort, Kamera, Zeit, Farbprofile) entfallen. Das Original bleibt nicht erhalten.
+- **Wo:** `/data/images/<Kontonummer>/<Kennung>-gross.webp` und `…-klein.webp`. Die Kennung ist zufällig und steht in der Datenbank beim Spiel (`games.image_id`). Jedes neue Bild bekommt eine neue Kennung, und damit eine neue Adresse: Der Browser darf ein Bild deshalb beliebig lange behalten (`Cache-Control: private, max-age=31536000, immutable`), ein ersetztes erscheint sofort. Die Bilder sind Teil der Sicherung (siehe „Tägliche Sicherung“).
+- **Wer sie sieht:** nur das Konto, dem das Spiel gehört (angemeldet im Browser). Jedes andere Konto bekommt „gibt es nicht“ (404). Der Export der Daten nennt nur, ob ein Spiel ein Bild hat.
+- **Löschen und Archivieren:** Wer ein Spiel löscht, löscht seine Bilddateien mit, nachdem die Datenbank geändert ist. Archivierte Spiele behalten ihr Bild.
+- **Ersetzen:** Die App schreibt die neuen Dateien zuerst unter einem vorläufigen Namen, benennt sie um, ändert dann die Datenbank und löscht danach die alten. Ein Absturz dazwischen lässt höchstens Dateien übrig, auf die nichts zeigt. Beim Start löscht die App solche Dateien, wenn sie älter als einen Tag sind. Sie fasst dabei nur Dateien mit ihren eigenen Namen unter `images/<Kontonummer>/` an, nichts sonst; im Protokoll steht `Bilder: 3 verwaiste Dateien entfernt.`
+- **Rechenaufwand:** Höchstens zwei Bilder werden gleichzeitig umgewandelt, weitere warten. Ein Bild an der Grenze (50 Megapixel) brauchte auf dem Entwicklungsrechner weniger als 0,3 Sekunden und weniger als 50 MB zusätzlichen Arbeitsspeicher.
+- **Größe der Anfragen:** Der Node-Server hat nur ein Limit für alle Routen (`BODY_SIZE_LIMIT`, im Image `11M`). Die App begrenzt alle anderen Anfragen als das Hochladen eines Bildes selbst auf 512 KB. Auch dein Reverse-Proxy muss Bilder durchlassen (siehe „Reverse-Proxy“).
+
 ## Zustandsprüfung
 
 Beim Start öffnet die App Konfiguration und Datenbank und wendet fehlende Migrationen an. Gelingt das nicht, startet der Server gar nicht: Der Prozess endet sofort mit einem Fehlercode, und das Protokoll nennt den Grund. Bei der Konfiguration sind das die Namen der fehlerhaften Variablen, nie ihre Werte. Mit `restart: unless-stopped` startet Docker den Container danach immer wieder neu; `docker ps` zeigt `Restarting`, und `docker logs brettspiele` zeigt die Meldung.
 
 `GET /healthz` antwortet mit `200` und `{"ok":true}`, wenn die Datenbank antwortet, sonst mit `503` und `{"ok":false}`. Das kommt nur vor, wenn die Datenbank erst im laufenden Betrieb ausfällt, etwa weil das Volume verschwindet. Der Grund steht dann im Protokoll. Die Abfrage braucht keine Anmeldung und nennt keine Einzelheiten.
 
-Das Image hat einen Healthcheck darauf (`docker ps` zeigt `healthy` oder `unhealthy`). Er benutzt `node`, weil das Image kein `curl` enthält. Fehlt die native Bibliothek `better-sqlite3`, bricht schon der Bau des Images ab, und ein Server ohne sie startet nicht.
+Das Image hat einen Healthcheck darauf (`docker ps` zeigt `healthy` oder `unhealthy`). Er benutzt `node`, weil das Image kein `curl` enthält. Fehlt die native Bibliothek `better-sqlite3` oder `sharp`, bricht schon der Bau des Images ab (zwei Zeilen im `Dockerfile`; die zu `sharp` liest ein JPEG, ein PNG und ein WebP und schreibt ein WebP), und ein Server ohne sie startet nicht.
 
 ## Reverse-Proxy
 
@@ -157,7 +170,7 @@ Der Proxy stellt `ORIGIN` unter HTTPS bereit und gibt alles an den Container wei
 - **HTTPS mit gültigem Zertifikat.** Claude verbindet sich nur über HTTPS. Bei einem `https`-`ORIGIN` trägt das Sitzungscookie das Präfix `__Host-` und `Secure`. Der Browser nimmt es nur über HTTPS an; liefert der Proxy trotzdem über `http` aus, scheitert die Anmeldung. TLS endet am Proxy, vom Proxy zum Container geht es unverschlüsselt über `127.0.0.1` oder ein internes Netz.
 - **Alle Pfade durchreichen**, besonders `/mcp`, `/.well-known/oauth-protected-resource/` und `/auth/`. Setze vor `/mcp` und `/.well-known/` keine eigene Anmeldung (Basic-Auth, Forward-Auth, SSO-Schutz des Proxys): Claude kann sie nicht durchlaufen, und die App prüft den Zugang selbst. Nur `/healthz` darfst du nach Belieben einschränken.
 - **Aus dem Internet erreichbar**, wenn du Claude benutzen willst. Claude verbindet sich aus der Cloud mit `<ORIGIN>/mcp`. Auch der Anmeldedienst muss dann von dort erreichbar sein.
-- **Größe der Anfragen:** Lass mindestens 11 MB zu, weil Bilder bis 10 MB vorgesehen sind (nginx: `client_max_body_size 11m;`). Das Limit des Node-Servers selbst steht oben unter `BODY_SIZE_LIMIT`.
+- **Größe der Anfragen:** Lass mindestens 11 MB zu, weil Bilder bis 10 MB hochgeladen werden (nginx: `client_max_body_size 11m;`; die Voreinstellung von nginx ist 1 MB, und dann scheitert jedes größere Bild mit „413“). Das gilt für den ganzen Server, ein zweites Limit nur für `/spiele/<Nummer>/bild` brauchst du nicht: Die App begrenzt alle anderen Anfragen selbst auf 512 KB. Das Limit des Node-Servers steht oben unter `BODY_SIZE_LIMIT`.
 - **Zeitlimits und Puffer:** Die App antwortet mit gewöhnlichem JSON, ohne Websockets und ohne Ereignisströme. Die üblichen Zeitlimits (60 Sekunden) genügen, besondere Einstellungen gegen Pufferung brauchst du nicht.
 - **Header:** `Host` und `X-Forwarded-*` darfst du setzen, die App wertet sie nicht aus (siehe `ORIGIN`).
 
@@ -244,6 +257,8 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 | Im Protokoll steht `Sicherung: In BACKUP_DIR lässt sich nichts schreiben …` oder `Sicherung fehlgeschlagen: Error EACCES` | Rechte: Der Prozess läuft als uid 1000 und muss in `BACKUP_DIR` schreiben dürfen. Bei einem Bind-Mount hilft `chown 1000:1000 /pfad/zum/ordner`. Die App versucht es stündlich neu. |
 | Im Protokoll steht `Sicherung fehlgeschlagen: Error ENOSPC` | Der Datenträger von `BACKUP_DIR` ist voll. Schaffe Platz; die App versucht es stündlich neu. |
 | `npm run restore` meldet, das Ziel enthalte schon Daten | Das Skript überschreibt nichts. Lege `app.db*` und `images/` im Ziel beiseite, siehe „Wiederherstellen“. |
+| Ein Bild lässt sich nicht hochladen; die Meldung sagt, es sei zu groß, obwohl es unter 10 MB hat | Eine Grenze auf dem Weg ist niedriger als 11 MB: `BODY_SIZE_LIMIT` (ohne die Variable gelten 512 KB; das Image setzt `11M`) oder das Limit des Proxys (nginx: `client_max_body_size 11m;`). |
+| Im Protokoll steht `Bilder: Eine Datei ließ sich nicht löschen (…)` oder `Bilder: Aufräumen fehlgeschlagen` | Rechte in `/data/images`: Der Prozess läuft als uid 1000 und muss dort schreiben und löschen dürfen. Die Dateien bleiben liegen; das nächste Aufräumen beim Start löscht sie nach einem Tag, sofern kein Spiel auf sie zeigt. |
 | Anmeldung meldet, der Anmeldedienst sei nicht erreichbar | `OIDC_ISSUER` falsch, Discovery-Dokument nennt einen anderen `issuer` (bei einem Pfad auch der Schrägstrich am Ende), oder der Container erreicht den Anbieter nicht. Auch ein falsches Client-Geheimnis zeigt sich so. |
 | Anmeldung bleibt im Kreis oder bricht nach dem Anbieter ab | `ORIGIN` stimmt nicht mit der Adresse im Browser überein, die Redirect-Adresse ist beim Anbieter nicht eingetragen, oder der Browser bekommt die Seite ohne HTTPS. |
 | Claude meldet 401 mit `invalid_token` | Zugriffstoken ist kein JWT, mit HS256 signiert oder hat einen anderen Empfänger als in `MCP_AUDIENCES`. |
@@ -251,6 +266,7 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 
 ## Stand der Verbindungsprobe
 
-- **Image-Bau:** Auf dem Entwicklungsrechner gibt es kein Docker. Das `Dockerfile` ist noch nicht gebaut worden. Ersatzweise ist geprüft, dass die Stufen sich auf dem Rechner nachbilden lassen: eine frische Installation nur der Laufzeitpakete, `npm run build` ohne gesetzte Variablen und `node build` mit allen Variablen. Dabei antwortete `/healthz` mit `200`. Ohne die Binärdatei von `better-sqlite3` startet der Server nicht (Fehlercode beim Start).
+- **Image-Bau:** Auf dem Entwicklungsrechner gibt es kein Docker. Das `Dockerfile` ist noch nicht gebaut worden. Ersatzweise ist geprüft, dass die Stufen sich auf dem Rechner nachbilden lassen: eine frische Installation nur der Laufzeitpakete, `npm run build` ohne gesetzte Variablen und `node build` mit allen Variablen. Dabei antwortete `/healthz` mit `200`. Ohne die Binärdatei von `better-sqlite3` startet der Server nicht (Fehlercode beim Start). Dasselbe gilt für `sharp`: Die zwei Prüfzeilen des `Dockerfile` (wortgleich aus der Datei) gelangen in dieser Nachbildung durch, die Pakete `@img/sharp-linux-x64` und `@img/sharp-libvips-linux-x64` kamen mit `npm ci --omit=dev --ignore-scripts` ins `node_modules`, und ein Bild ließ sich über `node build` mit `BODY_SIZE_LIMIT=11M` hochladen und wieder lesen. Für arm64 und für die Prüfzeile im gebauten Image gilt das Gleiche wie für den Rest: offen, bis ein Docker-Bau stattgefunden hat.
 - **Sicherung und Wiederherstellung:** In den automatischen Tests geprüft (Sicherung während Schreibvorgängen, Auswahl der letzten 14, Sommerzeit, Wiederherstellen in ein leeres Verzeichnis mit gleichen Zahlen für Spiele, Partien und Bilder). Der Server (`node build`) holt die Sicherung beim Start nach und beendet sich auf SIGTERM sofort, auch mit wartendem Timer. Das Wiederherstellungsskript lief in einer Nachbildung der Laufzeitstufe (nur Laufzeitpakete, `migrations/` und `scripts/restore.ts`, Aufruf über `npm run restore`). Offen: im gebauten Image (kein Docker auf dem Entwicklungsrechner) und das Zurückspielen einer Sicherung vom echten Server; beides gehört zur Auslieferung.
+- **Eigene Bilder:** In den automatischen Tests geprüft (Umwandeln mit Drehung und ohne Metadaten, Grenzen, fremde Konten, Löschen und Archivieren, Aufräumen, Größe der Anfragen für Bild, REST, MCP und Formulare) und im Browser (Hochladen, Ersetzen, Entfernen, abgelaufene Anmeldung, früher Tipp). Offen: Das Hochladen vom echten Handy (Foto aufnehmen, HEIC vom iPhone) und hinter dem echten Proxy mit seinem Limit.
 - **Claude und authentik:** offen. Die Angaben zu authentik oben sind noch an keiner echten Instanz bestätigt. Dafür braucht es die öffentliche Adresse der App, einen aus dem Internet erreichbaren Anmeldedienst und deine Zustimmung zur Auslieferung. Danach folgen der Connector `<ORIGIN>/mcp` in Claude (Web und Handy-App) und der Aufruf von `verbindung_pruefen`. Das Ergebnis trägst du hier ein.

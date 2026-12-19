@@ -16,6 +16,7 @@
 	} from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
 	import { boxColor } from '#lib/games/motifs.js';
+	import { imageUrl } from '#lib/games/picture.js';
 	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -37,6 +38,8 @@
 	let { game, rank, plays, locations, query, heading = false }: Props = $props();
 
 	const color = $derived(boxColor(game));
+	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz. */
+	const picture = $derived(imageUrl(game, 'gross'));
 	const complexity = { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' };
 
 	interface Fact {
@@ -141,7 +144,13 @@
 		style:--color="var(--accent-{color})"
 		style:--on-color="var(--on-accent-{color})"
 	>
-		<div class="art"><Motif tags={game.tags} /></div>
+		<div class={['art', picture && 'photo']}>
+			{#if picture}
+				<img src={picture} alt="Eigenes Bild von „{game.title}“" decoding="async" />
+			{:else}
+				<Motif tags={game.tags} />
+			{/if}
+		</div>
 		{#if heading}<h2>{game.title}</h2>{/if}
 	</div>
 
@@ -249,6 +258,19 @@
 		width: 176px;
 		max-width: 100%;
 		opacity: 0.6;
+	}
+	/* Ein eigenes Bild füllt die Breite; der Titel steht darunter auf der Farbe der Schachtel, nie auf dem Bild. */
+	.photo {
+		justify-self: stretch;
+		width: auto;
+		opacity: 1;
+	}
+	.photo img {
+		display: block;
+		width: 100%;
+		max-height: 18rem;
+		object-fit: cover;
+		border-radius: var(--r-box);
 	}
 	h2 {
 		font-size: 2.25rem;

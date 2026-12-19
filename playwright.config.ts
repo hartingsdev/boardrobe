@@ -37,6 +37,8 @@ export default defineConfig({
 			env: {
 				HOST: '127.0.0.1',
 				PORT: String(port),
+				// Wie im Dockerfile: Bilder bis 10 MB; alles andere begrenzt die App selbst auf 512 KB.
+				BODY_SIZE_LIMIT: '11M',
 				ORIGIN: origin,
 				DATA_DIR: '.e2e-data/data',
 				BACKUP_DIR: '.e2e-data/backup',

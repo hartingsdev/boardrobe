@@ -39,7 +39,11 @@ describe('exportAccount', () => {
 			{ id: away, name: 'Ferienhaus', isMain: false }
 		]);
 		expect(data.players).toEqual([{ id: anna, name: 'Anna' }]);
-		expect(data.games).toEqual([getGame(db, a, azul.id), getGame(db, a, old.id)]);
+		const exported = (id: number) => {
+			const { imageId, ...rest } = getGame(db, a, id);
+			return { ...rest, hasImage: imageId !== null };
+		};
+		expect(data.games).toEqual([exported(azul.id), exported(old.id)]);
 		expect(data.games[0]).toMatchObject({
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
@@ -48,6 +52,22 @@ describe('exportAccount', () => {
 		expect(data.games[1]).toMatchObject({ bestPlayers: [], poorPlayers: [] });
 		expect(data.plays).toHaveLength(505);
 		expect(data.plays).toEqual(newestPlays(db, a));
+	});
+
+	it('nennt bei einem Spiel nur, ob es ein eigenes Bild hat, nicht dessen Kennung', () => {
+		const { db, a } = testDb();
+		const home = createLocation(db, a, 'Zuhause');
+		const with_ = createGame(db, a, { title: 'Azul', locationId: home });
+		const without = createGame(db, a, { title: 'Brass', locationId: home });
+		const id = 'abcdef0123456789abcdef0123456789';
+		db.prepare('UPDATE games SET image_id = ? WHERE id = ?').run(id, with_.id);
+
+		const data = exportAccount(db, a, NOW);
+		const [first, second] = data.games;
+		expect(first).toMatchObject({ id: with_.id, hasImage: true });
+		expect(second).toMatchObject({ id: without.id, hasImage: false });
+		expect(Object.keys(first)).not.toContain('imageId');
+		expect(JSON.stringify(data)).not.toContain(id);
 	});
 
 	it('enthält nichts Fremdes, keine Schlüssel und Sitzungen', () => {

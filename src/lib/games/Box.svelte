@@ -3,6 +3,7 @@
 	import { minutesText, playersText, ratingText, UNKNOWN } from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
 	import { boxColor } from '#lib/games/motifs.js';
+	import { imageUrl } from '#lib/games/picture.js';
 	import type { Game } from '#lib/games/types.js';
 
 	interface Props {
@@ -23,6 +24,8 @@
 	const advice = $derived(ratingText(game, players));
 	const playerRange = $derived(playersText(game.minPlayers, game.maxPlayers));
 	const duration = $derived(minutesText(game.minMinutes, game.maxMinutes));
+	/** Das eigene Bild, sonst das gezeichnete Motiv am selben Platz. */
+	const picture = $derived(imageUrl(game, 'klein'));
 </script>
 
 <a
@@ -35,7 +38,14 @@
 	data-sveltekit-reset="false"
 	data-sveltekit-replacestate={replace ? 'true' : 'false'}
 >
-	<span class="art"><Motif tags={game.tags} /></span>
+	<span class={['art', picture && 'photo']}>
+		{#if picture}
+			<!-- Der Titel steht daneben; das Bild schmückt nur. -->
+			<img src={picture} alt="" loading="lazy" decoding="async" />
+		{:else}
+			<Motif tags={game.tags} />
+		{/if}
+	</span>
 	<span class="title">
 		<b>{game.title}</b>
 		{#if advice}<small>{advice}</small>{/if}
@@ -91,6 +101,17 @@
 		flex: none;
 		width: 50px;
 		opacity: 0.75;
+	}
+	/* Ein eigenes Bild steht am selben Platz wie das Motiv, aber nicht abgedunkelt. */
+	.photo {
+		opacity: 1;
+	}
+	.photo img {
+		display: block;
+		width: 100%;
+		aspect-ratio: 4 / 3;
+		object-fit: cover;
+		border-radius: var(--r-box);
 	}
 	.title {
 		flex: 1;

@@ -11,6 +11,9 @@
 		type CountList,
 		type GameFormValues
 	} from '#lib/games/form.js';
+	import PictureField from '#lib/games/PictureField.svelte';
+	import { imageUrl, PICTURE_NOT_KEPT } from '#lib/games/picture.js';
+	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import { handleProblem, keepDraft, KEPT } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -30,9 +33,11 @@
 		cancelHref: string;
 		/** Meldung nach dem Speichern. */
 		done: (title: string) => string;
+		/** Das Spiel, dessen Bild das Formular ändert; beim Anlegen fehlt es, das Bild folgt dann nach dem Anlegen. */
+		picture?: { gameId: number; imageId: string | null };
 	}
 
-	let { values, locations, estimated = [], error, submitLabel, cancelHref, done }: Props = $props();
+	let { values, locations, estimated = [], error, submitLabel, cancelHref, done, picture }: Props = $props();
 
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
@@ -48,6 +53,21 @@
 			// Ein Entwurf aus einer älteren Fassung kennt vielleicht nicht alle Felder.
 			current = { ...current, ...values };
 			restored = true;
+		}
+	);
+
+	// Das Bild geht nicht mit dem Formular, sondern danach als eigene Anfrage. Es lässt sich nicht in einem
+	// Entwurf aufbewahren; der Entwurf merkt sich nur, dass es gewählt war, damit die Meldung es sagen kann.
+	let fileInput = $state<HTMLInputElement>();
+	let removing = $state(false);
+	let pictureError = $state<string | null>(null);
+	let pictureLost = $state(false);
+	const pictureDraft = keepDraft(
+		'spiel-bild',
+		() => ({ chosen: (fileInput?.files?.length ?? 0) > 0, removing }),
+		(stored) => {
+			pictureLost = stored.chosen;
+			removing = stored.removing;
 		}
 	);
 
@@ -98,11 +118,16 @@
 		if (busy) return cancel();
 		busy = true;
 		problem = null;
+		pictureError = null;
 		restored = false;
+		pictureLost = false;
 		draft.save();
+		pictureDraft.save();
+		// Jetzt lesen: Wenn die Antwort kommt, ist das Formular vielleicht schon ein anderes.
+		const wish = { file: fileInput?.files?.[0] ?? null, remove: removing };
 		return async ({ result, update }) => {
-			busy = false;
 			if (result.type === 'error') {
+				busy = false;
 				problem = handleProblem(
 					result,
 					'Das hat nicht geklappt. Deine Eingaben sind noch da, versuch es gleich noch einmal.',
@@ -110,13 +135,38 @@
 				);
 				return;
 			}
-			draft.clear();
 			if (result.type === 'redirect') {
-				showToast(done(current.title.trim()));
-				// Zurück soll nicht wieder ins Formular führen.
-				await goto(result.location, { replace: true, refreshAll: true });
+				// Die Angaben sind gespeichert. Jetzt folgt das Bild: beim Anlegen für das neue Spiel.
+				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
+				const outcome = saved === null ? { ok: true as const } : await applyPicture(saved, wish);
+				busy = false;
+				draft.clear();
+				pictureDraft.clear();
+				if (outcome.ok) {
+					showToast(done(current.title.trim()));
+					// Zurück soll nicht wieder ins Formular führen.
+					await goto(result.location, { replace: true, refreshAll: true });
+					return;
+				}
+				if (outcome.expired && saved !== null) {
+					location.assign(`/auth/login?next=${encodeURIComponent(`/spiele/${saved}/bearbeiten`)}`);
+					return;
+				}
+				// Die Angaben sind gespeichert, das Bild nicht. Beim Ändern bleibt das Formular stehen, damit man
+				// es noch einmal versuchen kann; ein neues Spiel gibt es jetzt schon, also geht es zu seinem Formular.
+				if (picture) {
+					pictureError = outcome.message;
+					await tick();
+					fileInput?.focus();
+					return;
+				}
+				showToast(`${done(current.title.trim())} Das Bild hat nicht geklappt: ${outcome.message}`);
+				await goto(`/spiele/${saved}/bearbeiten`, { replace: true, refreshAll: true });
 				return;
 			}
+			busy = false;
+			draft.clear();
+			pictureDraft.clear();
 			await update({ reset: false });
 			await tick();
 			formElement.querySelector<HTMLElement>('[aria-invalid=true], fieldset[data-invalid]')?.focus();
@@ -126,7 +176,7 @@
 
 <form method="POST" use:enhance={submit}>
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
-	{#if restored}<p role="status">{KEPT}</p>{/if}
+	{#if restored}<p role="status">{KEPT}{pictureLost ? ` ${PICTURE_NOT_KEPT}` : ''}</p>{/if}
 
 	<Field label="Titel" error={errorAt('title')}>
 		{#snippet children(control)}
@@ -233,6 +283,13 @@
 			<input name="tags" autocomplete="off" bind:value={current.tags} {...control} />
 		{/snippet}
 	</Field>
+
+	<PictureField
+		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'gross') : null}
+		bind:input={fileInput}
+		bind:removing
+		error={pictureError}
+	/>
 
 	<Field label="Notiz" error={errorAt('note')}>
 		{#snippet children(control)}

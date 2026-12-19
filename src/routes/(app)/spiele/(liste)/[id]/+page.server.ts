@@ -4,6 +4,7 @@ import { archiveGame, deleteGame, getGame, updateGame } from '#lib/server/domain
 import { listPlays } from '#lib/server/domain/plays.js';
 import { gameRank } from '#lib/server/domain/stats.js';
 import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/server/pages.js';
+import { getRuntime } from '#lib/server/runtime.js';
 import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = ({ locals, params }) => {
@@ -52,6 +53,6 @@ export const actions = {
 		(await change(event, (db, accountId, id) => void archiveGame(db, accountId, id))) ??
 		redirect(303, `/spiele${queryWithoutAction(event.url)}`),
 	loeschen: async (event) =>
-		(await change(event, (db, accountId, id) => deleteGame(db, accountId, id))) ??
+		(await change(event, (db, accountId, id) => deleteGame(db, getRuntime().config, accountId, id))) ??
 		redirect(303, `/spiele${queryWithoutAction(event.url)}`)
 } satisfies Actions;

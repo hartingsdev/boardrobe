@@ -21,4 +21,5 @@
 	submitLabel="Speichern"
 	cancelHref="/spiele/{data.game.id}{query}"
 	done={() => 'Gespeichert.'}
+	picture={{ gameId: data.game.id, imageId: data.game.imageId }}
 />

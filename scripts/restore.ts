@@ -46,18 +46,21 @@ function existingData(dataDir: string): string | null {
 	return null;
 }
 
-/** Kopiert den Ordner samt Unterordnern und zählt die Dateien. */
+/**
+ * Kopiert den Ordner samt Unterordnern und zählt die Bilder. Jedes Bild hat zwei Dateien, `…-gross.webp`
+ * und `…-klein.webp` (src/lib/server/images.ts); gezählt wird es einmal, ohne die kleine.
+ */
 function copyTree(from: string, to: string): number {
 	mkdirSync(to);
-	let files = 0;
+	let images = 0;
 	for (const entry of readdirSync(from, { withFileTypes: true })) {
-		if (entry.isDirectory()) files += copyTree(join(from, entry.name), join(to, entry.name));
+		if (entry.isDirectory()) images += copyTree(join(from, entry.name), join(to, entry.name));
 		else if (entry.isFile()) {
 			copyFileSync(join(from, entry.name), join(to, entry.name));
-			files += 1;
+			if (!entry.name.endsWith('-klein.webp')) images += 1;
 		}
 	}
-	return files;
+	return images;
 }
 
 /** Prüft die kopierte Datenbank und liefert die Zahl der Spiele und Partien. */

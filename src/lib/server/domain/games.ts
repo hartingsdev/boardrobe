@@ -15,6 +15,7 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
+import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
 	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
@@ -442,16 +443,23 @@ export function restoreGame(db: Database, accountId: number, id: number, locatio
 		.immediate();
 }
 
-/** Löscht ein Spiel ohne Partien. Mit Partien bleibt nur das Archivieren. */
-export function deleteGame(db: Database, accountId: number, id: number): void {
-	db.transaction(() => {
-		getGame(db, accountId, id);
-		const played = db
-			.prepare('SELECT 1 FROM plays WHERE account_id = ? AND game_id = ? LIMIT 1')
-			.get(accountId, id);
-		if (played) {
-			throw new DomainError('conflict', 'Zu diesem Spiel gibt es Partien. Archiviere es stattdessen.');
-		}
-		db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, accountId);
-	}).immediate();
+/**
+ * Löscht ein Spiel ohne Partien. Mit Partien bleibt nur das Archivieren. Sein Bild verschwindet mit:
+ * Die Dateien werden erst gelöscht, wenn die Datenbank geändert ist. Das Archivieren behält sie.
+ */
+export function deleteGame(db: Database, config: ImageConfig, accountId: number, id: number): void {
+	const imageId = db
+		.transaction(() => {
+			const game = getGame(db, accountId, id);
+			const played = db
+				.prepare('SELECT 1 FROM plays WHERE account_id = ? AND game_id = ? LIMIT 1')
+				.get(accountId, id);
+			if (played) {
+				throw new DomainError('conflict', 'Zu diesem Spiel gibt es Partien. Archiviere es stattdessen.');
+			}
+			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, accountId);
+			return game.imageId;
+		})
+		.immediate();
+	removeImageFiles(config, accountId, imageId);
 }

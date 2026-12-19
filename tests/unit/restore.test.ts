@@ -73,6 +73,23 @@ describe('npm run restore', () => {
 		expect(result.out).toContain('1 Spiel, 1 Partie, 1 Bild');
 	});
 
+	it('zählt ein Bild einmal, nicht seine zwei Dateien (groß und klein)', async () => {
+		const id = 'a'.repeat(32);
+		const other = 'b'.repeat(32);
+		const folder = await backup(1, 1, {
+			[`1/${id}-gross.webp`]: 'groß',
+			[`1/${id}-klein.webp`]: 'klein',
+			[`2/${other}-gross.webp`]: 'groß',
+			[`2/${other}-klein.webp`]: 'klein'
+		});
+		const result = restore([folder], target);
+		expect(result.status).toBe(0);
+		expect(result.out).toContain('1 Spiel, 1 Partie, 2 Bilder');
+		// Alle vier Dateien sind trotzdem da.
+		expect(readdirSync(join(target, 'images/1')).sort()).toEqual([`${id}-gross.webp`, `${id}-klein.webp`]);
+		expect(readdirSync(join(target, 'images/2'))).toHaveLength(2);
+	});
+
 	it('stellt auch eine Sicherung ohne Bilder wieder her', async () => {
 		seed(w.db);
 		const folder = await runBackup(w.db, w.config, noon);
