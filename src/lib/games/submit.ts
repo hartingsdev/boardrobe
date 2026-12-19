@@ -29,9 +29,12 @@ export interface Draft {
  * „Abbrechen“, verwirft ihn; beim Weg zur Anmeldung bleibt er, denn der lädt eine neue Seite.
  */
 export function keepDraft<T>(form: string, values: () => T, restore: (values: T) => void): Draft {
-	const place = () => ({ account: page.data.account ?? 0, url: page.url.pathname + page.url.search });
+	// Das Konto, in dem das Formular aufging, auch wenn inzwischen ein anderes angemeldet ist.
+	let account = 0;
+	const place = () => ({ account, url: page.url.pathname + page.url.search });
 	const clear = () => dropDraft(tabStorage(), form);
 	onMount(() => {
+		account = page.data.account ?? 0;
 		const stored = readDraft<T>(tabStorage(), form, place());
 		if (stored !== null) restore(stored);
 		return clear;

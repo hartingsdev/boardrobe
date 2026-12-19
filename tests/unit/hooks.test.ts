@@ -115,6 +115,17 @@ describe('handle', () => {
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 
+	it('lässt nichts unter (app) zwischenspeichern, auch keine Weiterleitung', async () => {
+		const token = createSession(fixture.db, fixture.a, new Date());
+		const header = { 'x-sveltekit-action': 'true' };
+		for (const options of [{ cookie: token }, {}, { method: 'POST', headers: header }]) {
+			const result = await call({ routeId: '/(app)/mehr/zugaenge', ...options }).response;
+			expect(result.headers.get('cache-control')).toBe('private, no-store');
+		}
+		const outside = await call({ routeId: '/healthz', cookie: token }).response;
+		expect(outside.headers.get('cache-control')).toBeNull();
+	});
+
 	it.each([
 		['/auth/login'],
 		['/auth/callback'],

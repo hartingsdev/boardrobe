@@ -3,7 +3,7 @@
 	Ein Element mit `autofocus` im Inhalt bekommt den Fokus, sonst der Schließen-Knopf.
 -->
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { onMount, tick, type Snippet } from 'svelte';
 	import Toast from './Toast.svelte';
 
 	interface Props {
@@ -19,6 +19,15 @@
 	let pressedOutside = false;
 	let removed = false;
 	onMount(() => () => (removed = true));
+
+	/**
+	 * Wer `open` gebunden hat, darf das Schließen ablehnen. Bei wiederholtem Escape schließt der Browser
+	 * den Dialog aber, ohne sich aufhalten zu lassen; dann geht er wieder auf.
+	 */
+	async function reopen() {
+		await tick();
+		if (open && !removed && !dialog.open) dialog.showModal();
+	}
 
 	$effect(() => {
 		if (!open) return;
@@ -52,7 +61,10 @@
 	onclose={(event) => {
 		// Kommt auch nach dem Entfernen des Blatts noch an. Dann hat niemand geschlossen: Die Seite
 		// darunter ist schon eine andere und darf nicht auf ein Schließen reagieren.
-		if (!removed && !event.currentTarget.open) open = false;
+		if (!removed && !event.currentTarget.open) {
+			open = false;
+			void reopen();
+		}
 	}}
 	onpointerdown={(event) => (pressedOutside = event.target === dialog)}
 	onclick={(event) => {

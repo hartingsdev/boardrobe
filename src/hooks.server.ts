@@ -1,4 +1,5 @@
 import { building } from '$app/env';
+import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { getRuntime } from '#lib/server/runtime.js';
@@ -32,22 +33,28 @@ export const handle: Handle = async ({ event, resolve }) => {
 		event.locals.accountId = accountForSession(runtime.db, token, new Date());
 	}
 
-	if (event.route.id?.startsWith('/(app)') && event.locals.accountId === null) {
-		// Formulare im Hintergrund könnten der Weiterleitung zum Anbieter nicht folgen. Sie bekommen eine
-		// Antwort, die der Browser versteht; dort geht es samt Entwurf zur Anmeldung (submit.ts).
-		if (event.request.headers.get('x-sveltekit-action') === 'true') {
-			const error = { status: 401, message: 'Bitte melde dich an.' };
-			return Response.json({ type: 'error', status: 401, error }, { status: 401 });
-		}
-		// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
-		const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';
-		const next = readOnly
-			? `?next=${encodeURIComponent(event.url.pathname + event.url.search)}`
-			: '';
-		return new Response(null, { status: 303, headers: { location: `/auth/login${next}` } });
-	}
-	return resolve(event);
+	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
+	const response = isPrivate && event.locals.accountId === null ? signedOut(event) : await resolve(event);
+	// Seiten und Daten eines Kontos gehören in keinen Zwischenspeicher, auch nicht in den des Browsers.
+	if (isPrivate) response.headers.set('cache-control', 'private, no-store');
+	return response;
 };
+
+/** Antwort auf Seiten unter `(app)`, wenn niemand angemeldet ist: zur Anmeldung. */
+function signedOut(event: RequestEvent): Response {
+	// Formulare im Hintergrund könnten der Weiterleitung zum Anbieter nicht folgen. Sie bekommen eine
+	// Antwort, die der Browser versteht; dort geht es samt Entwurf zur Anmeldung (submit.ts).
+	if (event.request.headers.get('x-sveltekit-action') === 'true') {
+		const error = { status: 401, message: 'Bitte melde dich an.' };
+		return Response.json({ type: 'error', status: 401, error }, { status: 401 });
+	}
+	// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
+	const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';
+	const next = readOnly
+		? `?next=${encodeURIComponent(event.url.pathname + event.url.search)}`
+		: '';
+	return new Response(null, { status: 303, headers: { location: `/auth/login${next}` } });
+}
 
 /**
  * Deutsche Meldungen für die Fehlerseiten. Eigene Fehler (`error(404, '…')`) bringen ihre schon mit.

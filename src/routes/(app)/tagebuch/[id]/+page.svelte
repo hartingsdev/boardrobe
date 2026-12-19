@@ -14,6 +14,7 @@
 	let { data }: PageProps = $props();
 
 	const action = (name: string) => `?/${name}${page.url.search.replace('?', '&')}`;
+	let changed = $state(false);
 	const removal = new Sender();
 
 	const done = (message: string) => async (result: ActionResult) => {
@@ -26,7 +27,7 @@
 
 <svelte:head><title>Partie bearbeiten – Brettspiele</title></svelte:head>
 
-<LinkedSheet title="Partie bearbeiten" back={backTo(page.url)}>
+<LinkedSheet title="Partie bearbeiten" back={backTo(page.url)} unsaved={changed}>
 	{#snippet children(close)}
 		{#key data.play.id}
 			<PlayForm
@@ -37,8 +38,12 @@
 				today={data.today}
 				action={action('speichern')}
 				notice={page.url.searchParams.has('gespeichert')
-					? 'Diese Partie war schon gespeichert, aber ohne deine letzte Änderung. Trag sie hier nach.'
+					? (restored) =>
+							restored
+								? 'Diese Partie war schon gespeichert. Hier stehen deine neuen Angaben, sie gelten erst mit „Speichern“.'
+								: 'Diese Partie war schon gespeichert, aber ohne deine letzte Änderung. Trag sie hier nach.'
 					: undefined}
+				bind:changed
 				cancel={close}
 				done={done('Gespeichert.')}
 			/>

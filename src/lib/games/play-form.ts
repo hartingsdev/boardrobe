@@ -100,3 +100,18 @@ export function adoptNames(
 	}
 	return { playerIds: [...ids], newPlayers: [...added.values()] };
 }
+
+/** Steht im Formular noch dasselbe? Die Kennung und abgewählte neue Namen zählen nicht. */
+export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): boolean {
+	const essence = (form: PlayFormValues) =>
+		JSON.stringify([
+			form.gameId,
+			form.playedOn,
+			form.locationId,
+			[...form.playerIds].sort((a, b) => a - b),
+			form.newPlayers.filter(({ on }) => on).map(({ name }) => name),
+			form.pending.trim(),
+			form.note
+		]);
+	return essence(values) === essence(initial);
+}

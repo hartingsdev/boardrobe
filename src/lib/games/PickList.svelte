@@ -17,6 +17,8 @@
 
 	let { rows, selected = $bindable(), action, submit, busy, all = false }: Props = $props();
 
+	const toggle = (id: number, on: boolean) =>
+		(selected = on ? [...selected, id] : selected.filter((other) => other !== id));
 	const full = $derived(rows.every(({ id }) => selected.includes(id)));
 </script>
 
@@ -32,7 +34,12 @@
 		{#each rows as { id, title, color, playedBefore } (id)}
 			<li>
 				<label>
-					<input type="checkbox" aria-label={title} value={id} bind:group={selected} />
+					<!-- Kein bind:group: Das kennt nur die Kästchen dieser Liste und vergäße alle anderen. -->
+					<input
+						type="checkbox"
+						aria-label={title}
+						bind:checked={() => selected.includes(id), (on) => toggle(id, on)}
+					/>
 				</label>
 				<a href="/spiele/{id}" style:--color="var(--accent-{color})">
 					<b>{title}</b>
@@ -44,6 +51,12 @@
 		{/each}
 	</ul>
 	{#each selected as id (id)}<input type="hidden" name="spiel" value={id} />{/each}
+	{#if selected.length}
+		<div class="count">
+			<p aria-live="polite">{selected.length === 1 ? '1 Spiel' : `${selected.length} Spiele`} ausgewählt</p>
+			<Button onclick={() => (selected = [])}>Auswahl aufheben</Button>
+		</div>
+	{/if}
 	{#if rows.length}
 		<div class="buttons">
 			<Button type="submit" name="gespielt" value="ja" disabled={busy}>Schon gespielt</Button>
@@ -99,6 +112,11 @@
 		color: var(--muted);
 		font-size: var(--text-small);
 	}
+	.count {
+		align-items: center;
+		font-weight: 600;
+	}
+	.count,
 	.buttons {
 		display: flex;
 		flex-wrap: wrap;

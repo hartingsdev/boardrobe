@@ -92,6 +92,58 @@ test('mehrere Spiele ohne Partie gemeinsam markieren', async ({ page }) => {
 	expect(marks).toMatchObject({ 'Neu 1': false, 'Neu 2': false, 'Neu 3': true, 'Neu 4': null, 'Neu 8': true });
 });
 
+test('die Auswahl bleibt zwischen Liste und Blatt erhalten und ist immer beziffert', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	for (let i = 1; i <= 7; i++) await newGame(key, home, { title: `Neu ${i}` });
+	await page.goto('/statistik');
+	const open = list(page, 'Noch keine Partie eingetragen');
+	const sheet = page.getByRole('dialog', { name: 'Noch keine Partie eingetragen' });
+	await expect(open.getByText(/ausgewählt/)).toHaveCount(0);
+	await open.getByRole('checkbox', { name: 'Neu 1' }).check();
+	await expect(open.getByText('1 Spiel ausgewählt')).toBeVisible();
+	await open.getByRole('link', { name: 'Alle 7 Spiele anzeigen' }).click();
+	await expect(sheet.getByRole('checkbox', { name: 'Neu 1' })).toBeChecked();
+	await sheet.getByRole('checkbox', { name: 'Neu 6' }).check();
+	await sheet.getByRole('checkbox', { name: 'Neu 7' }).check();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	// Was nur das Blatt zeigt, überlebt das Ankreuzen in der kurzen Liste.
+	await open.getByRole('checkbox', { name: 'Neu 2' }).check();
+	await open.getByRole('checkbox', { name: 'Neu 1' }).uncheck();
+	await expect(open.getByText('3 Spiele ausgewählt')).toBeVisible();
+	await open.getByRole('link', { name: 'Alle 7 Spiele anzeigen' }).click();
+	for (const n of [1, 2, 3, 4, 5, 6, 7]) {
+		await expect(sheet.getByRole('checkbox', { name: `Neu ${n}` })).toBeChecked({ checked: [2, 6, 7].includes(n) });
+	}
+	await sheet.getByRole('button', { name: 'Auswahl aufheben' }).click();
+	await expect(sheet.getByRole('checkbox', { checked: true })).toHaveCount(0);
+	await expect(sheet.getByText(/ausgewählt/)).toHaveCount(0);
+	await sheet.getByRole('checkbox', { name: 'Neu 6' }).check();
+	await page.keyboard.press('Escape');
+	await open.getByRole('button', { name: 'Schon gespielt' }).click();
+	await expect(toast(page, '1 Spiel: schon gespielt')).toBeVisible();
+	const { games } = await restOk(key, 'GET', '/games');
+	expect(games.filter((game: any) => game.playedBefore !== null).map((game: any) => game.title)).toEqual(['Neu 6']);
+});
+
+test('auch mehr als 200 Spiele lassen sich auf einmal markieren', async ({ page }) => {
+	const key = await account(page);
+	const rows = (from: number, to: number) =>
+		Array.from({ length: to - from }, (_, i) => ({ title: `Spiel ${from + i}`, location: 'Zuhause' }));
+	await newLocation(key, 'Zuhause');
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows: rows(0, 150) });
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows: rows(150, 230) });
+	await page.goto('/statistik?liste=offen');
+	const sheet = page.getByRole('dialog');
+	await sheet.getByRole('button', { name: 'Alle auswählen' }).click();
+	await expect(sheet.getByText('230 Spiele ausgewählt')).toBeVisible();
+	await sheet.getByRole('button', { name: 'Noch nie gespielt' }).click();
+	await expect(toast(page, '230 Spiele: noch nie gespielt')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: 'Alle 230 Spiele anzeigen' })).toHaveAttribute('href', '/statistik?liste=nie');
+});
+
 test('ohne Partien lädt die Statistik zum Eintragen ein', async ({ page }) => {
 	const key = await account(page);
 	await page.goto('/statistik');

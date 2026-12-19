@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -19,6 +19,16 @@
 	/** Der eben angelegte Schlüssel, nur hier im Speicher und nur bis zum Verlassen der Seite. */
 	let created = $state.raw<{ name: string; secret: string } | null>(null);
 	let panel = $state<HTMLElement>();
+	let nameField = $state<HTMLInputElement>();
+	/** Erst wenn das Formular im Hintergrund senden kann; anders lehnt der Server ab. */
+	let ready = $state(false);
+	onMount(() => void (ready = true));
+
+	async function finish() {
+		created = null;
+		await tick();
+		nameField?.focus();
+	}
 
 	const creating = new Sender();
 	const revoking = new Sender();
@@ -57,7 +67,7 @@
 				<code>{created.secret}</code>
 				<div class="buttons">
 					<CopyButton value={created.secret} label="Schlüssel kopieren" />
-					<Button onclick={() => (created = null)}>Fertig</Button>
+					<Button onclick={finish}>Fertig</Button>
 				</div>
 			</div>
 		{:else}
@@ -79,11 +89,11 @@
 				{#if restored}<p role="status">{KEPT}</p>{/if}
 				<Field label="Wofür ist der Schlüssel?" hint="Etwa der Name des Programms." error={creating.problem?.message}>
 					{#snippet children(control)}
-						<input name="name" autocomplete="off" maxlength="200" bind:value={values.name} {...control} />
+						<input name="name" autocomplete="off" maxlength="200" bind:value={values.name} bind:this={nameField} {...control} />
 					{/snippet}
 				</Field>
 				<label><input type="checkbox" name="readOnly" bind:checked={values.readOnly} /> Darf nur lesen</label>
-				<Button type="submit" variant="primary" disabled={creating.busy}>Schlüssel anlegen</Button>
+				<Button type="submit" variant="primary" disabled={!ready || creating.busy}>Schlüssel anlegen</Button>
 			</form>
 		{/if}
 

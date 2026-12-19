@@ -192,6 +192,64 @@ test('ein Schlüssel erscheint genau einmal und endet mit dem Widerruf', async (
 	expect((await rest(secret, 'GET', '/games')).status).toBe(401);
 });
 
+test('ohne die Anfrage im Hintergrund entsteht kein Schlüssel', async ({ page, browser }) => {
+	await account(page);
+	const cookies = await page.context().cookies();
+	const count = () => withDb((db) => (db.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE name = 'Verloren'").get() as { n: number }).n);
+	const response = await page.request.post('/mehr/zugaenge?/anlegen', {
+		headers: { origin: app, accept: 'text/html' },
+		form: { name: 'Verloren' }
+	});
+	expect(response.status()).toBe(400);
+	expect(await response.text()).not.toMatch(/bsp_/);
+	expect(count()).toBe(0);
+
+	// Bevor das JavaScript bereit ist, lässt sich das Formular nicht senden, auch nicht mit Enter.
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	await context.addCookies(cookies);
+	const bare = await context.newPage();
+	const loaded = await bare.goto(`${app}/mehr/zugaenge`);
+	expect(loaded!.headers()['cache-control']).toBe('private, no-store');
+	await expect(bare.getByRole('button', { name: 'Schlüssel anlegen' })).toBeDisabled();
+	await bare.getByLabel('Wofür ist der Schlüssel?').fill('Verloren');
+	await bare.getByLabel('Wofür ist der Schlüssel?').press('Enter');
+	await bare.reload();
+	expect(count()).toBe(0);
+	await context.close();
+});
+
+test('nach „Fertig“ geht es beim Namen weiter', async ({ page }) => {
+	await account(page);
+	await page.goto('/mehr/zugaenge');
+	const name = page.getByLabel('Wofür ist der Schlüssel?');
+	await name.fill('Skript');
+	await page.getByRole('button', { name: 'Schlüssel anlegen' }).click();
+	await page.getByRole('button', { name: 'Fertig' }).click();
+	await expect(name).toBeFocused();
+	await expect(page.getByText(/^bsp_/)).toHaveCount(0);
+});
+
+test('ein Kontowechsel in einem anderen Tab fällt beim nächsten Seitenwechsel auf', async ({ page }) => {
+	const first = keyFor('wechsel-a');
+	await newGame(first, await newLocation(first), { title: `Spiel von A ${process.pid}` });
+	const second = keyFor('wechsel-b');
+	await newGame(second, await newLocation(second), { title: `Spiel von B ${process.pid}` });
+	const idOf = (title: string) =>
+		withDb((db) => db.prepare('SELECT MAX(account_id) AS id FROM games WHERE title = ?').get(title) as { id: number }).id;
+	await signInAs(page.context(), 'wechsel-a');
+	await page.goto('/spiele');
+	await expect(page.getByRole('link', { name: /Spiel von A/ })).toBeVisible();
+	await signInAs(page.context(), 'wechsel-b');
+	await page.getByRole('link', { name: 'Mehr' }).click();
+	await page.getByRole('link', { name: 'Mitspieler' }).click();
+	await page.getByLabel('Neuer Mitspieler').fill('Zoë');
+	await page.context().clearCookies({ name: 'bs_session' });
+	await page.route('**/auth/login**', (route) => route.fulfill({ status: 204 }));
+	await page.getByRole('button', { name: 'Mitspieler anlegen' }).click();
+	const stored = () => page.evaluate(() => Object.values({ ...sessionStorage }).find((text) => text.includes('Zoë')) ?? 'null');
+	await expect.poll(async () => JSON.parse(await stored())?.account).toBe(idOf(`Spiel von B ${process.pid}`));
+});
+
 test('Export lädt die eigenen Daten als Datei', async ({ page }) => {
 	const foreign = keyFor('mehr-fremd');
 	await newGame(foreign, await newLocation(foreign, 'Geheimort'), { title: 'Geheimspiel' });
@@ -215,7 +273,7 @@ test('Export lädt die eigenen Daten als Datei', async ({ page }) => {
 	});
 	expect(text).not.toMatch(/Geheim|bsp_|Browsertest/);
 	const response = await page.request.get('/mehr/export/datei');
-	expect(response.headers()['cache-control']).toBe('no-store');
+	expect(response.headers()['cache-control']).toBe('private, no-store');
 	await page.context().clearCookies();
 	const anonymous = await page.request.get('/mehr/export/datei', { maxRedirects: 0 });
 	expect(anonymous.status()).toBe(303);

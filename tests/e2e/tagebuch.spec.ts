@@ -235,22 +235,72 @@ test('geht die Antwort verloren, entsteht beim Wiederholen keine zweite Partie',
 
 test('eine Änderung nach verlorener Antwort führt zur gespeicherten Partie', async ({ page }) => {
 	const key = await account(page);
-	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const place = 'Ferienhaus';
+	const game = await newGame(key, await newLocation(key, place), { title: 'Azul' });
 	await page.goto(`/tagebuch/neu?spiel=${game.id}`);
 	await loseResponse(page);
 	await sheet(page).getByLabel('Notiz').fill('Erste Fassung');
 	await save(page).click();
 	await expect(sheet(page).getByRole('alert')).toBeVisible();
 	await sheet(page).getByLabel('Notiz').fill('Zweite Fassung');
+	await sheet(page).getByLabel('Neuer Mitspieler').fill('Eva');
 	await save(page).click();
 	const edit = sheet(page, 'Partie bearbeiten');
 	await expect(edit.getByText('Diese Partie war schon gespeichert')).toBeVisible();
-	await expect(edit.getByLabel('Notiz')).toHaveValue('Erste Fassung');
+	// Die neuen Angaben stehen schon da, auch nach Neuladen; Speichern übernimmt sie.
+	await expect(edit.getByLabel('Notiz')).toHaveValue('Zweite Fassung');
+	await expect(edit.getByLabel('Standort').locator('option:checked')).toHaveText(place);
 	await expect(toast(page, 'Partie eingetragen')).toHaveCount(0);
-	await edit.getByLabel('Notiz').fill('Zweite Fassung');
+	expect(await plays(key)).toMatchObject([{ note: 'Erste Fassung' }]);
+	await page.reload();
+	await expect(edit.getByLabel('Notiz')).toHaveValue('Zweite Fassung');
 	await edit.getByRole('button', { name: 'Speichern' }).click();
 	await expect(page).toHaveURL(`/spiele/${game.id}`);
-	expect(await plays(key)).toMatchObject([{ note: 'Zweite Fassung' }]);
+	expect(await plays(key)).toMatchObject([{ note: 'Zweite Fassung', locationName: place, players: [{ name: 'Eva' }] }]);
+});
+
+test('Schließen mit Eingaben fragt nach, ohne Eingaben nicht', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-12-01' }, 201);
+	const question = sheet(page, 'Eingaben verwerfen?');
+	await page.setViewportSize(phone);
+	for (const path of ['/tagebuch/neu', `/tagebuch/${play.id}`]) {
+		await page.goto(path);
+		const form = sheet(page, path.endsWith('neu') ? 'Partie eintragen' : 'Partie bearbeiten');
+		await form.getByLabel('Notiz').fill('Wichtig');
+		const ways = [
+			() => page.keyboard.press('Escape'),
+			() => page.mouse.click(195, 10),
+			() => form.getByRole('button', { name: 'Schließen' }).click()
+		];
+		for (const way of ways) {
+			await way();
+			await expect(question).toBeVisible();
+			await question.getByRole('button', { name: 'Weiter bearbeiten' }).click();
+			await expect(question).toHaveCount(0);
+			await expect(form.getByLabel('Notiz')).toHaveValue('Wichtig');
+		}
+		// Mehrmals Escape hintereinander darf das Blatt nicht am Nachfragen vorbei schließen.
+		for (let i = 0; i < 5; i++) await page.keyboard.press('Escape');
+		await page.waitForTimeout(200);
+		await expect(page).toHaveURL(path);
+		expect(await page.locator('dialog:modal').count()).toBeGreaterThan(0);
+		// Escape auf der Frage führt zurück ins Formular; von dort fragt es wieder.
+		if (await question.isVisible()) await page.keyboard.press('Escape');
+		await expect(question).toHaveCount(0);
+		await expect(form.getByLabel('Notiz')).toHaveValue('Wichtig');
+		await page.keyboard.press('Escape');
+		await question.getByRole('button', { name: 'Verwerfen' }).click();
+		await expect(page).toHaveURL('/tagebuch');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+	}
+	await page.goto('/tagebuch/neu');
+	await sheet(page).getByLabel('Notiz').fill('x');
+	await sheet(page).getByLabel('Notiz').fill('');
+	await page.keyboard.press('Escape');
+	await expect(page).toHaveURL('/tagebuch');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('Einträge stehen nach Monat, lassen sich ändern und nach Rückfrage löschen', async ({ page }) => {

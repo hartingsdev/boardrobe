@@ -1,9 +1,18 @@
 <!-- Formular zum Eintragen und Ändern einer Partie; prüft nichts selbst, das tut die Fachlogik. -->
+<script module lang="ts">
+	import type { PlayFormValues } from '#lib/games/play-form.js';
+
+	/** Eingaben samt der Angabe, ob der Standort selbst gewählt ist. */
+	export type PlayDraft = PlayFormValues & { placeChosen: boolean };
+	/** Name des Entwurfs beim Ändern einer Partie. */
+	export const EDIT_DRAFT = 'partie-aendern';
+</script>
+
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
-	import { adoptNames, KEEP, playValues, type PlayFormValues } from '#lib/games/play-form.js';
+	import { adoptNames, isUnchanged, KEEP, playValues } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
 	import type { Play } from '#lib/games/types.js';
@@ -23,13 +32,17 @@
 		/** Heute als `JJJJ-MM-TT`: Vorgabe und spätester Tag. */
 		today: string;
 		action?: string;
-		/** Hinweis über dem Formular. */
-		notice?: string;
-		done: (result: ActionResult) => Promise<void>;
+		/** Hinweis über dem Formular; `restored`, ob darin ein Entwurf steht. */
+		notice?: (restored: boolean) => string;
+		/** Nach Erfolg, mit den Eingaben. */
+		done: (result: ActionResult, draft: PlayDraft) => Promise<void>;
+		/** Ob etwas eingegeben ist, das beim Schließen verloren ginge. */
+		changed?: boolean;
 		cancel: () => void;
 	}
 
-	let { gameId, play, games, locations, players, today, action, notice, done, cancel }: Props = $props();
+	let { gameId, play, games, locations, players, today, action, notice, done, cancel, changed = $bindable(false) }: Props =
+		$props();
 
 	const locationOf = (id: string) => {
 		const location = games.find((game) => String(game.id) === id)?.locationId;
@@ -57,11 +70,19 @@
 	let announcement = $state('');
 
 	const sender = new Sender();
+	const snapshot = (): PlayDraft => $state.snapshot({ ...current, placeChosen });
+	/** Die Auswahl, die zu diesem Standort gehört; einen inzwischen gelöschten gibt es nicht mehr. */
+	const placeOption = (id: string) => {
+		if (id === '' || id === KEEP) return id;
+		if (play?.locationId != null && id === String(play.locationId)) return KEEP;
+		if (locations.some((location) => String(location.id) === id)) return id;
+		return play ? initial().locationId : '';
+	};
 	const draft = keepDraft(
-		'partie',
-		() => $state.snapshot({ ...current, placeChosen }),
-		({ placeChosen: chosen, ...values }) => {
-			current = { ...values, ...adoptNames(values, [], players) };
+		untrack(() => (play ? EDIT_DRAFT : 'partie')),
+		snapshot,
+		({ placeChosen: chosen, ...values }: PlayDraft) => {
+			current = { ...values, ...adoptNames(values, [], players), locationId: placeOption(values.locationId) };
 			placeChosen = chosen;
 			restored = true;
 		}
@@ -71,6 +92,11 @@
 		if (play || current.requestId) return;
 		const bytes = crypto.getRandomValues(new Uint8Array(16));
 		current.requestId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+	});
+
+	const untouched = untrack(initial);
+	$effect(() => {
+		changed = !isUnchanged(current, untouched);
 	});
 
 	const fields = ['gameId', 'playedOn', 'locationId', 'playerIds', 'newPlayers', 'note'];
@@ -92,11 +118,11 @@
 	{action}
 	use:enhance={(input) => {
 		restored = false;
-		return sender.send(done, draft)(input);
+		return sender.send((result) => done(result, snapshot()), draft)(input);
 	}}
 >
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
-	{#if restored}<p role="status">{KEPT}</p>{:else if notice}<p role="status">{notice}</p>{/if}
+	{#if notice}<p role="status">{notice(restored)}</p>{:else if restored}<p role="status">{KEPT}</p>{/if}
 	{#if !play}<input type="hidden" name="requestId" value={current.requestId} />{/if}
 
 	<Field label="Spiel" error={sender.at('gameId')}>

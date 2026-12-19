@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adoptNames, isStoredAs, KEEP, playFromForm, playValues } from '#lib/games/play-form.js';
+import { adoptNames, isStoredAs, isUnchanged, KEEP, playFromForm, playValues } from '#lib/games/play-form.js';
 import type { PlayInput } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
@@ -145,5 +145,21 @@ describe('adoptNames', () => {
 	it('übernimmt neue Namen, die es inzwischen gibt', () => {
 		const values = { playerIds: [], newPlayers: [{ name: 'Anna', on: true }, { name: 'Ben', on: false }] };
 		expect(adoptNames(values, [], players)).toEqual({ playerIds: [1], newPlayers: [] });
+	});
+});
+
+describe('isUnchanged', () => {
+	const base = {
+		gameId: '1', playedOn: '2026-12-18', locationId: '2', playerIds: [1, 2], newPlayers: [], pending: '', note: '', requestId: ''
+	};
+	it('übersieht Kennung, Reihenfolge, Abgewähltes und Leerraum', () => {
+		const same = { ...base, requestId: 'abcdefgh', playerIds: [2, 1], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
+		expect(isUnchanged(same, base)).toBe(true);
+	});
+	it.each([
+		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ playerIds: [1] }],
+		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Knapp' }]
+	])('erkennt %o', (change) => {
+		expect(isUnchanged({ ...base, ...change }, base)).toBe(false);
 	});
 });
