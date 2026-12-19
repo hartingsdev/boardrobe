@@ -44,7 +44,7 @@ test.describe('App-Rahmen', () => {
 			const box = (await navigation(page).boundingBox())!;
 			expect(box).toMatchObject({ x: 0, y: 0 });
 			expect(box.height).toBeLessThan(80);
-			const brand = (await navigation(page).getByText('Brettspiele').boundingBox())!;
+			const brand = (await navigation(page).getByText('Boardrobe').boundingBox())!;
 			expect(brand.x).toBeLessThan(40);
 			const links = await navigation(page).getByRole('link').all();
 			const boxes = await Promise.all(links.map(async (link) => (await link.boundingBox())!));
@@ -68,7 +68,7 @@ test.describe('App-Rahmen', () => {
 		const icons = navigation(page).getByRole('link').locator('svg');
 		await expect(icons).toHaveCount(4);
 		for (const icon of await icons.all()) await expect(icon).toBeVisible();
-		await expect(navigation(page).getByText('Brettspiele')).toBeHidden();
+		await expect(navigation(page).getByText('Boardrobe')).toBeHidden();
 		const drawn = await icons.locator('path').evaluateAll((paths) => paths.map((path) => path.getAttribute('d')));
 		expect(new Set(drawn).size).toBe(4);
 		await page.setViewportSize({ width: 768, height: 800 });
@@ -89,7 +89,7 @@ test.describe('App-Rahmen', () => {
 			expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 			await link.click();
 			await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-			await expect(page).toHaveTitle(`${name} – Brettspiele`);
+			await expect(page).toHaveTitle(`${name} – Boardrobe`);
 			await expect(navigation(page).locator('[aria-current=page]')).toHaveText(name);
 		}
 	});

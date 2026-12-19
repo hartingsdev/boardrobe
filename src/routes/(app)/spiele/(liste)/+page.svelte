@@ -6,11 +6,12 @@
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import type { PageProps } from './$types';
+	import { appName } from '../../../nav.js';
 
 	let { data }: PageProps = $props();
 </script>
 
-<svelte:head><title>Spiele – Brettspiele</title></svelte:head>
+<svelte:head><title>Spiele – {appName}</title></svelte:head>
 
 {#if data.games.length}
 	<!-- Die Sammlung selbst steht im Layout: Sie bleibt, wenn sich ein Spiel darüber öffnet. -->

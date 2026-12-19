@@ -1,4 +1,4 @@
-# Brettspiele
+# Boardrobe
 
 Eine kleine Web-App für die eigene Spielesammlung, gebaut für den Gebrauch am Handy. Sie hält fest, welche Spiele es gibt und an welchem Standort sie stehen, zeigt jedes als gezeichnetes Plakat, nach Dauer gegliedert, und kennt Personenzahl, Komplexität und die empfohlene Spielerzahl. Eine Partie ist in wenigen Tipps eingetragen (Tagebuch), die Statistik zeigt, was oft, lange nicht oder nie auf dem Tisch lag. Jede Person hat ihr eigenes Konto; fremde Daten sind nirgends zu sehen.
 
@@ -58,7 +58,7 @@ Für ein anderes Projekt kopierst du `src/lib/ui/` und tauschst nur `theme.css` 
 Zwei Wege, beide unter `<ORIGIN>`, der öffentlichen Adresse der App:
 
 - **Claude (Web, Desktop, Handy):** Lege einen eigenen Connector mit der Adresse `<ORIGIN>/mcp` an und trage Client-ID und Geheimnis des OIDC-Clients ein (Anforderungen dazu in `docs/betrieb.md`). Die Anmeldung läuft über denselben Anbieter und dasselbe Konto wie im Browser. Danach ruft Claude das Werkzeug `verbindung_pruefen` auf; es meldet `ok: true`.
-- **Persönlicher Schlüssel** für Skripte und KI-Programme: unter „Mehr“ → „Zugänge für KI und API“ anlegen. Er erscheint einmal, lässt sich widerrufen und auf Wunsch nur lesend anlegen. Er geht als `Authorization: Bearer bsp_…` an MCP (`<ORIGIN>/mcp`) und REST (`<ORIGIN>/api/v1/…`), zum Beispiel `claude mcp add --transport http brettspiele <ORIGIN>/mcp --header "Authorization: Bearer bsp_…"`.
+- **Persönlicher Schlüssel** für Skripte und KI-Programme: unter „Mehr“ → „Zugänge für KI und API“ anlegen. Er erscheint einmal, lässt sich widerrufen und auf Wunsch nur lesend anlegen. Er geht als `Authorization: Bearer bsp_…` an MCP (`<ORIGIN>/mcp`) und REST (`<ORIGIN>/api/v1/…`), zum Beispiel `claude mcp add --transport http boardrobe <ORIGIN>/mcp --header "Authorization: Bearer bsp_…"`.
 
 **Schreibende REST-Anfragen brauchen `Content-Type: application/json`**, auch ohne Body (POST, PATCH, DELETE). Sonst hält SvelteKit sie für ein fremdes Formular und antwortet mit `403`, bevor die App den Schlüssel prüft.
 

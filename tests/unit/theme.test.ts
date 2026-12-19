@@ -190,7 +190,7 @@ test.each(pageFiles)('%s nimmt Farben nur aus dem Theme', (name) => {
 test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
 	const manifest = JSON.parse(read('static/manifest.webmanifest'));
 	expect(manifest).toMatchObject({
-		name: 'Brettspiele',
+		name: 'Boardrobe',
 		display: 'standalone',
 		background_color: light['--bg'],
 		theme_color: light['--bg']

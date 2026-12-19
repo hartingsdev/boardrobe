@@ -1,4 +1,4 @@
-# Brettspiele: SvelteKit (adapter-node) mit SQLite in einem Container.
+# Boardrobe: SvelteKit (adapter-node) mit SQLite in einem Container.
 # Aufbau und Betrieb stehen in docs/betrieb.md.
 
 # Alle Stufen gehen von derselben Basis aus, und das ist Absicht: better-sqlite3 bringt eine fertig

@@ -15,6 +15,7 @@
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
+	import { appName } from '../../nav.js';
 
 	let { data }: PageProps = $props();
 
@@ -65,7 +66,7 @@
 	};
 </script>
 
-<svelte:head><title>Statistik – Brettspiele</title></svelte:head>
+<svelte:head><title>Statistik – {appName}</title></svelte:head>
 
 {#snippet section(name: List, total: number)}
 	<section aria-labelledby="{id}-{name}">

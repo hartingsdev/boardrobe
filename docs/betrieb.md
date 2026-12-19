@@ -1,6 +1,6 @@
 # Betrieb
 
-Diese Anleitung ist für dich, wenn du die Brettspiele-App auf einem eigenen Server betreibst. Sie läuft als ein Container hinter einem Reverse-Proxy, der HTTPS bereitstellt. Die Daten liegen in einer SQLite-Datenbank auf einem Volume. Die Anmeldung läuft über einen beliebigen OpenID-Connect-Anbieter (OIDC); authentik dient unten nur als Beispiel.
+Diese Anleitung ist für dich, wenn du die Boardrobe-App auf einem eigenen Server betreibst. Sie läuft als ein Container hinter einem Reverse-Proxy, der HTTPS bereitstellt. Die Daten liegen in einer SQLite-Datenbank auf einem Volume. Die Anmeldung läuft über einen beliebigen OpenID-Connect-Anbieter (OIDC); authentik dient unten nur als Beispiel.
 
 Alle Adressen in diesem Dokument sind Platzhalter: `spiele.example.org` für die App und `id.example.org` für den Anmeldedienst.
 
@@ -9,23 +9,23 @@ Alle Adressen in diesem Dokument sind Platzhalter: `spiele.example.org` für die
 Im Repository liegt ein mehrstufiges `Dockerfile` auf Basis von `node:24-bookworm-slim`. Es baut die Anwendung, installiert nur die Laufzeitpakete und startet `node build` als Nutzer `node` (uid 1000), nicht als root. Der Server lauscht auf Port 3000, Daten liegen unter `/data`. Das Image muss auf einer glibc-Basis (Debian) laufen: `better-sqlite3` und `sharp` (für eigene Bilder) bringen ihre nativen Dateien je Plattform und libc mit.
 
 ```sh
-docker build -t brettspiele .
-docker run -d --name brettspiele --restart unless-stopped \
-  --env-file brettspiele.env \
+docker build -t boardrobe .
+docker run -d --name boardrobe --restart unless-stopped \
+  --env-file boardrobe.env \
   -p 127.0.0.1:3000:3000 \
-  -v brettspiele-data:/data \
-  -v brettspiele-backup:/backup \
-  brettspiele
+  -v boardrobe-data:/data \
+  -v boardrobe-backup:/backup \
+  boardrobe
 ```
 
 Als Compose-Datei:
 
 ```yaml
 services:
-  brettspiele:
+  boardrobe:
     build: .
     restart: unless-stopped
-    env_file: brettspiele.env
+    env_file: boardrobe.env
     ports:
       - 127.0.0.1:3000:3000
     volumes:
@@ -36,19 +36,19 @@ volumes:
   backup:
 ```
 
-Die Datei `brettspiele.env` legst du neu an. Kopiere nicht `.env.example`: Diese Vorlage ist für die Entwicklung gedacht, ihre Pfade (`./data`) überschreiben die Pfade des Images, und der Container könnte dort nicht schreiben. Für den Betrieb genügen dieser Block, in dem du die Werte mit `<…>` ersetzt, und das Sitzungsgeheimnis aus dem Befehl darunter:
+Die Datei `boardrobe.env` legst du neu an. Kopiere nicht `.env.example`: Diese Vorlage ist für die Entwicklung gedacht, ihre Pfade (`./data`) überschreiben die Pfade des Images, und der Container könnte dort nicht schreiben. Für den Betrieb genügen dieser Block, in dem du die Werte mit `<…>` ersetzt, und das Sitzungsgeheimnis aus dem Befehl darunter:
 
 ```sh
 ORIGIN=https://spiele.example.org
 DATA_DIR=/data
 BACKUP_DIR=/backup
-OIDC_ISSUER=https://id.example.org/application/o/brettspiele/
+OIDC_ISSUER=https://id.example.org/application/o/boardrobe/
 OIDC_CLIENT_ID=<Client-ID aus dem Anmeldedienst>
 OIDC_CLIENT_SECRET=<Client-Geheimnis aus dem Anmeldedienst>
 ```
 
 ```sh
-echo "SESSION_SECRET=$(openssl rand -base64 48)" >> brettspiele.env
+echo "SESSION_SECRET=$(openssl rand -base64 48)" >> boardrobe.env
 ```
 
 Führe den Befehl nur einmal aus, damit `SESSION_SECRET` genau einmal in der Datei steht. Weitere Variablen stehen im nächsten Abschnitt. Schreibe die Werte ohne Anführungszeichen, denn `docker run --env-file` wertet sie nicht aus. `BACKUP_DIR=/backup` passt zum zweiten Volume oben; mit nur einem Volume lässt du die Zeile weg, dann gilt `/data/backup` (siehe „Volume und Sicherung“). Veröffentliche Port 3000 nicht ins Netz, sondern nur auf `127.0.0.1` oder in einem internen Docker-Netz; der Reverse-Proxy ist der einzige Weg von außen.
@@ -72,7 +72,7 @@ Die App prüft alle Variablen beim Start. Ist eine fehlerhaft, startet sie nicht
 | `ORIGIN` | ja | – | Öffentliche Adresse der App, zum Beispiel `https://spiele.example.org`. Nur Schema, Host und gegebenenfalls Port, kein Pfad. Daraus bilden sich die Redirect-Adresse der Anmeldung, die Cookies, der Schutz vor fremden Formularen und die Adresse `<ORIGIN>/mcp`. |
 | `DATA_DIR` | ja | `/data` (Image) | Ordner für die Datenbank `app.db` und die Bilder. |
 | `BACKUP_DIR` | ja | `/data/backup` (Image) | Ordner für die täglichen Sicherungen, siehe „Volume und Sicherung“. Die App legt ihn an, wenn er fehlt. Er darf nicht in `DATA_DIR/images` liegen. |
-| `OIDC_ISSUER` | ja | – | Aussteller des Anmeldedienstes. Er muss dieselbe Adresse sein wie der Eintrag `issuer` im Discovery-Dokument. Hat die Adresse einen Pfad, zählt jedes Zeichen, auch der Schrägstrich am Ende (`…/brettspiele/` ist nicht `…/brettspiele`); bei einer Adresse ohne Pfad ist er gleichgültig. Die Tokens tragen den `issuer` des Dokuments unverändert in `iss`. Alles Weitere liest die App unter `<OIDC_ISSUER>/.well-known/openid-configuration`. `https` ist Pflicht; `http` gilt nur für `localhost` und `127.0.0.1`. |
+| `OIDC_ISSUER` | ja | – | Aussteller des Anmeldedienstes. Er muss dieselbe Adresse sein wie der Eintrag `issuer` im Discovery-Dokument. Hat die Adresse einen Pfad, zählt jedes Zeichen, auch der Schrägstrich am Ende (`…/boardrobe/` ist nicht `…/boardrobe`); bei einer Adresse ohne Pfad ist er gleichgültig. Die Tokens tragen den `issuer` des Dokuments unverändert in `iss`. Alles Weitere liest die App unter `<OIDC_ISSUER>/.well-known/openid-configuration`. `https` ist Pflicht; `http` gilt nur für `localhost` und `127.0.0.1`. |
 | `OIDC_CLIENT_ID` | ja | – | Kennung des OIDC-Clients. |
 | `OIDC_CLIENT_SECRET` | ja | – | Geheimnis des OIDC-Clients. |
 | `SESSION_SECRET` | ja | – | Signiert die kurzlebigen Anmelde-Cookies. Mindestens 32 Zeichen, zufällig, geheim, zum Beispiel aus `openssl rand -base64 48`. Einen Platzhalter, der mit `<` beginnt, lehnt die App ab. Wechselst du den Wert, brechen nur laufende Anmeldungen ab; bestehende Sitzungen bleiben gültig. |
@@ -96,7 +96,7 @@ Setze nicht `PROTOCOL_HEADER`, `HOST_HEADER` und `PORT_HEADER`. Solange `ORIGIN`
 
 Der Prozess läuft als uid 1000. Ein benanntes Docker-Volume übernimmt die Rechte aus dem Image. Bei einem eingehängten Ordner (Bind-Mount) setzt du sie selbst: `chown 1000:1000 /pfad/zum/ordner`.
 
-`BACKUP_DIR` ist der Ordner für die täglichen Sicherungen. Der Standard `/data/backup` liegt auf demselben Volume wie die Daten. Das schützt vor Fehlern in der App, aber nicht vor dem Verlust des Volumes. Hänge deshalb ein zweites Volume ein (`-v brettspiele-backup:/backup`, `BACKUP_DIR=/backup`), am besten auf einem anderen Datenträger. Das Image legt `/backup` mit den richtigen Rechten an.
+`BACKUP_DIR` ist der Ordner für die täglichen Sicherungen. Der Standard `/data/backup` liegt auf demselben Volume wie die Daten. Das schützt vor Fehlern in der App, aber nicht vor dem Verlust des Volumes. Hänge deshalb ein zweites Volume ein (`-v boardrobe-backup:/backup`, `BACKUP_DIR=/backup`), am besten auf einem anderen Datenträger. Das Image legt `/backup` mit den richtigen Rechten an.
 
 Kopiere die Datei `app.db` nicht im laufenden Betrieb, denn Teile der Daten stehen dann noch in `app.db-wal`. Die Sicherung der App berücksichtigt das.
 
@@ -132,20 +132,20 @@ Das geht mit dem Skript `npm run restore -- <Ordner>`. Es läuft auch im Image. 
 Das Ziel ist `DATA_DIR`. Im Image ist das `/data`. So stellst du die Sicherung vom 19.12.2026 her:
 
 ```sh
-docker stop brettspiele
+docker stop boardrobe
 docker run --rm \
-  -v brettspiele-data:/data \
-  -v brettspiele-backup:/backup \
-  brettspiele npm run restore -- /backup/2026-12-19
-docker start brettspiele
+  -v boardrobe-data:/data \
+  -v boardrobe-backup:/backup \
+  boardrobe npm run restore -- /backup/2026-12-19
+docker start boardrobe
 ```
 
-Mit Compose: `docker compose stop`, dann `docker compose run --rm brettspiele npm run restore -- /backup/2026-12-19`, dann `docker compose up -d`. Der Container für die Wiederherstellung ist neu und leer, nur die Volumes sind dieselben; es braucht kein zweites Image.
+Mit Compose: `docker compose stop`, dann `docker compose run --rm boardrobe npm run restore -- /backup/2026-12-19`, dann `docker compose up -d`. Der Container für die Wiederherstellung ist neu und leer, nur die Volumes sind dieselben; es braucht kein zweites Image.
 
 Liegt in `/data` noch eine (defekte) Datenbank, weigert sich das Skript. Lösche sie nicht, sondern lege sie beiseite:
 
 ```sh
-docker run --rm -v brettspiele-data:/data brettspiele sh -c \
+docker run --rm -v boardrobe-data:/data boardrobe sh -c \
   'mkdir /data/defekt && for f in app.db app.db-wal app.db-shm app.db-journal images; do [ -e /data/$f ] && mv /data/$f /data/defekt/; done; ls /data'
 ```
 
@@ -193,7 +193,7 @@ Zu jedem Spiel lässt sich ein eigenes Bild hochladen (im Formular des Spiels; a
 
 ## Zustandsprüfung
 
-Beim Start öffnet die App Konfiguration und Datenbank und wendet fehlende Migrationen an. Gelingt das nicht, startet der Server gar nicht: Der Prozess endet sofort mit einem Fehlercode, und das Protokoll nennt den Grund. Bei der Konfiguration sind das die Namen der fehlerhaften Variablen, nie ihre Werte. Mit `restart: unless-stopped` startet Docker den Container danach immer wieder neu; `docker ps` zeigt `Restarting`, und `docker logs brettspiele` zeigt die Meldung.
+Beim Start öffnet die App Konfiguration und Datenbank und wendet fehlende Migrationen an. Gelingt das nicht, startet der Server gar nicht: Der Prozess endet sofort mit einem Fehlercode, und das Protokoll nennt den Grund. Bei der Konfiguration sind das die Namen der fehlerhaften Variablen, nie ihre Werte. Mit `restart: unless-stopped` startet Docker den Container danach immer wieder neu; `docker ps` zeigt `Restarting`, und `docker logs boardrobe` zeigt die Meldung.
 
 `GET /healthz` antwortet mit `200` und `{"ok":true}`, wenn die Datenbank antwortet, sonst mit `503` und `{"ok":false}`. Das kommt nur vor, wenn die Datenbank erst im laufenden Betrieb ausfällt, etwa weil das Volume verschwindet. Der Grund steht dann im Protokoll. Die Abfrage braucht keine Anmeldung und nennt keine Einzelheiten.
 
@@ -262,7 +262,7 @@ In Claude legst du einen eigenen Connector mit der Adresse `<ORIGIN>/mcp` an und
 
 So richtest du den Client in authentik ein. Die Namen der Felder stammen aus der englischen Oberfläche und können sich je nach Version ein wenig unterscheiden.
 
-1. **Anwendung anlegen:** Applications → Applications → Create with Provider. Name zum Beispiel „Brettspiele“, Slug `brettspiele`. Als Provider-Typ wählst du **OAuth2/OpenID Provider**.
+1. **Anwendung anlegen:** Applications → Applications → Create with Provider. Name zum Beispiel „Boardrobe“, Slug `boardrobe`. Als Provider-Typ wählst du **OAuth2/OpenID Provider**.
 2. **Provider einstellen:**
    - **Client type:** `Confidential`.
    - **Client ID** und **Client Secret:** übernimm sie nach dem Speichern in `OIDC_CLIENT_ID` und `OIDC_CLIENT_SECRET`.
@@ -274,7 +274,7 @@ So richtest du den Client in authentik ein. Die Namen der Felder stammen aus der
 4. **App einstellen:** Der Aussteller steht in der Übersicht des Providers unter *OpenID Configuration Issuer*, bei authentik mit Schrägstrich am Ende:
 
    ```
-   OIDC_ISSUER=https://id.example.org/application/o/brettspiele/
+   OIDC_ISSUER=https://id.example.org/application/o/boardrobe/
    OIDC_CLIENT_ID=<Client ID aus authentik>
    OIDC_CLIENT_SECRET=<Client Secret aus authentik>
    ```
@@ -305,7 +305,7 @@ Wer die App benutzen darf, regelt der Anmeldedienst. Nimmst du einer Person dort
 2. Finde die Nummer ihres Kontos. Die App kennt keine Namen, nur die Kennung beim Anmeldedienst (`sub`); Datum und Zahl der Spiele helfen beim Zuordnen:
 
    ```sh
-   docker exec brettspiele node -e '
+   docker exec boardrobe node -e '
      const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
      console.table(db.prepare("SELECT id AS Konto, sub, created_at AS angelegt, (SELECT count(*) FROM games WHERE account_id = accounts.id) AS Spiele FROM accounts").all());
    '
@@ -316,7 +316,7 @@ Wer die App benutzen darf, regelt der Anmeldedienst. Nimmst du einer Person dort
 **Nur den Zugang beenden.** Das löscht die Sitzungen und Schlüssel, die Daten bleiben. Darf die Person sich später wieder anmelden, findet sie alles vor und legt neue Schlüssel an.
 
 ```sh
-docker exec brettspiele node -e '
+docker exec boardrobe node -e '
   const id = Number(process.argv[1]);
   const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
   console.log("Sitzungen gelöscht:", db.prepare("DELETE FROM sessions WHERE account_id = ?").run(id).changes);
@@ -327,7 +327,7 @@ docker exec brettspiele node -e '
 **Das Konto mit allen Daten löschen.** Das löscht unwiderruflich auch Spiele, Standorte, Mitspieler, Partien und eigene Bilder dieser Person. Prüfe die Nummer genau und lege vorher eine Sicherung an (siehe „Aktualisieren“).
 
 ```sh
-docker exec brettspiele node -e '
+docker exec boardrobe node -e '
   const id = Number(process.argv[1]);
   const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
   db.pragma("foreign_keys = ON");
@@ -341,7 +341,7 @@ Nimm dafür diesen Befehl und nicht ein `DELETE` mit dem Programm `sqlite3`: Das
 
 In den Sicherungen stehen die Daten und die Hashes der Schlüssel weiter, bis die Sicherungen gelöscht sind (die App behält die letzten 14, eigene löschst du selbst). Stellst du eine davon wieder her, gelten die Schlüssel erneut: Wiederhole dann diesen Schritt.
 
-Mit Compose heißt es jeweils `docker compose exec brettspiele node -e …`.
+Mit Compose heißt es jeweils `docker compose exec boardrobe node -e …`.
 
 ## Aktualisieren
 
@@ -350,7 +350,7 @@ Lege **unmittelbar vor dem Start einer neuen Version** eine Sicherung an. Verlas
 1. Lege die Sicherung an, solange die alte Version noch läuft:
 
    ```sh
-   docker exec brettspiele node -e '
+   docker exec boardrobe node -e '
      const { cpSync, existsSync, mkdirSync } = require("node:fs");
      const Database = require("better-sqlite3");
      const { DATA_DIR, BACKUP_DIR } = process.env;
@@ -377,7 +377,7 @@ Lege **unmittelbar vor dem Start einer neuen Version** eine Sicherung an. Verlas
 
 | Beobachtung | Mögliche Ursache |
 |---|---|
-| Der Container startet immer wieder neu (`Restarting`) | Der Server bricht beim Start ab: Variable fehlt oder ist fehlerhaft, `/data` ist nicht beschreibbar (Rechte für uid 1000), die Datenbank ist beschädigt, eine Migration schlägt fehl oder `better-sqlite3` lässt sich nicht laden. `docker logs brettspiele` nennt den Grund. |
+| Der Container startet immer wieder neu (`Restarting`) | Der Server bricht beim Start ab: Variable fehlt oder ist fehlerhaft, `/data` ist nicht beschreibbar (Rechte für uid 1000), die Datenbank ist beschädigt, eine Migration schlägt fehl oder `better-sqlite3` lässt sich nicht laden. `docker logs boardrobe` nennt den Grund. |
 | Im Protokoll steht `Die Datenbank stammt aus einer neueren Version der App …` | Du hast eine ältere Version auf einer Datenbank gestartet, die eine neuere schon migriert hat; die Meldung nennt beide Stände. Starte die neuere Version, oder stelle mit der älteren die Sicherung von vor der Aktualisierung wieder her. |
 | `/healthz` antwortet mit 503 | Die Datenbank antwortet im laufenden Betrieb nicht mehr, zum Beispiel weil das Volume nicht mehr da ist. Das Protokoll nennt den Grund. |
 | Im Protokoll steht `Sicherung: BACKUP_DIR liegt in DATA_DIR/images …` | `BACKUP_DIR` zeigt in den Ordner der Bilder. Wähle einen anderen Ordner (zum Beispiel `/backup` oder `/data/backup`) und starte neu; bis dahin gibt es keine Sicherungen. |

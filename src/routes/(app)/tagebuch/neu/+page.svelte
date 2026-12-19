@@ -9,6 +9,7 @@
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
+	import { appName } from '../../../nav.js';
 
 	let { data }: PageProps = $props();
 
@@ -17,7 +18,7 @@
 	const theme = $derived(headerStyle(data.games.find(({ id }) => id === chosen)));
 </script>
 
-<svelte:head><title>Partie eintragen – Brettspiele</title></svelte:head>
+<svelte:head><title>Partie eintragen – {appName}</title></svelte:head>
 
 <LinkedSheet title="Partie eintragen" back={backTo(page.url)} {theme} unsaved={changed}>
 	{#snippet children(close)}

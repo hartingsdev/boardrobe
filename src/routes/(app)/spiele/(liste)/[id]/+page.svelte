@@ -6,6 +6,7 @@
 	import { posterStyle } from '#lib/games/poster.js';
 	import FullPage from '#lib/ui/FullPage.svelte';
 	import type { PageProps } from './$types';
+	import { appName } from '../../../../nav.js';
 
 	let { data }: PageProps = $props();
 
@@ -31,7 +32,7 @@
 	}
 </script>
 
-<svelte:head><title>{data.game.title} – Brettspiele</title></svelte:head>
+<svelte:head><title>{data.game.title} – {appName}</title></svelte:head>
 
 {#key data.game.id}
 	<FullPage

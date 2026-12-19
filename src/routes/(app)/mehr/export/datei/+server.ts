@@ -9,7 +9,7 @@ export const GET: RequestHandler = ({ locals }) => {
 	return new Response(JSON.stringify(exportAccount(db, accountId, now), null, '\t'), {
 		headers: {
 			'content-type': 'application/json; charset=utf-8',
-			'content-disposition': `attachment; filename="brettspiele-${todayInBerlin(now)}.json"`
+			'content-disposition': `attachment; filename="boardrobe-${todayInBerlin(now)}.json"`
 		}
 	});
 };

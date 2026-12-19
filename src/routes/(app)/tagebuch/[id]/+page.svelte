@@ -12,6 +12,7 @@
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
+	import { appName } from '../../../nav.js';
 
 	let { data }: PageProps = $props();
 
@@ -29,7 +30,7 @@
 	};
 </script>
 
-<svelte:head><title>Partie bearbeiten – Brettspiele</title></svelte:head>
+<svelte:head><title>Partie bearbeiten – {appName}</title></svelte:head>
 
 <LinkedSheet title="Partie bearbeiten" back={backTo(page.url)} {theme} unsaved={changed}>
 	{#snippet children(close)}

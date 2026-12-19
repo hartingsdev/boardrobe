@@ -365,7 +365,7 @@ test('Export lädt die eigenen Daten als Datei', async ({ page }) => {
 		page.getByRole('link', { name: 'Datei herunterladen' }).click()
 	]);
 	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
-	expect(download.suggestedFilename()).toBe(`brettspiele-${today}.json`);
+	expect(download.suggestedFilename()).toBe(`boardrobe-${today}.json`);
 	const text = await readFile(await download.path(), 'utf8');
 	expect(JSON.parse(text)).toMatchObject({
 		version: 1,

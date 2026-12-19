@@ -1,5 +1,5 @@
 /** Name und Bereiche der App mit ihren Symbolen, für den Rahmen um Seiten und Fehlerseite. */
-export const appName = 'Brettspiele';
+export const appName = 'Boardrobe';
 
 export const nav = [
 	{

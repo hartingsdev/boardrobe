@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { clearDrafts, tabStorage } from '#lib/games/drafts.js';
 	import type { PageProps } from './$types';
+	import { appName } from '../../nav.js';
 
 	let { data }: PageProps = $props();
 
@@ -28,7 +29,7 @@
 	]);
 </script>
 
-<svelte:head><title>Mehr – Brettspiele</title></svelte:head>
+<svelte:head><title>Mehr – {appName}</title></svelte:head>
 
 <div class="page-head"><h1>Mehr</h1></div>
 <ul>

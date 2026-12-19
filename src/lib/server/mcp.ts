@@ -453,7 +453,7 @@ function callTool(name: string, args: unknown, context: ToolContext): CallToolRe
  * keine Einzelheiten.
  */
 export function buildMcpServer(db: Database, _config: Config, caller: Caller): McpServer {
-	const server = new McpServer({ name: 'brettspiele', title: 'Brettspiele', version: '1.0.0' });
+	const server = new McpServer({ name: 'boardrobe', title: 'Boardrobe', version: '1.0.0' });
 	server.server.registerCapabilities({ tools: {} });
 
 	const visible = [...describeTools().values()].filter(
