@@ -34,7 +34,9 @@
 		color: inherit;
 		text-decoration: none;
 		overflow-wrap: anywhere;
+		/* Kürzere Wörter passen ganz in die nächste Zeile. */
 		hyphens: auto;
+		hyphenate-limit-chars: 12 4 4;
 	}
 	.picture {
 		display: block;

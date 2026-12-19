@@ -30,7 +30,7 @@
 		display: flex;
 		flex: 1;
 		align-items: center;
-		gap: 14px;
+		gap: var(--s-row);
 		min-width: 0;
 		min-height: 88px;
 		padding: var(--s2) 0;
@@ -52,6 +52,7 @@
 		font-size: var(--text-strong);
 		line-height: 1.2;
 		hyphens: auto;
+		hyphenate-limit-chars: 12 4 4;
 	}
 	/* Ohne Gewicht, damit die Liste einzelne Zeilen anders zeigen kann. */
 	:where(.text) > :global(:where(span)) {

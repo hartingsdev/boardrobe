@@ -210,6 +210,15 @@ describe('posterPreview', () => {
 		expect(posterSvg(posterPreview(values, game.id))).toBe(posterSvg(game));
 	});
 
+	it.each([{ color: '99' }, { color: '0' }, { color: '1.5' }, { color: 'rot' }, { motif: 'drache' }, { motif: 'constructor' }])(
+		'zeigt für unbekannte Werte das Plakat ohne Angabe: %j',
+		(wrong) => {
+			const preview = posterPreview({ ...submittedValues(), title: 'Azul', ...wrong }, 3);
+			expect(preview).toMatchObject({ motif: null, color: null });
+			expect(posterSvg(preview)).toContain('<svg');
+		}
+	);
+
 	it('kommt mit leerem Formular aus', () => {
 		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', tags: [], motif: null, color: null });
 	});

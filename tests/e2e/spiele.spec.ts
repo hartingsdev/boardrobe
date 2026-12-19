@@ -1,3 +1,5 @@
+import { photo } from '../support/pictures';
+import { brokenWords } from '../support/words';
 import { expect, test, type Page } from '../support/test';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
@@ -625,6 +627,55 @@ const counts = (page: Page, list: string) => page.getByRole('group', { name: lis
 const count = (page: Page, list: string, n: number) =>
 	counts(page, list).getByRole('button', { name: String(n), exact: true });
 
+test('übliche lange Titel brechen auf der Spielseite und unter dem Plakat kein Wort ohne Trennstrich', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const broken: string[] = [];
+	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan']) {
+		const game = await newGame(key, home, { title });
+		await page.goto(`/spiele/${game.id}`);
+		await page.evaluate(() => document.fonts.ready);
+		for (const width of [320, 360, 390, 412, 768, 1280]) {
+			await page.setViewportSize({ width, height: 800 });
+			for (const [place, node] of [
+				['Spielseite', detail(page).getByRole('heading', { level: 2 })],
+				['Sammlung', page.locator(`#spiel-${game.id} b`)]
+			] as const) {
+				for (const word of await brokenWords(node)) broken.push(`${place}: ${word} bei ${width} px`);
+			}
+		}
+	}
+	expect(broken).toEqual([]);
+});
+
+test('Auswahl zurücksetzen leert alle Filter und setzt den Fokus auf die Überschrift', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key, 'Zuhause'), { title: 'Azul' });
+	await newLocation(key, 'Keller');
+	await page.goto('/spiele?q=xyz&personen=5&zeit=30&ort=haupt');
+	await page.getByRole('button', { name: 'Auswahl zurücksetzen' }).click();
+	await expect(page).toHaveURL('/spiele');
+	await expect(page.getByRole('link', { name: /Azul/ })).toBeVisible();
+	await expect(page.getByRole('searchbox', { name: 'Spiel suchen' })).toHaveValue('');
+	await expect(page.getByRole('radio', { name: 'Alle' })).toBeChecked();
+	await expect(page.getByRole('radio', { name: 'Egal' })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Nur Zuhause' })).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.getByRole('heading', { name: 'Spiele', level: 1 })).toBeFocused();
+});
+
+test('ein ungültiges Motiv oder eine ungültige Farbe ergibt ohne JavaScript das Formular mit Meldung, keinen Absturz', async ({ page }) => {
+	const key = await account(page);
+	const locationId = String(await newLocation(key));
+	for (const wrong of <Record<string, string>[]>[{ color: '99' }, { motif: 'drache' }, { motif: 'constructor' }]) {
+		const response = await page.request.post('/spiele/neu', {
+			headers: { origin: 'http://127.0.0.1:4173', accept: 'text/html' },
+			form: { title: 'Azul', locationId, ...wrong }
+		});
+		expect(response.status(), JSON.stringify(wrong)).toBe(400);
+		expect(await response.text()).toContain('value="Azul"');
+	}
+});
+
 test('das Formular ändert beide Listen der empfohlenen Spielerzahl; eine Zahl steht nur in einer', async ({
 	page
 }) => {
@@ -809,6 +860,21 @@ test('die Vorschau im Formular folgt Titel, Art, Motiv und Farbe sofort, ohne da
 		await page.getByRole('radio', { name: 'Nachtblau' }).check();
 		await changed();
 		expect(seen.at(-1)).toContain('#1D3170');
+		// Ein eigenes Bild schiebt nichts weg, was darüber steht.
+		const tops = () =>
+			page.evaluate(() =>
+				[...document.querySelectorAll<HTMLElement>('select, input:not([type=hidden])')].map(
+					(node) => node.getBoundingClientRect().top + scrollY
+				)
+			);
+		const above = await tops();
+		await page.getByLabel('Eigenes Bild (optional)').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await photo(400, 300, 1) });
+		await expect(page.getByText('Mit eigenem Bild gibt das Plakat nur noch die Farben vor.')).toBeVisible();
+		const last = await page.getByLabel('Eigenes Bild (optional)').evaluate((node) =>
+			[...document.querySelectorAll('select, input:not([type=hidden])')].indexOf(node)
+		);
+		expect((await tops()).slice(0, last + 1)).toEqual(above.slice(0, last + 1));
+		await page.getByRole('button', { name: 'Auswahl verwerfen' }).click();
 		// Neben dem Motiv ist die Vorschau zu sehen, ab 720 px über das ganze Formular.
 		await page.getByLabel('Motiv').scrollIntoViewIfNeeded();
 		await expect(preview.locator('svg')).toBeInViewport({ ratio: 0.9 });

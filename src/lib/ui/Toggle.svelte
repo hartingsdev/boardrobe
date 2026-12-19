@@ -24,7 +24,6 @@
 		disabled = false,
 		slider = false
 	}: Props = $props();
-
 </script>
 
 {#snippet content()}{#if slider}<span class="track"></span><span class="text">{label}</span>{:else}{label}{/if}{/snippet}

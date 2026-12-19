@@ -16,7 +16,9 @@
 					<Poster {game} size="gross" />
 					<span class="text">
 						<span>Platz {rank}</span>
-						<b class:long={/\p{L}{12}/u.test(game.title)}>{game.title}</b>
+						<b>
+							{#each game.title.split(/\s+/) as word, n (n)}{n ? ' ' : ''}<span class="word">{word}</span>{/each}
+						</b>
 						<span>{value} gespielt</span>
 					</span>
 				</a>
@@ -94,7 +96,7 @@
 	}
 	.text {
 		min-width: 0;
-		padding: 14px var(--s4);
+		padding: var(--s-row) var(--s4);
 		overflow-wrap: anywhere;
 	}
 	.text > span {
@@ -104,15 +106,16 @@
 		display: block;
 		margin: var(--s1) 0 var(--s2);
 		font-family: var(--font-display);
-		font-size: clamp(1.25rem, 14cqi - 20px, 1.875rem);
+		font-size: clamp(1.25rem, 9cqi - 5px, 1.875rem);
 		font-weight: var(--display-weight);
 		letter-spacing: -0.005em;
 		line-height: 1.05;
 	}
-	/* Nur Wörter, die sonst nicht in eine Zeile passen. */
-	.long {
+	/* Jedes Wort ist ein Kasten: Es rutscht ganz in die nächste Zeile und trennt sich nur, wenn es allein zu lang ist. */
+	.word {
+		display: inline-block;
+		max-width: 100%;
 		hyphens: auto;
-		hyphenate-limit-chars: 12 4 4;
 	}
 	@media (hover: hover) {
 		.winner:hover b {

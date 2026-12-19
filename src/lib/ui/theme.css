@@ -98,6 +98,10 @@
 	--s4: 16px;
 	--s5: 24px;
 	--s6: 40px;
+	/* Innerhalb einer Zeile, zwischen Feldern eines Formulars und zwischen Spalten */
+	--s-row: 14px;
+	--s-field: 20px;
+	--s-column: 36px;
 	/* Rand der Seite links und rechts ab 720 px */
 	--gutter: 28px;
 

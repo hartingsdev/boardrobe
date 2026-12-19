@@ -242,11 +242,11 @@
 <style>
 	form {
 		display: grid;
-		gap: 18px;
+		gap: var(--s-field);
 	}
 	.pair {
 		display: grid;
-		gap: 18px;
+		gap: var(--s-field);
 	}
 	.general {
 		color: var(--danger);

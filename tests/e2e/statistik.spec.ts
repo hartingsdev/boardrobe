@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '../support/test';
+import { brokenWords } from '../support/words';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 async function account(page: Page) {
@@ -75,6 +76,28 @@ test('das meistgespielte Spiel steht groß in seinen Farben; wer Platz 1 teilt, 
 	for (const row of await page.getByRole('main').getByRole('listitem').all()) await expect(row.locator('svg')).toHaveCount(1);
 	await winner.click();
 	await expect(page.getByRole('dialog', { name: 'Azul' })).toBeVisible();
+});
+
+test('der Titel auf Platz 1 bricht kein Wort ohne Trennstrich; „Carcassonne“ bleibt ganz', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	const game = await newGame(key, home, { title: 'Carcassonne' });
+	await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(1) }, 201);
+	const broken: string[] = [];
+	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan']) {
+		await restOk(key, 'PATCH', `/games/${game.id}`, { title });
+		await page.goto('/statistik');
+		await page.evaluate(() => document.fonts.ready);
+		const heading = list(page, 'Am häufigsten gespielt').getByRole('listitem').first().locator('b');
+		for (const width of [320, 360, 390, 412, 768, 1280]) {
+			await page.setViewportSize({ width, height: 800 });
+			for (const word of await brokenWords(heading)) broken.push(`${word} bei ${width} px`);
+			if (title !== 'Carcassonne') continue;
+			const lines = await heading.evaluate((node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
+			if (lines > 1.2) broken.push(`Carcassonne zweizeilig bei ${width} px`);
+		}
+	}
+	expect(broken).toEqual([]);
 });
 
 test('mehrere Spiele ohne Partie gemeinsam markieren', async ({ page }) => {

@@ -182,8 +182,9 @@ export const posterPreview = (
 	id,
 	title: values.title.trim(),
 	tags: tagList(values.tags),
-	motif: (values.motif || null) as MotifName | null,
-	color: values.color ? Number(values.color) : null
+	// Ein abgelehntes Formular kann Werte enthalten, die es nicht zur Auswahl gibt.
+	motif: Object.hasOwn(MOTIF_LABELS, values.motif) ? (values.motif as MotifName) : null,
+	color: COLOR_NAMES[Number(values.color) - 1] ? Number(values.color) : null
 });
 
 /**

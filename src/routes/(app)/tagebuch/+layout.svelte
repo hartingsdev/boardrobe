@@ -118,7 +118,7 @@
 		color: var(--muted);
 	}
 	ul {
-		margin-top: 14px;
+		margin-top: var(--s-row);
 		padding: 0;
 		list-style: none;
 	}
@@ -137,7 +137,7 @@
 		section {
 			display: grid;
 			grid-template-columns: 320px minmax(0, 1fr);
-			gap: 36px;
+			gap: var(--s-column);
 			align-items: start;
 		}
 		ul {
@@ -148,7 +148,7 @@
 		ul {
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
-			column-gap: 32px;
+			column-gap: var(--s-column);
 		}
 		li:nth-child(2) {
 			border-top: 0;

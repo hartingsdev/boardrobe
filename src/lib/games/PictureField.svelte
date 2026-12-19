@@ -20,11 +20,9 @@
 		removing: boolean;
 		/** Fehler vom Senden des Bildes; eine neue Wahl löscht ihn. */
 		error: string | null;
-		/** Nach dem Speichern steht ein eigenes Bild statt des Plakats. */
-		shown?: boolean;
 	}
 
-	let { current, input = $bindable(), removing = $bindable(), error = $bindable(), shown = $bindable(false) }: Props = $props();
+	let { current, input = $bindable(), removing = $bindable(), error = $bindable() }: Props = $props();
 
 	/** Die gewählte Datei. */
 	let chosen = $state<File | null>(null);
@@ -73,10 +71,6 @@
 		});
 	});
 
-	$effect(() => {
-		shown = chosen !== null || (current !== null && !removing && !currentFailed);
-	});
-
 	function discard() {
 		if (input) input.value = '';
 		chosen = null;
@@ -109,6 +103,10 @@
 		{:else}
 			<img src={current} alt="Das jetzige Bild" onerror={() => (failedCurrent = current)} />
 		{/if}
+	{/if}
+
+	{#if chosen || (current && !removing && !currentFailed)}
+		<p class="hint">Mit eigenem Bild gibt das Plakat nur noch die Farben vor.</p>
 	{/if}
 
 	{#if chosen}

@@ -48,10 +48,16 @@
 		margin-top: var(--s2);
 	}
 
+	/* Niedriger Bildschirm: Die Aktion darunter soll ohne Rollen zu sehen sein. */
+	@media (max-width: 719px) and (max-height: 700px) {
+		.picture {
+			width: 96px;
+		}
+	}
 	@media (min-width: 720px) {
 		.empty:has(.picture) {
 			grid-template-columns: 220px minmax(0, 1fr);
-			gap: 36px;
+			gap: var(--s-column);
 			align-items: center;
 		}
 		.picture {

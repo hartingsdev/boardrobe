@@ -128,8 +128,6 @@
 	}
 
 	const preview = $derived(posterPreview(current, picture?.gameId ?? 0));
-	/** In der Sammlung stünde statt des Plakats ein eigenes Bild. */
-	let ownPicture = $state(untrack(() => picture?.imageId != null));
 	const colors = ['Automatisch', ...COLOR_NAMES];
 
 	/** Die Adresse dieser Seite, mit der man auch nach einer Anmeldung zu ihr zurückkommt. */
@@ -332,14 +330,10 @@
 	<div class="preview" aria-hidden="true" data-testid="vorschau"><div><Poster game={preview} /></div></div>
 
 	<div class="motif">
-		<Field
-			label="Motiv"
-			hint={ownPicture ? 'In der Sammlung steht dein eigenes Bild. Das Plakat gibt die Farben vor.' : undefined}
-			error={errorAt('motif')}
-		>
+		<Field label="Motiv" error={errorAt('motif')}>
 			{#snippet children(control)}
 				<select name="motif" bind:value={current.motif} {...control}>
-					<option value="">Automatisch nach der Art</option>
+					<option value="">Automatisch</option>
 					{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
 				</select>
 			{/snippet}
@@ -372,7 +366,6 @@
 		bind:input={fileInput}
 		bind:removing
 		bind:error={pictureError}
-		bind:shown={ownPicture}
 	/>
 
 	<Field label="Notiz" error={errorAt('note')}>
@@ -404,7 +397,7 @@
 		position: relative;
 		display: grid;
 		grid-template-columns: 120px minmax(0, 1fr);
-		gap: 22px var(--s4);
+		gap: var(--s-field) var(--s4);
 		max-width: 36rem;
 	}
 	form > :global(*) {
@@ -477,7 +470,8 @@
 	}
 	.colors {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(8.25rem, 1fr));
+		grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
+		gap: 0 var(--s3);
 		margin-top: var(--s1);
 	}
 	/* Der Auswahlknopf ist das Farbfeld selbst; gewählt trägt es einen Ring. */
@@ -516,7 +510,7 @@
 		form {
 			grid-template-columns: minmax(0, 1fr);
 			max-width: 56rem;
-			padding-right: calc(220px + 48px);
+			padding-right: calc(220px + var(--s6));
 		}
 		form > .motif {
 			grid-column: 1;

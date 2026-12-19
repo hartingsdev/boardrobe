@@ -129,12 +129,12 @@
 	}
 	/* Eigene Fläche: Der Inhalt beginnt mit Abstand darunter. */
 	.themed {
-		padding-block: 14px;
+		padding-block: var(--s-row);
 		background: var(--bg);
 		color: var(--ink);
 	}
 	.themed + .body {
-		padding-top: 18px;
+		padding-top: var(--s-field);
 	}
 	h2 {
 		min-width: 0;
@@ -178,7 +178,7 @@
 			padding: var(--s4) var(--s4) var(--s2) var(--s5);
 		}
 		.themed {
-			padding-block: 14px;
+			padding-block: var(--s-row);
 		}
 		.body {
 			padding-inline: var(--s5);
