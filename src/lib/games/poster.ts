@@ -1,7 +1,7 @@
 // Das gezeichnete Plakat eines Spiels. Reine Logik, läuft auch im Browser: nichts aus `src/lib/server`
 // und keine Node-Module einbinden.
 import { SCENES, type Random } from '#lib/games/scenes.js';
-import { textKey, type Game, type MotifName } from '#lib/games/types.js';
+import { MOTIFS, textKey, type Game, type MotifName } from '#lib/games/types.js';
 
 /** Ein Farbsatz: fünf Farben der Szene und die Farben für Schrift und Knopf auf einer Fläche im Himmel. */
 export interface Palette {
@@ -18,6 +18,19 @@ export interface Palette {
 
 /** Was ein gezeichnetes Plakat bestimmt. */
 export type PosterSource = Pick<Game, 'id' | 'title' | 'motif' | 'tags' | 'color'>;
+
+/** Was das Bild eines Spiels bestimmt: sein eigenes oder das Plakat. */
+export type PosterGame = PosterSource & Pick<Game, 'imageId'>;
+
+/** Nur diese Angaben, damit Listen nicht das ganze Spiel zum Browser schicken. */
+export const posterOf = ({ id, title, motif, tags, color, imageId }: PosterGame): PosterGame => ({
+	id,
+	title,
+	motif,
+	tags,
+	color,
+	imageId
+});
 
 /** Die acht Farbsätze; `color` eines Spiels zählt sie ab 1. */
 export const PALETTES: readonly Palette[] = [
@@ -146,14 +159,21 @@ export const posterStyle = (game: Pick<Game, 'id' | 'motif' | 'color'>): string 
 		.map(([name, value]) => `${name}:${value};`)
 		.join('');
 
-/** Stehen für Plakate, die eine kleine Sammlung noch nicht hat. */
-const SAMPLES: PosterSource[] = (['vogel', 'pyramide', 'kessel'] as const).map((motif, index) => ({
-	id: -1 - index,
+/** Der Kopf eines Formulars: in den Farben des Spiels, ohne eines in der Fläche der Bausteine. */
+export const headerStyle = (game: Pick<Game, 'id' | 'motif' | 'color'> | undefined): string =>
+	game ? posterStyle(game) : '--bg:var(--surface);';
+
+/** Ein Plakat, das zu keinem Spiel gehört: als Schmuck, etwa wo noch nichts steht. */
+export const samplePoster = (motif: MotifName): PosterSource => ({
+	id: -1 - MOTIFS.indexOf(motif),
 	title: motif,
 	motif,
 	tags: [],
 	color: null
-}));
+});
+
+/** Stehen für Plakate, die eine kleine Sammlung noch nicht hat. */
+const SAMPLES = (['vogel', 'pyramide', 'kessel'] as const).map(samplePoster);
 
 /**
  * Drei Plakate als Schmuck: aus der Sammlung, möglichst mit verschiedenen Szenen und Farben. Hat sie weniger

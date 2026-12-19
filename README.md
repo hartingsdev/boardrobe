@@ -28,7 +28,7 @@ npx vitest run           # Unit-Tests
 npx playwright test      # Browsertests; baut die App und startet sie samt Testdienst mit frischen Daten
 ```
 
-`npm test` führt Unit- und Browsertests nacheinander aus. Die Browsertests belegen die Ports 4173, 4174 und 4176. Zwei Dateien prüfen die Abnahme: `tests/e2e/abnahme.spec.ts` (der ganze Weg, REST und MCP, zwei getrennte Konten, ein Protokoll ohne Vertrauliches) und `tests/e2e/layout.spec.ts` (alle Bereiche, Details, Formulare, Standorte und Schlüssel mit 100 Spielen bei 320, 390, 768 und 1280 px, hell und dunkel: kein seitliches Scrollen, Tippflächen ab 44 px, keine axe-Verstöße gegen WCAG 2.1 A und AA). `LAYOUT_SCREENSHOTS=<Ordner>` legt dazu Bildschirmfotos ab.
+`npm test` führt Unit- und Browsertests nacheinander aus. Die Browsertests belegen die Ports 4173, 4174 und 4176. Zwei Dateien prüfen die Abnahme: `tests/e2e/abnahme.spec.ts` (der ganze Weg, REST und MCP, zwei getrennte Konten, ein Protokoll ohne Vertrauliches) und `tests/e2e/layout.spec.ts` (alle Seiten, Blätter und Formulare mit 100 Spielen, dazu Leerzustände, Meldungen an Feldern und Fehlerseiten bei 320, 390, 768 und 1280 px, hell und dunkel: kein seitliches Scrollen, Tippflächen ab 44 px, keine axe-Verstöße gegen WCAG 2.1 A und AA). `LAYOUT_SCREENSHOTS=<Ordner>` legt dazu Bildschirmfotos ab.
 
 ## Bauen und betreiben
 
@@ -47,9 +47,9 @@ Die Oberfläche hat drei getrennte Ebenen:
 
 1. **Theme** – `src/lib/ui/theme.css` (mit `base.css`): Farben, Schrift, Abstände und Radien als CSS-Variablen, hell und dunkel nach Systemeinstellung. Alles Aussehen kommt von hier. Caprasimo und Instrument Sans werden als Pakete ausgeliefert, nichts wird von fremden Servern geladen.
 2. **Allgemeine Bausteine** – `src/lib/ui/`: App-Rahmen, Schaltfläche, Feld, Filterknopf, Blatt/Dialog, ganze Seite, Meldung, Leerzustand und mehr. Sie kennen keine Brettspielbegriffe und importieren nichts aus `src/lib/games/` oder `src/lib/server/`.
-3. **Brettspielspezifisch** – `src/lib/games/`: Plakate, Spielseite, Formulare.
+3. **Brettspielspezifisch** – `src/lib/games/`: Plakate, Spielseite, Kalender, Listen, Formulare.
 
-Für ein anderes Projekt kopierst du `src/lib/ui/` und tauschst nur `theme.css` aus; nach einer Änderung der Farben führt `node scripts/render-icons.ts` die Symbole nach, und `app.html` und das Manifest brauchen dieselben Farben (`tests/unit/theme.test.ts` prüft das). Eine Testseite mit allen Bausteinen liegt in `tests/support/ui/` (`npx vite --config tests/support/ui/vite.config.ts --port 4176`).
+Für ein anderes Projekt kopierst du `src/lib/ui/` und tauschst nur `theme.css` aus; nach einer Änderung der Farben führt `node scripts/render-icons.ts` die Symbole nach, und `app.html`, `src/error.html` (Fehler außerhalb der Seiten) und das Manifest brauchen dieselben Farben (`tests/unit/theme.test.ts` prüft das). Eine Testseite mit allen Bausteinen liegt in `tests/support/ui/` (`npx vite --config tests/support/ui/vite.config.ts --port 4176`).
 
 ## Eine KI verbinden
 

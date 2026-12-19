@@ -3,7 +3,11 @@
 	import { tick } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { byMonth, diaryHref, PLAYS_STEP, shortDay, shownPlays } from '#lib/games/diary.js';
+	import { byMonth, diaryHref, longDay, monthOf, PLAYS_STEP, shownPlays } from '#lib/games/diary.js';
+	import GameRow from '#lib/games/GameRow.svelte';
+	import MonthCalendar from '#lib/games/MonthCalendar.svelte';
+	import Poster from '#lib/games/Poster.svelte';
+	import { samplePoster } from '#lib/games/poster.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import type { LayoutProps } from './$types';
@@ -11,6 +15,13 @@
 	let { data, children }: LayoutProps = $props();
 
 	const months = $derived(byMonth(data.plays));
+	/** Das Spiel jedes Tages und die Partien je Monat: vollständig, auch wenn die Liste noch nicht alle zeigt. */
+	const gameOfDay = $derived(new Map(data.days.map(({ day, gameId }) => [day, gameId])));
+	const counts = $derived.by(() => {
+		const counts = new Map<string, number>();
+		for (const { day, count } of data.days) counts.set(monthOf(day), (counts.get(monthOf(day)) ?? 0) + count);
+		return counts;
+	});
 	const shown = $derived(shownPlays(page.url));
 	const query = $derived(shown === PLAYS_STEP ? '' : `?anzahl=${shown}`);
 	const id = $props.id();
@@ -34,23 +45,34 @@
 
 {#if data.plays.length}
 	<div class="months" bind:this={list}>
-		{#each months as { title, plays }, index (title)}
+		{#each months as { month, title, plays }, index (month)}
+			{@const count = counts.get(month) ?? plays.length}
 			<section>
-				<h2 id="{id}-{index}">{title}</h2>
+				<div>
+					<h2 id="{id}-{index}">{title}</h2>
+					<p>
+						{count === 1 ? '1 Partie' : `${count} Partien`}{count > plays.length
+							? `, ${plays.length} davon in der Liste`
+							: ''}
+					</p>
+					<MonthCalendar {month} today={data.today} gameOn={(day) => data.posters[gameOfDay.get(day) ?? 0]} />
+				</div>
 				<ul aria-labelledby="{id}-{index}">
 					{#each plays as play (play.id)}
-						{@const people = play.players.map(({ name }) => name).join(', ')}
 						<li>
-							<a href="/tagebuch/{play.id}{query}" data-sveltekit-reset="false">
-								<time datetime={play.playedOn}>{shortDay(play.playedOn)}</time>
-								<span class="entry" style:--color={play.color}>
-									<b>{play.game.title}</b>
-									{#if play.locationName || people}
-										<span>{[play.locationName, people && `mit ${people}`].filter(Boolean).join(', ')}</span>
-									{/if}
-									{#if play.note}<span class="note">{play.note}</span>{/if}
+							<GameRow
+								game={data.posters[play.game.id]}
+								href="/tagebuch/{play.id}{query}"
+								data-sveltekit-reset="false"
+							>
+								<span>
+									<time datetime={play.playedOn}>{longDay(play.playedOn)}</time>{play.locationName
+										? `, ${play.locationName}`
+										: ''}
 								</span>
-							</a>
+								{#if play.players.length}<span>mit {play.players.map(({ name }) => name).join(', ')}</span>{/if}
+								{#if play.note}<span class="note">{play.note}</span>{/if}
+							</GameRow>
 						</li>
 					{/each}
 				</ul>
@@ -67,6 +89,7 @@
 		title="Noch keine Partie eingetragen"
 		text="Spiel und Datum genügen. Mit jeder Partie füllt sich auch die Statistik."
 	>
+		{#snippet picture()}<Poster game={samplePoster('wuerfel')} />{/snippet}
 		{#snippet action()}<Button variant="primary" href="/tagebuch/neu">Partie eintragen</Button>{/snippet}
 	</EmptyState>
 {:else}
@@ -74,6 +97,7 @@
 		title="Noch keine Partie eingetragen"
 		text="Dafür brauchst du zuerst ein Spiel im Regal."
 	>
+		{#snippet picture()}<Poster game={samplePoster('wuerfel')} />{/snippet}
 		{#snippet action()}<Button variant="primary" href="/spiele">Zu den Spielen</Button>{/snippet}
 	</EmptyState>
 {/if}
@@ -83,52 +107,51 @@
 <style>
 	.months {
 		display: grid;
-		gap: var(--s5);
-		max-width: 44rem;
+		gap: var(--s6);
 		margin-bottom: var(--s5);
 	}
 	section {
 		min-width: 0;
 	}
+	p {
+		margin-bottom: var(--s1);
+		color: var(--muted);
+	}
 	ul {
+		margin-top: 14px;
 		padding: 0;
 		list-style: none;
 	}
 	li {
-		border-bottom: 1px solid var(--line);
+		min-width: 0;
 	}
-	a {
-		display: grid;
-		grid-template-columns: 4rem minmax(0, 1fr);
-		gap: var(--s3);
-		padding: var(--s3) 0;
-		color: inherit;
-		text-decoration: none;
+	li + li {
+		border-top: 1px solid var(--line);
 	}
-	time {
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-	}
-	.entry {
-		padding-left: var(--s2);
-		border-left: 6px solid var(--color);
-		overflow-wrap: anywhere;
-	}
-	b {
-		display: block;
-	}
-	.entry span {
-		display: block;
-		color: var(--muted);
-		font-size: var(--text-small);
-	}
-	.entry .note {
+	.note {
 		color: inherit;
 		white-space: pre-line;
 	}
-	@media (hover: hover) {
-		a:hover b {
-			text-decoration: underline;
+
+	@media (min-width: 720px) {
+		section {
+			display: grid;
+			grid-template-columns: 320px minmax(0, 1fr);
+			gap: 36px;
+			align-items: start;
+		}
+		ul {
+			margin: 0;
+		}
+	}
+	@media (min-width: 1100px) {
+		ul {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			column-gap: 32px;
+		}
+		li:nth-child(2) {
+			border-top: 0;
 		}
 	}
 </style>

@@ -33,7 +33,7 @@ test('Listen zeigen fünf Spiele, auf Wunsch alle, und ein Tipp öffnet die Deta
 	const often = list(page, 'Am häufigsten gespielt');
 	const rows = often.getByRole('listitem');
 	await expect(rows).toHaveCount(5);
-	await expect(rows.first()).toContainText(/1\..*Spiel 01.*9-mal/s);
+	await expect(rows.first()).toContainText(/Platz 1.*Spiel 01.*9-mal gespielt/s);
 	await expect(rows.nth(4)).toContainText(/4\..*Spiel 05.*3-mal/s);
 	const bar = rows.nth(3).getByTestId('balken');
 	const share = await bar.evaluate((node) => node.firstElementChild!.getBoundingClientRect().width / node.getBoundingClientRect().width);
@@ -41,11 +41,12 @@ test('Listen zeigen fünf Spiele, auf Wunsch alle, und ein Tipp öffnet die Deta
 	expect(share * 100).toBeLessThan(34.3);
 
 	const ago = list(page, 'Lange nicht gespielt');
-	await expect(ago.getByRole('listitem').first()).toContainText(/1\..*Spiel 16.*25 Tage/s);
+	await expect(ago.getByRole('listitem').first()).toContainText(/1\..*Spiel 16.*vor 25 Tagen/s);
 
 	await often.getByRole('link', { name: 'Alle 16 Spiele anzeigen' }).click();
 	const sheet = page.getByRole('dialog', { name: 'Am häufigsten gespielt' });
 	await expect(sheet.getByRole('listitem')).toHaveCount(16);
+	await expect(sheet.getByRole('listitem').first()).toContainText(/1\..*Spiel 01.*9-mal/s);
 	await sheet.getByRole('link', { name: /Spiel 03/ }).click();
 	await expect(page).toHaveURL(`/spiele/${games[2].id}`);
 	await expect(page.getByRole('dialog')).toContainText('6-mal, Platz 3 von 16');
@@ -55,6 +56,25 @@ test('Listen zeigen fünf Spiele, auf Wunsch alle, und ein Tipp öffnet die Deta
 	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL('/statistik');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('das meistgespielte Spiel steht groß in seinen Farben; wer Platz 1 teilt, behält ihn in der Liste', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	for (const [title, color, count] of [['Azul', 1, 2], ['Catan', 4, 2], ['Risiko', 5, 1]] as const) {
+		const game = await newGame(key, home, { title, color });
+		for (let i = 0; i < count; i++) await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(1 + i) }, 201);
+	}
+	await page.goto('/statistik');
+	const rows = list(page, 'Am häufigsten gespielt').getByRole('listitem');
+	await expect(rows).toHaveText([/Platz 1\s*Azul\s*2-mal gespielt/, /1\.\s*Catan\s*2-mal/, /3\.\s*Risiko\s*1-mal/]);
+	const winner = rows.first().getByRole('link');
+	expect(await winner.evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(255, 207, 92)');
+	expect((await winner.boundingBox())!.height).toBeGreaterThan(2 * (await rows.nth(1).boundingBox())!.height);
+	// Alle Zeilen haben ihr Plakat, auch in den anderen Listen.
+	for (const row of await page.getByRole('main').getByRole('listitem').all()) await expect(row.locator('svg')).toHaveCount(1);
+	await winner.click();
+	await expect(page.getByRole('dialog', { name: 'Azul' })).toBeVisible();
 });
 
 test('mehrere Spiele ohne Partie gemeinsam markieren', async ({ page }) => {

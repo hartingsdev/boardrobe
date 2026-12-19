@@ -19,6 +19,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: var(--s1);
+		margin-left: -5px;
 		min-height: var(--tap);
 		font-weight: 600;
 		text-decoration: none;
@@ -33,6 +34,6 @@
 	.content {
 		display: grid;
 		gap: var(--s5);
-		max-width: 36rem;
+		max-width: 35rem;
 	}
 </style>

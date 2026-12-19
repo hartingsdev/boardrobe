@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { backTo } from '#lib/games/diary.js';
 	import { tabStorage, writeDraft } from '#lib/games/drafts.js';
+	import { headerStyle } from '#lib/games/poster.js';
 	import PlayForm, { EDIT_DRAFT } from '#lib/games/PlayForm.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../../LinkedSheet.svelte';
@@ -11,11 +13,13 @@
 	let { data }: PageProps = $props();
 
 	let changed = $state(false);
+	let chosen = $state(untrack((): number | undefined => data.gameId));
+	const theme = $derived(headerStyle(data.games.find(({ id }) => id === chosen)));
 </script>
 
 <svelte:head><title>Partie eintragen – Brettspiele</title></svelte:head>
 
-<LinkedSheet title="Partie eintragen" back={backTo(page.url)} unsaved={changed}>
+<LinkedSheet title="Partie eintragen" back={backTo(page.url)} {theme} unsaved={changed}>
 	{#snippet children(close)}
 		<PlayForm
 			gameId={data.gameId}
@@ -24,6 +28,7 @@
 			players={data.players}
 			today={data.today}
 			bind:changed
+			bind:chosen
 			cancel={close}
 			done={async (result, values) => {
 				if (result.type !== 'redirect') return;

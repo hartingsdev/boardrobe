@@ -2,6 +2,8 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import GameRow from '#lib/games/GameRow.svelte';
+	import type { PosterGame } from '#lib/games/poster.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
@@ -10,7 +12,7 @@
 
 	interface Props {
 		/** `location` fehlt, wenn der Standort gelöscht wurde. */
-		game: { id: number; title: string; plays: number; location: string | null };
+		game: PosterGame & { plays: number; location: string | null };
 		locations: { id: number; name: string }[];
 	}
 
@@ -28,12 +30,10 @@
 	}
 </script>
 
-<a href="/spiele/{game.id}">{game.title}</a>
-<p>
-	{game.plays ? `${game.plays}-mal gespielt` : 'Keine Partie eingetragen'}{game.location
-		? `, stand hier: ${game.location}`
-		: ''}
-</p>
+<GameRow {game} href="/spiele/{game.id}">
+	<span>{game.plays ? `${game.plays}-mal gespielt` : 'Keine Partie eingetragen'}</span>
+	{#if game.location}<span>Stand hier: {game.location}</span>{/if}
+</GameRow>
 {#if sender.problem && !sender.at('locationId')}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 <div class="actions">
 	{#if game.location || locations.length}
@@ -58,7 +58,7 @@
 			</Button>
 		</form>
 	{:else}
-		<p>Zum Wiederherstellen brauchst du zuerst einen <a class="inline" href="/mehr/standorte">Standort</a>.</p>
+		<p>Zum Wiederherstellen brauchst du zuerst einen <a href="/mehr/standorte">Standort</a>.</p>
 	{/if}
 	{#if !game.plays}
 		<Confirm label="Löschen" description="Löschen: {game.title}" question="„{game.title}“ endgültig löschen?">
@@ -76,18 +76,10 @@
 
 <style>
 	a {
-		display: flex;
+		display: inline-flex;
 		align-items: center;
 		min-height: var(--tap);
-		color: inherit;
-		font-weight: 600;
-		overflow-wrap: anywhere;
-		text-decoration: none;
-	}
-	.inline {
-		display: inline-flex;
-		color: var(--action);
-		text-decoration: underline;
+		color: var(--ink);
 	}
 	p {
 		color: var(--muted);
@@ -102,17 +94,12 @@
 		flex-wrap: wrap;
 		align-items: end;
 		gap: var(--s2);
-		margin-top: var(--s3);
+		margin-top: var(--s2);
 	}
 	form {
 		display: grid;
 		gap: var(--s2);
 		justify-items: start;
 		min-width: 0;
-	}
-	@media (hover: hover) {
-		a:hover {
-			text-decoration: underline;
-		}
 	}
 </style>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backTo, byMonth, diaryHref, shownPlays } from '#lib/games/diary.js';
+import { backTo, byMonth, diaryHref, longDay, monthGrid, shownPlays } from '#lib/games/diary.js';
 
 const url = (path: string) => new URL(path, 'http://app.invalid');
 
@@ -12,6 +12,35 @@ describe('Tagebuch', () => {
 			['Dezember 2025', [3]]
 		]);
 		expect(byMonth([])).toEqual([]);
+	});
+
+	it('kennt zu jeder Gruppe den Monat', () => {
+		expect(byMonth([{ playedOn: '2026-01-31' }, { playedOn: '2025-12-31' }]).map(({ month }) => month)).toEqual([
+			'2026-01',
+			'2025-12'
+		]);
+	});
+
+	it('nennt Wochentag, Tag und Monat', () => {
+		expect(longDay('2026-12-14')).toBe('Mo, 14. Dezember');
+		expect(longDay('2024-02-29')).toBe('Do, 29. Februar');
+	});
+
+	it.each([
+		['2026-12', 1, 31],
+		['2026-06', 0, 30],
+		// Beginnt am Sonntag: sechs leere Plätze davor.
+		['2026-11', 6, 30],
+		// Februar im Schaltjahr, sonst und zum Jahrhundert
+		['2024-02', 3, 29],
+		['2026-02', 6, 28],
+		['2100-02', 0, 28]
+	])('ordnet %s in Wochen ab Montag: %i leere Plätze, %i Tage', (month, blanks, days) => {
+		const grid = monthGrid(month);
+		expect(grid.blanks).toBe(blanks);
+		expect(grid.days).toHaveLength(days);
+		expect(grid.days[0]).toBe(`${month}-01`);
+		expect(grid.days.at(-1)).toBe(`${month}-${days}`);
 	});
 
 	it('zeigt 100 Partien oder ein Vielfaches davon', () => {

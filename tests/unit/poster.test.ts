@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest';
-import { featuredPosters, paletteOf, PALETTES, posterStyle, posterSvg, sceneOf } from '#lib/games/poster.js';
+import { featuredPosters, paletteOf, PALETTES, posterOf, posterStyle, posterSvg, samplePoster, sceneOf } from '#lib/games/poster.js';
 import { SCENES } from '#lib/games/scenes.js';
 import { MOTIFS, type Game, type MotifName } from '#lib/games/types.js';
 
@@ -171,4 +171,18 @@ describe('featuredPosters', () => {
 		const two = scenes([game({ motif: 'vogel' }), game({ id: 2, motif: 'burg' })]);
 		expect(two).toEqual(['vogel', 'burg', 'pyramide']);
 	});
+});
+
+describe('posterOf', () => {
+	it('nimmt nur, was das Bild eines Spiels bestimmt', () => {
+		const look = { ...game({ motif: 'zug', color: 3 }), imageId: 'abc' };
+		expect(posterOf({ ...look, note: 'geheim', playedBefore: true } as unknown as Game)).toEqual(look);
+	});
+});
+
+test('Beispielplakate zeigen ihr Motiv in dessen Farben und gehören zu keinem Spiel', () => {
+	const sample = samplePoster('agenten');
+	expect(sceneOf(sample)).toBe('agenten');
+	expect(sample.id).toBeLessThan(0);
+	expect(paletteOf(sample)).toBe(PALETTES[5]);
 });

@@ -1,8 +1,10 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { enhance, type ActionResult } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { backTo } from '#lib/games/diary.js';
+	import { headerStyle } from '#lib/games/poster.js';
 	import PlayForm from '#lib/games/PlayForm.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -15,6 +17,8 @@
 
 	const action = (name: string) => `?/${name}${page.url.search.replace('?', '&')}`;
 	let changed = $state(false);
+	let chosen = $state(untrack((): number | undefined => data.play.game.id));
+	const theme = $derived(headerStyle(data.games.find(({ id }) => id === chosen)));
 	const removal = new Sender();
 
 	const done = (message: string) => async (result: ActionResult) => {
@@ -27,7 +31,7 @@
 
 <svelte:head><title>Partie bearbeiten – Brettspiele</title></svelte:head>
 
-<LinkedSheet title="Partie bearbeiten" back={backTo(page.url)} unsaved={changed}>
+<LinkedSheet title="Partie bearbeiten" back={backTo(page.url)} {theme} unsaved={changed}>
 	{#snippet children(close)}
 		{#key data.play.id}
 			<PlayForm
@@ -44,6 +48,7 @@
 								: 'Diese Partie war schon gespeichert, aber ohne deine letzte Änderung. Trag sie hier nach.'
 					: undefined}
 				bind:changed
+				bind:chosen
 				cancel={close}
 				done={done('Gespeichert.')}
 			/>

@@ -1,7 +1,7 @@
 /*
  * Das Theme: Farben, Schrift, Abstände und Radien. Für ein anderes Projekt ändert man nur diese
- * Datei. Danach `node scripts/render-icons.ts` ausführen und die Farben in `app.html` und im
- * Manifest nachziehen, denn dort gibt es keine CSS-Variablen (tests/unit/theme.test.ts prüft das).
+ * Datei. Danach `node scripts/render-icons.ts` ausführen und die Farben in `app.html`,
+ * `error.html` und im Manifest nachziehen, denn dort gibt es keine CSS-Variablen (tests/unit/theme.test.ts prüft das).
  */
 
 /* Beide Schriften kommen aus Paketen und werden damit von der App ausgeliefert. */

@@ -11,12 +11,14 @@
 		countAvailable,
 		countChoices,
 		MOTIF_CHOICES,
+		posterPreview,
 		type CountList,
 		type GameFormValues
 	} from '#lib/games/form.js';
 	import PictureField from '#lib/games/PictureField.svelte';
 	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/games/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
+	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
@@ -125,6 +127,9 @@
 			: '';
 	}
 
+	const preview = $derived(posterPreview(current, picture?.gameId ?? 0));
+	/** In der Sammlung stünde statt des Plakats ein eigenes Bild. */
+	let ownPicture = $state(untrack(() => picture?.imageId != null));
 	const colors = ['Automatisch', ...COLOR_NAMES];
 
 	/** Die Adresse dieser Seite, mit der man auch nach einer Anmeldung zu ihr zurückkommt. */
@@ -323,20 +328,51 @@
 		{/snippet}
 	</Field>
 
-	<Field label="Motiv" error={errorAt('motif')}>
-		{#snippet children(control)}
-			<select name="motif" bind:value={current.motif} {...control}>
-				<option value="">Automatisch nach der Art</option>
-				{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
-			</select>
-		{/snippet}
-	</Field>
+	<!-- Schmal neben dem Motiv, ab 720 px neben dem ganzen Formular. Die Größe steht fest, nichts verrutscht. -->
+	<div class="preview" aria-hidden="true" data-testid="vorschau"><div><Poster game={preview} /></div></div>
+
+	<div class="motif">
+		<Field
+			label="Motiv"
+			hint={ownPicture ? 'In der Sammlung steht dein eigenes Bild. Das Plakat gibt die Farben vor.' : undefined}
+			error={errorAt('motif')}
+		>
+			{#snippet children(control)}
+				<select name="motif" bind:value={current.motif} {...control}>
+					<option value="">Automatisch nach der Art</option>
+					{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
+				</select>
+			{/snippet}
+		</Field>
+	</div>
+
+	<fieldset aria-describedby="{id}-color">
+		<legend>Farbe des Plakats</legend>
+		<p class="hint" id="{id}-color">
+			„Automatisch“ nimmt die Farbe des Motivs.{picture ? '' : ' Ist keines gewählt, steht die Farbe erst nach dem Anlegen fest.'}
+		</p>
+		<div class="colors">
+			{#each colors as name, n (n)}
+				<label>
+					<input
+						type="radio"
+						name="color"
+						value={n ? String(n) : ''}
+						bind:group={current.color}
+						style:--color={n ? PALETTES[n - 1].sky : 'transparent'}
+					/>
+					<span>{name}</span>
+				</label>
+			{/each}
+		</div>
+	</fieldset>
 
 	<PictureField
 		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'gross') : null}
 		bind:input={fileInput}
 		bind:removing
 		bind:error={pictureError}
+		bind:shown={ownPicture}
 	/>
 
 	<Field label="Notiz" error={errorAt('note')}>
@@ -356,19 +392,6 @@
 		bind:value={current.playedBefore}
 	/>
 
-	<fieldset>
-		<legend>Farbe des Plakats</legend>
-		<div class="colors">
-			{#each colors as name, n (n)}
-				<label>
-					<input type="radio" name="color" value={n ? String(n) : ''} bind:group={current.color} />
-					{#if n}<span class="swatch" style:--color={PALETTES[n - 1].sky}></span>{/if}
-					<span>{name}</span>
-				</label>
-			{/each}
-		</div>
-	</fieldset>
-
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={busy}>{submitLabel}</Button>
 		<Button href={cancelHref}>Abbrechen</Button>
@@ -378,9 +401,21 @@
 
 <style>
 	form {
+		position: relative;
 		display: grid;
-		gap: var(--s4);
+		grid-template-columns: 120px minmax(0, 1fr);
+		gap: 22px var(--s4);
 		max-width: 36rem;
+	}
+	form > :global(*) {
+		grid-column: 1 / -1;
+	}
+	form > .preview {
+		grid-column: 1;
+	}
+	form > .motif {
+		grid-column: 2;
+		min-width: 0;
 	}
 	.general {
 		color: var(--danger);
@@ -405,7 +440,7 @@
 	}
 	legend {
 		padding: 0;
-		font-weight: 600;
+		font-weight: 650;
 	}
 	legend span {
 		color: var(--muted);
@@ -424,7 +459,7 @@
 		margin-bottom: var(--s2);
 	}
 	.counts legend {
-		font-weight: 500;
+		font-weight: 600;
 	}
 	/* In den Gruppen trägt der Abstand der Gruppe, nicht der Hinweis. */
 	.recommended .hint {
@@ -442,15 +477,30 @@
 	}
 	.colors {
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-		gap: 0 var(--s3);
+		grid-template-columns: repeat(auto-fill, minmax(8.25rem, 1fr));
+		margin-top: var(--s1);
 	}
-	.swatch {
-		width: var(--s5);
-		height: var(--s5);
-		border: 1px solid var(--line-control);
-		border-radius: var(--r-image);
+	/* Der Auswahlknopf ist das Farbfeld selbst; gewählt trägt es einen Ring. */
+	.colors input {
+		width: 28px;
+		height: 28px;
+		margin: var(--s1);
+		border: 1.5px solid var(--line-control);
+		border-radius: 50%;
+		appearance: none;
 		background: var(--color);
+		cursor: pointer;
+	}
+	.colors input:checked {
+		box-shadow:
+			0 0 0 2px var(--bg),
+			0 0 0 5px var(--ink);
+	}
+	.colors input:focus-visible {
+		outline-offset: 7px;
+	}
+	.colors :checked + span {
+		font-weight: 650;
 	}
 	.buttons {
 		display: flex;
@@ -460,5 +510,30 @@
 	.sending {
 		min-height: 1.45em;
 		color: var(--muted);
+	}
+
+	@media (min-width: 720px) {
+		form {
+			grid-template-columns: minmax(0, 1fr);
+			max-width: 56rem;
+			padding-right: calc(220px + 48px);
+		}
+		form > .motif {
+			grid-column: 1;
+		}
+		form > .preview {
+			position: absolute;
+			inset: 0 0 0 auto;
+			width: 220px;
+		}
+		.preview > div {
+			position: sticky;
+			top: calc(var(--nav-height) + var(--s5));
+		}
+	}
+	@media (forced-colors: active) {
+		.colors input {
+			appearance: auto;
+		}
 	}
 </style>

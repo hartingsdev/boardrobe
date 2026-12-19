@@ -12,13 +12,15 @@
 		title: string;
 		/** Pfad und Suche der Seite darunter oder der, von der man kam. */
 		back: string;
+		/** Farben des Kopfs, siehe `Sheet`. */
+		theme?: string;
 		/** Es stehen Eingaben im Blatt, die beim Schließen verloren gingen. */
 		unsaved?: boolean;
 		/** Bekommt die Funktion zum Schließen. */
 		children: Snippet<[() => void]>;
 	}
 
-	let { title, back, unsaved = false, children }: Props = $props();
+	let { title, back, theme, unsaved = false, children }: Props = $props();
 
 	/** Das Blatt schließt sofort; die Adresse folgt. */
 	let closed = $state(false);
@@ -53,6 +55,7 @@
 
 <Sheet
 	{title}
+	{theme}
 	bind:open={() => !closed, (open) => {
 		if (!open) close();
 	}}

@@ -282,6 +282,27 @@ export function newestPlays(db: Database, accountId: number, limit?: number): Pl
 	return withPlayers(db, accountId, rows);
 }
 
+/** Ein Tag mit Partien: wie viele, und das Spiel der neuesten. */
+export interface PlayDay {
+	day: string;
+	gameId: number;
+	count: number;
+}
+
+/** Die Tage ab `from`, an denen gespielt wurde, neueste zuerst. */
+export function playDays(db: Database, accountId: number, from: string): PlayDay[] {
+	const rows = db
+		.prepare(`SELECT p.played_on AS day, p.game_id AS gameId FROM plays p WHERE p.account_id = ? AND p.played_on >= ? ${NEWEST_FIRST}`)
+		.all(accountId, from) as Omit<PlayDay, 'count'>[];
+	const days: PlayDay[] = [];
+	for (const row of rows) {
+		const last = days.at(-1);
+		if (last?.day === row.day) last.count += 1;
+		else days.push({ ...row, count: 1 });
+	}
+	return days;
+}
+
 /** Wie viele Partien zu den Filtern von `listPlays` passen, ohne Rücksicht auf das Limit. */
 export function countPlays(db: Database, accountId: number, query: PlayQuery): number {
 	const { where, params } = playFilter(db, accountId, query);

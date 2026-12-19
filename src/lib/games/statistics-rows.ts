@@ -1,11 +1,10 @@
 // Reine Logik, läuft auch im Browser: nichts aus `src/lib/server` und keine Node-Module einbinden.
-import { paletteOf } from '#lib/games/poster.js';
+import { posterOf, type PosterGame } from '#lib/games/poster.js';
 import type { Game } from '#lib/games/types.js';
 
-/** Eine Zeile einer Statistik: Platz, Titel, Wert und ein Balken dazu. */
+/** Eine Zeile einer Statistik: Platz, Spiel, Wert und ein Balken dazu. */
 export interface RankRow {
-	id: number;
-	title: string;
+	game: PosterGame;
 	rank: number | null;
 	value: string;
 	/** Länge des Balkens in Prozent, im Verhältnis zum größten Wert der Liste. */
@@ -14,10 +13,7 @@ export interface RankRow {
 
 /** Ein Spiel ohne eingetragene Partie. */
 export interface OpenRow {
-	id: number;
-	title: string;
-	/** Farbe seines Plakats. */
-	color: string;
+	game: PosterGame;
 	playedBefore: boolean | null;
 }
 
@@ -29,8 +25,7 @@ interface Source {
 	noPlayYet: Game[];
 }
 
-const basics = (game: Game) => ({ id: game.id, title: game.title });
-const daysText = (days: number) => (days === 0 ? 'heute' : days === 1 ? '1 Tag' : `${days} Tage`);
+const daysText = (days: number) => (days === 0 ? 'heute' : days === 1 ? 'gestern' : `vor ${days} Tagen`);
 
 /** Die Statistik als Zeilen zum Anzeigen; `nie` und `offen` haben keinen Platz und keinen Wert. */
 export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet }: Source) {
@@ -39,7 +34,7 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
 	return {
 		oft: mostPlayed.map(
 			({ game, count, rank }): RankRow => ({
-				...basics(game),
+				game: posterOf(game),
 				rank,
 				value: `${count}-mal`,
 				share: (count * 100) / most
@@ -47,20 +42,14 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
 		),
 		lange: longestAgo.map(
 			({ game, days, rank }): RankRow => ({
-				...basics(game),
+				game: posterOf(game),
 				rank,
 				value: daysText(days),
 				share: (days * 100) / longest
 			})
 		),
-		nie: neverPlayed.map((game): RankRow => ({ ...basics(game), rank: null, value: '', share: 0 })),
-		offen: noPlayYet.map(
-			(game): OpenRow => ({
-				...basics(game),
-				color: paletteOf(game).sky,
-				playedBefore: game.playedBefore
-			})
-		)
+		nie: neverPlayed.map((game): RankRow => ({ game: posterOf(game), rank: null, value: '', share: 0 })),
+		offen: noPlayYet.map((game): OpenRow => ({ game: posterOf(game), playedBefore: game.playedBefore }))
 	};
 }
 
@@ -69,7 +58,7 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
  * eine Partie hat, archiviert ist oder die Liste zu einem anderen Konto gehört): Sie sollen nicht mitgesendet
  * und nicht mitgezählt werden. Fehlt nichts, kommt dieselbe Liste zurück, damit sich nichts neu zeichnet.
  */
-export function keepListed(selected: number[], rows: { id: number }[]): number[] {
-	const listed = new Set(rows.map(({ id }) => id));
+export function keepListed(selected: number[], rows: { game: { id: number } }[]): number[] {
+	const listed = new Set(rows.map(({ game }) => game.id));
 	return selected.every((id) => listed.has(id)) ? selected : selected.filter((id) => listed.has(id));
 }

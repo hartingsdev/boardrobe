@@ -1,4 +1,5 @@
 import { todayInBerlin } from '#lib/games/dates.js';
+import { posterOf } from '#lib/games/poster.js';
 import { deleteGame, restoreGame, searchGames } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { statistics } from '#lib/server/domain/stats.js';
@@ -13,11 +14,10 @@ export const load: PageServerLoad = ({ locals }) => {
 	const counts = new Map(mostPlayed.map(({ game, count }) => [game.id, count]));
 	return {
 		locations,
-		games: searchGames(db, accountId, { archived: true }).map(({ id, title, locationId }) => ({
-			id,
-			title,
-			plays: counts.get(id) ?? 0,
-			location: locations.find((location) => location.id === locationId)?.name ?? null
+		games: searchGames(db, accountId, { archived: true }).map((game) => ({
+			...posterOf(game),
+			plays: counts.get(game.id) ?? 0,
+			location: locations.find((location) => location.id === game.locationId)?.name ?? null
 		}))
 	};
 };

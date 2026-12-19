@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
-import { PALETTES, posterTheme } from '#lib/games/poster.js';
+import { PALETTES, posterSvg, posterTheme, samplePoster } from '#lib/games/poster.js';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
 const read = (path: string) => readFileSync(project + path, 'utf8');
@@ -198,6 +198,22 @@ test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
 	const html = read('src/app.html');
 	expect(html).toContain(`content="${light['--bg']}" media="(prefers-color-scheme: light)"`);
 	expect(html).toContain(`content="${dark['--bg']}" media="(prefers-color-scheme: dark)"`);
+});
+
+test('die Fehlerseite ohne App trägt Farben, Schrift und ein Plakat der App', () => {
+	const html = read('src/error.html');
+	const [lightCss, darkCss] = html.split('@media (prefers-color-scheme: dark)');
+	for (const name of ['--bg', '--ink', '--action', '--on-action']) {
+		expect(variables(lightCss!)[name], name).toBe(light[name]);
+		expect(variables(darkCss!)[name], `${name} dunkel`).toBe(dark[name]);
+	}
+	expect(html).toContain(posterSvg(samplePoster('globus')));
+	// Beides liegt in static: Den Namen der gebauten Datei kennt diese Seite nicht.
+	expect(html).toContain("url('/fonts/caprasimo.woff2')");
+	const font = (path: string) => readFileSync(project + path).toString('base64');
+	expect(font('static/fonts/caprasimo.woff2')).toBe(
+		font('node_modules/@fontsource/caprasimo/files/caprasimo-latin-400-normal.woff2')
+	);
 });
 
 test('der Rahmen kennt keine Symbole: Die App übergibt sie', () => {

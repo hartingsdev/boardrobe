@@ -23,6 +23,8 @@
 	interface Props {
 		/** Das schon gewählte Spiel beim Eintragen. */
 		gameId?: number;
+		/** Nummer des Spiels, das gerade gewählt ist. */
+		chosen?: number;
 		/** Die Partie, die geändert wird. */
 		play?: Play;
 		games: { id: number; title: string; locationId: number | null }[];
@@ -41,8 +43,20 @@
 		cancel: () => void;
 	}
 
-	let { gameId, play, games, locations, players, today, action, notice, done, cancel, changed = $bindable(false) }: Props =
-		$props();
+	let {
+		gameId,
+		chosen = $bindable(),
+		play,
+		games,
+		locations,
+		players,
+		today,
+		action,
+		notice,
+		done,
+		cancel,
+		changed = $bindable(false)
+	}: Props = $props();
 
 	const locationOf = (id: string) => {
 		const location = games.find((game) => String(game.id) === id)?.locationId;
@@ -81,9 +95,9 @@
 	const draft = keepDraft(
 		untrack(() => (play ? EDIT_DRAFT : 'partie')),
 		snapshot,
-		({ placeChosen: chosen, ...values }: PlayDraft) => {
+		({ placeChosen: own, ...values }: PlayDraft) => {
 			current = { ...values, ...adoptNames(values, [], players), locationId: placeOption(values.locationId) };
-			placeChosen = chosen;
+			placeChosen = own;
 			restored = true;
 		}
 	);
@@ -97,6 +111,9 @@
 	const untouched = untrack(initial);
 	$effect(() => {
 		changed = !isUnchanged(current, untouched);
+	});
+	$effect(() => {
+		chosen = Number(current.gameId);
 	});
 
 	const fields = ['gameId', 'playedOn', 'locationId', 'playerIds', 'newPlayers', 'note'];
@@ -141,30 +158,32 @@
 		{/snippet}
 	</Field>
 
-	<Field label="Datum" error={sender.at('playedOn')}>
-		{#snippet children(control)}
-			<input type="date" name="playedOn" max={today} required bind:value={current.playedOn} {...control} />
-		{/snippet}
-	</Field>
+	<div class="pair">
+		<Field label="Datum" error={sender.at('playedOn')}>
+			{#snippet children(control)}
+				<input type="date" name="playedOn" max={today} required bind:value={current.playedOn} {...control} />
+			{/snippet}
+		</Field>
 
-	<Field label="Standort" error={sender.at('locationId')}>
-		{#snippet children(control)}
-			<select
-				name="locationId"
-				bind:value={current.locationId}
-				onchange={() => (placeChosen = true)}
-				{...control}
-			>
-				{#if play?.locationName && !locations.some(({ id }) => id === play.locationId)}
-					<option value={KEEP}>{play.locationName}</option>
-				{/if}
-				{#each locations as { id, name } (id)}
-					<option value={play && id === play.locationId ? KEEP : String(id)}>{name}</option>
-				{/each}
-				<option value="">Ohne Standort</option>
-			</select>
-		{/snippet}
-	</Field>
+		<Field label="Standort" error={sender.at('locationId')}>
+			{#snippet children(control)}
+				<select
+					name="locationId"
+					bind:value={current.locationId}
+					onchange={() => (placeChosen = true)}
+					{...control}
+				>
+					{#if play?.locationName && !locations.some(({ id }) => id === play.locationId)}
+						<option value={KEEP}>{play.locationName}</option>
+					{/if}
+					{#each locations as { id, name } (id)}
+						<option value={play && id === play.locationId ? KEEP : String(id)}>{name}</option>
+					{/each}
+					<option value="">Ohne Standort</option>
+				</select>
+			{/snippet}
+		</Field>
+	</div>
 
 	<fieldset>
 		<legend>Wer war dabei? <span>(optional)</span></legend>
@@ -223,7 +242,11 @@
 <style>
 	form {
 		display: grid;
-		gap: var(--s4);
+		gap: 18px;
+	}
+	.pair {
+		display: grid;
+		gap: 18px;
 	}
 	.general {
 		color: var(--danger);
@@ -239,9 +262,10 @@
 	legend {
 		margin-bottom: var(--s2);
 		padding: 0;
-		font-weight: 600;
+		font-weight: 650;
 	}
 	legend span {
+		color: var(--muted);
 		font-weight: 400;
 	}
 	.chips,
@@ -259,10 +283,24 @@
 		/* Verdeckt auch den unteren Rand des Blatts, unter dem sonst Felder durchliefen. */
 		box-shadow: 0 calc(var(--s5) + env(safe-area-inset-bottom)) var(--bg);
 	}
+	/* Beide passen auch bei 320 px in eine Zeile. */
+	.buttons > :global(.button) {
+		padding-inline: var(--s4);
+	}
+	.buttons > :global([type='submit']) {
+		flex: 1;
+	}
 	.add {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto;
 		gap: var(--s2);
 		align-items: end;
+	}
+
+	@media (min-width: 720px) {
+		.pair {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			align-items: start;
+		}
 	}
 </style>

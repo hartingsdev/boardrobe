@@ -1,4 +1,5 @@
 // Übersetzt zwischen dem Formular für Spiele und `GameInput`. Läuft auch im Browser.
+import type { PosterSource } from '#lib/games/poster.js';
 import {
 	ESTIMABLE,
 	type Complexity,
@@ -166,6 +167,25 @@ function number(text: string): number | null {
 	return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
+/** Die Schlagwörter aus dem Feld „Art“, mit Komma getrennt. */
+const tagList = (text: string): string[] =>
+	text
+		.split(',')
+		.map((tag) => tag.trim())
+		.filter(Boolean);
+
+/** Was das Plakat eines Spiels bestimmt, so wie es gerade im Formular steht. */
+export const posterPreview = (
+	values: Pick<GameFormValues, 'title' | 'tags' | 'motif' | 'color'>,
+	id: number
+): PosterSource => ({
+	id,
+	title: values.title.trim(),
+	tags: tagList(values.tags),
+	motif: (values.motif || null) as MotifName | null,
+	color: values.color ? Number(values.color) : null
+});
+
 /**
  * Die Eingaben als Angaben für die Domäne, die sie prüft. Alle Felder sind genannt, keines als
  * geschätzt (dafür gibt es `keptEstimates`). Ohne das Feld für den Standort (bei
@@ -182,10 +202,7 @@ export function inputFromForm(data: FormData): GameInput {
 		minMinutes: number(values.minMinutes),
 		maxMinutes: number(values.maxMinutes),
 		complexity: (values.complexity || null) as Complexity | null,
-		tags: values.tags
-			.split(',')
-			.map((tag) => tag.trim())
-			.filter(Boolean),
+		tags: tagList(values.tags),
 		// Formulare senden Zeilenumbrüche als CRLF.
 		note: values.note.replace(/\r\n/g, '\n').trim() || null,
 		color: number(values.color),

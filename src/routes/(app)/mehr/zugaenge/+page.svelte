@@ -137,6 +137,9 @@
 		justify-items: start;
 		min-width: 0;
 	}
+	section + section {
+		margin-top: var(--s4);
+	}
 	section > form,
 	section > form > :global(.field) {
 		width: 100%;

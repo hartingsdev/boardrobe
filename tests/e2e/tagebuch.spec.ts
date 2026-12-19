@@ -318,8 +318,8 @@ test('Einträge stehen nach Monat, lassen sich ändern und nach Rückfrage lösc
 	await expect(months).toHaveText(['Dezember 2026', 'November 2026']);
 	const december = page.getByRole('list', { name: 'Dezember 2026' }).getByRole('listitem');
 	await expect(december).toHaveCount(2);
-	await expect(december.first()).toContainText(/14\. Dez\..*Catan.*Zuhause, mit Anna, Ben.*Knapp/s);
-	await expect(december.last()).toContainText('6. Dez.');
+	await expect(december.first()).toContainText(/Catan.*Mo, 14\. Dezember, Zuhause.*mit Anna, Ben.*Knapp/s);
+	await expect(december.last()).toContainText('So, 6. Dezember, Zuhause');
 
 	await december.first().getByRole('link').click();
 	const edit = sheet(page, 'Partie bearbeiten');
@@ -330,7 +330,7 @@ test('Einträge stehen nach Monat, lassen sich ändern und nach Rückfrage lösc
 	await expect(toast(page, 'Gespeichert.')).toBeVisible();
 	await expect(page).toHaveURL('/tagebuch');
 	const november = page.getByRole('list', { name: 'November 2026' }).getByRole('listitem');
-	await expect(november.first()).toContainText(/30\. Nov\..*Catan.*Zuhause, mit Ben/s);
+	await expect(november.first()).toContainText(/Catan.*Mo, 30\. November, Zuhause.*mit Ben/s);
 
 	await november.first().getByRole('link').click();
 	await edit.getByRole('button', { name: 'Löschen' }).click();
@@ -342,6 +342,66 @@ test('Einträge stehen nach Monat, lassen sich ändern und nach Rückfrage lösc
 	await expect(toast(page, 'Partie gelöscht.')).toBeVisible();
 	await expect(november).toHaveCount(1);
 	expect(await plays(key)).toHaveLength(2);
+});
+
+test('der Kalender zeigt je Tag das Plakat der neuesten Partie und umrandet heute', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	const azul = await newGame(key, home, { title: 'Azul', motif: 'fliesen' });
+	const gone = await newGame(key, home, { title: 'Catan', motif: 'insel' });
+	const enter = (gameId: number, playedOn: string) => restOk(key, 'POST', '/plays', { gameId, playedOn }, 201);
+	// Derselbe Tag zweimal: Später eingetragen heißt neuer. Februar im Schaltjahr.
+	await enter(azul.id, '2024-02-29');
+	await enter(gone.id, '2024-02-29');
+	await enter(azul.id, '2024-02-01');
+	await enter(azul.id, berlin());
+	await restOk(key, 'POST', `/games/${gone.id}/archive`);
+	await page.goto('/tagebuch');
+
+	const month = page.locator('section', { has: page.getByRole('heading', { name: 'Februar 2024' }) });
+	await expect(month.getByText('3 Partien')).toBeVisible();
+	const calendar = month.getByTestId('kalender');
+	// Die Liste daneben sagt alles; Vorleseprogramme bekommen den Kalender nicht.
+	await expect(calendar).toHaveAttribute('aria-hidden', 'true');
+	await expect(calendar.locator('a, button')).toHaveCount(0);
+	// Erst die Wochentage, dann drei leere Plätze: Der 1. Februar 2024 war ein Donnerstag.
+	const texts = (await calendar.locator(':scope > *').allTextContents()).map((text) => text.trim());
+	expect(texts.slice(0, 12)).toEqual(['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So', '', '', '', '', '2']);
+	expect(texts).toHaveLength(7 + 3 + 29);
+	const look = (item: ReturnType<Page['locator']>) => item.locator('svg').evaluate((svg) => svg.outerHTML);
+	const entry = (title: string) => month.getByRole('listitem').filter({ hasText: title }).first();
+	expect(await look(calendar.locator(':scope > *').last())).toBe(await look(entry('Catan')));
+	expect(await look(calendar.locator(':scope > *').nth(10))).toBe(await look(entry('Azul')));
+
+	// Heute ist umrandet, auch mit Plakat, und sonst kein Tag.
+	const today = page.getByTestId('kalender').first().getByTestId('heute');
+	await expect(today.locator('svg')).toHaveCount(1);
+	expect(await today.evaluate((cell) => getComputedStyle(cell).outlineStyle)).toBe('solid');
+	await expect(page.getByTestId('heute')).toHaveCount(1);
+});
+
+test('das Formular trägt oben die Farben des gewählten Spiels und folgt der Auswahl', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	const azul = await newGame(key, home, { title: 'Azul', color: 1 });
+	await newGame(key, home, { title: 'Catan', color: 4 });
+	const color = (name?: string) =>
+		sheet(page, name).locator('header').evaluate((node) => getComputedStyle(node).backgroundColor);
+	await page.goto('/tagebuch/neu');
+	await expect(sheet(page)).toBeVisible();
+	const none = await color();
+	await page.goto(`/tagebuch/neu?spiel=${azul.id}`);
+	await expect(sheet(page)).toBeVisible();
+	expect(await color()).toBe('rgb(255, 207, 92)');
+	expect(none).not.toBe('rgb(255, 207, 92)');
+	await sheet(page).getByLabel('Spiel', { exact: true }).selectOption('Catan');
+	await expect.poll(() => color()).toBe('rgb(29, 49, 112)');
+	// Nur der Kopf: Das Formular selbst bleibt ruhig.
+	expect(await sheet(page).evaluate((node) => getComputedStyle(node).backgroundColor)).toBe('rgb(255, 255, 255)');
+	const play = await restOk(key, 'POST', '/plays', { gameId: azul.id }, 201);
+	await page.goto(`/tagebuch/${play.id}`);
+	await expect(sheet(page, 'Partie bearbeiten')).toBeVisible();
+	expect(await color('Partie bearbeiten')).toBe('rgb(255, 207, 92)');
 });
 
 test('der Name eines gelöschten Standorts bleibt beim Ändern erhalten', async ({ page }) => {
@@ -378,9 +438,16 @@ test('zeigt die neuesten 100 und auf Wunsch ältere', async ({ page }) => {
 	await page.goto('/tagebuch');
 	const entries = page.getByRole('main').getByRole('listitem');
 	await expect(entries).toHaveCount(100);
+	// Die Liste bricht mitten im August ab, sein Kalender und seine Anzahl nicht.
+	const august = page.locator('section', { has: page.getByRole('heading', { name: 'August 2026' }) });
+	await expect(august.getByRole('listitem')).toHaveCount(8);
+	await expect(august.getByText('31 Partien, 8 davon in der Liste')).toBeVisible();
+	await expect(august.getByTestId('kalender').locator('svg')).toHaveCount(31);
+	await expect(page.getByTestId('kalender')).toHaveCount(5);
 	await page.getByRole('link', { name: 'Ältere anzeigen' }).click();
 	await expect(entries).toHaveCount(130);
 	await expect(page.getByRole('link', { name: 'Ältere anzeigen' })).toHaveCount(0);
+	await expect(august.getByText('31 Partien', { exact: true })).toBeVisible();
 	await expect(entries.nth(100).getByRole('link')).toBeFocused();
 	await entries.nth(120).getByRole('link').click();
 	await page.keyboard.press('Escape');

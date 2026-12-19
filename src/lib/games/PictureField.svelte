@@ -20,9 +20,11 @@
 		removing: boolean;
 		/** Fehler vom Senden des Bildes; eine neue Wahl löscht ihn. */
 		error: string | null;
+		/** Nach dem Speichern steht ein eigenes Bild statt des Plakats. */
+		shown?: boolean;
 	}
 
-	let { current, input = $bindable(), removing = $bindable(), error = $bindable() }: Props = $props();
+	let { current, input = $bindable(), removing = $bindable(), error = $bindable(), shown = $bindable(false) }: Props = $props();
 
 	/** Die gewählte Datei. */
 	let chosen = $state<File | null>(null);
@@ -69,6 +71,10 @@
 			chosen = null;
 			unviewable = false;
 		});
+	});
+
+	$effect(() => {
+		shown = chosen !== null || (current !== null && !removing && !currentFailed);
 	});
 
 	function discard() {
@@ -148,7 +154,7 @@
 		max-height: 16rem;
 		object-fit: contain;
 		object-position: left;
-		border-radius: var(--r-card);
+		border-radius: var(--r-image);
 	}
 	.hint {
 		color: var(--muted);

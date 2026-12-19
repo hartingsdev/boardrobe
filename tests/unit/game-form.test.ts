@@ -8,9 +8,10 @@ import {
 	inputFromForm,
 	keptEstimates,
 	MOTIF_CHOICES,
+	posterPreview,
 	submittedValues
 } from '#lib/games/form.js';
-import { PALETTES } from '#lib/games/poster.js';
+import { PALETTES, posterSvg } from '#lib/games/poster.js';
 import { MOTIFS } from '#lib/games/types.js';
 import { createGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
@@ -192,6 +193,25 @@ describe('Motiv und Farbe im Formular', () => {
 	it('nennt zu jedem Farbsatz einen Namen', () => {
 		expect(COLOR_NAMES).toEqual(['Gelb', 'Hellblau', 'Orange', 'Nachtblau', 'Hellgrün', 'Rosa', 'Petrol', 'Flieder']);
 		expect(COLOR_NAMES).toHaveLength(PALETTES.length);
+	});
+});
+
+describe('posterPreview', () => {
+	it.each([
+		{ title: '  Das  Spiel ', tags: 'Familie, Würfelspiel' },
+		{ title: 'Azul', tags: ' ,Legespiel,', motif: 'zug' },
+		{ title: 'Azul', color: '4' },
+		{ title: 'Azul' }
+	])('zeigt schon beim Tippen das Plakat, das gespeichert entsteht: %j', (changes) => {
+		const { db, a } = testDb();
+		const locationId = String(createLocation(db, a, 'Zuhause'));
+		const values = { ...submittedValues(), locationId, ...changes };
+		const game = createGame(db, a, inputFromForm(data(values)));
+		expect(posterSvg(posterPreview(values, game.id))).toBe(posterSvg(game));
+	});
+
+	it('kommt mit leerem Formular aus', () => {
+		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', tags: [], motif: null, color: null });
 	});
 });
 

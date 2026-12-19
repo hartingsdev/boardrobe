@@ -74,7 +74,7 @@ test('5 Personen und 1 Std. zeigen genau die passenden Spiele, nach Empfehlung g
 
 	const search = page.getByRole('searchbox', { name: 'Spiel suchen' });
 	await search.pressSequentially('gibt es nicht');
-	await expect(page.getByText('Dazu passt kein Spiel.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Dazu passt kein Spiel' })).toBeVisible();
 	await expect(search).toHaveValue('gibt es nicht');
 	await expect(search).toBeFocused();
 	expect(requests).toEqual([]);
@@ -782,6 +782,42 @@ test('bei 320 px bricht das Formular die Personenzahlen um, ohne seitlich zu scr
 			expect(box.x + box.width).toBeLessThanOrEqual(320);
 		}
 	}
+});
+
+test('die Vorschau im Formular folgt Titel, Art, Motiv und Farbe sofort, ohne dass etwas verrutscht', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/spiele/${game.id}/bearbeiten`);
+		const preview = page.getByTestId('vorschau');
+		const look = () => preview.locator('svg').evaluate((svg) => svg.outerHTML);
+		const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+		const before = await height();
+		const seen = [await look()];
+		const changed = async () => {
+			await expect.poll(look).not.toBe(seen.at(-1));
+			seen.push(await look());
+			expect(await height()).toBe(before);
+		};
+		await page.getByLabel('Art', { exact: true }).fill('Würfelspiel');
+		await changed();
+		await page.getByLabel('Titel').fill('Azul, der Sommerpavillon');
+		await changed();
+		await page.getByLabel('Motiv').selectOption('Zug');
+		await changed();
+		await page.getByRole('radio', { name: 'Nachtblau' }).check();
+		await changed();
+		expect(seen.at(-1)).toContain('#1D3170');
+		// Neben dem Motiv ist die Vorschau zu sehen, ab 720 px über das ganze Formular.
+		await page.getByLabel('Motiv').scrollIntoViewIfNeeded();
+		await expect(preview.locator('svg')).toBeInViewport({ ratio: 0.9 });
+	}
+	// Gespeichert entsteht genau dieses Plakat.
+	const last = await page.getByTestId('vorschau').locator('svg').evaluate((svg) => svg.outerHTML);
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(detail(page)).toBeVisible();
+	expect(await detail(page).locator('article svg').first().evaluate((svg) => svg.outerHTML)).toBe(last);
 });
 
 test('ist das Spiel inzwischen weg, sagt das Formular es und behält die Eingaben', async ({ page }) => {

@@ -740,6 +740,15 @@ test('ein gespeichertes Bild, das nicht lädt, fällt in Sammlung und Spielseite
 	await expect(detail(page).locator('svg')).toHaveCount(1);
 	await expect(detail(page).locator('img')).toHaveCount(0);
 
+	// Auch Kalender, Liste und Platz 1 fallen auf das Plakat zurück.
+	await restOk(key, 'POST', '/plays', { gameId: game.id }, 201);
+	for (const [path, count] of [['/tagebuch', 2], ['/statistik', 2]] as const) {
+		await page.goto(path);
+		await page.getByRole('main').getByRole('listitem').last().scrollIntoViewIfNeeded();
+		await expect(page.getByRole('main').locator('svg')).toHaveCount(count);
+		await expect(page.getByRole('main').locator('img')).toHaveCount(0);
+	}
+
 	await page.goto(`/spiele/${game.id}/bearbeiten`);
 	await expect(
 		page.getByText('Das gespeicherte Bild lässt sich gerade nicht laden. Du kannst ein neues wählen oder es entfernen.')

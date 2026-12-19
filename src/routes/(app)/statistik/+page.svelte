@@ -3,6 +3,8 @@
 	import type { SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import Poster from '#lib/games/Poster.svelte';
+	import { samplePoster } from '#lib/games/poster.js';
 	import PickList from '#lib/games/PickList.svelte';
 	import RankList from '#lib/games/RankList.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -45,7 +47,7 @@
 	const draft = keepDraft(
 		'auswahl',
 		() => $state.snapshot(selected),
-		(stored: number[]) => (selected = stored.filter((game) => data.offen.some((row) => row.id === game)))
+		(stored: number[]) => (selected = stored.filter((game) => data.offen.some((row) => row.game.id === game)))
 	);
 
 	const mark: SubmitFunction = (input) => {
@@ -72,7 +74,7 @@
 			<p>Wähle Spiele aus und sag, ob ihr sie schon gespielt habt, bevor es die App gab.</p>
 			{@render pick(SHORT)}
 		{:else if total}
-			<RankList rows={data[name].slice(0, SHORT)} />
+			<RankList rows={data[name].slice(0, SHORT)} winner={name === 'oft'} />
 		{:else}
 			<p>Alle Spiele waren schon auf dem Tisch.</p>
 		{/if}
@@ -100,6 +102,7 @@
 
 {#if !hasGames}
 	<EmptyState title="Noch nichts zu zählen" text="Leg zuerst ein Spiel an und trag eure erste Partie ein.">
+		{#snippet picture()}<Poster game={samplePoster('krone')} />{/snippet}
 		{#snippet action()}<Button variant="primary" href="/spiele">Zu den Spielen</Button>{/snippet}
 	</EmptyState>
 {:else}
@@ -108,6 +111,7 @@
 			title="Trag eure erste Partie ein"
 			text="Danach siehst du hier, was ihr am häufigsten spielt und was schon lange im Regal wartet."
 		>
+			{#snippet picture()}<Poster game={samplePoster('krone')} />{/snippet}
 			{#snippet action()}<Button variant="primary" href="/tagebuch/neu">Partie eintragen</Button>{/snippet}
 		</EmptyState>
 	{/if}
@@ -133,7 +137,7 @@
 <style>
 	.lists {
 		display: grid;
-		gap: var(--s6) var(--s6);
+		gap: 44px var(--s6);
 	}
 	section {
 		display: grid;
@@ -151,6 +155,7 @@
 	@media (min-width: 720px) {
 		.lists {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+			row-gap: 48px;
 		}
 	}
 </style>

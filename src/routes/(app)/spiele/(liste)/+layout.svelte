@@ -6,6 +6,7 @@
 	import {
 		filterQuery,
 		MINUTE_CHOICES,
+		NO_FILTER,
 		parseFilter,
 		PLAYER_CHOICES,
 		type GameFilter
@@ -13,6 +14,8 @@
 	import PosterTile from '#lib/games/PosterTile.svelte';
 	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves } from '#lib/games/shelves.js';
+	import Button from '#lib/ui/Button.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -35,6 +38,12 @@
 	function setFilter(change: Partial<GameFilter>) {
 		filter = { ...filter, ...change };
 		void goto(page.url.pathname + filterQuery(filter), { replace: true, reset: false });
+	}
+
+	function reset() {
+		setFilter(NO_FILTER);
+		// Der Knopf verschwindet samt Fokus.
+		heading?.focus({ preventScroll: true });
 	}
 
 	afterNavigate(({ type, from, to }) => {
@@ -124,7 +133,9 @@
 					{/each}
 				</PosterWall>
 			{:else}
-				<p>Dazu passt kein Spiel. Ändere Personenzahl, Zeit oder Suche.</p>
+				<EmptyState title="Dazu passt kein Spiel" text="Ändere Personenzahl, Zeit oder Suche.">
+					{#snippet action()}<Button onclick={reset}>Auswahl zurücksetzen</Button>{/snippet}
+				</EmptyState>
 			{/each}
 		</div>
 	{:else}

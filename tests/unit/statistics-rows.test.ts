@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { keepListed, statisticsRows } from '#lib/games/statistics-rows.js';
-import { PALETTES } from '#lib/games/poster.js';
 import type { Game } from '#lib/games/types.js';
 
-const game = (id: number, extra: Partial<Game> = {}) => ({ id, title: `Spiel ${id}`, color: 1, playedBefore: null, ...extra }) as Game;
+const look = (id: number) => ({ id, title: `Spiel ${id}`, motif: null, tags: ['Koop'], color: 1, imageId: 'bild' });
+const game = (id: number, extra: Partial<Game> = {}) => ({ ...look(id), note: 'geheim', playedBefore: null, ...extra }) as Game;
 
 describe('statisticsRows', () => {
 	it('rechnet Balken im Verhältnis zum größten Wert', () => {
@@ -21,16 +21,16 @@ describe('statisticsRows', () => {
 			noPlayYet: [game(5, { playedBefore: true })]
 		});
 		expect(rows.oft).toEqual([
-			{ id: 1, title: 'Spiel 1', rank: 1, value: '9-mal', share: 100 },
-			{ id: 2, title: 'Spiel 2', rank: 2, value: '3-mal', share: 100 / 3 }
+			{ game: look(1), rank: 1, value: '9-mal', share: 100 },
+			{ game: look(2), rank: 2, value: '3-mal', share: 100 / 3 }
 		]);
 		expect(rows.lange.map(({ rank, value, share }) => [rank, value, share])).toEqual([
-			[1, '10 Tage', 100],
-			[2, '1 Tag', 10],
+			[1, 'vor 10 Tagen', 100],
+			[2, 'gestern', 10],
 			[3, 'heute', 0]
 		]);
-		expect(rows.nie).toEqual([{ id: 4, title: 'Spiel 4', rank: null, value: '', share: 0 }]);
-		expect(rows.offen).toEqual([{ id: 5, title: 'Spiel 5', color: PALETTES[0].sky, playedBefore: true }]);
+		expect(rows.nie).toEqual([{ game: look(4), rank: null, value: '', share: 0 }]);
+		expect(rows.offen).toEqual([{ game: look(5), playedBefore: true }]);
 	});
 
 	it('kommt ohne Partien und mit lauter Partien von heute aus', () => {
@@ -42,7 +42,7 @@ describe('statisticsRows', () => {
 });
 
 describe('keepListed', () => {
-	const rows = [1, 2, 3].map((id) => ({ id, title: `Spiel ${id}`, color: PALETTES[0].sky, playedBefore: null }));
+	const rows = [1, 2, 3].map((id) => ({ game: look(id) }));
 
 	it('lässt eine Auswahl, die noch in der Liste steht, unverändert (dasselbe Feld, kein neuer Zustand)', () => {
 		const selected = [3, 1];

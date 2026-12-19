@@ -9,9 +9,13 @@
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import NameForm from '#lib/games/NameForm.svelte';
+	import Poster from '#lib/games/Poster.svelte';
+	import { samplePoster } from '#lib/games/poster.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import type { MotifName } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
+	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../LinkedSheet.svelte';
 
@@ -19,8 +23,8 @@
 		items: T[];
 		/** Einzahl, etwa „Standort“. */
 		noun: string;
-		/** Was noch keiner angelegt hat. */
-		empty: string;
+		/** Was da steht, solange es keinen gibt. */
+		empty: { title: string; text: string; motif: MotifName };
 		/** Angaben unter dem Namen. */
 		facts?: (item: T) => string;
 		/** Weitere Aktion im Blatt; die Funktion schließt es nach Erfolg mit einer Meldung, fragt aber vorher, wenn ein geänderter Name im Feld steht. */
@@ -73,7 +77,9 @@
 		{/each}
 	</ul>
 {:else}
-	<p class="empty">{empty}</p>
+	<EmptyState title={empty.title} text={empty.text}>
+		{#snippet picture()}<Poster game={samplePoster(empty.motif)} />{/snippet}
+	</EmptyState>
 {/if}
 
 {#if editing}
@@ -124,8 +130,9 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: var(--s3);
-		min-height: var(--control);
-		padding: var(--s2) 0;
+		min-height: 66px;
+		padding: 9px 0;
+		border-radius: var(--r-image);
 		color: inherit;
 		text-decoration: none;
 	}
@@ -134,7 +141,8 @@
 		overflow-wrap: anywhere;
 	}
 	b {
-		font-weight: 600;
+		font-size: var(--text-strong);
+		line-height: 1.2;
 	}
 	small {
 		display: block;
@@ -145,9 +153,6 @@
 		flex: none;
 		font-weight: 600;
 		text-decoration: underline;
-	}
-	.empty {
-		color: var(--muted);
 	}
 	.sheet {
 		display: grid;

@@ -1,21 +1,27 @@
-import { shownPlays } from '#lib/games/diary.js';
-import { PALETTES, paletteOf } from '#lib/games/poster.js';
+import { todayInBerlin } from '#lib/games/dates.js';
+import { monthOf, shownPlays } from '#lib/games/diary.js';
+import { posterOf } from '#lib/games/poster.js';
 import { searchGames } from '#lib/server/domain/games.js';
-import { countPlays, newestPlays } from '#lib/server/domain/plays.js';
+import { countPlays, newestPlays, playDays } from '#lib/server/domain/plays.js';
 import { session } from '#lib/server/pages.js';
 import type { LayoutServerLoad } from './$types';
 
 export const load: LayoutServerLoad = ({ locals, url }) => {
 	const { db, accountId } = session(locals);
 	const shelf = searchGames(db, accountId, {});
-	const archived = searchGames(db, accountId, { archived: true });
-	const colors = new Map([...shelf, ...archived].map((game) => [game.id, paletteOf(game).sky]));
+	const plays = newestPlays(db, accountId, shownPlays(url));
+	// Die Liste kann mitten im ältesten Monat abbrechen. Sein Kalender zeigt trotzdem den ganzen.
+	const oldest = plays.at(-1);
+	const days = oldest ? playDays(db, accountId, `${monthOf(oldest.playedOn)}-01`) : [];
+	const used = new Set([...plays.map(({ game }) => game.id), ...days.map(({ gameId }) => gameId)]);
+	const games = [...shelf, ...searchGames(db, accountId, { archived: true })].filter(({ id }) => used.has(id));
 	return {
-		plays: newestPlays(db, accountId, shownPlays(url)).map((play) => ({
-			...play,
-			color: colors.get(play.game.id) ?? PALETTES[0].sky
-		})),
+		plays,
+		days,
+		/** Die Bilder der Spiele, auch der archivierten, nach Nummer. */
+		posters: Object.fromEntries(games.map((game) => [game.id, posterOf(game)])),
 		total: countPlays(db, accountId, {}),
-		hasGames: shelf.length > 0
+		hasGames: shelf.length > 0,
+		today: todayInBerlin(new Date())
 	};
 };

@@ -186,7 +186,7 @@ test('Abnahme: ein Weg durch die ganze App, dieselben Daten über REST und MCP, 
 		await nav(marta, 'Statistik').click();
 		const most = marta.getByRole('region', { name: 'Am häufigsten gespielt' }).getByRole('listitem').filter({ hasText: names.game });
 		await expect(most).toContainText('1-mal');
-		await expect(most).toContainText('1.');
+		await expect(most).toContainText('Platz 1');
 	});
 
 	await test.step('Schlüssel für KI und API anlegen', async () => {

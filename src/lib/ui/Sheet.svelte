@@ -9,10 +9,12 @@
 	interface Props {
 		open: boolean;
 		title: string;
+		/** Überschreibt Variablen des Themes für den Kopf, als Wert eines `style`-Attributs. */
+		theme?: string;
 		children: Snippet;
 	}
 
-	let { open = $bindable(), title, children }: Props = $props();
+	let { open = $bindable(), title, theme, children }: Props = $props();
 
 	const titleId = $props.id();
 	let dialog: HTMLDialogElement;
@@ -73,7 +75,7 @@
 >
 	{#if open}
 		<div class="sheet">
-			<header>
+			<header class:themed={theme} style={theme}>
 				<h2 id={titleId}>{title}</h2>
 				<button type="button" aria-label="Schließen" onclick={() => (open = false)}>
 					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
@@ -125,6 +127,15 @@
 		gap: var(--s3);
 		padding: var(--s3) var(--s3) var(--s2) var(--s4);
 	}
+	/* Eigene Fläche: Der Inhalt beginnt mit Abstand darunter. */
+	.themed {
+		padding-block: 14px;
+		background: var(--bg);
+		color: var(--ink);
+	}
+	.themed + .body {
+		padding-top: 18px;
+	}
 	h2 {
 		min-width: 0;
 	}
@@ -166,8 +177,12 @@
 		header {
 			padding: var(--s4) var(--s4) var(--s2) var(--s5);
 		}
+		.themed {
+			padding-block: 14px;
+		}
 		.body {
-			padding: var(--s1) var(--s5) var(--s5);
+			padding-inline: var(--s5);
+			padding-bottom: var(--s5);
 		}
 	}
 </style>

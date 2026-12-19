@@ -14,16 +14,28 @@ const entry = (page: Page, name: string) => page.getByRole('main').getByRole('li
 
 test('„Mehr“ nennt alle Bereiche in fester Reihenfolge, jeder hat seine Seite', async ({ page }) => {
 	const key = await account(page);
-	await newLocation(key, 'Zuhause');
+	const game = await newGame(key, await newLocation(key, 'Zuhause'), { title: 'Azul' });
 	await page.goto('/mehr');
 	const names = ['Spiel hinzufügen', 'Standorte', 'Mitspieler', 'Archivierte Spiele', 'Zugänge für KI und API', 'Daten exportieren', 'Abmelden'];
 	const entries = page.getByRole('main').locator('li');
-	await expect(entries).toHaveText(names);
+	await expect(entries.locator('b')).toHaveText(names);
+	await expect(entries.nth(1)).toContainText('Zuhause ist der Hauptstandort');
+	await expect(entries.nth(2)).toContainText('Noch niemand eingetragen');
+	await expect(entries.nth(3)).toContainText('Keine');
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 		await page.goBack();
 	}
+	// Die Zeilen darunter sagen, was es gibt.
+	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Ben', 'Anna'] }, 201);
+	await restOk(key, 'POST', `/games/${game.id}/archive`);
+	await page.reload();
+	await expect(entries.nth(2)).toContainText('Anna, Ben');
+	for (const name of ['Cem', 'Dana', 'Eva']) await restOk(key, 'POST', '/players', { name }, 201);
+	await page.reload();
+	await expect(entries.nth(2)).toContainText('Anna, Ben, Cem und 2 weitere');
+	await expect(entries.nth(3)).toContainText('1 Spiel');
 });
 
 test('Abmelden beendet die Sitzung und löscht Entwürfe', async ({ page }) => {

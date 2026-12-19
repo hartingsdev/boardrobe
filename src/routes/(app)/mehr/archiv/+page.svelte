@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Poster from '#lib/games/Poster.svelte';
+	import { samplePoster } from '#lib/games/poster.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import SubPage from '../SubPage.svelte';
 	import ArchivedGame from './ArchivedGame.svelte';
@@ -18,8 +20,10 @@
 	{:else}
 		<EmptyState
 			title="Das Archiv ist leer"
-			text="Gibst du ein Spiel weg, das ihr schon gespielt habt, archivierst du es in seinen Details."
-		/>
+			text="Gibst du ein Spiel weg, das ihr schon gespielt habt, archivierst du es auf seiner Seite."
+		>
+			{#snippet picture()}<Poster game={samplePoster('mond')} />{/snippet}
+		</EmptyState>
 	{/if}
 </SubPage>
 
@@ -29,7 +33,9 @@
 		list-style: none;
 	}
 	li {
-		padding: var(--s2) 0 var(--s4);
-		border-bottom: 1px solid var(--line);
+		padding: var(--s1) 0 var(--s4);
+	}
+	li + li {
+		border-top: 1px solid var(--line);
 	}
 </style>

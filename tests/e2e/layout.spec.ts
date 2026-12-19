@@ -2,13 +2,13 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../support/test';
-import { keyFor, restOk, signInAs } from '../support/api';
+import { keyFor, restOk, signInAs, withDb } from '../support/api';
 
 // Qualität des Layouts, unabhängig vom jetzigen Aussehen: Es gilt für jede Gestaltung der App. Die Prüfung
 // wählt darum nach Rolle, Text und Aufbau der Seite, nie nach Klassen, Farben oder Maßen aus dem Theme.
 //
-// Für alle Bereiche, die Details, die Formulare, die Standorte und die Schlüssel, mit 100 Spielen, bei 320,
-// 390, 768 und 1280 px, hell und dunkel:
+// Für alle Seiten, Blätter und Formulare mit 100 Spielen, dazu Leerzustände, Meldungen an Feldern und Fehlerseiten,
+// bei 320, 390, 768 und 1280 px, hell und dunkel:
 //  - kein seitliches Scrollen,
 //  - jedes sichtbare Bedienelement mindestens 44 px hoch,
 //  - keine Verstöße gegen WCAG 2.1 A und AA (axe).
@@ -27,6 +27,13 @@ interface Fixture {
 	/** Das Spiel mit dem Titel ohne Leerzeichen: der härteste Fall für schmale Bereiche. */
 	long: { id: number; title: string };
 	location: number;
+	/** Eine Partie und eine Person darin. */
+	play: number;
+	player: number;
+	/** Ein archiviertes Spiel. */
+	archived: number;
+	/** Konten ohne alles, nur mit Standort und nur mit einem Spiel. */
+	empty: { nothing: string; location: string; game: string };
 }
 let fx: Fixture;
 
@@ -99,11 +106,25 @@ async function seed() {
 	for (const game of games.slice(60, 63)) await restOk(key, 'POST', `/games/${game.id}/archive`, {});
 	keyFor(user, true);
 	const long = games.find(({ title }) => title.startsWith('Nochmallang')) ?? games[0];
-	fx = { user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	const play = (await restOk(key, 'GET', '/plays')).plays[0];
+	// Eine Person mit langem Namen und eine zum Bearbeiten, dazu ein archiviertes Spiel ohne Standort.
+	await restOk(key, 'POST', '/players', { name: 'Maximiliane-Theodora-Wilhelmine-von-Hohenlohe' }, 201);
+	const player: number = (await restOk(key, 'POST', '/players', { name: 'Dana' }, 201)).id;
+	withDb((db) => db.prepare('UPDATE games SET location_id = NULL WHERE id = ?').run(games[61].id));
+	const empty = { nothing: 'layout-nichts', location: 'layout-ort', game: 'layout-spiel' };
+	await restOk(keyFor(empty.location), 'POST', '/locations', { name: 'Zuhause' }, 201);
+	const single = keyFor(empty.game);
+	const shelf: number = (await restOk(single, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;
+	await restOk(single, 'POST', '/games', { title: 'Azul', locationId: shelf }, 201);
+	fx = { play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 interface Area {
 	name: string;
+	/** Konto, wenn nicht das mit 100 Spielen. */
+	user?: () => string;
+	/** Was vor der Prüfung zu tun ist, etwa ein Formular mit Fehlern absenden. */
+	prepare?: (page: Page) => Promise<unknown>;
 	path: () => string;
 	/** Woran man erkennt, dass die Seite (auch ein Blatt darauf) steht. */
 	ready: (page: Page) => ReturnType<Page['locator']>;
@@ -142,7 +163,39 @@ const AREAS: Area[] = [
 	{ name: 'Standort bearbeiten', path: () => `/mehr/standorte?bearbeiten=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Mitspieler', path: () => '/mehr/mitspieler', ready: heading('Mitspieler') },
 	{ name: 'Archivierte Spiele', path: () => '/mehr/archiv', ready: heading('Archivierte Spiele') },
-	{ name: 'Zugänge für KI und API', path: () => '/mehr/zugaenge', ready: heading('Zugänge für KI und API') }
+	{ name: 'Zugänge für KI und API', path: () => '/mehr/zugaenge', ready: heading('Zugänge für KI und API') },
+	{ name: 'Statistik, alle Plätze', path: () => '/statistik?liste=oft', ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Formular: Partie ändern', path: () => `/tagebuch/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Partie bearbeiten' }), sheet: () => true },
+	{ name: 'Mitspieler bearbeiten', path: () => `/mehr/mitspieler?bearbeiten=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Details, archiviertes Spiel', path: () => `/spiele/${fx.archived}`, ready: (page) => page.getByText('Im Archiv, steht nicht mehr im Regal.'), sheet: () => true },
+	{ name: 'Daten exportieren', path: () => '/mehr/export', ready: heading('Daten exportieren') },
+	{ name: 'Fehlerseite', path: () => '/gibt-es-nicht', ready: heading('Diese Seite gibt es nicht') },
+	{ name: 'Gescheiterte Anmeldung', path: () => '/auth/callback?code=x&state=y', ready: heading('Das hat nicht geklappt') },
+	{ name: 'Spiele ohne Treffer', path: () => '/spiele?q=xyz', ready: (page) => page.getByRole('heading', { name: 'Dazu passt kein Spiel' }) },
+	{
+		name: 'Formular: Spiel mit Fehler',
+		path: () => `/spiele/${fx.game.id}/bearbeiten`,
+		prepare: async (page) => {
+			await page.getByLabel('Personen mindestens').fill('viele');
+			await page.getByRole('button', { name: 'Speichern' }).click();
+		},
+		ready: (page) => page.locator('input[aria-invalid=true]')
+	},
+	{
+		name: 'Formular: Partie mit Fehler',
+		path: () => '/tagebuch/neu',
+		prepare: (page) => page.getByRole('dialog').getByRole('button', { name: 'Partie eintragen' }).click(),
+		ready: (page) => page.locator('select[aria-invalid=true]'),
+		sheet: () => true
+	},
+	{ name: 'Leer: kein Standort', user: () => fx.empty.nothing, path: () => '/spiele', ready: (page) => page.getByText('Lege zuerst einen Standort an') },
+	{ name: 'Leer: kein Spiel', user: () => fx.empty.location, path: () => '/spiele', ready: (page) => page.getByText('Noch nichts im Regal') },
+	{ name: 'Leer: Tagebuch', user: () => fx.empty.game, path: () => '/tagebuch', ready: (page) => page.getByText('Noch keine Partie eingetragen') },
+	{ name: 'Leer: Statistik', user: () => fx.empty.nothing, path: () => '/statistik', ready: (page) => page.getByText('Noch nichts zu zählen') },
+	{ name: 'Leer: Statistik ohne Partien', user: () => fx.empty.game, path: () => '/statistik', ready: (page) => page.getByText('Trag eure erste Partie ein') },
+	{ name: 'Leer: Standorte', user: () => fx.empty.nothing, path: () => '/mehr/standorte', ready: (page) => page.getByText('Noch kein Standort') },
+	{ name: 'Leer: Mitspieler', user: () => fx.empty.nothing, path: () => '/mehr/mitspieler', ready: (page) => page.getByText('Noch niemand eingetragen') },
+	{ name: 'Leer: Archiv', user: () => fx.empty.nothing, path: () => '/mehr/archiv', ready: (page) => page.getByText('Das Archiv ist leer') }
 ];
 
 /** Läuft im Browser: alles, was die Prüfungen über die Seite wissen wollen. */
@@ -291,9 +344,10 @@ test.describe('Layout mit 100 Spielen', () => {
 			for (const width of WIDTHS) {
 				for (const area of AREAS) {
 					test(`${area.name} bei ${width} px`, async ({ page }) => {
-						await signInAs(page.context(), fx.user);
+						await signInAs(page.context(), area.user?.() ?? fx.user);
 						await page.setViewportSize({ width, height: HEIGHT[width] });
 						await page.goto(area.path());
+						await area.prepare?.(page);
 						await expect(area.ready(page).first()).toBeVisible();
 						await page.waitForLoadState('networkidle');
 						await page.evaluate(() => document.fonts.ready);

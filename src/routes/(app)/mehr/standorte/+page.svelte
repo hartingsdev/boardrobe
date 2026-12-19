@@ -13,7 +13,11 @@
 	<NamedList
 		items={data.locations}
 		noun="Standort"
-		empty="Noch kein Standort."
+		empty={{
+			title: 'Noch kein Standort',
+			text: 'Fang mit dem Ort an, an dem die meisten deiner Spiele stehen, etwa „Zuhause“.',
+			motif: 'burg'
+		}}
 		facts={({ isMain, gameCount }) =>
 			`${isMain ? 'Hauptstandort, ' : ''}${gameCount === 1 ? '1 Spiel' : `${gameCount} Spiele`}`}
 	>

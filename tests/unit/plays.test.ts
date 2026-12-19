@@ -8,6 +8,7 @@ import {
 	deletePlay,
 	listPlays,
 	newestPlays,
+	playDays,
 	updatePlay,
 	type Play,
 	type PlayInput
@@ -636,5 +637,29 @@ describe('newestPlays', () => {
 		expect(all).toHaveLength(510);
 		expect(all.slice(0, 500)).toEqual(listPlays(fx.db, fx.a, { limit: 500 }));
 		expect(newestPlays(fx.db, fx.a, 3)).toEqual(all.slice(0, 3));
+	});
+});
+
+describe('playDays', () => {
+	const play = (gameId: number, playedOn: string, at: string) =>
+		createPlay(fx.db, fx.a, { gameId, playedOn }, new Date(at));
+
+	it('nennt je Tag das Spiel der neuesten Partie und wie viele es waren, ab dem ersten Tag', () => {
+		const catan = createGame(fx.db, fx.a, { title: 'Catan', locationId: home });
+		play(azul.id, '2026-11-30', '2026-12-01T10:00:00Z');
+		play(catan.id, '2026-12-06', '2026-12-06T18:00:00Z');
+		play(azul.id, '2026-12-06', '2026-12-06T20:00:00Z');
+		play(catan.id, '2026-12-01', '2026-12-07T10:00:00Z');
+		expect(playDays(fx.db, fx.a, '2026-12-01')).toEqual([
+			{ day: '2026-12-06', gameId: azul.id, count: 2 },
+			{ day: '2026-12-01', gameId: catan.id, count: 1 }
+		]);
+	});
+
+	it('kennt archivierte Spiele und nie ein fremdes Konto', () => {
+		play(azul.id, '2026-12-01', '2026-12-01T10:00:00Z');
+		archiveGame(fx.db, fx.a, azul.id);
+		createPlay(fx.db, fx.b, { gameId: gameB.id, playedOn: '2026-12-02' }, NOW);
+		expect(playDays(fx.db, fx.a, '2026-01-01')).toEqual([{ day: '2026-12-01', gameId: azul.id, count: 1 }]);
 	});
 });

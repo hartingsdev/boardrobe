@@ -10,21 +10,46 @@ interface Address {
 export const PLAYS_STEP = 100;
 
 const month = new Intl.DateTimeFormat('de', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const day = new Intl.DateTimeFormat('de', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const day = new Intl.DateTimeFormat('de', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const utc = (date: string) => new Date(`${date}T00:00:00Z`);
 
-/** Ein Kalendertag als „14. Dez.“, für Listen, in denen das Jahr darüber steht. */
-export const shortDay = (date: string): string => day.format(utc(date));
+/** Wochentage ab Montag. Nicht von `Intl`: Node und Browser kürzen verschieden ab („Mo.“ und „Mo“). */
+export const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+/** Der wievielte Tag der Woche ab Montag, von 0 an. */
+const weekday = (date: string) => (utc(date).getUTCDay() + 6) % 7;
 
-/** Gliedert Partien, neueste zuerst, nach Monat („Dezember 2026“). */
-export function byMonth<T extends { playedOn: string }>(plays: T[]): { title: string; plays: T[] }[] {
-	const months: { title: string; plays: T[] }[] = [];
+/** Ein Kalendertag als „Mo, 14. Dezember“, für Listen, in denen das Jahr darüber steht. */
+export const longDay = (date: string): string => `${WEEKDAYS[weekday(date)]}, ${day.format(utc(date))}`;
+
+/** Der Monat `JJJJ-MM` eines Kalendertags. */
+export const monthOf = (date: string): string => date.slice(0, 7);
+
+/** Partien eines Monats: `month` als `JJJJ-MM`, `title` als „Dezember 2026“. */
+export interface DiaryMonth<T> {
+	month: string;
+	title: string;
+	plays: T[];
+}
+
+/** Gliedert Partien, neueste zuerst, nach Monat. */
+export function byMonth<T extends { playedOn: string }>(plays: T[]): DiaryMonth<T>[] {
+	const months: DiaryMonth<T>[] = [];
 	for (const play of plays) {
-		const title = month.format(utc(play.playedOn));
-		if (months.at(-1)?.title !== title) months.push({ title, plays: [] });
+		const key = monthOf(play.playedOn);
+		if (months.at(-1)?.month !== key) months.push({ month: key, title: month.format(utc(play.playedOn)), plays: [] });
 		months.at(-1)!.plays.push(play);
 	}
 	return months;
+}
+
+/** Ein Monat `JJJJ-MM` als Kalender ab Montag: leere Plätze vor dem Ersten und alle Tage. */
+export function monthGrid(month: string): { blanks: number; days: string[] } {
+	const [year, number] = month.split('-').map(Number);
+	const length = new Date(Date.UTC(year, number, 0)).getUTCDate();
+	return {
+		blanks: weekday(`${month}-01`),
+		days: Array.from({ length }, (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`)
+	};
 }
 
 /** Wie viele Partien das Tagebuch zeigt, aus `anzahl` in der Adresse. */
