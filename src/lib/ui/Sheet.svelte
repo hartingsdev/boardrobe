@@ -133,7 +133,7 @@
 
 	@media (min-width: 720px) {
 		dialog {
-			width: 460px;
+			width: var(--sheet-width);
 			margin: auto;
 			border-radius: var(--r-sheet);
 		}

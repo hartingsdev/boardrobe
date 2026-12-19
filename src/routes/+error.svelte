@@ -10,13 +10,9 @@
 
 <svelte:head><title>{title} – {appName}</title></svelte:head>
 
-<AppShell title={appName} {nav}>
+<AppShell title={appName} {nav} current={page.url.pathname}>
 	<div class="page-head"><h1>{title}</h1></div>
-	<p>
-		{missing
-			? 'Vielleicht wurde sie gelöscht, oder in der Adresse steckt ein Tippfehler.'
-			: 'Versuch es in ein paar Minuten noch einmal.'}
-	</p>
+	<p>{page.error?.message}</p>
 	<p class="back"><Button href="/spiele" variant="primary">Zur Startseite</Button></p>
 </AppShell>
 

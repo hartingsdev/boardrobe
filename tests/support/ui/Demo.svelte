@@ -14,6 +14,7 @@
 	let time = $state('kurz');
 	let only = $state(location.search === '?gedrueckt');
 	let sent = $state('');
+	const autofocus = location.search === '?autofokus';
 
 	const counts = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: n ? String(n) : 'Alle' }));
 	const times = [
@@ -34,6 +35,7 @@
 
 <AppShell
 	title="Bausteine"
+	current={location.pathname}
 	nav={[
 		{ href: '/', label: 'Übersicht' },
 		{ href: '/zwei', label: 'Zwei' }
@@ -60,6 +62,8 @@
 		<Button variant="danger">Löschen</Button>
 		<Button href="/zwei">Weiter</Button>
 	</form>
+	<label><input type="checkbox" /> Nackt als Kästchen</label>
+	<label><input type="radio" /> Nackt als Radioknopf</label>
 	<output data-testid="werte">{JSON.stringify([count, time, only])}</output>
 	<output data-testid="gesendet">{sent}</output>
 	<EmptyState title="Noch nichts da" text="Leg den ersten Eintrag an.">
@@ -73,7 +77,10 @@
 		<div class="stack">
 			<p>Inhalt des Blatts</p>
 			<Field label="Notiz">
-				{#snippet children(control)}<input {...control} />{/snippet}
+				{#snippet children(control)}
+					<!-- svelte-ignore a11y_autofocus -->
+					<input {...control} {autofocus} />
+				{/snippet}
 			</Field>
 			<Button variant="primary" onclick={() => showToast('Gespeichert')}>Melden im Blatt</Button>
 			<Button

@@ -39,6 +39,8 @@
 	--ink: #15293a;
 	--muted: #506473;
 	--line: #c3cfd6;
+	/* Rand von Feldern und Knöpfen, 3:1 gegen --bg und --surface */
+	--line-control: #708390;
 	--action: #15527a;
 	--on-action: #ffffff;
 	--board: #8b9aa4;
@@ -80,6 +82,12 @@
 	--control: 46px;
 	--tap: 44px;
 
+	/* Rahmen der App; die Umbrüche bei 720 und 1100 px stehen in den Bausteinen */
+	--nav-width: 180px;
+	--nav-height: 58px;
+	--detail-width: 330px;
+	--sheet-width: 460px;
+
 	/* Radien */
 	--r-control: 8px;
 	--r-pill: 22px;
@@ -93,6 +101,7 @@
 		--ink: #e9f0f4;
 		--muted: #a3b5c1;
 		--line: #3a4f5e;
+		--line-control: #728a9b;
 		--action: #8cc5ea;
 		--on-action: #0f2230;
 		--board: #586d7b;

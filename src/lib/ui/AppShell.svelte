@@ -4,23 +4,23 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { page } from '$app/state';
 	import Toast from './Toast.svelte';
 
 	interface Props {
 		/** Name der App, steht über der linken Leiste. */
 		title: string;
 		nav: { href: string; label: string }[];
+		/** Pfad der aktuellen Seite; markiert den Eintrag, unter dem sie liegt. */
+		current: string;
 		children: Snippet;
 		detail?: Snippet;
 		/** Name der rechten Spalte für Vorleseprogramme. */
 		detailLabel?: string;
 	}
 
-	let { title, nav, children, detail, detailLabel = 'Details' }: Props = $props();
+	let { title, nav, current, children, detail, detailLabel = 'Details' }: Props = $props();
 
-	const isActive = (href: string) =>
-		page.url.pathname === href || page.url.pathname.startsWith(`${href}/`);
+	const isActive = (href: string) => current === href || current.startsWith(`${href}/`);
 </script>
 
 <a class="skip" href="#inhalt">Zum Inhalt springen</a>
@@ -58,7 +58,7 @@
 		min-width: 0;
 		padding: calc(var(--s4) + env(safe-area-inset-top))
 			calc(var(--s4) + env(safe-area-inset-right))
-			calc(96px + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
+			calc(var(--nav-height) + var(--s6) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
 	}
 	main:focus {
 		outline: none;
@@ -79,7 +79,7 @@
 		align-items: center;
 		justify-content: center;
 		min-width: 0;
-		min-height: 58px;
+		min-height: var(--nav-height);
 		border-top: 3px solid transparent;
 		color: var(--muted);
 		font-size: 0.8125rem;
@@ -101,14 +101,14 @@
 	@media (max-width: 719px) {
 		/* Was per Tastatur erreicht wird, soll nicht hinter der Leiste liegen. */
 		:global(html) {
-			scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom));
+			scroll-padding-bottom: calc(var(--nav-height) + var(--s5) + env(safe-area-inset-bottom));
 		}
 	}
 
 	@media (min-width: 720px) {
 		.app {
 			display: grid;
-			grid-template-columns: calc(180px + env(safe-area-inset-left)) minmax(0, 1fr);
+			grid-template-columns: calc(var(--nav-width) + env(safe-area-inset-left)) minmax(0, 1fr);
 		}
 		main {
 			padding: var(--s5) calc(var(--s5) + env(safe-area-inset-right)) var(--s6) var(--s5);
@@ -144,8 +144,8 @@
 	@media (min-width: 1100px) {
 		.app:has(> aside) {
 			grid-template-columns:
-				calc(180px + env(safe-area-inset-left)) minmax(0, 1fr)
-				calc(330px + env(safe-area-inset-right));
+				calc(var(--nav-width) + env(safe-area-inset-left)) minmax(0, 1fr)
+				calc(var(--detail-width) + env(safe-area-inset-right));
 		}
 		aside {
 			position: sticky;

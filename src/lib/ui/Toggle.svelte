@@ -23,7 +23,7 @@
 		min-height: var(--tap);
 		min-width: var(--tap);
 		padding: var(--s1) var(--s4);
-		border: 1px solid var(--line);
+		border: 1px solid var(--line-control);
 		border-radius: var(--r-pill);
 		background: var(--surface);
 		text-align: center;

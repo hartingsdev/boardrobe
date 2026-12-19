@@ -48,7 +48,7 @@
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(var(--column), 1fr));
 		overflow: hidden;
-		border: 1px solid var(--line);
+		border: 1px solid var(--line-control);
 		border-radius: var(--r-control);
 		background: var(--surface);
 	}
@@ -60,8 +60,8 @@
 		min-height: var(--control);
 		/* Trennlinien links und oben; die am Rand verschwinden unter dem Rahmen. */
 		box-shadow:
-			-1px 0 var(--line),
-			0 -1px var(--line);
+			-1px 0 var(--line-control),
+			0 -1px var(--line-control);
 		font-weight: 600;
 		text-align: center;
 		cursor: pointer;
@@ -69,6 +69,8 @@
 	input {
 		position: absolute;
 		inset: 0;
+		width: 100%;
+		height: 100%;
 		opacity: 0;
 		cursor: pointer;
 	}

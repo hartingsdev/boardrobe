@@ -12,22 +12,30 @@ async function signIn(page: Page, path = '/spiele') {
 
 const navigation = (page: Page) => page.getByRole('navigation', { name: 'Bereiche' });
 
-const overflow = (page: Page) =>
-	page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+/** Breite, die der Seite bleibt: am Rechner ohne den Streifen für die Bildlaufleiste. */
+const pageWidth = (page: Page) => page.evaluate(() => document.body.getBoundingClientRect().width);
+
+const overflow = async (page: Page) =>
+	Math.max(0, (await page.evaluate(() => document.documentElement.scrollWidth)) - (await pageWidth(page)));
 
 test.describe('App-Rahmen', () => {
-	for (const width of [320, 390, 719]) {
-		test(`bei ${width} px liegt die Navigation unten`, async ({ page }) => {
-			await page.setViewportSize({ width, height: 800 });
-			await signIn(page);
-			const box = (await navigation(page).boundingBox())!;
-			expect(box.x).toBe(0);
-			expect(box.width).toBe(width);
-			expect(box.height).toBeLessThan(100);
-			expect(box.y + box.height).toBe(800);
-			expect(await overflow(page)).toBe(0);
-		});
-	}
+	test.describe('am Handy', () => {
+		// Wie auf echten Geräten: die Bildlaufleiste liegt über der Seite und braucht keinen Platz.
+		test.use({ isMobile: true, hasTouch: true });
+
+		for (const width of [320, 390, 719]) {
+			test(`bei ${width} px liegt die Navigation unten`, async ({ page }) => {
+				await page.setViewportSize({ width, height: 800 });
+				await signIn(page);
+				const box = (await navigation(page).boundingBox())!;
+				expect(box.x).toBe(0);
+				expect(box.width).toBe(width);
+				expect(box.height).toBeLessThan(100);
+				expect(box.y + box.height).toBe(800);
+				expect(await overflow(page)).toBe(0);
+			});
+		}
+	});
 
 	for (const width of [720, 768, 1280]) {
 		test(`bei ${width} px liegt die Navigation links`, async ({ page }) => {
@@ -74,6 +82,7 @@ test.describe('App-Rahmen', () => {
 		const response = await page.goto('/spiele/gibt/es/nicht');
 		expect(response!.status()).toBe(404);
 		await expect(page.getByRole('heading', { name: 'Diese Seite gibt es nicht' })).toBeVisible();
+		await expect(page.getByText('Vielleicht wurde sie gelöscht')).toBeVisible();
 		// Der Bereich ist am Anfang des Pfads erkennbar.
 		await expect(navigation(page).locator('[aria-current=page]')).toHaveText('Spiele');
 		await page.getByRole('link', { name: 'Zur Startseite' }).click();
@@ -221,7 +230,7 @@ test.describe('Bausteine', () => {
 		await opener(page).click();
 		const phone = (await sheet(page).boundingBox())!;
 		expect(phone.x).toBe(0);
-		expect(phone.width).toBe(390);
+		expect(phone.width).toBe(await pageWidth(page));
 		await expect
 			.poll(async () => {
 				const box = (await sheet(page).boundingBox())!;
@@ -237,7 +246,7 @@ test.describe('Bausteine', () => {
 		await page.setViewportSize({ width: 768, height: 800 });
 		const desktop = (await sheet(page).boundingBox())!;
 		expect(desktop.width).toBe(460);
-		expect(desktop.x).toBe((768 - 460) / 2);
+		expect(desktop.x).toBe(((await pageWidth(page)) - 460) / 2);
 		expect(desktop.y).toBeCloseTo((800 - desktop.height) / 2, 0);
 
 		await page.keyboard.press('Escape');
@@ -259,6 +268,62 @@ test.describe('Bausteine', () => {
 			return { onTop: top === element, inDialog: !!region.closest('dialog[open]') };
 		});
 		expect(state).toEqual({ onTop: true, inDialog: true });
+		// Oben im Fenster, damit sie die Knöpfe unten im Blatt nie verdeckt.
+		expect((await toast.boundingBox())!.y).toBeLessThan(40);
+	});
+
+	test('eine Meldung lässt sich schließen, im Blatt und außerhalb', async ({ page }) => {
+		const dismiss = page.getByRole('button', { name: 'Meldung schließen' });
+		await page.getByRole('button', { name: 'Melden', exact: true }).click();
+		const box = (await dismiss.boundingBox())!;
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+		await dismiss.click();
+		await expect(page.getByText('Außerhalb')).toHaveCount(0);
+
+		await opener(page).click();
+		await sheet(page).getByRole('button', { name: 'Melden im Blatt' }).click();
+		await dismiss.click();
+		await expect(page.getByText('Gespeichert', { exact: true })).toHaveCount(0);
+		await expect(sheet(page)).toBeVisible();
+	});
+
+	test('eine im Blatt vorgelesene Meldung wird nach dem Schließen nicht wiederholt', async ({
+		page
+	}) => {
+		await opener(page).click();
+		await sheet(page).getByRole('button', { name: 'Melden im Blatt' }).click();
+		const spoken = page.getByRole('status').filter({ hasText: 'Gespeichert' });
+		await expect(spoken).toHaveCount(1);
+		await page.keyboard.press('Escape');
+		await expect(sheet(page)).toBeHidden();
+		// Weiter zu sehen, aber nicht mehr in einer Ausgabe, die vorgelesen wird.
+		await expect(page.getByText('Gespeichert', { exact: true })).toBeVisible();
+		await expect(spoken).toHaveCount(0);
+		// Eine neue Meldung mit demselben Weg wird wieder vorgelesen.
+		await page.getByRole('button', { name: 'Melden', exact: true }).click();
+		await expect(page.getByRole('status').filter({ hasText: 'Außerhalb' })).toBeVisible();
+	});
+
+	test('autofocus im Inhalt bekommt beim Öffnen den Fokus', async ({ page }) => {
+		await page.goto(`${ui}/?autofokus`);
+		await opener(page).click();
+		await expect(sheet(page).getByRole('textbox', { name: 'Notiz' })).toBeFocused();
+	});
+
+	test('Kästchen und Radioknöpfe haben mit ihrer Beschriftung 44 px', async ({ page }) => {
+		for (const role of ['checkbox', 'radio'] as const) {
+			const input = page.getByRole(role, { name: 'Nackt' });
+			const label = page.locator('label').filter({ has: input });
+			expect((await label.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+			await label.click();
+			await expect(input).toBeChecked();
+		}
+	});
+
+	test('die Seite springt nicht, wenn ein Blatt die Bildlaufleiste wegnimmt', async ({ page }) => {
+		expect(
+			await page.evaluate(() => getComputedStyle(document.documentElement).scrollbarGutter)
+		).toBe('stable');
 	});
 
 	test('eine Meldung überlebt das Schließen des Sheets und verschwindet dann', async ({ page }) => {

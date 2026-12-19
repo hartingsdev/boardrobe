@@ -1,5 +1,5 @@
 import { building } from '$app/env';
-import type { Handle, ServerInit } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
@@ -41,6 +41,30 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return new Response(null, { status: 303, headers: { location: `/auth/login${next}` } });
 	}
 	return resolve(event);
+};
+
+/**
+ * Deutsche Meldungen für die Fehlerseiten. Eigene Fehler (`error(404, '…')`) bringen ihre schon mit.
+ * Unerwartete Fehler werden mit Route, Name und Fundstelle protokolliert, aber ohne ihre Meldung und
+ * ohne Adresse, denn darin können Namen und Notizen stehen.
+ */
+export const handleError: HandleServerError = (problem) => {
+	if (problem.kind === 'app') return;
+	if (problem.kind !== 'unknown') {
+		return {
+			message:
+				problem.error.status === 404
+					? 'Vielleicht wurde sie gelöscht, oder in der Adresse steckt ein Tippfehler.'
+					: 'Diese Anfrage versteht die App nicht.'
+		};
+	}
+	const { error, event } = problem;
+	const name = error instanceof Error ? error.name : 'Unbekannt';
+	const frames = (error instanceof Error ? (error.stack ?? '') : '')
+		.split('\n')
+		.filter((line) => /^\s+at /.test(line));
+	console.error([`seite ${event.request.method} ${event.route.id ?? '-'} 500 ${name}`, ...frames].join('\n'));
+	return { message: 'Versuch es in ein paar Minuten noch einmal.' };
 };
 
 function tryRuntime() {

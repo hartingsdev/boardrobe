@@ -50,6 +50,24 @@ describe.each([
 	});
 });
 
+test.each([
+	['hell', light],
+	['dunkel', dark]
+])('Ränder von Feldern und Knöpfen erreichen 3:1 (%s)', (_name, theme) => {
+	for (const background of ['--bg', '--surface']) {
+		expect(contrast(theme['--line-control'], theme[background])).toBeGreaterThanOrEqual(3);
+	}
+});
+
+test('die Maße des Rahmens stehen im Theme', () => {
+	expect(light).toMatchObject({
+		'--nav-width': '180px',
+		'--nav-height': '58px',
+		'--detail-width': '330px',
+		'--sheet-width': '460px'
+	});
+});
+
 test('das Theme folgt der Systemeinstellung', () => {
 	expect(darkStart).toBeGreaterThan(0);
 	expect(dark['--bg']).not.toBe(light['--bg']);
@@ -80,7 +98,7 @@ describe.each(uiFiles)('src/lib/ui/%s', (name) => {
 
 	test('weiß nichts von der App', () => {
 		expect(source).not.toMatch(/spiel|partie|standort/i);
-		expect(source).not.toMatch(/#lib\/(?:games|server)/);
+		expect(source).not.toMatch(/#lib\/(?:games|server)|\$app\//);
 	});
 
 	test('benutzt nur Variablen, die es im Theme gibt', () => {

@@ -25,7 +25,7 @@ vi.mock('$app/env', () => ({
 }));
 
 import { getRuntime } from '#lib/server/runtime.js';
-import { handle, init } from '../../src/hooks.server';
+import { handle, handleError, init } from '../../src/hooks.server';
 
 function call(options: {
 	routeId: string | null;
@@ -154,6 +154,43 @@ describe('handle', () => {
 		const { response, locals } = call({ routeId: '/healthz' });
 		expect((await response).status).toBe(200);
 		expect(locals.accountId).toBeNull();
+	});
+});
+
+describe('handleError', () => {
+	const event = {
+		request: new Request('http://127.0.0.1:4173/spiele/1?geheim=ja'),
+		route: { id: '/(app)/spiele/[id]' }
+	} as unknown as RequestEvent;
+
+	it('übersetzt die Meldungen von SvelteKit', async () => {
+		const report = (status: number) =>
+			handleError({ kind: 'framework', error: { status, message: 'Not Found' }, event });
+		expect(await report(404)).toEqual({
+			message: 'Vielleicht wurde sie gelöscht, oder in der Adresse steckt ein Tippfehler.'
+		});
+		expect(await report(405)).toEqual({ message: 'Diese Anfrage versteht die App nicht.' });
+	});
+
+	it('lässt eigene Meldungen stehen', async () => {
+		const error = { status: 404, message: 'Dieses Spiel gibt es nicht.' };
+		expect(await handleError({ kind: 'app', error, event })).toBeUndefined();
+	});
+
+	it('protokolliert unerwartete Fehler mit Route und Fundstelle, aber ohne Inhalte', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const error = new TypeError('Notiz: Annas Geburtstag\nzweite Zeile');
+			expect(await handleError({ kind: 'unknown', error, event })).toEqual({
+				message: 'Versuch es in ein paar Minuten noch einmal.'
+			});
+			const text = log.mock.calls.flat().join(' ');
+			expect(text).toContain('GET /(app)/spiele/[id] 500 TypeError');
+			expect(text).toContain('hooks.test.ts');
+			expect(text).not.toMatch(/Annas|zweite|geheim/);
+		} finally {
+			log.mockRestore();
+		}
 	});
 });
 
