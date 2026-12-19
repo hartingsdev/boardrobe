@@ -6,6 +6,7 @@
 	import type { Snippet } from 'svelte';
 	import type { HTMLAnchorAttributes } from 'svelte/elements';
 	import Poster from '#lib/games/Poster.svelte';
+	import Words from '#lib/games/Words.svelte';
 	import type { PosterGame } from '#lib/games/poster.js';
 
 	interface Props extends Omit<HTMLAnchorAttributes, 'class'> {
@@ -20,7 +21,7 @@
 <a {href} {...rest}>
 	<span class="picture"><Poster {game} /></span>
 	<span class="text">
-		<b>{game.title}</b>
+		<b><Words text={game.title} /></b>
 		{@render children?.()}
 	</span>
 </a>
@@ -49,10 +50,10 @@
 	}
 	b {
 		display: block;
+		/* Für `Words`. */
+		container-type: inline-size;
 		font-size: var(--text-strong);
 		line-height: 1.2;
-		hyphens: auto;
-		hyphenate-limit-chars: 12 4 4;
 	}
 	/* Ohne Gewicht, damit die Liste einzelne Zeilen anders zeigen kann. */
 	:where(.text) > :global(:where(span)) {

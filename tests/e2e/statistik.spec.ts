@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../support/test';
-import { brokenWords } from '../support/words';
+import { brokenWords, extraLines, wordsWithoutUnderline } from '../support/words';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 async function account(page: Page) {
@@ -84,7 +84,7 @@ test('der Titel auf Platz 1 bricht kein Wort ohne Trennstrich; „Carcassonne“
 	const game = await newGame(key, home, { title: 'Carcassonne' });
 	await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(1) }, 201);
 	const broken: string[] = [];
-	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan']) {
+	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan', 'Mensch-ärgere-dich-nicht', 'Rock-Paper-Scissors Deluxe']) {
 		await restOk(key, 'PATCH', `/games/${game.id}`, { title });
 		await page.goto('/statistik');
 		await page.evaluate(() => document.fonts.ready);
@@ -92,12 +92,35 @@ test('der Titel auf Platz 1 bricht kein Wort ohne Trennstrich; „Carcassonne“
 		for (const width of [320, 360, 390, 412, 768, 1280]) {
 			await page.setViewportSize({ width, height: 800 });
 			for (const word of await brokenWords(heading)) broken.push(`${word} bei ${width} px`);
+			if (title.includes('-') && (await extraLines(heading)) > 0) broken.push(`${title} mit zu vielen Zeilen bei ${width} px`);
 			if (title !== 'Carcassonne') continue;
 			const lines = await heading.evaluate((node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
 			if (lines > 1.2) broken.push(`Carcassonne zweizeilig bei ${width} px`);
 		}
 	}
 	expect(broken).toEqual([]);
+});
+
+test('unter dem Mauszeiger ist der ganze Titel unterstrichen, auf Platz 1 und in den Zeilen', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Zuhause');
+	for (const [title, count] of [['Die Quacksalber von Quedlinburg', 2], ['Mensch-ärgere-dich-nicht', 1]] as const) {
+		const game = await newGame(key, home, { title });
+		for (let i = 0; i < count; i++) await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(1 + i) }, 201);
+	}
+	await page.goto('/statistik');
+	const rows = list(page, 'Am häufigsten gespielt').getByRole('listitem');
+	for (const n of [0, 1]) {
+		const link = rows.nth(n).getByRole('link');
+		const title = link.locator('b');
+		expect(await wordsWithoutUnderline(title)).not.toEqual([]);
+		await link.hover();
+		expect(await wordsWithoutUnderline(title)).toEqual([]);
+	}
+	// Auf Platz 1 ist die Linie überall gleich stark, sonst wäre sie zwischen den Wörtern versetzt.
+	await rows.first().getByRole('link').hover();
+	const strengths = await rows.first().locator('b, b *').evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).textDecorationThickness));
+	expect(new Set(strengths)).toEqual(new Set(['2px']));
 });
 
 test('mehrere Spiele ohne Partie gemeinsam markieren', async ({ page }) => {

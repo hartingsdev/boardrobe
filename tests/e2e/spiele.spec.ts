@@ -1,5 +1,5 @@
 import { photo } from '../support/pictures';
-import { brokenWords } from '../support/words';
+import { brokenWords, splitWords } from '../support/words';
 import { expect, test, type Page } from '../support/test';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
@@ -599,19 +599,7 @@ test('gewöhnliche Wörter im Titel eines Spiels bleiben ganz, sehr lange werden
 	const home = await newLocation(key, 'Zuhause');
 	const usual = await newGame(key, home, { title: 'Städte und Ritter, Erweiterung für sechs (Sonderausgabe)' });
 	const long = await newGame(key, home, { title: 'Donaudampfschifffahrtsgesellschaftskapitänspatent' });
-	/** Wörter der Überschrift, die auf mehr als einer Zeile stehen. */
-	const split = () =>
-		page.getByRole('dialog').getByRole('heading', { level: 2 }).evaluate((heading) => {
-			const text = heading.firstChild as Text;
-			return [...text.data.matchAll(/\S+/g)]
-				.filter(({ 0: word, index }) => {
-					const range = document.createRange();
-					range.setStart(text, index);
-					range.setEnd(text, index + word.length);
-					return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
-				})
-				.map(([word]) => word);
-		});
+	const split = () => splitWords(page.getByRole('dialog').getByRole('heading', { level: 2 }));
 	for (const width of [320, 390, 768, 1280]) {
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto(`/spiele/${usual.id}`);
@@ -631,7 +619,7 @@ test('übliche lange Titel brechen auf der Spielseite und unter dem Plakat kein 
 	const key = await account(page);
 	const home = await newLocation(key);
 	const broken: string[] = [];
-	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan']) {
+	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan', 'Mensch-ärgere-dich-nicht', 'Rock-Paper-Scissors Deluxe']) {
 		const game = await newGame(key, home, { title });
 		await page.goto(`/spiele/${game.id}`);
 		await page.evaluate(() => document.fonts.ready);
@@ -646,6 +634,51 @@ test('übliche lange Titel brechen auf der Spielseite und unter dem Plakat kein 
 		}
 	}
 	expect(broken).toEqual([]);
+});
+
+test('auch mit stark vergrößerter Schrift des Systems bricht unter dem Plakat und in Listen kein Wort ohne Trennstrich', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const titles = ['Carcassonne', 'Burgen', 'Pandemie', 'Zauberberg', 'Himmelsscheibe', 'Mensch-ärgere-dich-nicht'];
+	const games = [];
+	for (const title of titles) games.push(await newGame(key, home, { title }));
+	await page.setViewportSize({ width: 320, height: 800 });
+	const away = await newLocation(key, 'Ferienwohnung Ostseeküste');
+	games.push(await newGame(key, away, { title: 'Azul' }));
+	titles.push('Azul');
+	const broken: string[] = [];
+	const whole = new Set<string>();
+	for (const [path, node] of [
+		['/spiele', (id: number) => page.locator(`#spiel-${id}`)],
+		['/statistik?liste=offen', (id: number) => page.getByRole('dialog').locator(`a[href^="/spiele/${id}"] b`)]
+	] as const) {
+		await page.goto(path);
+		await page.evaluate(() => document.fonts.ready);
+		for (const size of ['100%', '150%', '200%', '250%']) {
+			await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+			for (const [i, { id }] of games.entries()) {
+				for (const word of await brokenWords(node(id))) broken.push(`${path}: ${word} bei ${size}`);
+				if (!(await splitWords(node(id))).length) whole.add(titles[i]);
+			}
+		}
+	}
+	expect(broken).toEqual([]);
+	expect(whole).toEqual(new Set(titles));
+});
+
+test('ein Titel mit Bindestrichen heißt auch für Vorleseprogramme so, wie er geschrieben ist', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const title = 'Mensch-ärgere-dich-nicht';
+	const game = await newGame(key, home, { title });
+	await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-12-01' }, 201);
+	for (const width of [320, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of ['/spiele', '/statistik', '/tagebuch']) {
+			await page.goto(path);
+			await expect(page.getByRole('main').getByRole('link', { name: title }).first(), `${path} bei ${width} px`).toBeVisible();
+		}
+	}
 });
 
 test('Auswahl zurücksetzen leert alle Filter und setzt den Fokus auf die Überschrift', async ({ page }) => {

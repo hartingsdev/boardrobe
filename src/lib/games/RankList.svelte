@@ -3,6 +3,7 @@
 	import GameRow from '#lib/games/GameRow.svelte';
 	import Poster from '#lib/games/Poster.svelte';
 	import { posterStyle } from '#lib/games/poster.js';
+	import Words from '#lib/games/Words.svelte';
 	import type { RankRow } from '#lib/games/statistics-rows.js';
 
 	let { rows, winner = false }: { rows: RankRow[]; winner?: boolean } = $props();
@@ -16,9 +17,7 @@
 					<Poster {game} size="gross" />
 					<span class="text">
 						<span>Platz {rank}</span>
-						<b>
-							{#each game.title.split(/\s+/) as word, n (n)}{n ? ' ' : ''}<span class="word">{word}</span>{/each}
-						</b>
+						<b><Words text={game.title} /></b>
 						<span>{value} gespielt</span>
 					</span>
 				</a>
@@ -104,18 +103,14 @@
 	}
 	b {
 		display: block;
+		/* Für `Words`. */
+		container-type: inline-size;
 		margin: var(--s1) 0 var(--s2);
 		font-family: var(--font-display);
 		font-size: clamp(1.25rem, 9cqi - 5px, 1.875rem);
 		font-weight: var(--display-weight);
 		letter-spacing: -0.005em;
 		line-height: 1.05;
-	}
-	/* Jedes Wort ist ein Kasten: Es rutscht ganz in die nächste Zeile und trennt sich nur, wenn es allein zu lang ist. */
-	.word {
-		display: inline-block;
-		max-width: 100%;
-		hyphens: auto;
 	}
 	@media (hover: hover) {
 		.winner:hover b {

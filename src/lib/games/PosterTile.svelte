@@ -2,6 +2,7 @@
 <script lang="ts">
 	import { ratingText, shortFacts } from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
+	import Words from '#lib/games/Words.svelte';
 	import type { Game } from '#lib/games/types.js';
 
 	interface Props {
@@ -20,10 +21,10 @@
 
 <a id="spiel-{game.id}" {href} data-sveltekit-reset="false">
 	<span class="picture"><Poster {game} /></span>
-	<b>{game.title}</b>
-	<span class="facts">{shortFacts(game)}</span>
-	{#if advice}<span class="advice">{advice}</span>{/if}
-	{#if elsewhere}<span class="facts">Steht hier: {elsewhere}</span>{/if}
+	<b><Words text={game.title} /></b>
+	<span class="facts"><Words text={shortFacts(game)} /></span>
+	{#if advice}<span class="advice"><Words text={advice} /></span>{/if}
+	{#if elsewhere}<span class="facts"><Words text="Steht hier: {elsewhere}" /></span>{/if}
 </a>
 
 <style>
@@ -34,9 +35,12 @@
 		color: inherit;
 		text-decoration: none;
 		overflow-wrap: anywhere;
-		/* Kürzere Wörter passen ganz in die nächste Zeile. */
-		hyphens: auto;
-		hyphenate-limit-chars: 12 4 4;
+	}
+	b,
+	.facts,
+	.advice {
+		/* Für `Words`. */
+		container-type: inline-size;
 	}
 	.picture {
 		display: block;
