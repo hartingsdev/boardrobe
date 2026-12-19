@@ -262,8 +262,13 @@ test('Geschätztes ist gekennzeichnet und lässt sich bestätigen', async ({ pag
 	await expect(confirm).toHaveCount(2);
 	await expect(detail(page).getByText('geschätzt', { exact: true })).toHaveCount(2);
 	await detail(page).getByRole('button', { name: 'Stimmt so: Personen' }).click();
+	await expect(toast(page, 'Personen: gilt jetzt als deine Angabe.')).toBeVisible();
 	await expect(confirm).toHaveCount(1);
+	await expect(confirm).toBeFocused();
 	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual(['maxMinutes']);
+	await page.keyboard.press('Enter');
+	await expect(confirm).toHaveCount(0);
+	await expect(detail(page).getByRole('link', { name: 'Partie eintragen' })).toBeFocused();
 });
 
 test('Details nennen Herkunft, Platz und die letzten Partien', async ({ page }) => {
@@ -327,6 +332,7 @@ test('mit Partien lässt sich ein Spiel archivieren, ohne nur nach Rückfrage l�
 	await expect(detail(page).getByRole('button', { name: 'Archivieren' })).toHaveCount(0);
 	await detail(page).getByRole('button', { name: 'Löschen' }).click();
 	await detail(page).getByRole('button', { name: 'Abbrechen' }).click();
+	await expect(detail(page).getByRole('button', { name: 'Löschen' })).toBeFocused();
 	await detail(page).getByRole('button', { name: 'Löschen' }).click();
 	await detail(page).getByRole('button', { name: 'Ja, löschen' }).click();
 	await expect(toast(page, '„Catan“ ist gelöscht.')).toBeVisible();
@@ -342,7 +348,7 @@ test('mit Partien lässt sich ein Spiel archivieren, ohne nur nach Rückfrage l�
 	await expect(page.getByText('Dieses Spiel gibt es nicht.')).toBeVisible();
 });
 
-test('bearbeiten: Fehler am Feld, Eingaben bleiben, Geschätztes wird eigen', async ({ page }) => {
+test('bearbeiten: Fehler am Feld, Eingaben bleiben, nur Geändertes wird eigen', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Zuhause');
 	const second = await newLocation(key, 'Standort 2');
@@ -352,14 +358,16 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, Geschätztes wird eigen', as
 		maxPlayers: 4,
 		tags: ['Legespiel'],
 		bggId: 77,
-		estimated: ['maxPlayers']
+		estimated: ['minPlayers', 'maxPlayers', 'tags']
 	});
 	await page.goto(`/spiele/${game.id}?zeit=60`);
 	await detail(page).getByRole('link', { name: 'Bearbeiten' }).click();
 	await expect(page).toHaveURL(`/spiele/${game.id}/bearbeiten?zeit=60`);
 	const max = page.getByLabel('Personen höchstens');
 	await expect(max).toHaveValue('4');
-	await expect(max).toHaveAccessibleDescription(/geschätzt/);
+	await expect(max).toHaveAccessibleDescription(
+		'Geschätzt. Wenn du es änderst, gilt deine Angabe.'
+	);
 	await page.getByLabel('Titel').fill('Azul Mini');
 	await page.getByLabel('Standort').selectOption('Standort 2');
 	await max.fill('1');
@@ -390,8 +398,65 @@ test('bearbeiten: Fehler am Feld, Eingaben bleiben, Geschätztes wird eigen', as
 		note: 'Für zwischendurch',
 		tags: ['Legespiel'],
 		bggId: 77,
-		estimated: []
+		estimated: ['minPlayers', 'tags']
 	});
+});
+
+test('ist das Spiel inzwischen weg, sagt das Formular es und behält die Eingaben', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.goto(`/spiele/${game.id}/bearbeiten`);
+	withDb((db) => db.prepare('DELETE FROM games WHERE id = ?').run(game.id));
+	await page.getByLabel('Titel').fill('Azul Mini');
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByRole('alert')).toHaveText('Dieses Spiel gibt es nicht.');
+	await expect(page.getByLabel('Titel')).toHaveValue('Azul Mini');
+});
+
+test('Schließen in der rechten Spalte behält die jetzigen Filter', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key), { title: 'Azul', maxMinutes: 45 });
+	await page.setViewportSize(desktop);
+	await page.goto('/spiele');
+	const link = page.getByRole('link', { name: /Azul/ });
+	await link.click();
+	await choose(page, 'Wie viel Zeit habt ihr?', '1 Std.');
+	const close = detail(page).getByRole('link', { name: 'Schließen' });
+	expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	await close.click();
+	await expect(page).toHaveURL('/spiele?zeit=60');
+	await expect(page.getByRole('radio', { name: '1 Std.' })).toBeChecked();
+	await expect(detail(page)).toContainText('Wähle ein Spiel aus dem Regal.');
+	await expect(link).toBeFocused();
+});
+
+test('ohne Sitzung gibt auch __data.json keine Daten', async ({ request }) => {
+	const key = keyFor('spiele-daten');
+	const game = await newGame(key, await newLocation(key, 'Geheimort'), { title: 'Geheimtitel' });
+	for (const path of ['/spiele', `/spiele/${game.id}`, `/spiele/${game.id}/bearbeiten`]) {
+		const response = await request.get(`${path}/__data.json`, { maxRedirects: 0 });
+		// SvelteKit verpackt die Weiterleitung von `handle` für Datenanfragen in JSON; mehr steht nicht drin.
+		expect(await response.json()).toEqual({
+			type: 'redirect',
+			status: 303,
+			location: `/auth/login?next=${encodeURIComponent(path)}`
+		});
+	}
+});
+
+test('die Suche steht allein in ihrer Zeile, wo die Personenzahl sonst umbricht', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.setViewportSize({ width: 768, height: 800 });
+	await page.goto('/spiele');
+	const search = (await page.getByRole('searchbox').boundingBox())!;
+	const players = (await page.getByRole('group', { name: 'Wie viele seid ihr?' }).boundingBox())!;
+	expect(players.y).toBeGreaterThanOrEqual(search.y + search.height);
+	expect(players.height).toBeLessThan(90);
+	await page.setViewportSize(desktop);
+	const beside = (await page.getByRole('searchbox').boundingBox())!;
+	const wide = (await page.getByRole('group', { name: 'Wie viele seid ihr?' }).boundingBox())!;
+	expect(beside.y + beside.height).toBeCloseTo(wide.y + wide.height, 0);
 });
 
 test('fällt der Server beim Speichern aus, bleiben die Eingaben', async ({ page }) => {
@@ -451,16 +516,15 @@ test('schwere Spiele haben dickere Schachteln, und bei 320 px passt alles', asyn
 	for (const [title, height] of [['Ohne', 46], ['Leicht', 46], ['Mittel', 56], ['Schwer', 70]] as const) {
 		expect((await page.getByRole('link', { name: title }).boundingBox())!.height).toBe(height);
 	}
-	// Auf schmalen Brettern geht der Titel vor dem Motiv.
-	const motif = page.getByRole('link', { name: 'Schwer' }).locator('svg');
-	await expect(motif).toBeVisible();
+	// Das Motiv ist überall zu sehen, und kein Brett wird dafür zu schmal.
 	await newGame(key, home, { title: 'Kurz', ...common, maxMinutes: 20 });
 	await page.reload();
-	await page.setViewportSize({ width: 768, height: 800 });
-	await expect(motif).toBeHidden();
-
-	await page.setViewportSize({ width: 320, height: 700 });
-	await expect(motif).toBeVisible();
+	const box = page.getByRole('link', { name: 'Schwer' });
+	for (const width of [1280, 1100, 1024, 768, 720, 390, 320]) {
+		await page.setViewportSize({ width, height: 700 });
+		await expect(box.locator('svg')).toBeVisible();
+		expect((await box.boundingBox())!.width, String(width)).toBeGreaterThan(255);
+	}
 	expect(
 		await page.evaluate(
 			() => document.documentElement.scrollWidth - document.body.getBoundingClientRect().width

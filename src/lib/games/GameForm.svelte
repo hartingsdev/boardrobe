@@ -5,6 +5,7 @@
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
 	import type { GameFormValues } from '#lib/games/form.js';
+	import { problemText } from '#lib/games/submit.js';
 	import type { Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
@@ -28,20 +29,16 @@
 
 	let current = $state(untrack(() => ({ ...values })));
 	let busy = $state(false);
-	/** Der Server war nicht zu erreichen oder hat unerwartet versagt. */
-	let broken = $state(false);
+	/** Meldung, wenn das Senden selbst gescheitert ist. */
+	let problem = $state<string | null>(null);
 
 	const fields = ['title', 'locationId', 'minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes', 'tags', 'note'];
 	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
 	const general = $derived(
-		broken
-			? 'Das hat nicht geklappt. Deine Eingaben sind noch da, versuch es gleich noch einmal.'
-			: error && !fields.includes(error.field ?? '')
-				? error.message
-				: null
+		problem ?? (error && !fields.includes(error.field ?? '') ? error.message : null)
 	);
 	const hint = (field: Estimable, text?: string) =>
-		[text, estimated.includes(field) && 'Bisher geschätzt. Beim Speichern wird es deine Angabe.']
+		[text, estimated.includes(field) && 'Geschätzt. Wenn du es änderst, gilt deine Angabe.']
 			.filter(Boolean)
 			.join(' ') || undefined;
 
@@ -50,11 +47,14 @@
 	const submit: SubmitFunction = ({ formElement, cancel }) => {
 		if (busy) return cancel();
 		busy = true;
-		broken = false;
+		problem = null;
 		return async ({ result, update }) => {
 			busy = false;
 			if (result.type === 'error') {
-				broken = true;
+				problem = problemText(
+					result,
+					'Das hat nicht geklappt. Deine Eingaben sind noch da, versuch es gleich noch einmal.'
+				);
 				return;
 			}
 			if (result.type === 'redirect') {

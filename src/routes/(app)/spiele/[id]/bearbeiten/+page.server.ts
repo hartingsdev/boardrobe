@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { inputFromForm, submittedValues } from '#lib/games/form.js';
+import { inputFromForm, keptEstimates, submittedValues } from '#lib/games/form.js';
 import { getGame, updateGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/server/pages.js';
@@ -18,7 +18,9 @@ export const actions = {
 		const id = gameId(params.id);
 		const data = await request.formData();
 		try {
-			updateGame(db, accountId, id, inputFromForm(data));
+			const input = inputFromForm(data);
+			const estimated = keptEstimates(getGame(db, accountId, id), input);
+			updateGame(db, accountId, id, { ...input, estimated });
 		} catch (problem) {
 			return failed(problem, { values: submittedValues(data) });
 		}

@@ -70,13 +70,23 @@
 	.schwer {
 		min-height: 70px;
 	}
+	/* Auswahl: ein Rahmen in der Schachtel, in deren Schriftfarbe. */
 	.box[aria-current] {
-		outline: 3px solid var(--ink);
-		outline-offset: -3px;
+		position: relative;
 	}
+	.box[aria-current]::after {
+		position: absolute;
+		inset: 1px;
+		border: 3px solid var(--on-color);
+		content: '';
+		pointer-events: none;
+	}
+	/* Fokus: zweifarbig um die Schachtel herum, so hebt sich auf jeder Farbe einer der Ringe ab. */
 	.box:focus-visible {
-		outline: 3px solid var(--on-color);
-		outline-offset: -5px;
+		position: relative;
+		z-index: 1;
+		outline: 3px solid var(--ink);
+		box-shadow: inset 0 0 0 2px var(--bg);
 	}
 	.art {
 		flex: none;
@@ -111,12 +121,5 @@
 	}
 	.facts span {
 		display: block;
-	}
-
-	/* Schmales Brett: Der Titel braucht den Platz dringender als das Motiv. */
-	@container (max-width: 270px) {
-		.art {
-			display: none;
-		}
 	}
 </style>

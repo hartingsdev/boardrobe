@@ -3,6 +3,7 @@
 	Formulare gehen an die Aktionen der Seite /spiele/<id>.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
@@ -17,6 +18,7 @@
 	} from '#lib/games/format.js';
 	import Motif from '#lib/games/Motif.svelte';
 	import { boxColor } from '#lib/games/motifs.js';
+	import { problemText } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
@@ -80,6 +82,7 @@
 	/** Nummer des Spiels, für das die Rückfrage zum Löschen offen ist. */
 	let asking = $state<number | null>(null);
 	let busy = $state(false);
+	let root: HTMLElement;
 
 	const action = (name: string) => `/spiele/${game.id}?/${name}${query.replace('?', '&')}`;
 
@@ -94,10 +97,9 @@
 					if (result.type === 'failure') {
 						showToast(result.data?.message ?? 'Das hat nicht geklappt.');
 					} else if (result.type === 'error') {
-						const known = result.status !== undefined && result.status < 500;
-						showToast(known ? result.error.message : 'Das hat nicht geklappt. Versuch es noch einmal.');
+						showToast(problemText(result, 'Das hat nicht geklappt. Versuch es noch einmal.'));
 					} else {
-						if (done) showToast(done);
+						showToast(done);
 						// Das Spiel ist weg: Zurück soll nicht mehr dorthin führen.
 						if (result.type === 'redirect') await goto(result.location, { replace: true, refreshAll: true });
 						else await update();
@@ -114,10 +116,30 @@
 		return send(`„${game.title}“ steht jetzt hier: ${target.name}`)(input);
 	};
 
+	/** Der bestätigte Knopf verschwindet: weiter beim nächsten, sonst bei der ersten Aktion. */
+	const confirm =
+		(label: string): SubmitFunction =>
+		async (input) => {
+			const finish = await send(`${label}: gilt jetzt als deine Angabe.`)(input);
+			if (!finish) return;
+			return async (response) => {
+				await finish(response);
+				await tick();
+				if (document.activeElement !== document.body) return;
+				root.querySelector<HTMLElement>('.confirm, a, button')?.focus();
+			};
+		};
+
+	async function keep() {
+		asking = null;
+		await tick();
+		root.querySelector<HTMLElement>('.actions button')?.focus();
+	}
+
 	const focus = (node: HTMLElement) => node.querySelector('button')?.focus();
 </script>
 
-<div class="detail">
+<div class="detail" bind:this={root}>
 	<div
 		class="cover"
 		style:--color="var(--accent-{color})"
@@ -140,7 +162,7 @@
 					<div class="origin">
 						<small>{origin}</small>
 						{#if estimated.length}
-							<form method="POST" action={action('bestaetigen')} use:enhance={send('')}>
+							<form method="POST" action={action('bestaetigen')} use:enhance={confirm(label)}>
 								{#each estimated as field (field)}<input type="hidden" name="feld" value={field} />{/each}
 								<button class="confirm" aria-label="Stimmt so: {label}" disabled={busy}>Stimmt so</button>
 							</form>
@@ -188,7 +210,7 @@
 		{#if asking === game.id}
 			<p>„{game.title}“ endgültig löschen?</p>
 			<div class="chips" {@attach focus}>
-				<Button onclick={() => (asking = null)}>Abbrechen</Button>
+				<Button onclick={keep}>Abbrechen</Button>
 				<form
 					method="POST"
 					action={action('loeschen')}

@@ -1,5 +1,5 @@
 // Übersetzt zwischen dem Formular für Spiele und `GameInput`. Läuft auch im Browser.
-import type { Complexity, Game, GameInput } from '#lib/games/types.js';
+import { ESTIMABLE, type Complexity, type Estimable, type Game, type GameInput } from '#lib/games/types.js';
 
 /** Die Felder des Formulars als Text, so wie sie im Browser stehen. */
 export interface GameFormValues {
@@ -67,8 +67,8 @@ function number(text: string): number | null {
 }
 
 /**
- * Die Eingaben als Angaben für die Domäne, die sie prüft. Alle Felder sind genannt und keines als
- * geschätzt: Beim Speichern wird daraus eine eigene Angabe. Ohne das Feld für den Standort (bei
+ * Die Eingaben als Angaben für die Domäne, die sie prüft. Alle Felder sind genannt, keines als
+ * geschätzt (dafür gibt es `keptEstimates`). Ohne das Feld für den Standort (bei
  * archivierten Spielen) fehlt auch die Angabe.
  */
 export function inputFromForm(data: FormData): GameInput {
@@ -90,4 +90,11 @@ export function inputFromForm(data: FormData): GameInput {
 		playedBefore: values.playedBefore === '' ? null : values.playedBefore === 'ja'
 	};
 	return (data.has('locationId') ? { ...input, locationId: number(values.locationId) ?? NaN } : input) as GameInput;
+}
+
+/** Die geschätzten Felder, deren Wert das Formular nicht ändert; geänderte werden eigene Angaben. */
+export function keptEstimates(game: Game, input: Partial<GameInput>): Estimable[] {
+	// Vergleicht als JSON, weil Schlagwörter eine Liste sind.
+	const same = (field: Estimable) => JSON.stringify(game[field]) === JSON.stringify(input[field]);
+	return ESTIMABLE.filter((field) => game.estimated.includes(field) && same(field));
 }

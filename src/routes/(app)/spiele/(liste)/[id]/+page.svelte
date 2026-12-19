@@ -47,7 +47,15 @@
 	/>
 {/snippet}
 
-<DetailColumn>{#if wide.current}{@render detail(true)}{/if}</DetailColumn>
+<DetailColumn>
+	{#if wide.current}
+		<!-- Ersetzt den Eintrag im Verlauf und nimmt die jetzigen Filter mit. -->
+		<a class="close" href="/spiele{query}" data-sveltekit-replacestate data-sveltekit-reset="false">
+			Schließen
+		</a>
+		{@render detail(true)}
+	{/if}
+</DetailColumn>
 <Sheet
 	title={data.game.title}
 	bind:open={() => !wide.current && closedId !== data.game.id, (open) => {
@@ -56,3 +64,14 @@
 >
 	{@render detail(false)}
 </Sheet>
+
+<style>
+	.close {
+		display: flex;
+		align-items: center;
+		width: fit-content;
+		min-height: var(--tap);
+		margin: calc(-1 * var(--s3)) 0 var(--s1) auto;
+		font-weight: 600;
+	}
+</style>

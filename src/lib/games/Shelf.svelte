@@ -17,8 +17,6 @@
 
 <style>
 	section {
-		/* Die Schachteln richten sich nach der Breite des Bretts, nicht des Fensters. */
-		container-type: inline-size;
 		min-width: 0;
 	}
 	header {

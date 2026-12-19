@@ -75,31 +75,33 @@
 </div>
 
 {#if entries.length}
-	<search class="filters">
-		<input
-			type="search"
-			aria-label="Spiel suchen"
-			placeholder="Spiel suchen"
-			autocomplete="off"
-			value={filter.text}
-			oninput={(event) => setFilter({ text: event.currentTarget.value })}
-		/>
-		<Segmented
-			label="Wie viele seid ihr?"
-			options={playerOptions}
-			bind:value={() => filter.players, (players) => setFilter({ players })}
-		/>
-		<Segmented
-			label="Wie viel Zeit habt ihr?"
-			options={minuteOptions}
-			bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
-		/>
-		{#if several && main}
-			<Toggle
-				label="Nur Spiele am Standort {main.name}"
-				bind:pressed={() => filter.main, (main) => setFilter({ main })}
+	<search>
+		<div class="filters">
+			<input
+				type="search"
+				aria-label="Spiel suchen"
+				placeholder="Spiel suchen"
+				autocomplete="off"
+				value={filter.text}
+				oninput={(event) => setFilter({ text: event.currentTarget.value })}
 			/>
-		{/if}
+			<Segmented
+				label="Wie viele seid ihr?"
+				options={playerOptions}
+				bind:value={() => filter.players, (players) => setFilter({ players })}
+			/>
+			<Segmented
+				label="Wie viel Zeit habt ihr?"
+				options={minuteOptions}
+				bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
+			/>
+			{#if several && main}
+				<Toggle
+					label="Nur Spiele am Standort {main.name}"
+					bind:pressed={() => filter.main, (main) => setFilter({ main })}
+				/>
+			{/if}
+		</div>
 	</search>
 
 	<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 Treffer' : `${found} Treffer`}</p>
@@ -139,10 +141,14 @@
 		stroke-width: 2;
 		stroke-linejoin: round;
 	}
+	search {
+		container-type: inline-size;
+		margin-bottom: var(--s5);
+	}
 	.filters {
 		display: grid;
 		gap: var(--s3);
-		margin-bottom: var(--s5);
+		align-items: end;
 	}
 	.shelves {
 		display: grid;
@@ -150,13 +156,28 @@
 	}
 
 	@media (min-width: 720px) {
+		.shelves {
+			grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+			align-items: start;
+		}
+	}
+
+	/* Wie breit die Filter sind, hängt auch an der rechten Spalte, nicht nur am Fenster. */
+	@container (min-width: 480px) {
+		.filters {
+			grid-template-columns: minmax(0, 1fr) fit-content(60%);
+		}
+		/* Suche und Personenzahl je über die ganze Zeile, sonst bräche die Personenzahl um. */
+		.filters > :global(:nth-child(-n + 2)) {
+			grid-column: 1 / -1;
+		}
+	}
+	@container (min-width: 680px) {
 		.filters {
 			grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-			align-items: end;
 		}
-		.shelves {
-			grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-			align-items: start;
+		.filters > :global(:nth-child(-n + 2)) {
+			grid-column: auto;
 		}
 	}
 </style>

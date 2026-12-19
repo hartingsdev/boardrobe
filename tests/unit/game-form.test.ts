@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formValues, inputFromForm } from '#lib/games/form.js';
+import { formValues, inputFromForm, keptEstimates } from '#lib/games/form.js';
 import { createGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { expectDomainError } from '../support/domain';
@@ -69,7 +69,7 @@ describe('Formular für Spiele', () => {
 		expectDomainError(create({ title: ' ' }), 'invalid', 'title');
 	});
 
-	it('kommt unverändert zurück und macht Geschätztes zu eigenen Angaben', () => {
+	it('behält „geschätzt“ nur bei Feldern, die unverändert zurückkommen', () => {
 		const { db, a } = testDb();
 		const locationId = createLocation(db, a, 'Zuhause');
 		const game = createGame(db, a, {
@@ -80,10 +80,16 @@ describe('Formular für Spiele', () => {
 			tags: ['Legespiel', 'Familie'],
 			playedBefore: true,
 			color: 2,
-			estimated: ['maxPlayers', 'tags']
+			estimated: ['minPlayers', 'maxPlayers', 'tags']
 		});
-		const input = inputFromForm(data(formValues(game)));
-		expect(updateGame(db, a, game.id, input)).toEqual({ ...game, estimated: [] });
+		const save = (changes: Record<string, string>) => {
+			const input = inputFromForm(data({ ...formValues(game), ...changes }));
+			return updateGame(db, a, game.id, { ...input, estimated: keptEstimates(game, input) });
+		};
+		expect(save({ title: 'Azul Mini' })).toEqual({ ...game, title: 'Azul Mini' });
+		expect(save({ maxPlayers: '5' }).estimated).toEqual(['minPlayers', 'tags']);
+		expect(save({ tags: 'Legespiel' }).estimated).toEqual(['minPlayers', 'maxPlayers']);
+		expect(save({ minPlayers: '' }).estimated).toEqual(['maxPlayers', 'tags']);
 	});
 
 	it('nennt bei archivierten Spielen keinen Standort', () => {

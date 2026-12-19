@@ -59,6 +59,31 @@ test.each([
 	}
 });
 
+describe.each([
+	['hell', light],
+	['dunkel', dark]
+])('Schachteln %s', (_name, theme) => {
+	const css = read('src/lib/games/Box.svelte');
+	/** Die Farbvariablen, aus denen die Regel ihren Rahmen zeichnet. */
+	const ring = (selector: string) => {
+		const start = css.indexOf(`${selector} {`);
+		const rule = css.slice(start, css.indexOf('}', start));
+		return [...rule.matchAll(/(?:outline|border|box-shadow):[^;]*var\((--[\w-]+)\)/g)].map(([, v]) => v!);
+	};
+	const resolve = (variable: string, n: number) =>
+		theme[variable === '--on-color' ? `--on-accent-${n}` : variable];
+
+	test.each([1, 2, 3, 4, 5, 6])('Auswahl und Fokus heben sich von Farbe %i mit 3:1 ab', (n) => {
+		for (const selector of ['.box[aria-current]::after', '.box:focus-visible']) {
+			const colors = ring(selector);
+			expect(colors.length).toBeGreaterThan(0);
+			const best = Math.max(...colors.map((v) => contrast(resolve(v, n), theme[`--accent-${n}`])));
+			expect(best, selector).toBeGreaterThanOrEqual(3);
+		}
+		expect(ring('.box:focus-visible')).not.toEqual(ring('.box[aria-current]::after'));
+	});
+});
+
 test('die Maße des Rahmens stehen im Theme', () => {
 	expect(light).toMatchObject({
 		'--nav-width': '180px',
