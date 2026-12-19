@@ -1,6 +1,6 @@
 # Brettspiele, Schritt 1: Sammlung und Tagebuch
 
-Stand: 18.12.2026, vom Auftraggeber freigegeben.
+Stand: 18.12.2026, vom Auftraggeber freigegeben. Geändert am 19.12.2026: Die Anbindung an BoardGameGeek entfällt, die KI trägt die empfohlene Spielerzahl ein. [Auftrag]
 
 Kennzeichnung: **[Auftrag]** hat der Auftraggeber so entschieden. **[Vorschlag]** ist eine Festlegung von Claude, der noch niemand ausdrücklich zugestimmt hat.
 
@@ -23,6 +23,7 @@ Ausgangslage: etwa 100 Spiele, bisher nirgends erfasst. Vermutlich gibt es zwei 
 - Bilderkennung in der App: Das übernimmt die KI, die über die Schnittstelle zugreift. [Auftrag]
 - Geteilte Sammlungen: Konten bleiben vorerst getrennt. [Auftrag]
 - Eigene KI oder KI-Schlüssel in der App
+- Anbindung an BoardGameGeek oder andere Spieledatenbanken: Die Angaben trägt die KI über die Schnittstelle ein. [Auftrag]
 - Punktestände, Erweiterungen als eigener Typ, Offline-Betrieb [Vorschlag]
 
 Misslungen wäre die App, wenn das Erfassen oder Eintragen lästig ist oder wenn ein Konto Daten eines anderen sieht.
@@ -43,7 +44,7 @@ Jeder Datensatz gehört genau einem Konto. Jeder Zugriff wird serverseitig darau
 | Objekt | Pflicht | Optional |
 |---|---|---|
 | Standort | Name (eindeutig im Konto) | |
-| Spiel | Titel, Standort | Spieler min/max, Dauer min/max in Minuten, Komplexität (leicht, mittel, schwer), Art als mehrere Schlagwörter, Notiz, Schachtelfarbe (sonst automatisch), eigenes Bild, BGG-Kennung, schon vor der App gespielt (ja, nein, unbekannt) |
+| Spiel | Titel, Standort | Spieler min/max, am besten mit (Personenzahlen), eher nicht mit (Personenzahlen), Dauer min/max in Minuten, Komplexität (leicht, mittel, schwer), Art als mehrere Schlagwörter, Notiz, Schachtelfarbe (sonst automatisch), eigenes Bild, schon vor der App gespielt (ja, nein, unbekannt) |
 | Mitspieler | Name (eindeutig im Konto) | |
 | Partie | Spiel, Datum | Standort (vorbelegt mit dem des Spiels), Mitspieler, Notiz |
 
@@ -58,31 +59,26 @@ Regeln [Vorschlag]:
 - Ein Umzug ändert nur den aktuellen Standort, nicht frühere Partien.
 - Eine Partie hat ein Datum ohne Uhrzeit, in der Zeitzone Europe/Berlin. Mehrere Partien am selben Tag sind möglich. Den Zeitpunkt der Eingabe speichert die App zusätzlich.
 
-## BoardGameGeek
+## Empfohlene Spielerzahl
 
-Die App nutzt die von der BGG-Gemeinschaft empfohlene Spielerzahl. [Auftrag] Der Rest dieses Abschnitts ist [Vorschlag].
+Die App zeigt, mit wie vielen Personen ein Spiel gut funktioniert. [Auftrag] Die Ausgestaltung ist [Vorschlag].
 
-- Ein Spiel lässt sich mit seinem BGG-Eintrag verknüpfen: Suche nach Titel, Auswahl des Treffers. Auch KI und Import können Treffer abfragen und die Kennung setzen. Unklare Treffer werden nie still übernommen.
-- Je Spielerzahl speichert die App die Stimmen für „Best“, „Recommended“ und „Not Recommended“. Die Einstufung mit den meisten Stimmen zählt; bei Gleichstand oder ohne Stimmen gibt es keine Aussage.
-- Spielerzahl, Dauer und Komplexität von BGG füllen nur leere oder geschätzte Felder. Eigene Angaben haben Vorrang. BGG-Werte werden getrennt und unverändert gespeichert, weil die Bedingungen Veränderungen untersagen.
+- Jedes Spiel kann zwei Listen von Personenzahlen tragen: „am besten mit“ und „eher nicht mit“. Beide sind optional, schätzbar und im Formular änderbar.
+- Die KI trägt sie beim Import oder später ein und nennt sie als geschätzt, solange sie niemand bestätigt hat.
+- Keine Zahl steht in beiden Listen. Ist die erlaubte Spielerzahl bekannt, liegen alle Zahlen darin.
 - Wählt man eine Personenzahl, stehen Spiele mit „am besten“ auf jedem Brett oben und mit „eher nicht“ unten, jeweils mit Text auf der Schachtel. Aussortiert wird nur nach der erlaubten Spielerzahl.
-- Abgerufen wird auf dem Server, höchstens 20 Spiele je Anfrage, mit mindestens 5 Sekunden Abstand, und das Ergebnis wird gespeichert. Ohne Token oder bei Ausfall funktioniert die App normal weiter.
-- BGG wird als Quelle genannt und mit dem Logo „Powered by BGG“ verlinkt.
-- **Vorab nötig:** Der Auftraggeber registriert die App bei BGG und hinterlegt das Token auf dem Server.
-- **Ungeklärt:** Die Originalseiten waren beim Schreiben nicht abrufbar, die Angaben stammen aus Suchergebnissen. Vor dem Bau sind dort zu prüfen: Dauer der Speicherung, Nutzung der Coverbilder und ob Daten als Eingabe an eine KI gehen dürfen. Das Training von KI ist untersagt. Bis zur Klärung geben MCP und Schritt 2 keine BGG-Werte weiter.
 
 ## Artwork
 
 - Jedes Spiel hat ein Artwork passend zum Spiel. [Auftrag] Ohne eigenes Bild ist das ein gezeichnetes Motiv nach Art des Spiels, etwa Plättchen, Karten, Würfel oder Sechsecke. [Vorschlag]
 - Optional lässt sich ein eigenes Bild hochladen: groß in der Detailansicht, klein links auf der Schachtel, am selben Platz wie das Motiv. Text liegt nie direkt auf dem Bild. [Auftrag: optional; Ausgestaltung Vorschlag]
 - JPEG, PNG und WebP bis 10 MB, vom Server verkleinert und neu kodiert, ohne Metadaten, nur im eigenen Konto abrufbar und Teil der Sicherung. Keine Einbindung fremder Bildadressen.
-- BGG-Cover kommen erst infrage, wenn die Rechte geklärt sind.
 
 ## Oberfläche
 
 Die Oberfläche ist deutsch. Der klickbare Prototyp `docs/design/prototyp.html` zeigt Aussehen und Aufbau; sein Code ist Wegwerfcode.
 
-- **Spiele:** nach Dauer gegliedert: bis 30 min, über 30 bis 60 min, über 1 Stunde, zuletzt „Angaben fehlen“. Maßgeblich ist die längste angegebene Dauer. Innerhalb eines Bretts alphabetisch, bei gewählter Personenzahl zuerst nach BGG-Empfehlung. Dazu gibt es die Suche nach Titel, die Auswahl „Wie viele seid ihr?“ (alle, 1 bis 7), die Auswahl „Wie viel Zeit habt ihr?“ (egal, bis 30 min, bis 1 Std., bis 2 Std.) [Auftrag] und einen Schalter für Spiele am Hauptstandort. Der Schalter erscheint erst ab zwei Standorten; welcher der Hauptstandort ist, legt man unter „Mehr“ fest. Spiele an anderen Standorten tragen den Ort auf der Schachtel. Filter nach Komplexität und Art entfallen in der Oberfläche, die Schnittstellen unterstützen sie. [Vorschlag nach Kritik an der ersten Filterlogik] Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
+- **Spiele:** nach Dauer gegliedert: bis 30 min, über 30 bis 60 min, über 1 Stunde, zuletzt „Angaben fehlen“. Maßgeblich ist die längste angegebene Dauer. Innerhalb eines Bretts alphabetisch, bei gewählter Personenzahl zuerst nach empfohlener Spielerzahl. Dazu gibt es die Suche nach Titel, die Auswahl „Wie viele seid ihr?“ (alle, 1 bis 7), die Auswahl „Wie viel Zeit habt ihr?“ (egal, bis 30 min, bis 1 Std., bis 2 Std.) [Auftrag] und einen Schalter für Spiele am Hauptstandort. Der Schalter erscheint erst ab zwei Standorten; welcher der Hauptstandort ist, legt man unter „Mehr“ fest. Spiele an anderen Standorten tragen den Ort auf der Schachtel. Filter nach Komplexität und Art entfallen in der Oberfläche, die Schnittstellen unterstützen sie. [Vorschlag nach Kritik an der ersten Filterlogik] Die Detailansicht zeigt Angaben und letzte Partien; umziehen geht dort mit einem Tipp.
 - **Was spielen wir?:** Knopf oben in der Spieleansicht als Einstieg zur KI-Befragung. [Auftrag: schon jetzt vorsehen] In Schritt 1 öffnet er nur ein Blatt mit dem Hinweis, dass die Vorschläge mit Schritt 2 kommen; Schritt 2 ersetzt den Inhalt durch das Gespräch. [Vorschlag]
 - **Spiel hinzufügen:** steht unter „Mehr“. [Auftrag] Nur bei leerer Sammlung bietet die Spieleansicht es direkt an. [Vorschlag]
 - **Tagebuch:** Partien nach Monat, neueste zuerst. Eintragen, ändern, löschen. Datum ist heute, Standort der des Spiels, Mitspieler sind optional und lassen sich direkt neu anlegen.
@@ -146,7 +142,7 @@ Der Auftraggeber wollte eine eigenständige Überlegung ohne Blick in seine vorh
 - eine Anwendung in TypeScript mit SvelteKit für Oberfläche, REST und MCP
 - SQLite mit versionierten Migrationen
 - Auslieferung als ein Container hinter dem vorhandenen HTTPS-Zugang, Datenbank auf einem dauerhaften Volume
-- Konfiguration über Umgebungsvariablen: öffentliche Adresse, OIDC-Aussteller, Client-Daten, erlaubte Token-Empfänger, BGG-Token (optional), Sitzungsgeheimnis
+- Konfiguration über Umgebungsvariablen: öffentliche Adresse, OIDC-Aussteller, Client-Daten, erlaubte Token-Empfänger, Sitzungsgeheimnis
 - tägliche konsistente Datenbanksicherung in ein konfiguriertes Verzeichnis; der Abtransport gehört zur Server-Infrastruktur
 - Endpunkt für Zustandsprüfung; Protokolle ohne Tokens, Namen und Notizen
 

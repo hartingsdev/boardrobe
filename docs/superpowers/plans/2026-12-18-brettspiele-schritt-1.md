@@ -6,7 +6,7 @@
 
 **Architecture:** Eine SvelteKit-Anwendung. Alle Fachregeln liegen in `src/lib/server/domain/` als Funktionen mit der Signatur `(db, accountId, …)`; Oberfläche, REST und MCP sind dünne Adapter darüber. SQLite hält die Daten, Bilder liegen als Dateien daneben.
 
-**Tech Stack:** TypeScript, SvelteKit mit `adapter-node`, better-sqlite3 (SQL ohne ORM), zod, openid-client, jose, `@modelcontextprotocol/sdk`, sharp, fast-xml-parser, Vitest, Playwright, `oidc-provider` (nur Test und Entwicklung).
+**Tech Stack:** TypeScript, SvelteKit mit `adapter-node`, better-sqlite3 (SQL ohne ORM), zod, openid-client, jose, `@modelcontextprotocol/sdk`, sharp, Vitest, Playwright, `oidc-provider` (nur Test und Entwicklung).
 
 **Spec:** `docs/superpowers/specs/2026-12-18-brettspiele-schritt-1-design.md`. Aussehen: `docs/design/prototyp.html` (Werte übernehmen, Code nicht).
 
@@ -21,7 +21,7 @@
 - `src/lib/ui/` enthält keine Brettspielbegriffe und importiert nichts aus `src/lib/games/` oder `src/lib/server/`.
 - Protokolle ohne Tokens, Namen und Notizen.
 - Anmeldung nur über Standard-OpenID-Connect: alles Nötige kommt aus `OIDC_ISSUER` und dessen Discovery-Dokument. Kein Code, keine Variable und kein Oberflächentext ist auf einen Anbieter zugeschnitten. authentik ist nur die erste Installation und kommt ausschließlich in `docs/betrieb.md` vor.
-- Keine Anfragen an fremde Dienste zur Laufzeit außer dem OIDC-Anbieter und BGG. Schrift wird mit ausgeliefert.
+- Keine Anfragen an fremde Dienste zur Laufzeit außer dem OIDC-Anbieter. Schrift wird mit ausgeliefert.
 - Kein Zugriff auf andere Projekte unter `~/projects`. Änderungen an authentik oder am Server nur nach ausdrücklicher Zustimmung des Auftraggebers.
 
 ## Festlegungen dieses Plans
@@ -29,7 +29,7 @@
 Punkte, die der Entwurf offen lässt:
 
 1. **Ein OIDC-Client für Web und Claude**, mit zwei Redirect-Adressen. Bei getrennten Clients können Anbieter verschiedene Aussteller oder `sub`-Werte liefern, und dieselbe Person bekäme zwei Konten. Es gibt genau einen Anbieter je Installation. Für Claude muss er Zugriffstokens als JWT ausstellen; sonst funktioniert die Web-Anmeldung, und KI-Programme nutzen Schlüssel.
-2. **BGG und KI:** Solange `BGG_AI_ALLOWED` nicht `true` ist, liefern MCP und REST weder BGG-Werte noch BGG-Suchtreffer. REST ist eingeschlossen, weil auch darüber eine KI zugreifen kann. Eine Kennung setzen darf die KI. Der Entwurf nennt die Treffersuche durch die KI und zugleich das Verbot; das Verbot geht vor.
+2. **Entfallen am 19.12.2026** (BGG wird nicht angebunden, siehe Task 15). Ursprünglich: **BGG und KI:** Solange `BGG_AI_ALLOWED` nicht `true` ist, liefern MCP und REST weder BGG-Werte noch BGG-Suchtreffer. REST ist eingeschlossen, weil auch darüber eine KI zugreifen kann. Eine Kennung setzen darf die KI. Der Entwurf nennt die Treffersuche durch die KI und zugleich das Verbot; das Verbot geht vor.
 3. **Archivierte Spiele** behalten ihren Standort. Wird dieser gelöscht, bleiben sie ohne Standort, und erst dann verlangt das Wiederherstellen einen neuen.
 4. **Hauptstandort** ist zunächst der zuerst angelegte, nach dessen Löschung der älteste verbliebene.
 5. **Mitspieler mit Partien** lassen sich umbenennen, aber nicht löschen.
@@ -401,29 +401,29 @@ removeImage(db, config, acc, gameId): Promise<void>
 - [ ] **Step 2:** Tests → FAIL. **Step 3:** Implementieren; Format am Inhalt erkennen, Antwort mit `Cache-Control: private` und `X-Content-Type-Options: nosniff`, Body-Limit in der Anwendung auf 11 MB. **Step 4:** Tests → PASS.
 - [ ] **Step 5:** Commit `feat: eigene Bilder`.
 
-### Task 15: BoardGameGeek
+### Task 15: Empfohlene Spielerzahl als eigene Angabe, BGG entfernen
 
-**Files:** Create: `src/lib/server/bgg.ts`, `src/routes/(app)/spiele/[id]/bgg/**`, `tests/support/bgg/*.xml`. Modify: `GameDetail.svelte`, `GameForm.svelte`. Test: `tests/unit/bgg.test.ts`, `tests/e2e/bgg.spec.ts`
+Ersetzt die frühere BGG-Anbindung (Entscheidung des Auftraggebers vom 19.12.2026). Frühere Tasks erwähnen BGG noch; dieser Task geht vor.
 
-**Interfaces – Consumes:** `BggValues`. **Produces:**
+**Files:** Create: `migrations/0002_empfohlene_spielerzahl.sql`. Delete: `src/lib/server/domain/bgg-data.ts`, `tests/unit/bgg-data.test.ts`. Modify: `src/lib/games/{types,effective,rating,shelves,format,form}.ts`, `GameDetail.svelte`, `GameForm.svelte`, `src/lib/server/{config,mcp,operations}.ts`, `src/lib/server/domain/{games,import,export}.ts`, `src/env.ts`, `.env.example`, `docs/betrieb.md` und die zugehörigen Tests.
+
+**Interfaces – Produces:**
 ```ts
-class BggClient { constructor(token: string, fetch: typeof globalThis.fetch, wait: (ms: number) => Promise<void>)
-  search(title: string): Promise<{ bggId: number; name: string; year: number | null }[]>
-  things(ids: number[]): Promise<Map<number, BggValues & { name: string }>> }
-refreshBgg(db, client: BggClient, ids: number[], now: Date): Promise<void>
+type Estimable = 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers' | 'minMinutes' | 'maxMinutes' | 'complexity' | 'tags'
+GameInput: bestPlayers?: number[]; poorPlayers?: number[]      // aufsteigend, ohne Doppelte, je 1–99, höchstens 20 Einträge
+rating(game: Pick<Game,'bestPlayers'|'poorPlayers'>, players: number): 'best' | 'poor' | null
+buildShelves(games: Game[], f): Shelf[]                        // ShelfGame, Votes, BggValues und effective entfallen
 ```
 
-- [ ] **Step 1 – nur mit dem Auftraggeber:** Er registriert die App, hinterlegt das Token und klärt auf den Originalseiten Speicherdauer, Cover und KI-Nutzung. Ergebnis im Entwurf unter „Ungeklärt“ nachtragen. Endpunkte, Feldnamen und Anmeldung des Tokens dabei mit der Dokumentation abgleichen. Vorher nur gegen aufgezeichnete Beispielantworten entwickeln, nicht ausliefern. Verbieten die Bedingungen das Speichern, Task anhalten und neu abstimmen.
-- [ ] **Step 2:** Fehlschlagende Tests:
-  - Beispielantwort wird zu `BggValues` mit Stimmen je Spielerzahl; Dauer `0` wird `null`.
-  - 45 IDs ergeben drei Anfragen mit mindestens 5000 ms Abstand, auch bei gleichzeitigen Aufrufen.
-  - Antwort 202 wird nach Wartezeit wiederholt, höchstens fünfmal; 401, 500 und Zeitüberschreitung (10 s) lassen alte Werte stehen.
-  - Ohne `BGG_TOKEN` fehlt der Knopf „Mit BGG verknüpfen“, die übrige App läuft.
-  - Auch bei nur einem Treffer bestätigt man die Auswahl.
-  - Mit `bggId` importierte Spiele werden im Hintergrund geladen; der Import wartet nicht darauf.
-- [ ] **Step 3:** Tests → FAIL.
-- [ ] **Step 4:** Implementieren. Werte nach der erlaubten Frist erneuern, ohne Vorgabe nach 30 Tagen. In Details und „Mehr“ das Logo „Powered by BGG“ mit Link. MCP-Werkzeug `bgg_suchen` nur bei `BGG_AI_ALLOWED=true`.
-- [ ] **Step 5:** Tests → PASS. Commit `feat: Empfehlungen von BoardGameGeek`.
+- [ ] **Step 1:** Fehlschlagende Tests:
+  - Migration auf einer Datenbank mit Stand 1 und Spielen samt Partien und Schätzmarken: alle Daten bleiben, `bgg_data` und `games.bgg_id` sind weg, die neuen Listen sind leer.
+  - `bestPlayers: [4, 3, 4]` wird `[3, 4]`. Eine Zahl in beiden Listen ergibt `invalid` mit Feld `poorPlayers`. Eine Zahl außerhalb bekannter Grenzen ergibt `invalid` am jeweiligen Feld, auch wenn ein Patch nur die Grenzen oder nur eine Liste ändert.
+  - Bei 5 Personen steht `bestPlayers: [5]` oben, `poorPlayers: [5]` unten, der Rest alphabetisch dazwischen.
+  - Import und MCP nehmen beide Listen und ihre Schätzmarken an; `spiele_suchen` liefert sie mit; Export enthält sie.
+  - Details zeigen „2–4, am besten 3 oder 4, eher nicht 2“; das Formular ändert beide Listen; „Stimmt so“ gilt für beide.
+  - `grep -rniE "bgg|boardgamegeek" src tests .env.example Dockerfile docs/betrieb.md` findet nichts.
+- [ ] **Step 2:** Tests → FAIL. **Step 3:** Implementieren. Die Beschreibungen von `spiele_importieren`, `spiel_anlegen` und `spiel_aendern` bitten die KI, beide Listen zu füllen, nur soweit sie es weiß, und sie in `estimated` zu nennen. **Step 4:** Tests → PASS.
+- [ ] **Step 5:** Commit `feat: empfohlene Spielerzahl als eigene Angabe`.
 
 ### Task 16: Sicherung und Abnahme
 
@@ -446,5 +446,4 @@ refreshBgg(db, client: BggClient, ids: number[], now: Date): Promise<void>
 | Wann | Was | Ohne das |
 |---|---|---|
 | Task 4 | öffentliche Adresse, Erreichbarkeit und Client in authentik | Risiko bleibt offen, Task 5 bis 14 gehen weiter |
-| Task 15 | Registrierung bei BGG, Klärung der Bedingungen | App funktioniert ohne Empfehlungen |
 | Task 16 | Zustimmung zur Auslieferung, Regalfoto, Zugang für den Freund | App läuft nur lokal |
