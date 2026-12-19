@@ -7,6 +7,27 @@
 		<!-- Wie --bg in src/lib/ui/theme.css -->
 		<meta name="theme-color" content="#e8eef1" media="(prefers-color-scheme: light)" />
 		<meta name="theme-color" content="#12212d" media="(prefers-color-scheme: dark)" />
+		<script>
+			// Wer ein Formular abschickt, bevor die Seite bereit ist, schickt es ohne JavaScript ab: Die Seite
+			// lädt neu, Eingaben und Meldungen gehen verloren. Stattdessen merkt sich dieses Skript das
+			// Formular und zeigt die Schaltfläche als beschäftigt. `releaseEarlySubmits` schickt es ab, sobald
+			// die Seite bereit ist (src/lib/ui/early-submit.ts).
+			window.earlySubmits = [];
+			document.addEventListener(
+				'submit',
+				(event) => {
+					const queue = window.earlySubmits;
+					if (!queue) return;
+					event.preventDefault();
+					const { target: form, submitter } = event;
+					if (queue.some((early) => early.form === form)) return;
+					queue.push({ form, submitter });
+					form.setAttribute('aria-busy', 'true');
+					if (submitter) submitter.disabled = true;
+				},
+				true
+			);
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

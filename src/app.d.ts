@@ -16,4 +16,11 @@ declare global {
 	}
 }
 
+declare global {
+	interface Window {
+		/** Formulare, die vor der Bereitschaft der Seite abgeschickt wurden; `undefined`, sobald sie bereit ist. */
+		earlySubmits?: import('#lib/ui/early-submit.js').EarlySubmit[];
+	}
+}
+
 export {};
