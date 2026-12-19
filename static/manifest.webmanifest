@@ -1,9 +1,9 @@
 {
 	"name": "Boardrobe",
 	"short_name": "Boardrobe",
-	"lang": "de",
+	"lang": "en",
 	"id": "/",
-	"start_url": "/spiele",
+	"start_url": "/games",
 	"scope": "/",
 	"display": "standalone",
 	"background_color": "#ffffff",

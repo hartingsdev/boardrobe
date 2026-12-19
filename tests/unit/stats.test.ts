@@ -15,8 +15,8 @@ let home: number;
 let homeB: number;
 beforeEach(() => {
 	fx = testDb();
-	home = createLocation(fx.db, fx.a, 'Zuhause');
-	homeB = createLocation(fx.db, fx.b, 'Zuhause');
+	home = createLocation(fx.db, fx.a, 'Home');
+	homeB = createLocation(fx.db, fx.b, 'Home');
 });
 
 const make = (title: string, extra: Partial<GameInput> = {}, account = fx.a): Game =>
@@ -25,7 +25,7 @@ const make = (title: string, extra: Partial<GameInput> = {}, account = fx.a): Ga
 		locationId: account === fx.a ? home : homeB,
 		...extra
 	});
-/** Trägt die Partien an den genannten Tagen ein; ohne Tage eine heute. */
+/** Logs plays on the given days; one today if no days are given. */
 const plays = (game: Game, days: string[] = [TODAY], account = fx.a) => {
 	for (const playedOn of days) createPlay(fx.db, account, { gameId: game.id, playedOn }, NOW);
 };
@@ -34,7 +34,7 @@ const times = (game: Game, n: number, day = '2026-12-01', account = fx.a) =>
 const titles = (games: { game: Game }[]) => games.map((entry) => entry.game.title);
 
 describe('statistics', () => {
-	it('liefert leere Listen für ein Konto ohne Spiele', () => {
+	it('returns empty lists for an account without games', () => {
 		expect(statistics(fx.db, fx.a, TODAY)).toEqual({
 			mostPlayed: [],
 			longestAgo: [],
@@ -44,7 +44,7 @@ describe('statistics', () => {
 	});
 
 	describe('mostPlayed', () => {
-		it('ordnet nach Anzahl und teilt bei Gleichstand den Platz: 5, 3, 3, 1 ergibt 1, 2, 2, 4', () => {
+		it('orders by number and shares the rank on a tie: 5, 3, 3, 1 gives 1, 2, 2, 4', () => {
 			const [five, threeB, threeA, one] = [make('E'), make('D'), make('C'), make('A')];
 			times(five, 5);
 			times(threeB, 3);
@@ -59,13 +59,13 @@ describe('statistics', () => {
 			]);
 		});
 
-		it('sortiert bei gleicher Anzahl deutsch nach Titel', () => {
+		it('sorts by title for equal numbers, umlauts next to their base letter', () => {
 			for (const title of ['Zug um Zug', 'Älter', 'Azul', 'ärgern']) times(make(title), 2);
 			expect(titles(statistics(fx.db, fx.a, TODAY).mostPlayed)).toEqual(['Älter', 'ärgern', 'Azul', 'Zug um Zug']);
 		});
 
-		it('führt das ganze Spiel auf und nur Spiele mit mindestens einer Partie', () => {
-			const played = make('Azul', { minPlayers: 2, tags: ['Legespiel'] });
+		it('includes the whole game and only games with at least one play', () => {
+			const played = make('Azul', { minPlayers: 2, tags: ['Tile-laying'] });
 			make('Catan');
 			plays(played);
 			const [entry] = statistics(fx.db, fx.a, TODAY).mostPlayed;
@@ -73,25 +73,25 @@ describe('statistics', () => {
 			expect(statistics(fx.db, fx.a, TODAY).mostPlayed).toHaveLength(1);
 		});
 
-		it('zählt Partien mit Mitspielern und an anderen Orten je einmal', () => {
+		it('counts plays with players and at other places once each', () => {
 			const game = make('Azul');
 			createPlay(fx.db, fx.a, { gameId: game.id, newPlayers: ['Anna', 'Ben'] }, NOW);
 			createPlay(fx.db, fx.a, { gameId: game.id, locationId: null }, NOW);
 			expect(statistics(fx.db, fx.a, TODAY).mostPlayed[0].count).toBe(2);
 		});
 
-		it('nimmt archivierte Spiele mit auf', () => {
-			const old = make('Alt');
+		it('includes archived games', () => {
+			const old = make('Old');
 			times(old, 4);
 			archiveGame(fx.db, fx.a, old.id);
 			const list = statistics(fx.db, fx.a, TODAY).mostPlayed;
-			expect(list.map((entry) => [entry.game.title, entry.count, entry.rank])).toEqual([['Alt', 4, 1]]);
+			expect(list.map((entry) => [entry.game.title, entry.count, entry.rank])).toEqual([['Old', 4, 1]]);
 			expect(list[0].game.archivedAt).not.toBeNull();
 		});
 	});
 
 	describe('longestAgo', () => {
-		it('ordnet nach der letzten Partie, die am längsten her ist, und teilt bei gleichem Tag den Platz', () => {
+		it('orders by the last play that is longest ago and shares the rank for the same day', () => {
 			const [a, b, c, d] = [make('Delta'), make('Beta'), make('Alpha'), make('Gamma')];
 			plays(a, ['2026-12-01']);
 			plays(b, ['2026-10-01']);
@@ -106,8 +106,8 @@ describe('statistics', () => {
 			]);
 		});
 
-		it('sortiert bei gleichem Tag nach Titel, dann nach Nummer', () => {
-			// Zwei Spiele mit demselben Titel: das früher angelegte kommt zuerst.
+		it('sorts by title for the same day, then by id', () => {
+			// Two games with the same title: the one created earlier comes first.
 			const [zebra, first, second, aelter] = [make('Zebra'), make('Azul'), make('Azul'), make('Älter')];
 			for (const game of [zebra, first, second, aelter]) plays(game, ['2026-11-01']);
 			const list = statistics(fx.db, fx.a, TODAY).longestAgo;
@@ -115,7 +115,7 @@ describe('statistics', () => {
 			expect(list.every((entry) => entry.rank === 1)).toBe(true);
 		});
 
-		it('zählt die Tage bis zum übergebenen Heute, auch über die Zeitumstellung', () => {
+		it('counts the days up to the given today, even across the clock change', () => {
 			const game = make('Azul');
 			plays(game, ['2026-03-20']);
 			expect(statistics(fx.db, fx.a, '2026-03-20').longestAgo[0].days).toBe(0);
@@ -124,34 +124,34 @@ describe('statistics', () => {
 			expect(statistics(fx.db, fx.a, '2027-03-20').longestAgo[0].days).toBe(365);
 		});
 
-		it('nimmt die jüngste von mehreren Partien eines Spiels', () => {
+		it('takes the most recent of several plays of a game', () => {
 			const game = make('Azul');
 			plays(game, ['2026-01-01', '2026-12-10', '2026-06-01']);
 			expect(statistics(fx.db, fx.a, TODAY).longestAgo[0]).toMatchObject({ lastPlayed: '2026-12-10', days: 8 });
 		});
 
-		it('lässt archivierte Spiele und Spiele ohne Partie weg', () => {
-			const old = make('Alt');
+		it('leaves out archived games and games without a play', () => {
+			const old = make('Old');
 			plays(old, ['2020-01-01']);
 			archiveGame(fx.db, fx.a, old.id);
-			make('Neu');
+			make('New');
 			expect(statistics(fx.db, fx.a, TODAY).longestAgo).toEqual([]);
 		});
 	});
 
-	describe('neverPlayed und noPlayYet', () => {
-		it('trennt Spiele ohne Partie nach „vorher gespielt“', () => {
-			make('Nie', { playedBefore: false });
-			make('Früher', { playedBefore: true });
-			make('Unbekannt');
-			make('Gespielt', { playedBefore: false });
-			plays(make('Mit Partie', { playedBefore: false }));
+	describe('neverPlayed and noPlayYet', () => {
+		it('separates games without a play by “played before”', () => {
+			make('Never', { playedBefore: false });
+			make('Earlier', { playedBefore: true });
+			make('Unknown');
+			make('Also never', { playedBefore: false });
+			plays(make('With a play', { playedBefore: false }));
 			const stats = statistics(fx.db, fx.a, TODAY);
-			expect(stats.neverPlayed.map((game) => game.title)).toEqual(['Gespielt', 'Nie']);
-			expect(stats.noPlayYet.map((game) => game.title)).toEqual(['Früher', 'Unbekannt']);
+			expect(stats.neverPlayed.map((game) => game.title)).toEqual(['Also never', 'Never']);
+			expect(stats.noPlayYet.map((game) => game.title)).toEqual(['Earlier', 'Unknown']);
 		});
 
-		it('führt ein Spiel mit Partie in keiner der beiden Listen', () => {
+		it('lists a game with a play in neither of the two lists', () => {
 			plays(make('Azul', { playedBefore: false }));
 			plays(make('Catan', { playedBefore: true }));
 			plays(make('Wizard'));
@@ -160,23 +160,23 @@ describe('statistics', () => {
 			expect(stats.noPlayYet).toEqual([]);
 		});
 
-		it('führt ganze Spiele und sortiert deutsch nach Titel', () => {
-			const zug = make('Zug um Zug', { playedBefore: false, tags: ['Strecke'] });
+		it('lists whole games and sorts by title, umlauts next to their base letter', () => {
+			const zug = make('Zug um Zug', { playedBefore: false, tags: ['Route'] });
 			const aelter = make('Älter', { playedBefore: false });
 			const stats = statistics(fx.db, fx.a, TODAY);
 			expect(stats.neverPlayed).toEqual([getGame(fx.db, fx.a, aelter.id), getGame(fx.db, fx.a, zug.id)]);
 		});
 
-		it('nimmt archivierte Spiele ohne Partie nirgends auf', () => {
-			const never = make('Nie', { playedBefore: false });
-			const unknown = make('Unbekannt');
+		it('includes archived games without a play nowhere', () => {
+			const never = make('Never', { playedBefore: false });
+			const unknown = make('Unknown');
 			archiveGame(fx.db, fx.a, never.id);
 			archiveGame(fx.db, fx.a, unknown.id);
 			const stats = statistics(fx.db, fx.a, TODAY);
 			expect(stats).toEqual({ mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [] });
 		});
 
-		it('rückt ein Spiel nach dem Löschen seiner letzten Partie wieder in die Liste', () => {
+		it('moves a game back into the list after its last play is deleted', () => {
 			const game = make('Azul', { playedBefore: false });
 			createPlay(fx.db, fx.a, { gameId: game.id }, NOW);
 			expect(statistics(fx.db, fx.a, TODAY).neverPlayed).toEqual([]);
@@ -186,9 +186,9 @@ describe('statistics', () => {
 		});
 	});
 
-	it('wertet nur das eigene Konto aus', () => {
+	it('evaluates only its own account', () => {
 		const mine = make('Azul', { playedBefore: false });
-		const unplayed = make('Nie', { playedBefore: false });
+		const unplayed = make('Never', { playedBefore: false });
 		const theirs = make('Catan', {}, fx.b);
 		times(mine, 2);
 		times(theirs, 7, '2026-12-01', fx.b);
@@ -205,7 +205,7 @@ describe('statistics', () => {
 });
 
 describe('gameRank', () => {
-	it('liefert Platz, Anzahl der bespielten Spiele und Partien', () => {
+	it('returns rank, number of games played and plays', () => {
 		const [five, threeB, threeA, one, none] = [make('E'), make('D'), make('C'), make('A'), make('N')];
 		times(five, 5);
 		times(threeB, 3);
@@ -218,17 +218,17 @@ describe('gameRank', () => {
 		expect(gameRank(fx.db, fx.a, none.id)).toBeNull();
 	});
 
-	it('stimmt mit den Plätzen der Statistik überein', () => {
+	it('agrees with the ranks of the statistics', () => {
 		for (const [title, n] of [['A', 4], ['B', 2], ['C', 2], ['D', 1], ['E', 4]] as const) times(make(title), n);
 		for (const entry of statistics(fx.db, fx.a, TODAY).mostPlayed) {
 			expect(gameRank(fx.db, fx.a, entry.game.id)).toEqual({ rank: entry.rank, of: 5, count: entry.count });
 		}
 	});
 
-	it('zählt archivierte Spiele mit und lässt Spiele ohne Partie aus', () => {
-		const old = make('Alt');
+	it('counts archived games and leaves out games without a play', () => {
+		const old = make('Old');
 		const current = make('Azul');
-		make('Nie gespielt');
+		make('Never played');
 		times(old, 4);
 		times(current, 2);
 		archiveGame(fx.db, fx.a, old.id);
@@ -236,7 +236,7 @@ describe('gameRank', () => {
 		expect(gameRank(fx.db, fx.a, old.id)).toEqual({ rank: 1, of: 2, count: 4 });
 	});
 
-	it('folgt dem Löschen von Partien', () => {
+	it('follows the deletion of plays', () => {
 		const a = make('Azul');
 		const b = make('Catan');
 		times(a, 1);
@@ -248,7 +248,7 @@ describe('gameRank', () => {
 		expect(gameRank(fx.db, fx.a, b.id)).toEqual({ rank: 1, of: 1, count: 2 });
 	});
 
-	it('zählt nur Partien des eigenen Kontos und findet fremde Spiele nicht', () => {
+	it('counts only plays of its own account and does not find other people’s games', () => {
 		const mine = make('Azul');
 		const theirs = make('Catan', {}, fx.b);
 		times(mine, 1);

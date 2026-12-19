@@ -1,12 +1,12 @@
-// Entwürfe: Eingaben, die eine abgelaufene Anmeldung oder eine verlorene Antwort überstehen. Sie liegen
-// in `sessionStorage`, also nur in diesem Tab, je Formular einer, und gelten nur auf derselben Adresse
-// und im selben Konto. Reine Logik ohne SvelteKit; die Ablage kann gesperrt sein, dann ist sie `null`.
+// Drafts: inputs that survive an expired sign-in or a lost response. They are kept in
+// `sessionStorage`, so only in this tab, one per form, and only apply at the same address and in the
+// same account. Pure logic without SvelteKit; the storage can be blocked, then it is `null`.
 
-const PREFIX = 'entwurf:';
+const PREFIX = 'draft:';
 
 export interface Place {
 	account: number;
-	/** Pfad und Suche der Seite, auf der das Formular steht. */
+	/** Path and search of the page the form is on. */
 	url: string;
 }
 interface Entry extends Place {
@@ -21,7 +21,7 @@ function parse(text: string | null): Entry | null {
 	}
 }
 
-/** Legt die Eingaben ab; `false`, wenn der Browser das nicht zulässt. */
+/** Stores the inputs; `false` if the browser does not allow it. */
 export function writeDraft(storage: Storage | null, form: string, place: Place, values: unknown): boolean {
 	if (!storage) return false;
 	try {
@@ -49,14 +49,14 @@ function dropWhere(storage: Storage | null, unwanted: (entry: Entry | null) => b
 	}
 }
 
-/** Beim Abmelden. */
+/** When signing out. */
 export const clearDrafts = (storage: Storage | null): void => dropWhere(storage, () => true);
 
-/** Nach der Anmeldung: Was ein anderes Konto hinterlassen hat, verschwindet. */
+/** After signing in: whatever another account left behind disappears. */
 export const dropForeignDrafts = (storage: Storage | null, account: number): void =>
 	dropWhere(storage, (entry) => entry?.account !== account);
 
-/** Die Ablage dieses Tabs; schon der Zugriff kann verboten sein. */
+/** The storage of this tab; even accessing it can be forbidden. */
 export function tabStorage(): Storage | null {
 	try {
 		return sessionStorage;

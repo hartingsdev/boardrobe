@@ -6,18 +6,18 @@ import { createGame } from '#lib/server/domain/games.js';
 export type { ImportRow };
 
 export interface ImportRowResult {
-	/** Stelle der Zeile in der Eingabe, ab 0. */
+	/** Position of the row in the input, starting at 0. */
 	index: number;
-	/** Der gekürzte Titel; bei Zeilen, die kein Spiel mit Titel sind, leer. */
+	/** The trimmed title; empty for rows that are not a game with a title. */
 	title: string;
 	/**
-	 * `created`: angelegt. `created_elsewhere`: angelegt, den Titel gibt es aber an einem anderen
-	 * Standort. `duplicate`: übersprungen, den Titel gibt es schon am selben Standort oder im Archiv.
-	 * `error`: übersprungen, `message` sagt, warum.
+	 * `created`: created. `created_elsewhere`: created, but the title already exists at another location.
+	 * `duplicate`: skipped, the title already exists at the same location or in the archive.
+	 * `error`: skipped, `message` says why.
 	 */
 	status: 'created' | 'created_elsewhere' | 'duplicate' | 'error';
 	message?: string;
-	/** Nummer des neuen Spiels; nur bei einem echten Lauf. */
+	/** Id of the new game; only in a real run. */
 	gameId?: number;
 }
 
@@ -28,10 +28,10 @@ export interface ImportResult {
 
 const MAX_ROWS = 200;
 
-/** Bricht die Transaktion eines Probelaufs ab und trägt das Ergebnis hinaus. */
+/** Aborts the transaction of a dry run and carries the result out. */
 class DryRunRollback extends Error {
 	constructor(readonly rows: ImportRowResult[]) {
-		super('Probelauf');
+		super('Dry run');
 	}
 }
 
@@ -40,15 +40,15 @@ interface Known {
 	archived: boolean;
 }
 
-const quoted = (name: string) => `„${name}“`;
+const quoted = (name: string) => `“${name}”`;
 
 /**
- * Importiert bis zu 200 Spiele in einer Transaktion. Jede Zeile gilt für sich: Fehler in einer Zeile
- * (falsche Angaben, unbekannter Standort, Dublette) werden gemeldet, die übrigen Zeilen laufen
- * weiter. Ein unerwarteter Fehler, etwa der Datenbank, nimmt alles zurück und wird weitergegeben.
- * Der Probelauf geht denselben Weg und nimmt am Ende alles zurück; er liefert dieselben Status,
- * aber keine `gameId`. Als Dublette gilt derselbe Titel (über `textKey`) am selben Standort oder
- * im Archiv; an einem anderen Standort wird das Spiel angelegt und der Fund gemeldet.
+ * Imports up to 200 games in one transaction. Every row stands for itself: errors in a row (wrong
+ * details, unknown location, duplicate) are reported, and the other rows carry on. An unexpected error,
+ * from the database for example, undoes everything and is passed on. The dry run takes the same path and
+ * undoes everything at the end; it returns the same statuses but no `gameId`. A duplicate is the same
+ * title (by `textKey`) at the same location or in the archive; at another location the game is created
+ * and the find is reported.
  */
 export function importGames(
 	db: Database,
@@ -57,17 +57,17 @@ export function importGames(
 	dryRun: boolean
 ): ImportResult {
 	if (!Array.isArray(rows)) {
-		throw new DomainError('invalid', 'Die Spiele müssen als Liste angegeben werden.', 'rows');
+		throw new DomainError('invalid', 'The games must be given as a list.', 'rows');
 	}
 	if (rows.length > MAX_ROWS) {
 		throw new DomainError(
 			'invalid',
-			`Du kannst höchstens ${MAX_ROWS} Spiele auf einmal importieren.`,
+			`You can import at most ${MAX_ROWS} games at once.`,
 			'rows'
 		);
 	}
 	if (typeof dryRun !== 'boolean') {
-		throw new DomainError('invalid', 'Der Probelauf muss ja oder nein sein.', 'dryRun');
+		throw new DomainError('invalid', 'dryRun must be true or false.', 'dryRun');
 	}
 	try {
 		return db
@@ -89,7 +89,7 @@ function importAll(
 	rows: unknown[],
 	dryRun: boolean
 ): ImportRowResult[] {
-	// Standorte und Titel des Kontos werden einmal geladen und mit jeder angelegten Zeile ergänzt.
+	// Locations and titles of the account are loaded once and extended with every row that is created.
 	const byName = new Map<string, number>();
 	const nameOf = new Map<number, string>();
 	for (const location of db
@@ -108,7 +108,7 @@ function importAll(
 		.all(accountId) as { titleKey: string; locationId: number | null; archived: number }[]) {
 		remember(game.titleKey, { locationId: game.locationId, archived: game.archived === 1 });
 	}
-	const collator = new Intl.Collator('de');
+	const collator = new Intl.Collator('en');
 
 	return Array.from({ length: rows.length }, (_, index): ImportRowResult => {
 		const raw = rows[index];
@@ -119,7 +119,7 @@ function importAll(
 			message
 		});
 		if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-			return failed('', 'Diese Zeile muss ein Spiel als Objekt sein.');
+			return failed('', 'This row must be a game given as an object.');
 		}
 
 		let row: ImportRow;
@@ -133,7 +133,7 @@ function importAll(
 		const { location, ...game } = row;
 		const locationId = byName.get(textKey(location));
 		if (locationId === undefined) {
-			return failed(game.title, `Standort ‚${location}‘ gibt es nicht. Lege ihn zuerst an.`);
+			return failed(game.title, `The location ${quoted(location)} doesn’t exist. Create it first.`);
 		}
 
 		const key = textKey(game.title);
@@ -143,11 +143,11 @@ function importAll(
 				index,
 				title: game.title,
 				status: 'duplicate',
-				message: `Gibt es schon am Standort ${quoted(nameOf.get(locationId) as string)}.`
+				message: `Already exists at the location ${quoted(nameOf.get(locationId) as string)}.`
 			};
 		}
 		if (same.some((entry) => entry.archived)) {
-			return { index, title: game.title, status: 'duplicate', message: 'Gibt es schon im Archiv.' };
+			return { index, title: game.title, status: 'duplicate', message: 'Already exists in the archive.' };
 		}
 		const elsewhere = [
 			...new Set(same.flatMap((entry) => (entry.locationId === null ? [] : [entry.locationId])))
@@ -165,9 +165,9 @@ function importAll(
 			};
 			if (elsewhere.length > 0) {
 				const places = elsewhere.map(quoted).join(', ');
-				result.message = `Angelegt, obwohl es das Spiel schon ${
-					elsewhere.length === 1 ? 'am Standort' : 'an den Standorten'
-				} ${places} gibt.`;
+				result.message = `Created, although the game already exists at the ${
+					elsewhere.length === 1 ? 'location' : 'locations'
+				} ${places}.`;
 			}
 			if (!dryRun) result.gameId = created.id;
 			return result;

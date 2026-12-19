@@ -1,6 +1,6 @@
 <!--
-	Ein Spiel als Zeile einer Liste: kleines Bild, Titel und darunter, was `children` als `span` oder Zeilen liefert.
-	Die ganze Zeile öffnet `href`.
+	A game as a row of a list: small picture, title and below it whatever `children` supplies as `span` or lines.
+	The whole row opens `href`.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -21,7 +21,7 @@
 <a {href} {...rest}>
 	<span class="picture"><Poster {game} /></span>
 	<span class="text">
-		<b><Words text={game.title} /></b>
+		<b><Words text={game.title} names /></b>
 		{@render children?.()}
 	</span>
 </a>
@@ -50,12 +50,12 @@
 	}
 	b {
 		display: block;
-		/* Für `Words`. */
+		/* For `Words`. */
 		container-type: inline-size;
 		font-size: var(--text-strong);
 		line-height: 1.2;
 	}
-	/* Ohne Gewicht, damit die Liste einzelne Zeilen anders zeigen kann. */
+	/* Without specificity, so that the list can show individual lines differently. */
 	:where(.text) > :global(:where(span)) {
 		display: block;
 		color: var(--muted);

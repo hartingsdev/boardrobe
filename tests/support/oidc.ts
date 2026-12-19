@@ -1,15 +1,15 @@
-// Testdienst: ein kleiner OpenID-Connect-Anbieter auf Basis von `oidc-provider`.
-// Wird von den Tests und von `npm run dev:oidc` benutzt. Läuft mit Node ohne Build, darum keine
-// `#lib`-Importe und kein TypeScript, das Node nicht selbst entfernen kann.
+// Test service: a small OpenID Connect provider based on `oidc-provider`.
+// Used by the tests and by `npm run dev:oidc`. Runs with Node without a build, hence no `#lib` imports and
+// no TypeScript that Node cannot strip by itself.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import Provider from 'oidc-provider';
 import * as client from 'openid-client';
 
-/** Der Client, den der Testdienst kennt. Die Browsertests setzen dieselben Werte in die App. */
+/** The client the test service knows. The browser tests put the same values into the app. */
 export const testClient = {
-	clientId: 'brettspiele-test',
-	clientSecret: 'test-geheimnis',
+	clientId: 'boardrobe-test',
+	clientSecret: 'test-secret',
 	redirectUris: ['http://127.0.0.1:4173/auth/callback']
 };
 
@@ -17,7 +17,7 @@ export interface TestOidcOptions {
 	clientId?: string;
 	clientSecret?: string;
 	redirectUris?: string[];
-	/** Empfänger (`aud`) der Zugriffstokens, Standard: die Client-ID. */
+	/** Audience (`aud`) of the access tokens, default: the client id. */
 	accessTokenAudience?: string;
 }
 
@@ -42,8 +42,8 @@ function createProvider(
 	redirectUris: string[],
 	accessTokenAudience: string
 ): Provider {
-	// Der Anbieter warnt beim Anlegen, dass Speicher und Schlüssel nur für Entwicklung taugen.
-	// Genau das ist hier gewollt; die Warnungen würden nur die Ausgabe der Tests füllen.
+	// On creation the provider warns that storage and keys are fit only for development. That is exactly
+	// what is wanted here; the warnings would only fill the output of the tests.
 	const warn = console.warn;
 	console.warn = () => {};
 	try {
@@ -60,7 +60,7 @@ function createProvider(
 			],
 			features: {
 				devInteractions: { enabled: false },
-				// Ohne Ressource wären die Zugriffstokens nicht lesbar (kein JWT).
+				// Without a resource the access tokens would not be readable (no JWT).
 				resourceIndicators: {
 					enabled: true,
 					defaultResource: () => `${issuer}/api`,
@@ -74,7 +74,7 @@ function createProvider(
 				}
 			},
 			pkce: { required: () => true },
-			cookies: { keys: ['nur-fuer-tests-nicht-geheim'] },
+			cookies: { keys: ['for-tests-only-not-secret'] },
 			findAccount: async (_ctx: unknown, id: string) => ({
 				accountId: id,
 				claims: async () => ({ sub: id })
@@ -82,7 +82,7 @@ function createProvider(
 			interactions: {
 				url: (_ctx: unknown, interaction: { uid: string }) => `/interaction/${interaction.uid}`
 			},
-			// Ohne Zustimmungsseite: die Anmeldung gilt zugleich als Zustimmung.
+			// Without a consent page: signing in also counts as consent.
 			loadExistingGrant: async (ctx: { oidc: any }) => {
 				const existing =
 					ctx.oidc.result?.consent?.grantId ||
@@ -106,9 +106,9 @@ function createProvider(
 }
 
 /**
- * Startet den Testdienst auf `127.0.0.1:port` (0 = freier Port). `users` sind die Namen, die auf der
- * Anmeldeseite zur Wahl stehen; der Name ist zugleich der `sub`. Der Anbieter verlangt PKCE und
- * stellt Zugriffstokens (JWT) und ID-Tokens mit RS256 aus.
+ * Starts the test service on `127.0.0.1:port` (0 = free port). `users` are the names to choose from on the
+ * login page; the name is also the `sub`. The provider demands PKCE and issues access tokens (JWT) and ID
+ * tokens with RS256.
  */
 export async function startOidc(
 	port: number,
@@ -119,10 +119,10 @@ export async function startOidc(
 	const clientSecret = options.clientSecret ?? testClient.clientSecret;
 	const redirectUris = options.redirectUris ?? testClient.redirectUris;
 
-	// Der Anbieter muss seine Adresse schon beim Anlegen kennen, also zuerst den Port klären.
+	// The provider has to know its address when it is created, so settle the port first.
 	const server = createServer((request, response) => {
 		handle(request, response).catch((error: Error) => {
-			console.error('Testdienst:', error.message);
+			console.error('Test service:', error.message);
 			if (!response.headersSent) response.writeHead(500);
 			response.end();
 		});
@@ -151,7 +151,7 @@ export async function startOidc(
 		if (request.method === 'POST' && interaction[2]) {
 			const user = (await readForm(request)).get('user') ?? '';
 			if (!users.includes(user)) {
-				response.writeHead(400).end('Unbekannter Nutzer');
+				response.writeHead(400).end('Unknown user');
 				return;
 			}
 			await provider.interactionFinished(
@@ -171,8 +171,8 @@ export async function startOidc(
 			.join('');
 		response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
 		response.end(
-			`<!doctype html><html lang="de"><meta charset="utf-8"><title>Testanmeldung</title>` +
-				`<h1>Testanmeldung</h1>${buttons}</html>`
+			`<!doctype html><html lang="en"><meta charset="utf-8"><title>Test sign-in</title>` +
+				`<h1>Test sign-in</h1>${buttons}</html>`
 		);
 	}
 
@@ -187,9 +187,8 @@ export async function startOidc(
 }
 
 /**
- * Meldet `user` beim Testdienst an, ohne Browser: folgt der Anfrage der App bis zur Weiterleitung
- * auf die Redirect-Adresse und liefert diese Adresse (mit `code` und `state`) zurück, ohne sie
- * aufzurufen.
+ * Signs `user` in at the test service without a browser: follows the app's request up to the redirect to
+ * the redirect address and returns that address (with `code` and `state`) without calling it.
  */
 export async function loginAtProvider(authorizationUrl: URL, user: string): Promise<URL> {
 	const jar = new Map<string, string>();
@@ -211,21 +210,21 @@ export async function loginAtProvider(authorizationUrl: URL, user: string): Prom
 	};
 	const next = (response: Response, from: URL) => new URL(response.headers.get('location')!, from);
 
-	// 1. Anfrage der App → Weiterleitung auf die Anmeldeseite
+	// 1. Request of the app → redirect to the login page
 	let response = await send(authorizationUrl);
 	let url = next(response, authorizationUrl);
-	// 2. Anmeldeseite lesen (wie ein Browser) und das Formular für `user` absenden
+	// 2. Read the login page (like a browser) and submit the form for `user`
 	const page = await send(url);
 	const html = await page.text();
 	const action = html.match(new RegExp(`action="([^"]+)"><button name="user" value="${user}"`))?.[1];
-	if (!action) throw new Error(`Nutzer ${user} steht auf der Testanmeldung nicht zur Wahl`);
+	if (!action) throw new Error(`User ${user} is not among the choices of the test sign-in`);
 	const loginUrl = new URL(action, url);
 	response = await send(loginUrl, {
 		method: 'POST',
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		body: new URLSearchParams({ user })
 	});
-	// 3. Weiter, bis die Redirect-Adresse der App kommt
+	// 3. Go on until the redirect address of the app comes up
 	let current = loginUrl;
 	for (let hops = 0; hops < 10; hops++) {
 		url = next(response, current);
@@ -233,10 +232,10 @@ export async function loginAtProvider(authorizationUrl: URL, user: string): Prom
 		current = url;
 		response = await send(url);
 	}
-	throw new Error('Zu viele Weiterleitungen beim Testdienst');
+	throw new Error('Too many redirects at the test service');
 }
 
-/** Meldet `user` beim Testdienst an, wie ein KI-Programm es täte, und liefert dessen Tokens. */
+/** Signs `user` in at the test service as an AI program would, and returns the tokens. */
 export async function tokensFor(
 	issuer: string,
 	user: string

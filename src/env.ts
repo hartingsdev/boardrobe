@@ -1,7 +1,7 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
 
-// Alle Variablen sind hier nur als „gelesen“ eingetragen. Prüfung, Standardwerte und Fehlermeldungen
-// stehen in `src/lib/server/config.ts`, damit sie auch außerhalb von SvelteKit testbar sind.
+// All variables are only listed as “read” here. Checks, defaults and error messages are in
+// `src/lib/server/config.ts`, so that they can be tested outside SvelteKit too.
 const raw = (value: string | undefined) => value;
 
 export const variables = defineEnvVars({

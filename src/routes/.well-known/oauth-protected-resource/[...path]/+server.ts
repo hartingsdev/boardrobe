@@ -4,15 +4,15 @@ import type { Config } from '#lib/server/config.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { RequestHandler } from './$types';
 
-// Öffentliche Angaben ohne Bezug zu einer Person; auch Programme im Browser dürfen sie lesen.
+// Public details unrelated to any person; programs in the browser may read them too.
 const CORS = { 'access-control-allow-origin': '*' };
 
 /**
- * Beschreibt `/mcp` als geschützte Ressource (RFC 9728), damit KI-Programme den Anmeldedienst
- * finden. Die Adresse zur Ressource endet auf `/mcp`; manche Programme fragen nur ohne Pfad.
+ * Describes `/mcp` as a protected resource (RFC 9728) so that AI programs can find the sign-in service.
+ * The address for the resource ends in `/mcp`; some programs ask only without a path.
  */
 export const GET: RequestHandler = async ({ params }) => {
-	if (params.path !== '' && params.path !== 'mcp') error(404, 'Nicht gefunden');
+	if (params.path !== '' && params.path !== 'mcp') error(404, 'Not found');
 	const { config } = getRuntime();
 	return json(
 		{
@@ -25,7 +25,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	);
 };
 
-// MCP-Programme im Browser schicken `MCP-Protocol-Version` mit und fragen deshalb vorher an.
+// MCP programs in the browser send `MCP-Protocol-Version` and therefore ask beforehand.
 export const OPTIONS: RequestHandler = () =>
 	new Response(null, {
 		status: 204,
@@ -37,8 +37,8 @@ export const OPTIONS: RequestHandler = () =>
 	});
 
 /**
- * Der Aussteller, wie der Anbieter ihn schreibt; ersatzweise `OIDC_ISSUER` im Wortlaut (nicht als
- * `URL`, die einen Schrägstrich anhängen kann).
+ * The issuer as the provider writes it; failing that, `OIDC_ISSUER` verbatim (not as a `URL`, which can
+ * append a slash).
  */
 async function issuerOf(config: Config): Promise<string> {
 	try {

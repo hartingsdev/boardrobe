@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
 import { DomainError } from '#lib/server/domain/errors.js';
 
-/** Prüft, dass `fn` einen `DomainError` mit diesem Code (und Feld) wirft und eine deutsche Meldung trägt. */
+/** Checks that `fn` throws a `DomainError` with this code (and field) and that it carries a message. */
 export function expectDomainError(
 	fn: () => unknown,
 	code: DomainError['code'],
@@ -21,7 +21,7 @@ export function expectDomainError(
 	return error;
 }
 
-/** Wie `expectDomainError`, für Funktionen, die ein Versprechen liefern. */
+/** Like `expectDomainError`, for functions that return a promise. */
 export async function expectDomainRejection(
 	promise: Promise<unknown>,
 	code: DomainError['code'],

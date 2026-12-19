@@ -8,7 +8,7 @@ export interface Migration {
 	sql: string;
 }
 
-// Die SQL-Dateien werden beim Bauen in den Server eingebunden und liegen nicht als Dateien daneben.
+// The SQL files are bundled into the server during the build and do not lie next to it as files.
 const files = import.meta.glob<string>('/migrations/*.sql', {
 	query: '?raw',
 	import: 'default',
@@ -19,14 +19,14 @@ export const migrations: Migration[] = Object.entries(files)
 	.map(([path, sql]) => {
 		const name = path.slice(path.lastIndexOf('/') + 1).replace(/\.sql$/, '');
 		const match = /^(\d+)_/.exec(name);
-		if (!match) throw new Error(`Migration ${name}: Der Dateiname muss mit Nummer und „_“ beginnen`);
+		if (!match) throw new Error(`Migration ${name}: the file name must begin with a number and “_”`);
 		return { version: Number(match[1]), name, sql };
 	})
 	.sort((a, b) => a.version - b.version);
 
 /**
- * Öffnet die Datenbank (WAL, Fremdschlüssel an) und wendet fehlende Migrationen an.
- * Jede Migration läuft in einer eigenen Transaktion; der Stand steht in `user_version`.
+ * Opens the database (WAL, foreign keys on) and applies missing migrations.
+ * Every migration runs in a transaction of its own; the version is stored in `user_version`.
  */
 export function openDb(path: string, available: Migration[] = migrations): Database {
 	const db = new BetterSqlite3(path);
@@ -42,52 +42,52 @@ export function openDb(path: string, available: Migration[] = migrations): Datab
 }
 
 /**
- * Wendet die Migrationen an, die der Stand der Datenbank noch nicht kennt. `openDb` ruft es auf. Wirft,
- * wenn eine neuere Version der App die Datenbank schon weiter migriert hat: Diese kennt ihre Form nicht.
+ * Applies the migrations that the version of the database does not know yet. `openDb` calls it. Throws if
+ * a newer version of the app has already migrated the database further: this one does not know its shape.
  */
 export function migrate(db: Database, available: Migration[]): void {
 	const ordered = [...available].sort((a, b) => a.version - b.version);
 	ordered.forEach((migration, index) => {
 		if (!Number.isInteger(migration.version) || migration.version < 1) {
-			throw new Error(`Migration ${migration.name}: Die Nummer muss eine ganze Zahl ab 1 sein`);
+			throw new Error(`Migration ${migration.name}: the number must be a whole number of at least 1`);
 		}
 		if (index > 0 && ordered[index - 1].version === migration.version) {
-			throw new Error(`Migrationsnummer ${migration.version} ist doppelt vergeben`);
+			throw new Error(`Migration number ${migration.version} is used twice`);
 		}
 	});
 
-	// Der gewöhnliche Start: Der Stand ist schon erreicht. Dann gibt es nichts zu schreiben, also auch keine
-	// Schreibsperre, auf die man warten oder an der man scheitern könnte. Dieses Lesen ist nur die Abkürzung.
-	// Ohne eine einzige Migration gibt es keinen eigenen Stand, mit dem sich etwas vergleichen ließe.
+	// The ordinary start: the version has already been reached. Then there is nothing to write, and so no
+	// write lock to wait for or fail on either. This read is only the shortcut.
+	// Without a single migration there is no version of our own to compare anything with.
 	const newest = ordered.at(-1)?.version;
 	if (newest === undefined || reached(db, newest)) return;
 
 	for (const migration of ordered) {
 		try {
 			db.transaction(() => {
-				// Maßgeblich ist erst das Lesen hier, mit der Sperre in der Hand: Starten zwei Prozesse zugleich, hat
-				// der eine vielleicht schon migriert, während der andere noch auf den alten Stand schaut.
+				// What counts is only the read here, with the lock in hand: if two processes start at once, one may
+				// already have migrated while the other is still looking at the old version.
 				const current = db.pragma('user_version', { simple: true }) as number;
 				if (migration.version <= current) return;
 				db.exec(migration.sql);
 				db.pragma(`user_version = ${migration.version}`);
 			}).immediate();
 		} catch (error) {
-			throw new Error(`Migration ${migration.name} fehlgeschlagen: ${(error as Error).message}`, {
+			throw new Error(`Migration ${migration.name} failed: ${(error as Error).message}`, {
 				cause: error
 			});
 		}
 	}
-	// Eine neuere Version, die zur selben Zeit startet, kann die Datenbank inzwischen weiter migriert haben.
+	// A newer version starting at the same time may have migrated the database further in the meantime.
 	reached(db, newest);
 }
 
-/** Hat die Datenbank den Stand `newest`? Wirft, wenn sie schon weiter ist. */
+/** Has the database reached the version `newest`? Throws if it is already further. */
 function reached(db: Database, newest: number): boolean {
 	const version = db.pragma('user_version', { simple: true }) as number;
 	if (version > newest) {
 		throw new Error(
-			`Die Datenbank stammt aus einer neueren Version der App (Datenbankstand ${version}, diese App kennt nur ${newest}). Starte die neuere Version oder stelle eine Sicherung von vor der Aktualisierung wieder her.`
+			`The database comes from a newer version of the app (database version ${version}, this app knows only ${newest}). Start the newer version or restore a backup from before the update.`
 		);
 	}
 	return version === newest;

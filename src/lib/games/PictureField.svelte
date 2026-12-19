@@ -1,8 +1,8 @@
 <!--
-	Das eigene Bild eines Spiels im Formular: wählen oder am Handy aufnehmen, ansehen, ersetzen, entfernen.
-	Das Feld hat keinen `name`: Das Bild geht nicht mit dem Formular, sondern danach als eigene Anfrage
-	(picture-upload.ts). Das Formular liest die Datei beim Senden aus `input`, auch wenn sie vor der
-	Bereitschaft der Seite gewählt wurde.
+	A game's own picture in the form: choose one or take one on a phone, view, replace, remove.
+	The field has no `name`: the picture does not go with the form but afterwards as a request of its own
+	(picture-upload.ts). The form reads the file from `input` when submitting, even if it was chosen
+	before the page was ready.
 -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
@@ -12,36 +12,36 @@
 	import Field from '#lib/ui/Field.svelte';
 
 	interface Props {
-		/** Adresse des jetzigen Bildes; `null` ohne Bild oder beim Anlegen. */
+		/** Address of the current picture; `null` without a picture or when adding a game. */
 		current: string | null;
-		/** Das Eingabefeld, aus dem das Formular die gewählte Datei liest. */
+		/** The input field from which the form reads the chosen file. */
 		input: HTMLInputElement | undefined;
-		/** Das jetzige Bild wird beim Speichern entfernt. */
+		/** The current picture is removed on saving. */
 		removing: boolean;
-		/** Fehler vom Senden des Bildes; eine neue Wahl löscht ihn. */
+		/** Error from sending the picture; a new choice clears it. */
 		error: string | null;
 	}
 
 	let { current, input = $bindable(), removing = $bindable(), error = $bindable() }: Props = $props();
 
-	/** Die gewählte Datei. */
+	/** The chosen file. */
 	let chosen = $state<File | null>(null);
-	/** Meldung zur Auswahl, etwa zu groß. */
+	/** Message about the choice, for example too large. */
 	let problem = $state<string | null>(null);
-	/** Adresse der Vorschau der gewählten Datei. */
+	/** Address of the preview of the chosen file. */
 	let preview = $state<string | null>(null);
-	/** Der Browser kann die gewählte Datei nicht als Bild zeigen (etwa HEIC); der Server entscheidet beim Speichern. */
+	/** The browser cannot show the chosen file as a picture (HEIC for example); the server decides on saving. */
 	let unviewable = $state(false);
-	/** Das jetzige Bild ließ sich unter dieser Adresse nicht laden (Datei fehlt, Verbindung weg). */
+	/** The current picture could not be loaded from this address (file missing, connection lost). */
 	let failedCurrent = $state<string | null>(null);
 	const currentFailed = $derived(current !== null && failedCurrent === current);
 
-	// Wer vor der Bereitschaft der Seite ein Bild gewählt hat, hat es schon im Feld.
+	// Whoever chose a picture before the page was ready already has it in the field.
 	onMount(() => read());
 
 	function read() {
 		unviewable = false;
-		// Mit einer neuen Wahl ist die alte Meldung vom Server überholt.
+		// With a new choice the old message from the server is outdated.
 		error = null;
 		const file = input?.files?.[0] ?? null;
 		problem = file ? chosenProblem(file) : null;
@@ -60,8 +60,8 @@
 		};
 	});
 
-	// Ein Bild, das der Server abgelehnt hat, bleibt nicht ausgewählt: Die Meldung steht am Feld, und ein
-	// anderes Bild lässt sich gleich wählen.
+	// A picture the server rejected does not stay selected: the message is at the field, and another
+	// picture can be chosen right away.
 	$effect(() => {
 		if (!error) return;
 		untrack(() => {
@@ -82,8 +82,8 @@
 
 <div class="picture">
 	<Field
-		label="Eigenes Bild (optional)"
-		hint="JPEG, PNG oder WebP bis 10 MB. Am Handy kannst du auch ein Foto aufnehmen. Läuft deine Anmeldung beim Speichern ab, musst du das Bild noch einmal wählen."
+		label="Your own picture (optional)"
+		hint="JPEG, PNG or WebP up to 10 MB. On a phone you can also take a photo. If your sign-in expires while saving, you will have to choose the picture again."
 		error={problem ?? error ?? undefined}
 	>
 		{#snippet children(control)}
@@ -93,34 +93,34 @@
 
 	{#if chosen}
 		{#if unviewable}
-			<p class="hint">Dieses Bild lässt sich hier nicht als Vorschau zeigen. Beim Speichern prüft die App es.</p>
+			<p class="hint">This picture can’t be previewed here. The app checks it when you save.</p>
 		{:else if preview}
-			<img src={preview} alt="Vorschau des gewählten Bildes" onerror={() => (unviewable = true)} />
+			<img src={preview} alt="Preview of the chosen file" onerror={() => (unviewable = true)} />
 		{/if}
 	{:else if current && !removing}
 		{#if currentFailed}
-			<p class="hint">Das gespeicherte Bild lässt sich gerade nicht laden. Du kannst ein neues wählen oder es entfernen.</p>
+			<p class="hint">The saved picture can’t be loaded right now. You can choose a new one or remove it.</p>
 		{:else}
-			<img src={current} alt="Das jetzige Bild" onerror={() => (failedCurrent = current)} />
+			<img src={current} alt="Currently saved" onerror={() => (failedCurrent = current)} />
 		{/if}
 	{/if}
 
 	{#if chosen || (current && !removing && !currentFailed)}
-		<p class="hint">Mit eigenem Bild gibt das Plakat nur noch die Farben vor.</p>
+		<p class="hint">With your own picture, the poster only sets the colours.</p>
 	{/if}
 
 	{#if chosen}
 		<div class="actions">
-			<Button onclick={discard}>Auswahl verwerfen</Button>
+			<Button onclick={discard}>Discard choice</Button>
 		</div>
 	{:else if current && removing}
-		<p role="status">Das Bild wird beim Speichern entfernt.</p>
+		<p role="status">The picture will be removed when you save.</p>
 		<div class="actions">
-			<Button onclick={() => (removing = false)}>Bild behalten</Button>
+			<Button onclick={() => (removing = false)}>Keep picture</Button>
 		</div>
 	{:else if current}
 		<div class="actions">
-			<Button onclick={() => (removing = true)}>Bild entfernen</Button>
+			<Button onclick={() => (removing = true)}>Remove picture</Button>
 		</div>
 	{/if}
 </div>

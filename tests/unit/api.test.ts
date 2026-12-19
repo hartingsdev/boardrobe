@@ -11,7 +11,7 @@ vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 import { api, methodNotAllowed, parseQuery, restId } from '#lib/server/api.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
-const origin = 'https://spiele.example.org';
+const origin = 'https://games.example.org';
 const ROUTE = '/api/v1/games/[id]';
 
 let fixture: ReturnType<typeof testDb>;
@@ -25,14 +25,14 @@ beforeEach(async () => {
 	fixture = testDb();
 	fake = await startFakeOidc();
 	key = createKey(fixture.db, fixture.a, 'Test', false).secret;
-	readOnlyKey = createKey(fixture.db, fixture.a, 'Lesen', true).secret;
+	readOnlyKey = createKey(fixture.db, fixture.a, 'Read', true).secret;
 	const config = loadConfig({
 		ORIGIN: origin,
 		DATA_DIR: '/tmp/unused',
 		BACKUP_DIR: '/tmp/unused',
 		OIDC_ISSUER: fake.issuer,
 		OIDC_CLIENT_ID: 'client',
-		OIDC_CLIENT_SECRET: 'geheim',
+		OIDC_CLIENT_SECRET: 'secret',
 		SESSION_SECRET: 'x'.repeat(32)
 	});
 	vi.mocked(getRuntime).mockReturnValue({ db: fixture.db, config });
@@ -46,7 +46,7 @@ afterEach(async () => {
 
 type Handler = ReturnType<typeof api>;
 
-/** Ruft einen Handler wie SvelteKit auf; `locals` trägt eine Sitzung, die nichts bewirken darf. */
+/** Calls a handler the way SvelteKit does; `locals` carries a session that must have no effect. */
 function call(
 	handler: (event: never) => Promise<Response> | Response,
 	init: { method?: string; headers?: Record<string, string>; body?: string; params?: Record<string, string>; search?: string } = {}
@@ -70,39 +70,39 @@ function call(
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const errorOf = async (response: Response) => (await response.json()).error;
 
-describe('api: Zugang', () => {
+describe('api: access', () => {
 	const read = api({}, ({ accountId }) => ({ accountId }));
 
-	it('verlangt ein Token und antwortet im Fehlerformat', async () => {
+	it('requires a token and answers in the error format', async () => {
 		const response = await call(read);
 		expect(response.status).toBe(401);
 		expect(response.headers.get('www-authenticate')).toBe('Bearer');
 		expect(response.headers.get('content-type')).toContain('application/json');
 		expect(await errorOf(response)).toEqual({
 			code: 'unauthorized',
-			message: 'Der Zugang fehlt oder ist ungültig.'
+			message: 'The key or token is missing or invalid.'
 		});
 	});
 
-	it('nennt bei einem ungültigen Token den Grund', async () => {
-		const response = await call(read, { headers: bearer('falsch') });
+	it('gives the reason for an invalid token', async () => {
+		const response = await call(read, { headers: bearer('wrong') });
 		expect(response.status).toBe(401);
 		expect(response.headers.get('www-authenticate')).toBe('Bearer error="invalid_token"');
 	});
 
-	it('lässt ein Sitzungscookie und locals.accountId nicht genügen', async () => {
+	it('does not accept a session cookie or locals.accountId as sufficient', async () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
-		expect((await call(read, { headers: { cookie: `__Host-bs_session=${token}` } })).status).toBe(401);
+		expect((await call(read, { headers: { cookie: `__Host-brb_session=${token}` } })).status).toBe(401);
 		expect((await call(read, { headers: bearer(token) })).status).toBe(401);
 	});
 
-	it('gibt dem Handler das Konto des Schlüssels', async () => {
+	it('gives the handler the account of the key', async () => {
 		const response = await call(read, { headers: bearer(key) });
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ accountId: fixture.a });
 	});
 
-	it('lässt einen Nur-lesen-Schlüssel lesen, aber nicht schreiben', async () => {
+	it('lets a read-only key read but not write', async () => {
 		const run = vi.fn(() => ({ ok: true }));
 		const write = api({ write: true }, run);
 		const response = await call(write, { method: 'POST', headers: bearer(readOnlyKey), body: '{}' });
@@ -112,15 +112,15 @@ describe('api: Zugang', () => {
 		expect((await call(read, { headers: bearer(readOnlyKey) })).status).toBe(200);
 	});
 
-	it('prüft den Zugang vor dem Body: ohne Token bleibt es bei 401', async () => {
+	it('checks access before the body: without a token it stays at 401', async () => {
 		const write = api({ write: true, body: 'required' }, () => ({}));
-		expect((await call(write, { method: 'POST', body: '{kaputt' })).status).toBe(401);
+		expect((await call(write, { method: 'POST', body: '{broken' })).status).toBe(401);
 		expect(
-			(await call(write, { method: 'POST', headers: bearer(readOnlyKey), body: '{kaputt' })).status
+			(await call(write, { method: 'POST', headers: bearer(readOnlyKey), body: '{broken' })).status
 		).toBe(403);
 	});
 
-	it('meldet 503, wenn der Anbieter fehlt, aber Schlüssel gelten weiter', async () => {
+	it('reports 503 when the provider is missing, but keys remain valid', async () => {
 		const token = fake.idToken({ iss: fake.issuer, sub: 'anna', aud: 'client', exp: 9e9 });
 		await fake.stop();
 		const response = await call(read, { headers: bearer(token) });
@@ -132,11 +132,11 @@ describe('api: Zugang', () => {
 	});
 });
 
-describe('api: Herkunft', () => {
+describe('api: origin', () => {
 	const read = api({}, () => ({ ok: true }));
 
-	it.each([['https://evil.example'], ['null'], ['http://spiele.example.org']])(
-		'lehnt Anfragen von %s ab, auch mit gültigem Schlüssel',
+	it.each([['https://evil.example'], ['null'], ['http://games.example.org']])(
+		'rejects requests from %s, even with a valid key',
 		async (from) => {
 			const response = await call(read, { headers: { ...bearer(key), origin: from } });
 			expect(response.status).toBe(403);
@@ -145,7 +145,7 @@ describe('api: Herkunft', () => {
 		}
 	);
 
-	it('lässt die eigene Adresse und Anfragen ohne Herkunft zu und sendet nie CORS-Köpfe', async () => {
+	it('allows its own address and requests without an origin and never sends CORS headers', async () => {
 		for (const headers of [bearer(key), { ...bearer(key), origin }]) {
 			const response = await call(read, { headers });
 			expect(response.status).toBe(200);
@@ -161,21 +161,21 @@ describe('api: Body', () => {
 	const post = (body: string | undefined, handler: Handler = echo) =>
 		call(handler, { method: 'POST', headers: bearer(key), body });
 
-	it('reicht den JSON-Body weiter', async () => {
-		const response = await post('{"name":"Keller","liste":[1,2]}');
-		expect(await response.json()).toEqual({ body: { name: 'Keller', liste: [1, 2] } });
+	it('passes the JSON body on', async () => {
+		const response = await post('{"name":"Cellar","list":[1,2]}');
+		expect(await response.json()).toEqual({ body: { name: 'Cellar', list: [1, 2] } });
 	});
 
-	it('meldet ungültiges JSON mit 400 invalid', async () => {
+	it('reports invalid JSON with 400 invalid', async () => {
 		const response = await post('{"name":');
 		expect(response.status).toBe(400);
 		expect(await errorOf(response)).toEqual({
 			code: 'invalid',
-			message: 'Der Body ist kein gültiges JSON.'
+			message: 'The body isn’t valid JSON.'
 		});
 	});
 
-	it('verlangt bei „required“ einen Body, bei „optional“ nicht', async () => {
+	it('requires a body with “required”, but not with “optional”', async () => {
 		const missing = await post('');
 		expect(missing.status).toBe(400);
 		expect((await errorOf(missing)).code).toBe('invalid');
@@ -186,16 +186,16 @@ describe('api: Body', () => {
 		expect((await post('{', optional)).status).toBe(400);
 	});
 
-	it('meldet einen zu großen Body mit 413 statt mit einem Serverfehler', async () => {
-		// Der Adapter lässt das Lesen mit einem Fehler scheitern, der den Status 413 trägt.
+	it('reports a body that is too large with 413 instead of a server error', async () => {
+		// The adapter makes reading fail with an error that carries the status 413.
 		const stream = new ReadableStream({
-			start: (controller) => controller.error(Object.assign(new Error('geheim'), { status: 413 }))
+			start: (controller) => controller.error(Object.assign(new Error('secret'), { status: 413 }))
 		});
 		const request = new Request(`${origin}/api/v1/games`, {
 			method: 'POST',
 			headers: bearer(key),
 			body: stream,
-			// @ts-expect-error Node verlangt `duplex` für Streams, die DOM-Typen kennen es nicht.
+			// @ts-expect-error Node demands `duplex` for streams, the DOM types do not know it.
 			duplex: 'half'
 		});
 		const response = (await echo({
@@ -207,18 +207,18 @@ describe('api: Body', () => {
 		expect(response.status).toBe(413);
 		expect(await errorOf(response)).toEqual({
 			code: 'too_large',
-			message: 'Die Anfrage ist zu groß. Teile sie in mehrere kleinere Anfragen auf.'
+			message: 'The request is too large. Split it into several smaller requests.'
 		});
-		expect(JSON.stringify(error.mock.calls) + JSON.stringify(info.mock.calls)).not.toContain('geheim');
+		expect(JSON.stringify(error.mock.calls) + JSON.stringify(info.mock.calls)).not.toContain('secret');
 	});
 
-	it('liest keinen Body, wenn die Route keinen erwartet', async () => {
+	it('reads no body if the route expects none', async () => {
 		const noBody = api({ write: true }, ({ body }) => ({ body: body ?? null }));
-		expect(await (await post('{kaputt', noBody)).json()).toEqual({ body: null });
+		expect(await (await post('{broken', noBody)).json()).toEqual({ body: null });
 	});
 });
 
-describe('api: Fehler und Antworten', () => {
+describe('api: errors and answers', () => {
 	const failing = (thrown: unknown) =>
 		api({}, () => {
 			throw thrown;
@@ -229,35 +229,35 @@ describe('api: Fehler und Antworten', () => {
 		['invalid', 400],
 		['not_found', 404],
 		['conflict', 409]
-	] as const)('bildet %s auf %i ab und nennt das Feld', async (code, status) => {
-		const response = await get(failing(new DomainError(code, 'Meldung auf Deutsch.', 'title')));
+	] as const)('maps %s to %i and names the field', async (code, status) => {
+		const response = await get(failing(new DomainError(code, 'A readable message.', 'title')));
 		expect(response.status).toBe(status);
-		expect(await errorOf(response)).toEqual({ code, message: 'Meldung auf Deutsch.', field: 'title' });
+		expect(await errorOf(response)).toEqual({ code, message: 'A readable message.', field: 'title' });
 	});
 
-	it('lässt „field“ weg, wenn es keines gibt', async () => {
-		const response = await get(failing(new DomainError('conflict', 'Meldung.')));
-		expect(await errorOf(response)).toEqual({ code: 'conflict', message: 'Meldung.' });
+	it('leaves out “field” if there is none', async () => {
+		const response = await get(failing(new DomainError('conflict', 'Message.')));
+		expect(await errorOf(response)).toEqual({ code: 'conflict', message: 'Message.' });
 	});
 
-	it('antwortet auf unerwartete Fehler neutral mit 500 und protokolliert nur den Namen', async () => {
+	it('answers unexpected errors neutrally with 500 and logs only the name', async () => {
 		class SqliteError extends Error {
 			constructor(message: string) {
 				super(message);
 				this.name = 'SqliteError';
 			}
 		}
-		const response = await get(failing(new SqliteError('geheime Einzelheit: Anna, Azul')));
+		const response = await get(failing(new SqliteError('secret detail: Anna, Azul')));
 		expect(response.status).toBe(500);
 		expect(await errorOf(response)).toEqual({
 			code: 'internal',
-			message: 'Etwas ist schiefgegangen. Bitte versuche es später noch einmal.'
+			message: 'Something went wrong. Please try again later.'
 		});
 		expect(error).toHaveBeenCalledOnce();
 		expect(error.mock.calls[0]).toEqual([`api GET ${ROUTE} 500 SqliteError`]);
 	});
 
-	it('liefert JSON mit dem Status der Route und verbietet das Zwischenspeichern', async () => {
+	it('returns JSON with the status of the route and forbids caching', async () => {
 		const created = api({ write: true, status: 201 }, () => ({ id: 3 }));
 		const response = await call(created, { method: 'POST', headers: bearer(key) });
 		expect(response.status).toBe(201);
@@ -267,7 +267,7 @@ describe('api: Fehler und Antworten', () => {
 		expect(failed.headers.get('cache-control')).toBe('no-store');
 	});
 
-	it('antwortet bei 204 ohne Inhalt', async () => {
+	it('answers 204 without content', async () => {
 		const removed = api({ write: true, status: 204 }, () => undefined);
 		const response = await call(removed, { method: 'DELETE', headers: bearer(key) });
 		expect(response.status).toBe(204);
@@ -275,7 +275,7 @@ describe('api: Fehler und Antworten', () => {
 		expect(response.headers.get('cache-control')).toBe('no-store');
 	});
 
-	it('gibt Parameter, Filter und Zeit weiter', async () => {
+	it('passes on parameters, filters and time', async () => {
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-18T10:00:00Z') });
 		try {
 			const handler = api<{ id: string }>({ query: { text: 'text', n: 'int' } }, ({ params, filters, now }) => ({
@@ -298,12 +298,12 @@ describe('api: Fehler und Antworten', () => {
 		}
 	});
 
-	it('lehnt Suchparameter ab, die die Route nicht kennt, auch wenn sie keine kennt', async () => {
+	it('rejects search parameters the route does not know, even if it knows none', async () => {
 		const none = await call(api({}, () => ({})), { headers: bearer(key), search: '?x=1' });
 		expect(none.status).toBe(400);
 		expect(await errorOf(none)).toEqual({
 			code: 'invalid',
-			message: 'Unbekannter Filter: x.',
+			message: 'Unknown filter: x.',
 			field: 'x'
 		});
 		const some = api({ query: { text: 'text' } }, () => ({}));
@@ -312,12 +312,12 @@ describe('api: Fehler und Antworten', () => {
 	});
 });
 
-describe('api: Protokoll', () => {
-	it('nennt Methode, Routenmuster, Status und Fehlercode, sonst nichts', async () => {
+describe('api: log', () => {
+	it('names method, route pattern, status and error code, and nothing else', async () => {
 		const read = api({ query: { text: 'text' } }, () => {
-			throw new DomainError('not_found', 'Dieses Spiel gibt es nicht. Anna, Azul', 'id');
+			throw new DomainError('not_found', 'This game doesn’t exist. Anna, Azul', 'id');
 		});
-		await call(read, { headers: bearer(key), search: '?text=Geheimtitel', params: { id: '7' } });
+		await call(read, { headers: bearer(key), search: '?text=SecretTitle', params: { id: '7' } });
 		await call(api({}, () => ({ ok: true })), { headers: bearer(key) });
 		await call(api({}, () => ({})));
 
@@ -328,14 +328,14 @@ describe('api: Protokoll', () => {
 			`api GET ${ROUTE} 401 unauthorized`
 		]);
 		const all = lines.join('\n');
-		for (const secret of [key, 'Anna', 'Azul', 'Geheimtitel', '/api/v1/games/7']) {
+		for (const secret of [key, 'Anna', 'Azul', 'SecretTitle', '/api/v1/games/7']) {
 			expect(all).not.toContain(secret);
 		}
 	});
 });
 
 describe('methodNotAllowed', () => {
-	it('antwortet mit 405, Allow und dem Fehlerformat, ohne Zugang zu verlangen', async () => {
+	it('answers with 405, Allow and the error format without requiring access', async () => {
 		const handler = methodNotAllowed('GET', 'PATCH');
 		const response = await call(handler, { method: 'DELETE' });
 		expect(response.status).toBe(405);
@@ -344,7 +344,7 @@ describe('methodNotAllowed', () => {
 		expect(response.headers.get('access-control-allow-origin')).toBeNull();
 	});
 
-	it('nennt kein HEAD, wenn es kein GET gibt', async () => {
+	it('names no HEAD if there is no GET', async () => {
 		const response = await call(methodNotAllowed('POST'), { method: 'GET' });
 		expect(response.headers.get('allow')).toBe('POST');
 	});
@@ -354,32 +354,32 @@ describe('parseQuery', () => {
 	const spec = { text: 'text', count: 'int', flag: 'bool' } as const;
 	const parse = (query: string) => parseQuery(new URLSearchParams(query), spec);
 
-	it('wandelt Zahlen und Wahrheitswerte um', () => {
+	it('converts numbers and booleans', () => {
 		expect(parse('text=Azul&count=4&flag=true')).toEqual({ text: 'Azul', count: 4, flag: true });
 		expect(parse('flag=false')).toEqual({ flag: false });
 		expect(parse('')).toEqual({});
 		expect(parse('text=')).toEqual({ text: '' });
 	});
 
-	it('lässt Falsches unverändert, damit die Fachlogik es auf Deutsch ablehnt', () => {
-		expect(parse('count=abc&flag=ja')).toEqual({ count: 'abc', flag: 'ja' });
+	it('leaves wrong values unchanged, so that the domain logic rejects them with its own message', () => {
+		expect(parse('count=abc&flag=yes')).toEqual({ count: 'abc', flag: 'yes' });
 		expect(parse('count=-1')).toEqual({ count: '-1' });
 		expect(parse('count=1.5')).toEqual({ count: '1.5' });
 	});
 
-	it('lehnt unbekannte Namen mit 400 und dem Namen als Feld ab', () => {
+	it('rejects unknown names with 400 and the name as the field', () => {
 		for (const name of ['bogus', '__proto__', 'constructor', 'toString']) {
 			expect(() => parse(`${name}=1`)).toThrowError(
 				expect.objectContaining({
 					code: 'invalid',
 					field: name,
-					message: `Unbekannter Filter: ${name}.`
+					message: `Unknown filter: ${name}.`
 				})
 			);
 		}
 	});
 
-	it('lehnt wiederholte Namen ab', () => {
+	it('rejects repeated names', () => {
 		expect(() => parse('count=1&count=2')).toThrowError(
 			expect.objectContaining({ code: 'invalid', field: 'count' })
 		);
@@ -387,16 +387,16 @@ describe('parseQuery', () => {
 });
 
 describe('restId', () => {
-	it('liest positive ganze Zahlen', () => {
-		expect(restId('7', 'Nicht da.')).toBe(7);
-		expect(restId('1234567', 'Nicht da.')).toBe(1234567);
+	it('reads positive whole numbers', () => {
+		expect(restId('7', 'Not there.')).toBe(7);
+		expect(restId('1234567', 'Not there.')).toBe(1234567);
 	});
 
 	it.each([['abc'], ['0'], ['-1'], ['1.5'], ['007'], [' 7'], ['1e3'], ['99999999999999999999'], ['']])(
-		'meldet „%s“ als nicht gefunden',
+		'reports “%s” as not found',
 		(value) => {
-			expect(() => restId(value, 'Dieses Spiel gibt es nicht.')).toThrowError(
-				expect.objectContaining({ code: 'not_found', message: 'Dieses Spiel gibt es nicht.' })
+			expect(() => restId(value, 'This game doesn’t exist.')).toThrowError(
+				expect.objectContaining({ code: 'not_found', message: 'This game doesn’t exist.' })
 			);
 		}
 	);

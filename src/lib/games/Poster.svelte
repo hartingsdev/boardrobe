@@ -1,6 +1,6 @@
 <!--
-	Das Bild eines Spiels: das eigene, sonst das gezeichnete Plakat in derselben Form; auch dann, wenn das eigene
-	nicht lädt. Ohne `fill` im Format 3:4 so breit wie der Platz, mit `fill` füllt es ihn ganz.
+	The picture of a game: its own, otherwise the drawn poster in the same shape; also when its own does not
+	load. Without `fill` in 3:4 format as wide as the space, with `fill` it fills it completely.
 -->
 <script lang="ts">
 	import { imageUrl, type ImageSize } from '#lib/games/picture.js';
@@ -9,12 +9,12 @@
 	interface Props {
 		game: PosterSource & { imageId?: string | null };
 		size?: ImageSize;
-		/** Beschreibung des eigenen Bildes; leer, wenn der Titel daneben steht. */
+		/** Description of the game’s own picture; empty when the title is beside it. */
 		alt?: string;
 		fill?: boolean;
 	}
 
-	let { game, size = 'klein', alt = '', fill = false }: Props = $props();
+	let { game, size = 'small', alt = '', fill = false }: Props = $props();
 
 	const url = $derived(imageUrl({ id: game.id, imageId: game.imageId ?? null }, size));
 	let failed = $state<string | null>(null);
@@ -23,9 +23,9 @@
 
 <span class={['poster', fill && 'fill']}>
 	{#if picture}
-		<img src={picture} {alt} loading={size === 'klein' ? 'lazy' : 'eager'} decoding="async" onerror={() => (failed = url)} />
+		<img src={picture} {alt} loading={size === 'small' ? 'lazy' : 'eager'} decoding="async" onerror={() => (failed = url)} />
 	{:else}
-		<!-- Feste Zeichnung aus poster.ts, nie Text von Nutzern. -->
+		<!-- Fixed drawing from poster.ts, never text from users. -->
 		{@html posterSvg(game)}
 	{/if}
 </span>
@@ -38,8 +38,8 @@
 		overflow: hidden;
 		border-radius: var(--r-image);
 		background: var(--surface);
-		/* Außerhalb des Bildschirms zeichnet der Browser es nicht. Die Größe steht trotzdem fest, weil sie nicht
-		   vom Inhalt kommt: Nichts verrutscht beim Rollen, Suchen oder Springen. */
+		/* Outside the screen the browser does not draw it. Its size is fixed all the same, because it does not
+		   come from the content: nothing shifts while scrolling, searching or jumping. */
 		content-visibility: auto;
 	}
 	.fill {

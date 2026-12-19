@@ -1,6 +1,6 @@
-// Hilfen der Browsertests für REST und MCP: Schlüssel anlegen, die Schnittstelle aufrufen, Testdaten
-// anlegen. Die Tests sprechen die laufende App nur über HTTP an; allein Konten und Schlüssel
-// schreiben sie direkt in die Datenbank, weil es dafür (noch) keine Schnittstelle gibt.
+// Helpers of the browser tests for REST and MCP: create keys, call the API, create test data. The tests
+// talk to the running app only over HTTP; only accounts and keys are written straight to the database,
+// because there is no API for them (yet).
 import Database from 'better-sqlite3';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -21,21 +21,21 @@ export function withDb<T>(use: (db: Database.Database) => T): T {
 }
 
 /**
- * Ein Schlüssel für das Konto dieses Nutzers (wird bei Bedarf angelegt). Jeder Testprozess hat eigene
- * Konten: Nach einem Fehlschlag startet Playwright einen neuen Prozess, der seine Testdaten neu
- * anlegt, und die dürfen nicht an denen des alten scheitern.
+ * A key for this user's account (created if necessary). Every test process has accounts of its own: after
+ * a failure Playwright starts a new process, which creates its test data again, and that must not clash
+ * with the data of the old one.
  */
 export const keyFor = (user: string, readOnly = false): string =>
 	withDb((db) =>
-		createKey(db, accountFor(db, provider, `${user}-${process.pid}`), 'Browsertest', readOnly).secret
+		createKey(db, accountFor(db, provider, `${user}-${process.pid}`), 'Browser test', readOnly).secret
 	);
 
-/** Meldet den Browser als diesen Nutzer an, ohne Umweg über den Anmeldedienst; dasselbe Konto wie `keyFor`. */
+/** Signs the browser in as this user without going through the sign-in service; the same account as `keyFor`. */
 export async function signInAs(context: BrowserContext, user: string): Promise<void> {
 	const value = withDb((db) =>
 		createSession(db, accountFor(db, provider, `${user}-${process.pid}`), new Date())
 	);
-	await context.addCookies([{ name: 'bs_session', value, url: app, httpOnly: true, sameSite: 'Lax' }]);
+	await context.addCookies([{ name: 'brb_session', value, url: app, httpOnly: true, sameSite: 'Lax' }]);
 }
 
 export interface Reply {
@@ -44,7 +44,7 @@ export interface Reply {
 	body: any;
 }
 
-/** Ruft `/api/v1` auf. Mit Body oder anderer Methode als GET geht `content-type: application/json` mit. */
+/** Calls `/api/v1`. With a body or a method other than GET, `content-type: application/json` is sent along. */
 export async function rest(
 	token: string | null,
 	method: string,
@@ -69,7 +69,7 @@ export async function rest(
 	};
 }
 
-/** Wie `rest`, erwartet aber eine Antwort mit diesem Status und liefert nur den Inhalt. */
+/** Like `rest`, but expects an answer with this status and returns only the content. */
 export async function restOk(
 	token: string,
 	method: string,
@@ -79,32 +79,32 @@ export async function restOk(
 ) {
 	const reply = await rest(token, method, path, body);
 	if (reply.status !== status) {
-		throw new Error(`${method} ${path}: ${reply.status} statt ${status}: ${JSON.stringify(reply.body)}`);
+		throw new Error(`${method} ${path}: ${reply.status} instead of ${status}: ${JSON.stringify(reply.body)}`);
 	}
 	return reply.body;
 }
 
 let counter = 0;
-/** Ein Name, den es in diesem Testlauf nur einmal gibt. */
+/** A name that exists only once in this test run. */
 export const unique = (prefix: string): string => `${prefix} ${++counter}`;
 
 /**
- * Ein Nutzer für `beforeAll`, bei jedem Aufruf ein anderer: Playwright kann `beforeAll` im selben Prozess
- * mehrmals ausführen, und dann gibt es die Testdaten des Kontos schon.
+ * A user for `beforeAll`, a different one on every call: Playwright can run `beforeAll` several times in
+ * the same process, and then the account's test data already exists.
  */
 export const freshUser = (prefix: string): string => unique(prefix).replace(' ', '-');
 
-/** Legt einen Standort an und liefert seine Nummer. */
-export async function newLocation(token: string, name = unique('Ort')): Promise<number> {
+/** Creates a location and returns its id. */
+export async function newLocation(token: string, name = unique('Place')): Promise<number> {
 	return (await restOk(token, 'POST', '/locations', { name }, 201)).id;
 }
 
-/** Legt ein Spiel an (mit allen Angaben aus `extra`) und liefert es. */
+/** Creates a game (with all details from `extra`) and returns it. */
 export async function newGame(token: string, locationId: number, extra: Record<string, unknown> = {}) {
-	return restOk(token, 'POST', '/games', { title: unique('Spiel'), locationId, ...extra }, 201);
+	return restOk(token, 'POST', '/games', { title: unique('Game'), locationId, ...extra }, 201);
 }
 
-/** Verbindet sich wie ein KI-Programm über MCP; `close` beendet die Verbindung. */
+/** Connects over MCP like an AI program; `close` ends the connection. */
 export async function connect(token: string): Promise<Client> {
 	const client = new Client({ name: 'test', version: '1' });
 	await client.connect(

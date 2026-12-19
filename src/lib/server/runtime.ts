@@ -11,7 +11,7 @@ export interface Runtime {
 
 let runtime: Runtime | undefined;
 
-/** Konfiguration und Datenbank der laufenden Anwendung; wird beim ersten Aufruf angelegt. */
+/** Configuration and database of the running application; created on the first call. */
 export function getRuntime(): Runtime {
 	if (!runtime) {
 		const config = loadConfig(env);

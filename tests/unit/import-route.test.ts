@@ -14,7 +14,7 @@ const config = loadConfig({
 	BACKUP_DIR: '/tmp/unused',
 	OIDC_ISSUER: 'https://id.example.org/',
 	OIDC_CLIENT_ID: 'client',
-	OIDC_CLIENT_SECRET: 'geheim',
+	OIDC_CLIENT_SECRET: 'secret',
 	SESSION_SECRET: 'x'.repeat(32)
 });
 
@@ -38,18 +38,18 @@ async function send(body: unknown) {
 	return { status: response.status, body: await response.json() };
 }
 
-describe('POST /games/import: Form des Bodys', () => {
+describe('POST /games/import: shape of the body', () => {
 	it.each([
-		['dryRun fehlt', { rows: [] }, 'Der Probelauf muss ja oder nein sein.', 'dryRun'],
-		['rows fehlt', { dryRun: true }, 'Die Spiele müssen als Liste angegeben werden.', 'rows'],
-		['beides fehlt', {}, 'Die Spiele müssen als Liste angegeben werden.', 'rows'],
-		['unbekannte Angabe statt dryRun', { probelauf: true, rows: [] }, 'Unbekannte Angabe: probelauf.', 'probelauf'],
-		['unbekannte Angabe dazu', { dryRun: true, rows: [], x: 1 }, 'Unbekannte Angabe: x.', 'x']
-	])('%s: deutsche Meldung und betroffenes Feld', async (_, body, message, field) => {
+		['dryRun missing', { rows: [] }, 'dryRun must be true or false.', 'dryRun'],
+		['rows missing', { dryRun: true }, 'The games must be given as a list.', 'rows'],
+		['both missing', {}, 'The games must be given as a list.', 'rows'],
+		['unknown field instead of dryRun', { probe: true, rows: [] }, 'Unknown field: probe.', 'probe'],
+		['additional unknown field', { dryRun: true, rows: [], x: 1 }, 'Unknown field: x.', 'x']
+	])('%s: readable message and affected field', async (_, body, message, field) => {
 		expect(await send(body)).toEqual({ status: 400, body: { error: { code: 'invalid', message, field } } });
 	});
 
-	it('nimmt einen vollständigen Body an', async () => {
+	it('accepts a complete body', async () => {
 		expect(await send({ dryRun: true, rows: [] })).toEqual({ status: 200, body: { dryRun: true, rows: [] } });
 	});
 });

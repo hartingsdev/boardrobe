@@ -1,5 +1,5 @@
-// Läuft im Browser. Gegenstück zum Skript in src/app.html: Das hält fest, was jemand vor der
-// Bereitschaft der Seite tut, und gibt es hier wieder.
+// Runs in the browser. Counterpart of the script in src/app.html: that one records what somebody does
+// before the page is ready, and here it is replayed.
 import { tick } from 'svelte';
 
 export interface EarlySubmit {
@@ -8,8 +8,8 @@ export interface EarlySubmit {
 }
 
 /**
- * Was jemand vor der Bereitschaft der Seite gewählt hat. Beim Hydratisieren setzt Svelte Auswahllisten
- * auf ihren Anfangswert zurück, und ein Knopf mit zwei Zuständen (`Toggle`) reagiert noch gar nicht.
+ * What somebody chose before the page was ready. While hydrating, Svelte resets select lists to their
+ * initial value, and a button with two states (`Toggle`) does not react at all yet.
  */
 export type EarlyChoice =
 	| { kind: 'select'; element: HTMLSelectElement; values: string[] }
@@ -17,20 +17,20 @@ export type EarlyChoice =
 	| { kind: 'toggle'; element: HTMLButtonElement; clicks: number };
 
 export interface EarlyState {
-	/** Früh abgeschickte Formulare; `undefined`, sobald die Seite bereit ist (oder aufgegeben hat). */
+	/** Forms submitted early; `undefined` as soon as the page is ready (or has given up). */
 	earlySubmits?: EarlySubmit[];
 	earlyChoices?: EarlyChoice[];
 }
 
-/** Nur der Name eines Fehlers kommt ins Protokoll: Die Meldung könnte Namen oder Notizen enthalten. */
+/** Only the name of an error goes to the log: the message could contain names or notes. */
 function report(what: string, error: unknown): void {
-	console.error(`Formular: ${what} ließ sich nicht übernehmen (${error instanceof Error ? error.name : 'Fehler'}).`);
+	console.error(`Form: ${what} could not be carried over (${error instanceof Error ? error.name : 'error'}).`);
 }
 
 function restore(choice: EarlyChoice): void {
 	if (!choice.element.isConnected) return;
 	if (choice.kind === 'toggle') {
-		// Jeder frühe Druck hätte den Zustand umgeschaltet; es zählt, ob es eine ungerade Zahl war.
+		// Every early press would have flipped the state; what counts is whether their number was odd.
 		if (choice.clicks % 2 === 1) choice.element.click();
 		return;
 	}
@@ -44,16 +44,16 @@ function restore(choice: EarlyChoice): void {
 	} else {
 		choice.element.checked = choice.checked;
 	}
-	// So folgt auch der Zustand der Seite, wie nach einer Eingabe von Hand.
+	// This way the state of the page follows too, as after an input by hand.
 	for (const type of ['input', 'change']) choice.element.dispatchEvent(new Event(type, { bubbles: true }));
 }
 
 /**
- * Die Seite ist bereit: Ab jetzt greift `use:enhance`, und das Skript in app.html lässt Formulare und
- * Eingaben durch. Zuerst kommen die frühen Auswahlen zurück, in der Reihenfolge, in der sie getroffen
- * wurden, und die Seite rechnet sie ein (`wait`). Dann gehen die früh abgeschickten Formulare ab,
- * mit derselben Schaltfläche. Ein Fehler bei einem Eintrag lässt die übrigen nicht verloren gehen,
- * und auch ein Fehler beim Einrechnen hält sie nicht zurück.
+ * The page is ready: from now on `use:enhance` takes over, and the script in app.html lets forms and
+ * inputs through. First the early choices come back, in the order in which they were made, and the
+ * page takes them in (`wait`). Then the forms submitted early are sent, with the same button. An error
+ * in one entry does not lose the others, and an error while taking them in does not hold them back
+ * either.
  */
 export async function releaseEarlySubmits(target: EarlyState, wait: () => Promise<void> = tick): Promise<void> {
 	const submits = target.earlySubmits ?? [];
@@ -65,21 +65,21 @@ export async function releaseEarlySubmits(target: EarlyState, wait: () => Promis
 		try {
 			restore(choice);
 		} catch (error) {
-			report('Eine frühe Auswahl', error);
+			report('An early choice', error);
 		}
 	}
 	try {
 		await wait();
 	} finally {
-		// Wirft die Seite beim Einrechnen (ein Handler, der einen Fehler hat), bleibt trotzdem kein Formular
-		// gesperrt und keines liegen: Der Fehler geht danach weiter an den Aufrufer.
+		// If the page throws while taking them in (a handler with a bug), still no form stays locked and
+		// none is left behind: the error goes on to the caller afterwards.
 		for (const { form, submitter } of submits) {
 			try {
 				form.removeAttribute('aria-busy');
 				if (submitter) submitter.disabled = false;
 				if (form.isConnected) form.requestSubmit(submitter);
 			} catch (error) {
-				report('Ein früh abgeschicktes Formular', error);
+				report('A form submitted early', error);
 			}
 		}
 	}

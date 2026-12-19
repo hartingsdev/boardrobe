@@ -1,4 +1,4 @@
-<!-- Formular zum Anlegen und Bearbeiten eines Spiels; prüft nichts selbst, das tut die Fachlogik. -->
+<!-- Form for adding and editing a game; checks nothing itself, the domain logic does that. -->
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
@@ -29,17 +29,17 @@
 	import Toggle from '#lib/ui/Toggle.svelte';
 
 	interface Props {
-		/** Anfangswerte; danach gilt, was im Formular steht. */
+		/** Initial values; after that, whatever is in the form counts. */
 		values: GameFormValues;
-		/** Leer bei archivierten Spielen: Sie stehen nirgends. */
+		/** Empty for archived games: they are not kept anywhere. */
 		locations: { id: number; name: string }[];
 		estimated?: Estimable[];
 		error: { message: string; field: string | null } | null;
 		submitLabel: string;
 		cancelHref: string;
-		/** Meldung nach dem Speichern. */
+		/** Message after saving. */
 		done: (title: string) => string;
-		/** Das Spiel, dessen Bild das Formular ändert; beim Anlegen fehlt es, das Bild folgt dann nach dem Anlegen. */
+		/** The game whose picture the form changes; missing when adding, the picture then follows after the game is created. */
 		picture?: { gameId: number; imageId: string | null };
 	}
 
@@ -48,36 +48,36 @@
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
 	let busy = $state(false);
-	/** Meldung, wenn das Senden selbst gescheitert ist. */
+	/** Message when the sending itself failed. */
 	let problem = $state<string | null>(null);
-	/** Die Eingaben stammen aus einem Entwurf. */
+	/** The inputs come from a draft. */
 	let restored = $state(false);
 	const draft = keepDraft(
-		'spiel',
+		'game',
 		() => $state.snapshot(current),
 		(values) => {
-			// Ein Entwurf aus einer älteren Fassung kennt vielleicht nicht alle Felder.
+			// A draft from an older version may not know all fields.
 			current = { ...current, ...values };
 			restored = true;
 		}
 	);
 
-	// Das Bild geht nicht mit dem Formular, sondern danach als eigene Anfrage. Es lässt sich nicht in einem
-	// Entwurf aufbewahren; der Entwurf merkt sich nur, dass es gewählt war, damit die Meldung es sagen kann.
+	// The picture does not go with the form but afterwards as a request of its own. It cannot be kept in a
+	// draft; the draft only remembers that one was chosen, so that the message can say so.
 	let fileInput = $state<HTMLInputElement>();
 	let removing = $state(false);
 	let pictureError = $state<string | null>(null);
 	let pictureLost = $state(false);
-	/** Was gerade gesendet wird, solange das Bild unterwegs ist. */
+	/** What is being sent while the picture is on its way. */
 	let sending = $state<'send' | 'remove' | null>(null);
 	/**
-	 * Die Angaben sind gespeichert, das Bild nicht, und die Seite ist inzwischen eine andere (nach dem Anlegen oder
-	 * nach einer Anmeldung): Der Hinweis kommt über den Wechsel mit.
+	 * The details are saved, the picture is not, and the page has become a different one (after adding or
+	 * after signing in): the notice comes along across the change.
 	 */
 	let notice = $state<string | null>(null);
-	const pictureNotice = keepNotice('spiel-bild-hinweis', (text) => (notice = text));
+	const pictureNotice = keepNotice('game-picture-notice', (text) => (notice = text));
 	const pictureDraft = keepDraft(
-		'spiel-bild',
+		'game-picture',
 		() => ({ chosen: (fileInput?.files?.length ?? 0) > 0, removing }),
 		(stored) => {
 			pictureLost = stored.chosen;
@@ -103,34 +103,34 @@
 		problem ?? (error && !fields.includes(error.field ?? '') ? error.message : null)
 	);
 	const hint = (field: Estimable, text?: string) =>
-		[text, estimated.includes(field) && 'Geschätzt. Wenn du es änderst, gilt deine Angabe.']
+		[text, estimated.includes(field) && 'Estimated. If you change it, your value counts.']
 			.filter(Boolean)
 			.join(' ') || undefined;
 
-	// Die Personenzahlen: 1 bis 8 und gespeicherte darüber. Eine Zahl steht nur in einer der beiden Listen.
+	// The player counts: 1 to 8 and saved ones above. A number is in only one of the two lists.
 	const kept = untrack(() => [...values.bestPlayers, ...values.poorPlayers]);
 	const counts = $derived(countChoices(kept, current.bestPlayers, current.poorPlayers));
-	/** Gibt es Zahlen, die die erlaubte Spielerzahl ausschließt? */
+	/** Are there numbers that the allowed player count rules out? */
 	const limited = $derived(counts.some((count) => !countAvailable(current, 'bestPlayers', count)));
 	const lists: { name: CountList; label: string }[] = [
-		{ name: 'bestPlayers', label: 'Am besten mit' },
-		{ name: 'poorPlayers', label: 'Eher nicht mit' }
+		{ name: 'bestPlayers', label: 'Best with' },
+		{ name: 'poorPlayers', label: 'Not great with' }
 	];
-	/** Ansage für Screenreader, wenn eine Zahl in die andere Liste wechselt. */
+	/** Announcement for screen readers when a number moves to the other list. */
 	let announcement = $state('');
 	function choose(list: CountList, count: number, on: boolean) {
 		const other = list === 'bestPlayers' ? 'poorPlayers' : 'bestPlayers';
 		const moved = on && current[other].includes(count);
 		Object.assign(current, chooseCount(current, list, count, on));
 		announcement = moved
-			? `${count} steht jetzt bei „${lists.find(({ name }) => name === list)?.label}“ und nicht mehr bei „${lists.find(({ name }) => name === other)?.label}“.`
+			? `${count} is now under “${lists.find(({ name }) => name === list)?.label}” and no longer under “${lists.find(({ name }) => name === other)?.label}”.`
 			: '';
 	}
 
 	const preview = $derived(posterPreview(current, picture?.gameId ?? 0));
-	const colors = ['Automatisch', ...COLOR_NAMES];
+	const colors = ['Automatic', ...COLOR_NAMES];
 
-	/** Die Adresse dieser Seite, mit der man auch nach einer Anmeldung zu ihr zurückkommt. */
+	/** The address of this page, which also leads back to it after signing in. */
 	const here = () => page.url.pathname + page.url.search;
 
 	const submit: SubmitFunction = ({ formElement, cancel }) => {
@@ -143,64 +143,64 @@
 		pictureLost = false;
 		draft.save();
 		pictureDraft.save();
-		// Jetzt lesen: Wenn die Antwort kommt, ist das Formular vielleicht schon ein anderes.
+		// Read now: by the time the answer arrives, the form may already be a different one.
 		const wish = { file: fileInput?.files?.[0] ?? null, remove: removing };
 		return async ({ result, update }) => {
 			if (result.type === 'error') {
 				busy = false;
 				problem = handleProblem(
 					result,
-					'Das hat nicht geklappt. Deine Eingaben sind noch da, versuch es gleich noch einmal.',
+					'That didn’t work. Your entries are still here. Try again in a moment.',
 					draft
 				);
 				return;
 			}
 			if (result.type === 'redirect') {
-				// Die Angaben sind gespeichert, die Entwürfe damit überholt. Sofort weg, nicht erst nach dem Bild:
-				// Wer die Seite währenddessen neu lädt, soll nicht angeboten bekommen, alles noch einmal zu speichern
-				// (beim Anlegen entstünde ein zweites Spiel).
+				// The details are saved, so the drafts are outdated. Drop them right away, not only after the picture:
+				// whoever reloads the page in the meantime should not be offered to save everything again (when adding,
+				// that would create a second game).
 				draft.clear();
 				pictureDraft.clear();
 				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
-				// Beim Anlegen führt der Weg zum Formular des neuen Spiels, beim Ändern bleibt es diese Seite.
-				const editUrl = picture ? here() : `/spiele/${saved}/bearbeiten`;
+				// When adding, the way leads to the form of the new game; when editing it stays this page.
+				const editUrl = picture ? here() : `/games/${saved}/edit`;
 				const doing = wish.file ? 'send' : wish.remove ? 'remove' : null;
 				sending = saved === null ? null : doing;
 				const outcome = saved === null ? { ok: true as const } : await applyPicture(saved, wish);
 				sending = null;
 				busy = false;
-				// Wer das Formular inzwischen verlassen hat, wird nicht noch einmal irgendwohin geschickt. Dass nur das
-				// Bild fehlt, erfährt er trotzdem, an der Stelle, wo er jetzt ist.
+				// Whoever has left the form in the meantime is not sent anywhere again. They still learn that only the
+				// picture is missing, at the place where they are now.
 				if (!formElement.isConnected) {
 					if (!outcome.ok) showToast(savedWithoutPicture(outcome.message));
 					return;
 				}
 				if (outcome.ok) {
 					const message = done(current.title.trim());
-					// Zurück soll nicht wieder ins Formular führen.
+					// Back should not lead into the form again.
 					await goto(result.location, { replace: true, refreshAll: true });
-					// Erst dort: Die neue Seite liegt als Dialog über allem und muss die Meldung selbst vorlesen.
+					// Only there: the new page lies over everything as a dialog and has to read out the message itself.
 					showToast(message);
 					return;
 				}
-				// Die Angaben sind gespeichert, das Bild nicht: Das muss die Person immer erfahren.
+				// The details are saved, the picture is not: the person must always learn about that.
 				const text = savedWithoutPicture(outcome.message);
-				// Der Hinweis überlebt die Anmeldung und erscheint auf dem Formular, zu dem sie zurückführt. Verbietet der
-				// Browser die Ablage, kann er nichts mitnehmen: Dann geht es unten weiter, ohne zur Anmeldung zu springen.
+				// The notice survives signing in and appears on the form it leads back to. If the browser forbids the
+				// storage, it cannot carry anything along: then things go on below, without jumping to the sign-in.
 				if (outcome.expired && saved !== null && pictureNotice.leave(editUrl, text)) {
 					location.assign(`/auth/login?next=${encodeURIComponent(editUrl)}`);
 					return;
 				}
 				if (picture) {
-					// Beim Ändern bleibt das Formular stehen, damit man es noch einmal versuchen kann.
+					// When editing, the form stays so that you can try again.
 					pictureError = text;
 					await tick();
 					fileInput?.focus();
 					return;
 				}
-				// Ein neues Spiel gibt es jetzt schon; ein zweiter Versuch hier würde ein Duplikat anlegen. Es geht
-				// zu seinem Formular, und der Hinweis kommt mit. Kann der Browser ihn nicht ablegen, trägt ihn eine
-				// Meldung über den Wechsel.
+				// A new game already exists now; a second attempt here would create a duplicate. The way leads to its
+				// form, and the notice comes along. If the browser cannot store it, a toast carries it across the
+				// change.
 				if (!pictureNotice.leave(editUrl, text)) showToast(text);
 				await goto(editUrl, { replace: true, refreshAll: true });
 				return;
@@ -220,14 +220,14 @@
 	{#if restored}<p role="status">{KEPT}{pictureLost ? ` ${PICTURE_NOT_KEPT}` : ''}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 
-	<Field label="Titel" error={errorAt('title')}>
+	<Field label="Title" error={errorAt('title')}>
 		{#snippet children(control)}
 			<input name="title" autocomplete="off" bind:value={current.title} {...control} />
 		{/snippet}
 	</Field>
 
 	{#if locations.length}
-		<Field label="Standort" error={errorAt('locationId')}>
+		<Field label="Location" error={errorAt('locationId')}>
 			{#snippet children(control)}
 				<select name="locationId" bind:value={current.locationId} {...control}>
 					{#each locations as { id, name } (id)}<option value={String(id)}>{name}</option>{/each}
@@ -237,12 +237,12 @@
 	{/if}
 
 	<div class="pair">
-		<Field label="Personen mindestens" hint={hint('minPlayers')} error={errorAt('minPlayers')}>
+		<Field label="Minimum players" hint={hint('minPlayers')} error={errorAt('minPlayers')}>
 			{#snippet children(control)}
 				<input name="minPlayers" inputmode="numeric" autocomplete="off" bind:value={current.minPlayers} {...control} />
 			{/snippet}
 		</Field>
-		<Field label="Personen höchstens" hint={hint('maxPlayers')} error={errorAt('maxPlayers')}>
+		<Field label="Maximum players" hint={hint('maxPlayers')} error={errorAt('maxPlayers')}>
 			{#snippet children(control)}
 				<input name="maxPlayers" inputmode="numeric" autocomplete="off" bind:value={current.maxPlayers} {...control} />
 			{/snippet}
@@ -250,11 +250,11 @@
 	</div>
 
 	<fieldset class="recommended" aria-describedby="{id}-recommended">
-		<legend>Empfohlene Spielerzahl <span>(optional)</span></legend>
+		<legend>Recommended player count <span>(optional)</span></legend>
 		<p class="hint" id="{id}-recommended">
-			Mit wie vielen Personen funktioniert das Spiel am besten, mit wie vielen eher nicht? Das ist etwas
-			anderes als die Spielerzahl auf der Schachtel.{limited
-				? ' Zahlen außerhalb der Spielerzahl sind gesperrt.'
+			How many players does the game work best with, and how many is it not great with? This is not the same
+			as the player count on the box.{limited
+				? ' Numbers outside the player count are locked.'
 				: ''}
 		</p>
 		{#each lists as { name, label } (name)}
@@ -286,12 +286,12 @@
 	</fieldset>
 
 	<div class="pair">
-		<Field label="Minuten mindestens" hint={hint('minMinutes')} error={errorAt('minMinutes')}>
+		<Field label="Minimum minutes" hint={hint('minMinutes')} error={errorAt('minMinutes')}>
 			{#snippet children(control)}
 				<input name="minMinutes" inputmode="numeric" autocomplete="off" bind:value={current.minMinutes} {...control} />
 			{/snippet}
 		</Field>
-		<Field label="Minuten höchstens" hint={hint('maxMinutes')} error={errorAt('maxMinutes')}>
+		<Field label="Maximum minutes" hint={hint('maxMinutes')} error={errorAt('maxMinutes')}>
 			{#snippet children(control)}
 				<input name="maxMinutes" inputmode="numeric" autocomplete="off" bind:value={current.maxMinutes} {...control} />
 			{/snippet}
@@ -300,13 +300,13 @@
 
 	<div>
 		<Segmented
-			label="Komplexität"
+			label="Complexity"
 			name="complexity"
 			options={[
-				{ value: '', label: 'Weiß nicht' },
-				{ value: 'leicht', label: 'Leicht' },
-				{ value: 'mittel', label: 'Mittel' },
-				{ value: 'schwer', label: 'Schwer' }
+				{ value: '', label: 'Not sure' },
+				{ value: 'light', label: 'Light' },
+				{ value: 'medium', label: 'Medium' },
+				{ value: 'heavy', label: 'Heavy' }
 			]}
 			bind:value={current.complexity}
 		/>
@@ -314,10 +314,10 @@
 	</div>
 
 	<Field
-		label="Art"
+		label="Tags"
 		hint={hint(
 			'tags',
-			'Mit Komma trennen. Bleibt das Motiv auf „Automatisch“, richtet es sich nach der Art, etwa Legespiel, Kartenspiel oder Würfelspiel.'
+			'Separate with commas. If the motif stays on “Automatic”, it follows the tags, for example tile-laying, card game or dice game.'
 		)}
 		error={errorAt('tags')}
 	>
@@ -326,14 +326,14 @@
 		{/snippet}
 	</Field>
 
-	<!-- Schmal neben dem Motiv, ab 720 px neben dem ganzen Formular. Die Größe steht fest, nichts verrutscht. -->
-	<div class="preview" aria-hidden="true" data-testid="vorschau"><div><Poster game={preview} /></div></div>
+	<!-- Narrow beside the motif, from 720 px beside the whole form. The size is fixed, nothing shifts. -->
+	<div class="preview" aria-hidden="true" data-testid="preview"><div><Poster game={preview} /></div></div>
 
 	<div class="motif">
-		<Field label="Motiv" error={errorAt('motif')}>
+		<Field label="Motif" error={errorAt('motif')}>
 			{#snippet children(control)}
 				<select name="motif" bind:value={current.motif} {...control}>
-					<option value="">Automatisch</option>
+					<option value="">Automatic</option>
 					{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
 				</select>
 			{/snippet}
@@ -341,9 +341,9 @@
 	</div>
 
 	<fieldset aria-describedby="{id}-color">
-		<legend>Farbe des Plakats</legend>
+		<legend>Poster colour</legend>
 		<p class="hint" id="{id}-color">
-			„Automatisch“ nimmt die Farbe des Motivs.{picture ? '' : ' Ist keines gewählt, steht die Farbe erst nach dem Anlegen fest.'}
+			“Automatic” uses the colour of the motif.{picture ? '' : ' If no motif is chosen, the colour is only settled once the game has been added.'}
 		</p>
 		<div class="colors">
 			{#each colors as name, n (n)}
@@ -362,34 +362,34 @@
 	</fieldset>
 
 	<PictureField
-		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'gross') : null}
+		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'large') : null}
 		bind:input={fileInput}
 		bind:removing
 		bind:error={pictureError}
 	/>
 
-	<Field label="Notiz" error={errorAt('note')}>
+	<Field label="Note" error={errorAt('note')}>
 		{#snippet children(control)}
 			<textarea name="note" rows="3" bind:value={current.note} {...control}></textarea>
 		{/snippet}
 	</Field>
 
 	<Segmented
-		label="Schon vor der App gespielt?"
+		label="Played before the app?"
 		name="playedBefore"
 		options={[
-			{ value: '', label: 'Weiß nicht' },
-			{ value: 'ja', label: 'Ja' },
-			{ value: 'nein', label: 'Nein' }
+			{ value: '', label: 'Not sure' },
+			{ value: 'yes', label: 'Yes' },
+			{ value: 'no', label: 'No' }
 		]}
 		bind:value={current.playedBefore}
 	/>
 
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={busy}>{submitLabel}</Button>
-		<Button href={cancelHref}>Abbrechen</Button>
+		<Button href={cancelHref}>Cancel</Button>
 	</div>
-	<p class="sending" role="status">{sending === 'send' ? 'Bild wird gesendet …' : sending === 'remove' ? 'Bild wird entfernt …' : ''}</p>
+	<p class="sending" role="status">{sending === 'send' ? 'Sending picture …' : sending === 'remove' ? 'Removing picture …' : ''}</p>
 </form>
 
 <style>
@@ -418,7 +418,7 @@
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: var(--s3);
-		/* Verschieden lange Hinweise: Die Felder stehen trotzdem auf einer Höhe. */
+		/* Hints of different lengths: the fields still line up. */
 		align-items: end;
 	}
 	.hint {
@@ -454,7 +454,7 @@
 	.counts legend {
 		font-weight: 600;
 	}
-	/* In den Gruppen trägt der Abstand der Gruppe, nicht der Hinweis. */
+	/* In the groups the spacing of the group applies, not that of the hint. */
 	.recommended .hint {
 		margin-top: 0;
 	}
@@ -474,7 +474,7 @@
 		gap: 0 var(--s3);
 		margin-top: var(--s1);
 	}
-	/* Der Auswahlknopf ist das Farbfeld selbst; gewählt trägt es einen Ring. */
+	/* The radio button is the colour field itself; when chosen it has a ring. */
 	.colors input {
 		width: 28px;
 		height: 28px;

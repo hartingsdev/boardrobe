@@ -1,29 +1,29 @@
-// Die 21 gezeichneten Szenen der Plakate, je 300 x 400. Reine Logik, läuft auch im Browser.
+// The 21 drawn scenes of the posters, each 300 x 400. Pure logic, also runs in the browser.
 //
-// Das Ergebnis kommt als rohes SVG auf die Seite. Darum dürfen hier nur feste Werte, Zahlen und die
-// Farben eines Farbsatzes hinein, nie Text aus einem Spiel. Was zufällig aussieht (Sterne, Bläschen,
-// Fliesen), kommt aus `random` und ist für dasselbe Spiel immer gleich; die Reihenfolge der Aufrufe
-// gehört damit zum Bild.
+// The result goes onto the page as raw SVG. So only fixed values, numbers and the colours of a palette
+// may go in here, never text from a game. What looks random (stars, bubbles, tiles) comes from
+// `random` and is always the same for the same game; the order of the calls is therefore part of
+// the picture.
 import type { Palette } from '#lib/games/poster.js';
 import type { MotifName } from '#lib/games/types.js';
 
-/** Liefert bei jedem Aufruf die nächste Zahl von 0 bis unter 1. */
+/** Returns the next number from 0 to below 1 on each call. */
 export type Random = () => number;
 
 type Point = [x: number, y: number];
 
 interface Style {
 	opacity?: number;
-	/** Abgerundete Enden einer Linie. */
+	/** Rounded ends of a line. */
 	round?: boolean;
-	/** Abgerundete Ecken einer Linie. */
+	/** Rounded corners of a line. */
 	roundJoin?: boolean;
 	dash?: string;
 }
 
 const WIDTH = 300;
 const HEIGHT = 400;
-/** Halbdurchsichtiges Schwarz für die abgewandte Seite eines Körpers. */
+/** Semi-transparent black for the far side of a body. */
 const SHADE = '#0003';
 const SOFT_SHADE = '#0002';
 
@@ -62,15 +62,15 @@ const times = (count: number, draw: (index: number) => string): string =>
 const each = <T>(items: readonly T[], draw: (item: T, index: number) => string): string =>
 	items.map(draw).join('');
 
-/** Dreht um den Punkt `x`, `y`. */
+/** Rotates around the point `x`, `y`. */
 const rotated = (angle: number, x: number, y: number, content: string): string =>
 	`<g transform="rotate(${angle} ${x} ${y})">${content}</g>`;
 
-/** Setzt eine um den Nullpunkt gezeichnete Form an ihre Stelle. */
+/** Puts a shape drawn around the origin in its place. */
 const placed = (x: number, y: number, content: string, scale = 1, angle = 0): string =>
 	`<g transform="translate(${x} ${y}) rotate(${angle}) scale(${scale})">${content}</g>`;
 
-/** Eine ganze Zahl von 0 bis unter `limit`. */
+/** A whole number from 0 to below `limit`. */
 const below = (random: Random, limit: number): number => Math.floor(random() * limit);
 
 const stars = (random: Random, fill: string, count: number, height = HEIGHT): string =>
@@ -80,7 +80,7 @@ const stars = (random: Random, fill: string, count: number, height = HEIGHT): st
 		return circle(x, y, Number((1 + random() * 2.4).toFixed(1)), fill);
 	});
 
-/** Eine wellige Landschaft ab der Höhe `y` bis zum unteren Rand. */
+/** A wavy landscape from the height `y` down to the bottom edge. */
 const hills = (y: number, height: number, fill: string, shift = 0): string =>
 	shape(
 		`M0 ${y}C${60 + shift} ${y - height} ${110 + shift} ${y - height} 160 ${y - height * 0.3}` +
@@ -102,7 +102,7 @@ const pawn = (fill: string, shade: string): string =>
 	shape('M0-96a21 21 0 0 1 13 38Q18-24 36 0H-36Q-18-24-13-58A21 21 0 0 1 0-96z', fill) +
 	shape('M0-96a21 21 0 0 1 13 38Q18-24 36 0H6Q8-40 0-58z', shade);
 
-/** Die Augen eines Würfels für 1 bis 6. */
+/** The pips of a die for 1 to 6. */
 const PIPS: Record<number, Point[]> = {
 	1: [[0, 0]],
 	2: [[-18, -18], [18, 18]],
@@ -233,7 +233,7 @@ const tiles: Scene = (random, { accent, middle, dark, light }) => {
 		const y = Math.floor(index / 4) * 75 + 12.5;
 		const pattern = patterns[below(random, 4)];
 		const base = below(random, 4);
-		// Eine der drei anderen Farben, damit sich das Muster abhebt.
+		// One of the three other colours, so that the pattern stands out.
 		const ornament = (base + 1 + below(random, 3)) % 4;
 		return placed(x, y, rect(-36, -36, 72, 72, colors[base], 5) + pattern(colors[base], colors[ornament]));
 	});
@@ -350,13 +350,13 @@ const agents: Scene = (_random, { accent, middle, dark, light }) => {
 	const agent = (coat: string) =>
 		shape('M-70 190Q-66 96 0 88Q66 96 70 190z', coat) +
 		shape('M-24 92L0 130L24 92z', light) +
-		// Krawatte, Gesicht, Brille
+		// Tie, face, glasses
 		shape('M-5 108h10l6 50l-11 14l-11-14z', accent) +
 		shape('M-30 20h60v36a30 34 0 0 1-60 0z', light) +
 		rect(-28, 30, 25, 15, dark, 6) +
 		rect(3, 30, 25, 15, dark, 6) +
 		rect(-6, 34, 12, 4, dark) +
-		// Hut
+		// Hat
 		shape('M-58 20Q0 2 58 20Q50 30 0 28Q-50 30-58 20z', coat) +
 		shape('M-36 16Q-32-26-10-20Q0-12 10-20Q32-26 36 16Q0 8-36 16z', coat) +
 		shape('M-36 12Q0 4 36 12V2Q0-6-35 2z', accent);
@@ -496,7 +496,7 @@ const cauldron: Scene = (random, { accent, middle, dark, light }) => {
 	const flame =
 		shape('M-26 0Q-40-34-12-52Q-14-34 0-30Q-4-60 16-78Q14-50 28-34Q36-14 24 0z', accent) +
 		shape('M-10 0q-8-18 8-30q16 12 8 30z', light);
-	// `mirrored` spiegelt die Flamme links und rechts.
+	// `mirrored` flips the flame left and right.
 	const flames = [
 		{ x: 62, scale: 1, mirrored: false },
 		{ x: 238, scale: 1, mirrored: true },
@@ -619,27 +619,27 @@ const train: Scene = (_random, { accent, middle, dark, light }) => {
 	);
 };
 
-/** Zu jedem Motiv seine Szene. Der Hintergrund in der Farbe des Himmels gehört nicht dazu. */
+/** For each motif its scene. The background in the sky colour is not part of it. */
 export const SCENES: Record<MotifName, Scene> = {
-	berge: mountains,
-	vogel: bird,
+	mountains,
+	bird,
 	planet,
 	mars,
-	fliesen: tiles,
-	fabrik: factory,
-	burg: castle,
-	insel: island,
-	agenten: agents,
-	pyramide: pyramid,
-	krone: crown,
-	baum: tree,
-	wuerfel: dice,
-	stift: pencil,
-	figuren: pawns,
-	globus: globe,
-	kessel: cauldron,
-	feld: field,
-	mond: moon,
-	edelstein: gems,
-	zug: train
+	tiles,
+	factory,
+	castle,
+	island,
+	agents,
+	pyramid,
+	crown,
+	tree,
+	dice,
+	pencil,
+	meeples: pawns,
+	globe,
+	cauldron,
+	field,
+	moon,
+	gem: gems,
+	train
 };

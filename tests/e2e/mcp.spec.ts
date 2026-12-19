@@ -10,15 +10,15 @@ import {
 	unique
 } from '../support/api';
 
-// Die Konten dieser Datei heißen mcp-*; andere Dateien laufen parallel auf derselben Datenbank.
+// The accounts of this file are called mcp-*; other files run in parallel on the same database.
 const READING = [
-	'verbindung_pruefen',
-	'spiele_suchen',
-	'spiel_lesen',
-	'standorte_auflisten',
-	'mitspieler_auflisten',
-	'partien_auflisten',
-	'statistik'
+	'check_connection',
+	'search_games',
+	'get_game',
+	'list_locations',
+	'list_players',
+	'list_plays',
+	'get_stats'
 ];
 
 interface Outcome {
@@ -74,7 +74,7 @@ async function seen(token: string) {
 test.beforeAll(async () => {
 	const user = freshUser('mcp-a');
 	const a = keyFor(user);
-	const location = await newLocation(a, 'Wohnzimmer');
+	const location = await newLocation(a, 'Living room');
 	const game = await newGame(a, location, { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
 	const play = await restOk(a, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-15', newPlayers: ['Ben'] }, 201);
 	fx = { a, aReadOnly: keyFor(user, true), b: keyFor(freshUser('mcp-b')), location, game: game.id, play: play.id };
@@ -85,13 +85,13 @@ interface Row {
 	tool: string;
 	args: (f: Fixture) => Record<string, unknown>;
 	write: boolean;
-	/** Was das Konto b mit Nummern von a erlebt. */
+	/** What account b experiences with ids of a. */
 	foreign: (outcome: Outcome) => void;
 }
 
 const notThere = (outcome: Outcome) => {
 	expect(outcome.isError).toBe(true);
-	expect(outcome.text).toMatch(/gibt es nicht/);
+	expect(outcome.text).toMatch(/doesn’t exist/);
 };
 const empty = (key: string) => (outcome: Outcome) => {
 	expect(outcome.isError).toBe(false);
@@ -99,64 +99,64 @@ const empty = (key: string) => (outcome: Outcome) => {
 };
 
 const ROWS: Row[] = [
-	{ tool: 'verbindung_pruefen', args: () => ({}), write: false, foreign: (o) => expect(o.data.ok).toBe(true) },
-	{ tool: 'spiele_suchen', args: () => ({}), write: false, foreign: (o) => expect(o.data).toEqual({ total: 0, games: [] }) },
-	{ tool: 'spiel_lesen', args: (f) => ({ id: f.game }), write: false, foreign: notThere },
+	{ tool: 'check_connection', args: () => ({}), write: false, foreign: (o) => expect(o.data.ok).toBe(true) },
+	{ tool: 'search_games', args: () => ({}), write: false, foreign: (o) => expect(o.data).toEqual({ total: 0, games: [] }) },
+	{ tool: 'get_game', args: (f) => ({ id: f.game }), write: false, foreign: notThere },
 	{
-		tool: 'spiel_anlegen',
-		args: (f) => ({ title: 'Fremd', locationId: f.location }),
+		tool: 'create_game',
+		args: (f) => ({ title: 'Foreign', locationId: f.location }),
 		write: true,
 		foreign: notThere
 	},
-	{ tool: 'spiel_aendern', args: (f) => ({ id: f.game, note: 'fremd' }), write: true, foreign: notThere },
-	{ tool: 'spiel_archivieren', args: (f) => ({ id: f.game }), write: true, foreign: notThere },
+	{ tool: 'update_game', args: (f) => ({ id: f.game, note: 'foreign' }), write: true, foreign: notThere },
+	{ tool: 'archive_game', args: (f) => ({ id: f.game }), write: true, foreign: notThere },
 	{
-		tool: 'spiel_wiederherstellen',
+		tool: 'restore_game',
 		args: (f) => ({ id: f.game, locationId: f.location }),
 		write: true,
 		foreign: notThere
 	},
 	{
-		tool: 'vorher_gespielt_setzen',
+		tool: 'set_played_before',
 		args: (f) => ({ ids: [f.game], value: true }),
 		write: true,
 		foreign: notThere
 	},
 	{
-		tool: 'spiele_importieren',
-		args: () => ({ probelauf: false, rows: [{ title: 'Fremd', location: 'Wohnzimmer' }] }),
+		tool: 'import_games',
+		args: () => ({ dryRun: false, rows: [{ title: 'Foreign', location: 'Living room' }] }),
 		write: true,
 		foreign: (o) => {
 			expect(o.isError).toBe(false);
 			expect(o.data.rows.map((row: { status: string }) => row.status)).toEqual(['error']);
 		}
 	},
-	{ tool: 'standorte_auflisten', args: () => ({}), write: false, foreign: empty('locations') },
+	{ tool: 'list_locations', args: () => ({}), write: false, foreign: empty('locations') },
 	{
-		// Ein eigener Standort in b ist erlaubt; a bekommt ihn nicht (siehe unten).
-		tool: 'standort_anlegen',
-		args: () => ({ name: 'Nur bei b' }),
+		// A location of its own in b is allowed; a does not get it (see below).
+		tool: 'create_location',
+		args: () => ({ name: 'Only in b' }),
 		write: true,
 		foreign: (o) => expect(o.isError).toBe(false)
 	},
-	{ tool: 'mitspieler_auflisten', args: () => ({}), write: false, foreign: empty('players') },
+	{ tool: 'list_players', args: () => ({}), write: false, foreign: empty('players') },
 	{
-		tool: 'mitspieler_anlegen',
-		args: () => ({ name: 'Nur bei b' }),
+		tool: 'create_player',
+		args: () => ({ name: 'Only in b' }),
 		write: true,
 		foreign: (o) => expect(o.isError).toBe(false)
 	},
 	{
-		tool: 'partien_auflisten',
+		tool: 'list_plays',
 		args: () => ({}),
 		write: false,
 		foreign: (o) => expect(o.data).toEqual({ plays: [], total: 0 })
 	},
-	{ tool: 'partie_eintragen', args: (f) => ({ gameId: f.game }), write: true, foreign: notThere },
-	{ tool: 'partie_aendern', args: (f) => ({ id: f.play, note: 'fremd' }), write: true, foreign: notThere },
-	{ tool: 'partie_loeschen', args: (f) => ({ id: f.play }), write: true, foreign: notThere },
+	{ tool: 'log_play', args: (f) => ({ gameId: f.game }), write: true, foreign: notThere },
+	{ tool: 'update_play', args: (f) => ({ id: f.play, note: 'foreign' }), write: true, foreign: notThere },
+	{ tool: 'delete_play', args: (f) => ({ id: f.play }), write: true, foreign: notThere },
 	{
-		tool: 'statistik',
+		tool: 'get_stats',
 		args: () => ({}),
 		write: false,
 		foreign: (o) => {
@@ -165,15 +165,15 @@ const ROWS: Row[] = [
 	}
 ];
 
-test('die Tabelle deckt jedes Werkzeug ab, das der Server anbietet', async () => {
+test('the table covers every tool the server offers', async () => {
 	expect((await toolNames(fx.a)).sort()).toEqual(ROWS.map((row) => row.tool).sort());
 	expect((await toolNames(fx.aReadOnly)).sort()).toEqual(READING.sort());
 });
 
-test.describe('Zugang je Werkzeug', () => {
+test.describe('access per tool', () => {
 	for (const row of ROWS) {
 		test.describe(row.tool, () => {
-			test('ohne Token ergibt 401', async () => {
+			test('without a token gives 401', async () => {
 				const response = await fetch(`${app}/mcp`, {
 					method: 'POST',
 					headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
@@ -187,16 +187,16 @@ test.describe('Zugang je Werkzeug', () => {
 				expect(response.status).toBe(401);
 			});
 
-			test('mit dem Token von b sind die Daten von a nicht zu sehen', async () => {
+			test('with the token of b the data of a cannot be seen', async () => {
 				row.foreign(await callAs(fx.b, row.tool, row.args(fx)));
 			});
 
-			test(row.write ? 'ein Nur-lesen-Schlüssel sieht es nicht und bekommt beim Aufruf einen Fehler' : 'ein Nur-lesen-Schlüssel darf es benutzen', async () => {
+			test(row.write ? 'a read-only key does not see it and gets an error when calling it' : 'a read-only key may use it', async () => {
 				const outcome = await callAs(fx.aReadOnly, row.tool, row.args(fx));
 				if (row.write) {
 					expect(await toolNames(fx.aReadOnly)).not.toContain(row.tool);
 					expect(outcome.isError).toBe(true);
-					expect(outcome.text).toContain('Dieser Zugang darf nur lesen');
+					expect(outcome.text).toContain('This key is read-only');
 					expect(outcome.text).toContain(row.tool);
 				} else {
 					expect(outcome.isError).toBe(false);
@@ -205,23 +205,23 @@ test.describe('Zugang je Werkzeug', () => {
 		});
 	}
 
-	test('nach allem ist an den Daten von a nichts verändert, und b hat nur Eigenes angelegt', async () => {
+	test('after all that nothing in the data of a has changed, and b has only created its own', async () => {
 		expect(await seen(fx.a)).toEqual(snapshot);
 		const locations = (await restOk(fx.b, 'GET', '/locations')).locations;
-		expect(locations.map((l: { name: string }) => l.name)).toEqual(['Nur bei b']);
+		expect(locations.map((l: { name: string }) => l.name)).toEqual(['Only in b']);
 	});
 });
 
-// Überschreiben oder löschen Daten; nur Anlegen, Importieren und Wiederherstellen tun das nicht.
+// These overwrite or delete data; only creating, importing and restoring do not.
 const DESTRUCTIVE = [
-	'spiel_aendern',
-	'spiel_archivieren',
-	'vorher_gespielt_setzen',
-	'partie_aendern',
-	'partie_loeschen'
+	'update_game',
+	'archive_game',
+	'set_played_before',
+	'update_play',
+	'delete_play'
 ];
 
-test('lesende Werkzeuge tragen readOnlyHint, die überschreibenden und löschenden destructiveHint', async () => {
+test('reading tools carry readOnlyHint, the overwriting and deleting ones destructiveHint', async () => {
 	const client = await connect(fx.a);
 	try {
 		const { tools } = await client.listTools();
@@ -237,10 +237,10 @@ test('lesende Werkzeuge tragen readOnlyHint, die überschreibenden und löschend
 	}
 });
 
-test('beide Listen der empfohlenen Spielerzahl gehen über MCP an, kommen zurück und lassen sich ändern', async () => {
+test('both lists of recommended player counts go in over MCP, come back and can be changed', async () => {
 	const location = await newLocation(fx.a);
-	const created = await callAs(fx.a, 'spiel_anlegen', {
-		title: 'Mit Empfehlung',
+	const created = await callAs(fx.a, 'create_game', {
+		title: 'With recommendation',
 		locationId: location,
 		minPlayers: 2,
 		maxPlayers: 5,
@@ -251,52 +251,52 @@ test('beide Listen der empfohlenen Spielerzahl gehen über MCP an, kommen zurüc
 	expect(created.isError, created.text).toBe(false);
 	expect(created.data).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'] });
 	const id = created.data.id;
-	const read = await callAs(fx.a, 'spiel_lesen', { id });
+	const read = await callAs(fx.a, 'get_game', { id });
 	expect(read.data).toEqual(created.data);
-	const found = await callAs(fx.a, 'spiele_suchen', { text: 'Mit Empfehlung' });
+	const found = await callAs(fx.a, 'search_games', { text: 'With recommendation' });
 	expect(found.data.games).toMatchObject([{ bestPlayers: [3, 4], poorPlayers: [2] }]);
-	const changed = await callAs(fx.a, 'spiel_aendern', { id, bestPlayers: [], estimated: [] });
+	const changed = await callAs(fx.a, 'update_game', { id, bestPlayers: [], estimated: [] });
 	expect(changed.data).toMatchObject({ bestPlayers: [], poorPlayers: [2], estimated: [] });
-	const wrong = await callAs(fx.a, 'spiel_aendern', { id, poorPlayers: [9] });
+	const wrong = await callAs(fx.a, 'update_game', { id, poorPlayers: [9] });
 	expect(wrong.isError).toBe(true);
-	expect(wrong.text).toContain('höchstens 5');
-	expect(wrong.text).toContain('(Angabe: poorPlayers)');
+	expect(wrong.text).toContain('at most 5');
+	expect(wrong.text).toContain('(Field: poorPlayers)');
 });
 
-test('Daten sind über REST und MCP dieselben, und der Import läuft zuerst als Probelauf', async () => {
+test('data is the same over REST and MCP, and the import first runs as a dry run', async () => {
 	const token = keyFor('mcp-flow');
-	const name = unique('Importort');
+	const name = unique('Import place');
 	await newLocation(token, name);
-	const title = unique('Aus dem Foto');
+	const title = unique('From the photo');
 	const rows = [{ title, location: name, minPlayers: 2, estimated: ['minPlayers'] }];
 
-	const dry = await callAs(token, 'spiele_importieren', { rows });
+	const dry = await callAs(token, 'import_games', { rows });
 	expect(dry.data.dryRun).toBe(true);
 	expect(dry.data.rows.map((row: { status: string }) => row.status)).toEqual(['created']);
 	expect((await restOk(token, 'GET', `/games?text=${encodeURIComponent(title)}`)).games).toEqual([]);
 
-	const real = await callAs(token, 'spiele_importieren', { rows, probelauf: false });
+	const real = await callAs(token, 'import_games', { rows, dryRun: false });
 	expect(real.data.dryRun).toBe(false);
 	const viaRest = (await restOk(token, 'GET', `/games?text=${encodeURIComponent(title)}`)).games;
 	expect(viaRest).toHaveLength(1);
 	expect(viaRest[0]).toMatchObject({ id: real.data.rows[0].gameId, estimated: ['minPlayers'] });
 
-	const viaMcp = await callAs(token, 'spiel_lesen', { id: viaRest[0].id });
+	const viaMcp = await callAs(token, 'get_game', { id: viaRest[0].id });
 	expect(viaMcp.data).toEqual(viaRest[0]);
-	const play = await callAs(token, 'partie_eintragen', { gameId: viaRest[0].id, requestId: unique('anfrage-xxxxxxxx') });
+	const play = await callAs(token, 'log_play', { gameId: viaRest[0].id, requestId: unique('request-xxxxxxxx') });
 	expect((await restOk(token, 'GET', '/plays')).plays.map((p: { id: number }) => p.id)).toEqual([play.data.id]);
 });
 
-test('ungültige Eingaben und Fachfehler kommen als Werkzeugergebnis mit deutscher Meldung', async () => {
+test('invalid inputs and domain errors come as a tool result with an English message', async () => {
 	const token = keyFor('mcp-flow');
 	const location = await newLocation(token);
 	for (const [name, args, message] of [
-		['spiel_anlegen', { title: '', locationId: location }, 'Gib einen Titel ein.'],
-		['spiel_anlegen', { title: 'X', locationId: location, unbekannt: 1 }, 'Unbekannte Angabe: unbekannt.'],
-		['spiel_lesen', { id: 999999 }, 'Dieses Spiel gibt es nicht.'],
-		['spiele_suchen', { limit: 501 }, 'Das Limit muss eine ganze Zahl von 1 bis 500 sein.'],
-		['partie_eintragen', { gameId: 999999 }, 'Dieses Spiel gibt es nicht.'],
-		['gibt_es_nicht', {}, 'Dieses Werkzeug gibt es nicht']
+		['create_game', { title: '', locationId: location }, 'Enter a title.'],
+		['create_game', { title: 'X', locationId: location, unknown: 1 }, 'Unknown field: unknown.'],
+		['get_game', { id: 999999 }, 'This game doesn’t exist.'],
+		['search_games', { limit: 501 }, 'The limit must be a whole number from 1 to 500.'],
+		['log_play', { gameId: 999999 }, 'This game doesn’t exist.'],
+		['does_not_exist', {}, 'This tool doesn’t exist']
 	] as const) {
 		const outcome = await callAs(token, name, args);
 		expect(outcome.isError, name).toBe(true);
@@ -304,12 +304,12 @@ test('ungültige Eingaben und Fachfehler kommen als Werkzeugergebnis mit deutsch
 	}
 });
 
-test('spiele_suchen liefert kompakte Spiele mit Gesamtzahl und Limit', async () => {
+test('search_games returns compact games with total and limit', async () => {
 	const token = keyFor('mcp-list');
 	const location = await newLocation(token);
-	const prefix = unique('Liste');
-	for (let i = 1; i <= 5; i++) await newGame(token, location, { title: `${prefix} ${i}`, note: 'nicht kompakt', color: 2 });
-	const result = await callAs(token, 'spiele_suchen', { text: prefix, limit: 3 });
+	const prefix = unique('List');
+	for (let i = 1; i <= 5; i++) await newGame(token, location, { title: `${prefix} ${i}`, note: 'not compact', color: 2 });
+	const result = await callAs(token, 'search_games', { text: prefix, limit: 3 });
 	expect(result.data.total).toBe(5);
 	expect(result.data.games).toHaveLength(3);
 	expect(Object.keys(result.data.games[0]).sort()).toEqual([

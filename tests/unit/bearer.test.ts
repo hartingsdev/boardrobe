@@ -17,12 +17,12 @@ function configFor(issuer: string, overrides: Record<string, string> = {}): Conf
 		OIDC_ISSUER: issuer,
 		OIDC_CLIENT_ID: testClient.clientId,
 		OIDC_CLIENT_SECRET: testClient.clientSecret,
-		SESSION_SECRET: 'geheimnis-nur-fuer-tests-0123456789abcdef',
+		SESSION_SECRET: 'secret-only-for-tests-0123456789abcdef',
 		...overrides
 	});
 }
 
-// Port 1 antwortet nie: Schlüssel dürfen den Anbieter nicht brauchen.
+// Port 1 never answers: keys must not need the provider.
 const offline = configFor('http://127.0.0.1:1');
 
 let fixture: ReturnType<typeof testDb>;
@@ -33,12 +33,12 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-describe('Schlüssel', () => {
-	it('besteht aus bsp_ und 32 zufälligen Bytes und gehört zu seinem Konto', async () => {
+describe('Keys', () => {
+	it('consists of brb_ and 32 random bytes and belongs to its account', async () => {
 		const { db, a, b } = fixture;
-		const first = createKey(db, a, 'Skript', false);
-		const second = createKey(db, b, 'Lesen', true);
-		expect(first.secret).toMatch(/^bsp_[A-Za-z0-9_-]{43}$/);
+		const first = createKey(db, a, 'Script', false);
+		const second = createKey(db, b, 'Read', true);
+		expect(first.secret).toMatch(/^brb_[A-Za-z0-9_-]{43}$/);
 		expect(second.secret).not.toBe(first.secret);
 		expect(await authenticateBearer(db, offline, `Bearer ${first.secret}`)).toEqual({
 			accountId: a,
@@ -50,26 +50,26 @@ describe('Schlüssel', () => {
 		});
 	});
 
-	it('steht nur als Hash in der Datenbank', () => {
+	it('is in the database only as a hash', () => {
 		const { db, a } = fixture;
-		const { secret } = createKey(db, a, 'Skript', false);
+		const { secret } = createKey(db, a, 'Script', false);
 		const row = db.prepare('SELECT * FROM api_keys').get() as { key_hash: string };
 		expect(row.key_hash).toBe(createHash('sha256').update(secret).digest('hex'));
 		expect(JSON.stringify(row)).not.toContain(secret.slice(4));
 	});
 
-	it('listet nur die Schlüssel des Kontos, ohne Geheimnis und Hash', () => {
+	it('lists only the keys of the account, without secret and hash', () => {
 		const { db, a, b } = fixture;
-		const { id } = createKey(db, a, 'Skript', true);
-		createKey(db, b, 'Fremd', false);
+		const { id } = createKey(db, a, 'Script', true);
+		createKey(db, b, 'Other', false);
 		expect(listKeys(db, a)).toEqual([
-			{ id, name: 'Skript', readOnly: true, createdAt: expect.any(String), lastUsedAt: null }
+			{ id, name: 'Script', readOnly: true, createdAt: expect.any(String), lastUsedAt: null }
 		]);
 	});
 
-	it('gilt nach dem Widerrufen nicht mehr; fremde Konten können ihn nicht widerrufen', async () => {
+	it('is no longer valid after being revoked; other accounts cannot revoke it', async () => {
 		const { db, a, b } = fixture;
-		const { id, secret } = createKey(db, a, 'Skript', false);
+		const { id, secret } = createKey(db, a, 'Script', false);
 		expect(() => revokeKey(db, b, id)).toThrow(
 			expect.objectContaining({ name: 'DomainError', code: 'not_found' })
 		);
@@ -79,23 +79,23 @@ describe('Schlüssel', () => {
 		expect(listKeys(db, a)).toEqual([]);
 	});
 
-	it('ergibt beim Widerrufen eines unbekannten oder schon widerrufenen Schlüssels not_found', () => {
+	it('gives not_found when revoking an unknown or already revoked key', () => {
 		const { db, a } = fixture;
 		expect(() => revokeKey(db, a, 9999)).toThrow(
 			expect.objectContaining({
 				name: 'DomainError',
 				code: 'not_found',
-				message: 'Diesen Schlüssel gibt es nicht.'
+				message: 'This key doesn’t exist.'
 			})
 		);
-		const { id } = createKey(db, a, 'Skript', false);
+		const { id } = createKey(db, a, 'Script', false);
 		revokeKey(db, a, id);
 		expect(() => revokeKey(db, a, id)).toThrow(expect.objectContaining({ code: 'not_found' }));
 	});
 
-	it('merkt sich die letzte Benutzung höchstens einmal je Minute', async () => {
+	it('remembers the last use at most once a minute', async () => {
 		const { db, a } = fixture;
-		const { secret } = createKey(db, a, 'Skript', false);
+		const { secret } = createKey(db, a, 'Script', false);
 		const useAt = async (time: string) => {
 			vi.useFakeTimers({ now: new Date(time), toFake: ['Date'] });
 			await authenticateBearer(db, offline, `Bearer ${secret}`);
@@ -106,8 +106,8 @@ describe('Schlüssel', () => {
 		expect(await useAt('2026-12-18T12:01:00.000Z')).toBe('2026-12-18T12:01:00.000Z');
 	});
 
-	it('ergibt null, wenn er unbekannt ist', async () => {
-		const unknown = `Bearer bsp_${'A'.repeat(43)}`;
+	it('gives null if it is unknown', async () => {
+		const unknown = `Bearer brb_${'A'.repeat(43)}`;
 		expect(await authenticateBearer(fixture.db, offline, unknown)).toBeNull();
 	});
 
@@ -116,39 +116,39 @@ describe('Schlüssel', () => {
 		[''],
 		['Bearer'],
 		['Bearer '],
-		['Bearer bsp_'],
-		[`Bearer bsp_${'A'.repeat(42)}`],
-		[`Bearer bsp_${'A'.repeat(44)}`],
-		[`Bearer bsp_${'A'.repeat(42)}!`],
-		[`Basic bsp_${'A'.repeat(43)}`],
-		['Bearer kein-jwt'],
+		['Bearer brb_'],
+		[`Bearer brb_${'A'.repeat(42)}`],
+		[`Bearer brb_${'A'.repeat(44)}`],
+		[`Bearer brb_${'A'.repeat(42)}!`],
+		[`Basic brb_${'A'.repeat(43)}`],
+		['Bearer not-a-jwt'],
 		['Bearer a.b.c'],
 		['Bearer a.b.c d'],
 		['Bearer ..'],
 		['Bearer bnVsbA.bnVsbA.bnVsbA']
-	])('lehnt %j ab, ohne Datenbank oder Anbieter zu fragen', async (header) => {
+	])('rejects %j without asking database or provider', async (header) => {
 		const prepare = vi.spyOn(fixture.db, 'prepare');
 		expect(await authenticateBearer(fixture.db, offline, header)).toBeNull();
 		expect(prepare).not.toHaveBeenCalled();
 	});
 });
 
-describe('Zugriffstokens des Testdienstes', () => {
+describe('Access tokens of the test service', () => {
 	let oidc: TestOidc;
 	let other: TestOidc;
 	beforeAll(async () => {
 		oidc = await startOidc(0, ['anna', 'ben']);
-		other = await startOidc(0, ['anna'], { accessTokenAudience: 'anderer-dienst' });
+		other = await startOidc(0, ['anna'], { accessTokenAudience: 'other-service' });
 	});
 	afterAll(async () => {
 		await oidc.stop();
 		await other.stop();
 	});
 
-	it('ergeben dasselbe Konto wie der Web-Login', async () => {
+	it('give the same account as the web sign-in', async () => {
 		const { db } = fixture;
 		const config = configFor(oidc.issuer);
-		const attempt = await startLogin(config, '/spiele', { forceLogin: false }, new Date());
+		const attempt = await startLogin(config, '/games', { forceLogin: false }, new Date());
 		const callback = await loginAtProvider(attempt.url, 'anna');
 		const identity = await finishLogin(config, callback, attempt.cookie, new Date());
 		const web = accountFor(db, identity.issuer, identity.sub);
@@ -164,29 +164,29 @@ describe('Zugriffstokens des Testdienstes', () => {
 		expect(caller!.accountId).not.toBe(web);
 	});
 
-	it('gelten nur für die eingetragenen Empfänger', async () => {
+	it('are valid only for the registered audiences', async () => {
 		const { accessToken } = await tokensFor(other.issuer, 'anna');
 		const header = `Bearer ${accessToken}`;
 		expect(await authenticateBearer(fixture.db, configFor(other.issuer), header)).toBeNull();
-		const listed = configFor(other.issuer, { MCP_AUDIENCES: 'x, anderer-dienst' });
+		const listed = configFor(other.issuer, { MCP_AUDIENCES: 'x, other-service' });
 		expect(await authenticateBearer(fixture.db, listed, header)).not.toBeNull();
 	});
 
-	it('lassen sich nicht durch das ID-Token ersetzen, wenn sie einen eigenen Empfänger haben', async () => {
+	it('cannot be replaced by the ID token if they have an audience of their own', async () => {
 		const { accessToken, idToken } = await tokensFor(other.issuer, 'anna');
-		const config = configFor(other.issuer, { MCP_AUDIENCES: 'anderer-dienst' });
+		const config = configFor(other.issuer, { MCP_AUDIENCES: 'other-service' });
 		expect(await authenticateBearer(fixture.db, config, `Bearer ${accessToken}`)).not.toBeNull();
 		expect(await authenticateBearer(fixture.db, config, `Bearer ${idToken}`)).toBeNull();
 	});
 
-	it('bekannte Grenze: bei gleichem Empfänger ist ein ID-Token ohne at_hash nicht erkennbar', async () => {
+	it('known limit: with the same audience, an ID token without at_hash cannot be recognised', async () => {
 		const { idToken } = await tokensFor(oidc.issuer, 'anna');
 		const config = configFor(oidc.issuer);
 		expect(await authenticateBearer(fixture.db, config, `Bearer ${idToken}`)).not.toBeNull();
 	});
 });
 
-describe('JWT-Prüfung', () => {
+describe('JWT check', () => {
 	let fake: FakeOidc;
 	let config: Config;
 	beforeEach(async () => {
@@ -208,64 +208,64 @@ describe('JWT-Prüfung', () => {
 	const accounts = () =>
 		fixture.db.prepare("SELECT issuer, sub FROM accounts WHERE issuer <> 'https://id.test'").all();
 
-	it('nimmt ein gültiges Token an und führt das Konto unter dem Aussteller der Discovery', async () => {
+	it('accepts a valid token and keeps the account under the issuer from discovery', async () => {
 		expect(await check(fake.idToken(claims()))).toEqual({
 			accountId: expect.any(Number),
 			readOnly: false
 		});
-		// Nicht `config.oidcIssuer.href`: das hätte hier einen Schrägstrich am Ende.
+		// Not `config.oidcIssuer.href`: that would end in a slash here.
 		expect(accounts()).toEqual([{ issuer: fake.issuer, sub: 'anna' }]);
 	});
 
-	it('nimmt ein als Zugriffstoken gekennzeichnetes Token an, auch mit mehreren Empfängern', async () => {
+	it('accepts a token marked as an access token, also with several audiences', async () => {
 		const token = fake.idToken(claims({ aud: ['x', testClient.clientId] }), 'listed', {
 			typ: 'at+jwt'
 		});
 		expect(await check(token)).not.toBeNull();
 	});
 
-	it('nimmt standardmäßig auch die Adresse des MCP-Zugangs als Empfänger an', async () => {
+	it('also accepts the address of the MCP access as the audience by default', async () => {
 		const token = fake.idToken(claims({ aud: 'http://127.0.0.1:4173/mcp' }), 'listed', {
 			typ: 'at+jwt'
 		});
 		expect(await check(token)).not.toBeNull();
-		// Mit eigener Liste gilt nur diese.
+		// With a list of one's own, only that list applies.
 		config = configFor(fake.issuer, { MCP_AUDIENCES: testClient.clientId });
 		expect(await check(token)).toBeNull();
 	});
 
 	it.each<[string, () => Record<string, unknown>]>([
-		['falscher Aussteller', () => ({ iss: 'https://evil.example' })],
-		['Aussteller mit zusätzlichem Schrägstrich', () => ({ iss: `${fake.issuer}/` })],
-		['ohne Aussteller', () => ({ iss: undefined })],
-		['falscher Empfänger', () => ({ aud: 'anderer-dienst' })],
-		['ohne Empfänger', () => ({ aud: undefined })],
-		['abgelaufen', () => ({ exp: seconds() - 35 })],
-		['ohne Ablauf', () => ({ exp: undefined })],
-		['noch nicht gültig', () => ({ nbf: seconds() + 60 })],
-		['ohne sub', () => ({ sub: undefined })],
-		['mit leerem sub', () => ({ sub: '' })],
-		['mit sub als Zahl', () => ({ sub: 7 })],
-		['ID-Token mit at_hash', () => ({ at_hash: 'abc' })]
-	])('lehnt ab: %s', async (_name, changes) => {
+		['wrong issuer', () => ({ iss: 'https://evil.example' })],
+		['issuer with an extra slash', () => ({ iss: `${fake.issuer}/` })],
+		['without issuer', () => ({ iss: undefined })],
+		['wrong audience', () => ({ aud: 'other-service' })],
+		['without audience', () => ({ aud: undefined })],
+		['expired', () => ({ exp: seconds() - 35 })],
+		['without expiry', () => ({ exp: undefined })],
+		['not yet valid', () => ({ nbf: seconds() + 60 })],
+		['without sub', () => ({ sub: undefined })],
+		['with an empty sub', () => ({ sub: '' })],
+		['with sub as a number', () => ({ sub: 7 })],
+		['ID token with at_hash', () => ({ at_hash: 'abc' })]
+	])('rejects: %s', async (_name, changes) => {
 		expect(await check(fake.idToken(claims(changes())))).toBeNull();
 		expect(accounts()).toEqual([]);
 	});
 
-	it('duldet bis zu 30 Sekunden Abweichung der Uhren', async () => {
+	it('tolerates clocks that differ by up to 30 seconds', async () => {
 		expect(await check(fake.idToken(claims({ exp: seconds() - 20 })))).not.toBeNull();
 	});
 
-	it('lehnt fremde Signaturen und unbekannte Schlüssel ab', async () => {
+	it('rejects foreign signatures and unknown keys', async () => {
 		expect(await check(fake.idToken(claims(), 'unlisted'))).toBeNull();
-		expect(await check(fake.idToken(claims(), 'unlisted', { kid: 'unbekannt' }))).toBeNull();
+		expect(await check(fake.idToken(claims(), 'unlisted', { kid: 'unknown' }))).toBeNull();
 	});
 
-	it('lehnt Tokens ab, die als etwas anderes gekennzeichnet sind', async () => {
+	it('rejects tokens that are marked as something else', async () => {
 		expect(await check(fake.idToken(claims(), 'listed', { typ: 'logout+jwt' }))).toBeNull();
 	});
 
-	it('lehnt alg none und symmetrische Verfahren ab, ohne den Anbieter zu fragen', async () => {
+	it('rejects alg none and symmetric algorithms without asking the provider', async () => {
 		const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 		const none = `${encode({ alg: 'none' })}.${encode(claims())}.`;
 		const input = `${encode({ alg: 'HS256', kid: 'listed' })}.${encode(claims())}`;
@@ -275,24 +275,24 @@ describe('JWT-Prüfung', () => {
 		expect(fake.requests).toEqual([]);
 	});
 
-	it('lädt Discovery-Dokument und Schlüssel des Anbieters nur einmal', async () => {
+	it('loads the provider’s discovery document and keys only once', async () => {
 		await check(fake.idToken(claims()));
 		await check(fake.idToken(claims({ sub: 'ben' })));
 		expect(fake.requests).toEqual(['/.well-known/openid-configuration', '/jwks']);
 	});
 
-	it('meldet ProviderError, wenn das JWKS nicht lädt, und erholt sich danach', async () => {
+	it('reports ProviderError if the JWKS does not load, and recovers afterwards', async () => {
 		fake.jwksStatus = 500;
 		await expect(check(fake.idToken(claims()))).rejects.toBeInstanceOf(ProviderError);
 		fake.jwksStatus = 200;
 		expect(await check(fake.idToken(claims()))).not.toBeNull();
 	});
 
-	it('meldet ProviderError, wenn der Anbieter nicht erreichbar ist; Schlüssel gelten weiter', async () => {
+	it('reports ProviderError if the provider cannot be reached; keys remain valid', async () => {
 		const token = fake.idToken(claims());
 		await fake.stop();
 		await expect(check(token)).rejects.toBeInstanceOf(ProviderError);
-		const { secret } = createKey(fixture.db, fixture.a, 'Skript', false);
+		const { secret } = createKey(fixture.db, fixture.a, 'Script', false);
 		expect(await check(secret)).toEqual({ accountId: fixture.a, readOnly: false });
 	});
 });

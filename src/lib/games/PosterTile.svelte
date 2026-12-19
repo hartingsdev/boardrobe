@@ -1,4 +1,4 @@
-<!-- Ein Spiel in der Sammlung: das Plakat und darunter, nie darauf, Titel und Angaben. -->
+<!-- A game in the collection: the poster and below it, never on it, title and facts. -->
 <script lang="ts">
 	import { ratingText, shortFacts } from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
@@ -8,9 +8,9 @@
 	interface Props {
 		game: Game;
 		href: string;
-		/** Gewählte Personenzahl, 0 für keine. */
+		/** Chosen number of players, 0 for none. */
 		players: number;
-		/** Standort, wenn das Spiel nicht am Hauptstandort steht. */
+		/** Location, if the game is not at the main location. */
 		elsewhere: string | null;
 	}
 
@@ -19,12 +19,12 @@
 	const advice = $derived(ratingText(game, players));
 </script>
 
-<a id="spiel-{game.id}" {href} data-sveltekit-reset="false">
+<a id="game-{game.id}" {href} data-sveltekit-reset="false">
 	<span class="picture"><Poster {game} /></span>
-	<b><Words text={game.title} /></b>
+	<b><Words text={game.title} names /></b>
 	<span class="facts"><Words text={shortFacts(game)} /></span>
 	{#if advice}<span class="advice"><Words text={advice} /></span>{/if}
-	{#if elsewhere}<span class="facts"><Words text="Steht hier: {elsewhere}" /></span>{/if}
+	{#if elsewhere}<span class="facts"><Words text="Location: {elsewhere}" names /></span>{/if}
 </a>
 
 <style>
@@ -39,7 +39,7 @@
 	b,
 	.facts,
 	.advice {
-		/* Für `Words`. */
+		/* For `Words`. */
 		container-type: inline-size;
 	}
 	.picture {

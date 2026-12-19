@@ -11,19 +11,19 @@
 	let open = $state(false);
 	let mounted = $state(true);
 	let count = $state(0);
-	let time = $state('kurz');
-	let only = $state(location.search === '?gedrueckt');
+	let time = $state('short');
+	let only = $state(location.search === '?pressed');
 	let locked = $state(false);
 	let fixed = $state(true);
 	let sent = $state('');
-	const autofocus = location.search === '?autofokus';
+	const autofocus = location.search === '?autofocus';
 
-	const counts = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: n ? String(n) : 'Alle' }));
+	const counts = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => ({ value: n, label: n ? String(n) : 'Any' }));
 	const times = [
-		{ value: 'egal', label: 'Egal' },
-		{ value: 'kurz', label: '30 min' },
-		{ value: 'mittel', label: '1 Std.' },
-		{ value: 'lang', label: '2 Std.' }
+		{ value: 'any', label: 'Any' },
+		{ value: 'short', label: '30 min' },
+		{ value: 'medium', label: '1 hr' },
+		{ value: 'long', label: '2 hrs' }
 	];
 
 	function submit(event: SubmitEvent) {
@@ -34,63 +34,63 @@
 </script>
 
 <AppShell
-	title="Bausteine"
+	title="Components"
 	current={location.pathname}
 	nav={[
-		{ href: '/', label: 'Übersicht', icon: 'M4 12h16' },
-		{ href: '/zwei', label: 'Zwei', icon: 'M12 4v16' }
+		{ href: '/', label: 'Overview', icon: 'M4 12h16' },
+		{ href: '/two', label: 'Two', icon: 'M12 4v16' }
 	]}
 >
 	<div class="page-head">
-		<h1>Bausteine</h1>
-		<Button onclick={() => (open = true)}>Blatt öffnen</Button>
+		<h1>Components</h1>
+		<Button onclick={() => (open = true)}>Open sheet</Button>
 	</div>
 	<form class="stack" onsubmit={submit}>
-		<Segmented label="Anzahl" name="anzahl" options={counts} bind:value={count} />
-		<Segmented label="Dauer" name="dauer" options={times} bind:value={time} />
-		<Toggle label="Nur hier" name="hier" value="ja" bind:pressed={only} />
-		<Toggle label="Gesperrt" name="gesperrt" value="ja" disabled bind:pressed={locked} />
-		<Toggle label="Gesperrt und gedrückt" name="fest" value="ja" disabled bind:pressed={fixed} />
-		<Field label="Titel" hint="Steht auf der Packung" error="Bitte gib einen Titel an.">
-			{#snippet children(control)}<input name="titel" {...control} />{/snippet}
+		<Segmented label="Count" name="count" options={counts} bind:value={count} />
+		<Segmented label="Time" name="time" options={times} bind:value={time} />
+		<Toggle label="Only here" name="here" value="yes" bind:pressed={only} />
+		<Toggle label="Locked" name="locked" value="yes" disabled bind:pressed={locked} />
+		<Toggle label="Locked and pressed" name="fixed" value="yes" disabled bind:pressed={fixed} />
+		<Field label="Title" hint="It is on the box" error="Please enter a title.">
+			{#snippet children(control)}<input name="title" {...control} />{/snippet}
 		</Field>
-		<Field label="Ort">
+		<Field label="Place">
 			{#snippet children(control)}
-				<select name="ort" {...control}><option>Hier</option><option>Dort</option></select>
+				<select name="place" {...control}><option>Here</option><option>There</option></select>
 			{/snippet}
 		</Field>
-		<Button type="submit" variant="primary">Speichern</Button>
-		<Button variant="danger">Löschen</Button>
-		<Button href="/zwei">Weiter</Button>
+		<Button type="submit" variant="primary">Save</Button>
+		<Button variant="danger">Delete</Button>
+		<Button href="/two">Next</Button>
 	</form>
-	<label><input type="checkbox" /> Nackt als Kästchen</label>
-	<label><input type="radio" /> Nackt als Radioknopf</label>
-	<output data-testid="werte">{JSON.stringify([count, time, only])}</output>
-	<output data-testid="gesendet">{sent}</output>
-	<EmptyState title="Noch nichts da" text="Leg den ersten Eintrag an.">
-		{#snippet action()}<Button onclick={() => showToast('Außerhalb')}>Melden</Button>{/snippet}
+	<label><input type="checkbox" /> Plain checkbox</label>
+	<label><input type="radio" /> Plain radio button</label>
+	<output data-testid="values">{JSON.stringify([count, time, only])}</output>
+	<output data-testid="sent">{sent}</output>
+	<EmptyState title="Nothing here yet" text="Create the first entry.">
+		{#snippet action()}<Button onclick={() => showToast('Outside')}>Notify</Button>{/snippet}
 	</EmptyState>
 	<div style="height: 1200px"></div>
 </AppShell>
 
 {#if mounted}
-	<Sheet bind:open title="Ein Blatt">
+	<Sheet bind:open title="A sheet">
 		<div class="stack">
-			<p>Inhalt des Blatts</p>
-			<Field label="Notiz">
+			<p>Content of the sheet</p>
+			<Field label="Note">
 				{#snippet children(control)}
 					<!-- svelte-ignore a11y_autofocus -->
 					<input {...control} {autofocus} />
 				{/snippet}
 			</Field>
-			<Button variant="primary" onclick={() => showToast('Gespeichert')}>Melden im Blatt</Button>
+			<Button variant="primary" onclick={() => showToast('Saved')}>Notify in the sheet</Button>
 			<Button
 				onclick={() => {
 					open = false;
-					showToast('Fertig');
-				}}>Fertig</Button
+					showToast('Done');
+				}}>Done</Button
 			>
-			<Button onclick={() => (mounted = false)}>Blatt entfernen</Button>
+			<Button onclick={() => (mounted = false)}>Remove sheet</Button>
 		</div>
 	</Sheet>
 {/if}

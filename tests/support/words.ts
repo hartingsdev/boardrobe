@@ -16,7 +16,7 @@ const inspect = (title: Locator, which: 'split' | 'broken'): Promise<string[]> =
 		}
 		const split = words.filter(({ range }) => new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1);
 		if (which === 'split') return split.map(({ word }) => word);
-		// Vor den Eingriffen unten gemessen: Ohne Trennung kann ein Wort das Element breiter machen.
+		// Measured before the interventions below: without hyphenation a word can make the element wider.
 		const edge = node.getBoundingClientRect().right - parseFloat(getComputedStyle(node).paddingRight) + 0.1;
 		const before = node.style.cssText;
 		const sticksOut = ({ range }: { range: Range }) => range.getBoundingClientRect().right > edge;
@@ -29,16 +29,16 @@ const inspect = (title: Locator, which: 'split' | 'broken'): Promise<string[]> =
 		return [...new Set([...unhyphenated, ...needless])].map(({ word }) => word);
 	}, which);
 
-/** Wörter eines Titels, die auf mehr als einer Zeile stehen. Teile vor und nach einem Bindestrich zählen einzeln. */
+/** Words of a title that are on more than one line. Parts before and after a hyphen count separately. */
 export const splitWords = (title: Locator): Promise<string[]> => inspect(title, 'split');
 
 /**
- * Wörter eines Titels, die auf zwei Zeilen stehen, obwohl sie ungeteilt in eine passten oder obwohl die
- * Silbentrennung nicht reicht und der Browser ohne Trennstrich an beliebiger Stelle bricht.
+ * Words of a title that are on two lines although they would fit on one undivided, or although the
+ * hyphenation is not enough and the browser breaks at an arbitrary place without a hyphen.
  */
 export const brokenWords = (title: Locator): Promise<string[]> => inspect(title, 'broken');
 
-/** Zeilen, die ein Titel mehr braucht als derselbe Text ohne eigene Kästen und ohne Silbentrennung. */
+/** Lines a title needs more than the same text without boxes of its own and without hyphenation. */
 export const extraLines = (title: Locator): Promise<number> =>
 	title.evaluate((node: HTMLElement) => {
 		const lines = () => Math.round(node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
@@ -52,8 +52,8 @@ export const extraLines = (title: Locator): Promise<number> =>
 	});
 
 /**
- * Die Stärken der Linien unter jedem Textstück eines Titels, auch unter den Leerzeichen: die eigene und die aller
- * Elemente darum herum. Die eines Elements reicht nicht in Kästen (inline-block) darin. `[]` heißt ohne Linie.
+ * The thicknesses of the lines under every piece of text of a title, including under the spaces: its own and that
+ * of all elements around it. An element's line does not reach into boxes (inline-block) inside it. `[]` means no line.
  */
 export const underlines = (title: Locator): Promise<{ text: string; lines: string[] }[]> =>
 	title.evaluate((node: HTMLElement) => {
@@ -74,8 +74,8 @@ export const underlines = (title: Locator): Promise<{ text: string; lines: strin
 	});
 
 /**
- * Wie viele Pixelreihen unter dem Mauszeiger auf der ganzen Breite des Textes ohne Lücke dazukommen: die Stärke der
- * Linie, die man sieht. Der Titel muss in einer Zeile stehen und darf keine Unterlängen haben, denn dort hat sie Lücken.
+ * How many rows of pixels are added under the pointer over the full width of the text without a gap: the thickness of
+ * the line you see. The title must be on one line and have no descenders, because the line has gaps there.
  */
 export async function lineOnHover(page: Page, title: Locator): Promise<number> {
 	const box = await title.evaluate((node) => {

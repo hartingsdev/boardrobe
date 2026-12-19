@@ -33,7 +33,7 @@ const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS played
 
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
 
-/** Hängt die Mitspieler an, deutsch nach Namen sortiert. */
+/** Adds the players, sorted by name. */
 function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
 	const links = db
@@ -53,7 +53,7 @@ function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		if (list) list.push({ id, name });
 		else byPlay.set(playId, [{ id, name }]);
 	}
-	const collator = new Intl.Collator('de');
+	const collator = new Intl.Collator('en');
 	return rows.map((row) => ({
 		id: row.id,
 		game: { id: row.gameId, title: row.title },
@@ -67,12 +67,12 @@ function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	}));
 }
 
-/** Die Partie mit dieser Nummer im Konto. */
+/** The play with this id in the account. */
 export function getPlay(db: Database, accountId: number, id: number): Play {
 	const row = db.prepare(`${SELECT} WHERE p.id = ? AND p.account_id = ?`).get(id, accountId) as
 		| PlayRow
 		| undefined;
-	if (!row) throw new DomainError('not_found', 'Diese Partie gibt es nicht.');
+	if (!row) throw new DomainError('not_found', 'This play doesn’t exist.');
 	return withPlayers(db, accountId, [row])[0];
 }
 
@@ -84,11 +84,11 @@ function requireGame(
 	const game = db
 		.prepare('SELECT id, location_id AS locationId FROM games WHERE id = ? AND account_id = ?')
 		.get(id, accountId) as { id: number; locationId: number | null } | undefined;
-	if (!game) throw new DomainError('not_found', 'Dieses Spiel gibt es nicht.', 'gameId');
+	if (!game) throw new DomainError('not_found', 'This game doesn’t exist.', 'gameId');
 	return game;
 }
 
-/** Standort und sein jetziger Name; `null` für keinen Standort. */
+/** Location and its current name; `null` for no location. */
 function resolveLocation(
 	db: Database,
 	accountId: number,
@@ -102,17 +102,16 @@ function assertNotFuture(playedOn: string, now: Date): void {
 	if (playedOn > todayInBerlin(now)) {
 		throw new DomainError(
 			'invalid',
-			'Eine Partie kann nicht in der Zukunft liegen. Wähle heute oder einen früheren Tag.',
+			'A play can’t be in the future. Choose today or an earlier day.',
 			'playedOn'
 		);
 	}
 }
 
 /**
- * Die Mitspieler aus Nummern und Namen: Nummern müssen zum Konto gehören, Namen werden über
- * `textKey` bestehenden Mitspielern zugeordnet oder (einmal je Name) neu angelegt. Wer doppelt
- * vorkommt, zählt einmal. Läuft in der Transaktion des Aufrufers, sodass ein späterer Fehler
- * auch die neuen Mitspieler zurücknimmt.
+ * The players from ids and names: ids have to belong to the account, names are matched to existing
+ * players through `textKey` or created (once per name). Anyone who appears twice counts once. Runs in the
+ * caller's transaction, so that a later error also undoes the new players.
  */
 function resolvePlayers(
 	db: Database,
@@ -136,7 +135,7 @@ function resolvePlayers(
 	if (ids.size + toCreate.size > MAX_PLAYERS_PER_PLAY) {
 		throw new DomainError(
 			'invalid',
-			`Eine Partie hat höchstens ${MAX_PLAYERS_PER_PLAY} Mitspieler.`,
+			`A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`,
 			'newPlayers'
 		);
 	}
@@ -144,7 +143,7 @@ function resolvePlayers(
 	return [...ids];
 }
 
-/** Ersetzt die Mitspieler der Partie. */
+/** Replaces the players of the play. */
 function setPlayers(db: Database, accountId: number, playId: number, playerIds: number[]): void {
 	db.prepare(
 		'DELETE FROM play_players WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
@@ -154,10 +153,10 @@ function setPlayers(db: Database, accountId: number, playId: number, playerIds: 
 }
 
 /**
- * Trägt eine Partie ein. Ohne Datum gilt heute (Berlin), ohne Standort der des Spiels; `null` lässt
- * den Standort leer. Der Standortname wird festgehalten und ändert sich nicht mehr, wenn der
- * Standort umbenannt oder gelöscht wird. Dieselbe `requestId` liefert die gespeicherte Partie,
- * ohne etwas zu ändern. Alles oder nichts: scheitert etwas, bleibt auch kein neuer Mitspieler.
+ * Logs a play. Without a date it is today (Berlin), without a location it is the game's; `null` leaves the
+ * location empty. The name of the location is recorded and no longer changes when the location is renamed
+ * or deleted. The same `requestId` returns the stored play without changing anything. All or nothing: if
+ * something fails, no new player is left behind either.
  */
 export function createPlay(db: Database, accountId: number, input: PlayInput, now: Date): Play {
 	const data = parseInput(playInputSchema, input);
@@ -204,13 +203,13 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 }
 
 const MAX_LIMIT = 500;
-const LIMIT_MESSAGE = `Das Limit muss eine ganze Zahl von 1 bis ${MAX_LIMIT} sein.`;
+const LIMIT_MESSAGE = `The limit must be a whole number from 1 to ${MAX_LIMIT}.`;
 
-/** Form der Suchfilter für Partien; REST und MCP leiten ihre Eingaben daraus ab. */
+/** Shape of the search filters for plays; REST and MCP derive their input from it. */
 export const playListSchema = strictFilters({
 	gameId: z
-		.number({ error: 'Das Spiel muss eine Nummer sein.' })
-		.int('Das Spiel muss eine Nummer sein.')
+		.number({ error: 'The game must be an id.' })
+		.int('The game must be an id.')
 		.optional(),
 	from: dateSchema.optional(),
 	to: dateSchema.optional(),
@@ -224,15 +223,15 @@ export const playListSchema = strictFilters({
 
 export interface PlayQuery {
 	gameId?: number;
-	/** Erster Tag, eingeschlossen. */
+	/** First day, inclusive. */
 	from?: string;
-	/** Letzter Tag, eingeschlossen. */
+	/** Last day, inclusive. */
 	to?: string;
-	/** Höchstens so viele Partien: 100 ohne Angabe, 500 als Obergrenze. */
+	/** At most this many plays: 100 if not given, 500 as the upper limit. */
 	limit?: number;
 }
 
-/** Prüft die Filter und baut daraus die Bedingung, die `listPlays` und `countPlays` gemeinsam brauchen. */
+/** Checks the filters and builds the condition that `listPlays` and `countPlays` share. */
 function playFilter(
 	db: Database,
 	accountId: number,
@@ -259,9 +258,8 @@ function playFilter(
 }
 
 /**
- * Die Partien des Kontos, neueste zuerst: nach Datum, am selben Tag nach dem Zeitpunkt des
- * Eintragens (zuletzt eingetragen zuerst), zuletzt nach Nummer. `countPlays` zählt dazu, wie viele
- * es ohne das Limit wären.
+ * The account's plays, newest first: by date, on the same day by the time they were logged (last logged
+ * first), finally by id. `countPlays` says how many there would be without the limit.
  */
 export function listPlays(db: Database, accountId: number, query: PlayQuery): Play[] {
 	const { limit, where, params } = playFilter(db, accountId, query);
@@ -273,23 +271,23 @@ export function listPlays(db: Database, accountId: number, query: PlayQuery): Pl
 	return withPlayers(db, accountId, rows);
 }
 
-/** Die neuesten Partien des Kontos in der Reihenfolge von `listPlays`, ohne `limit` alle. */
+/** The newest plays of the account in the order of `listPlays`, all of them without `limit`. */
 export function newestPlays(db: Database, accountId: number, limit?: number): Play[] {
 	const rows = db
 		.prepare(`${SELECT} WHERE p.account_id = ? ${NEWEST_FIRST} LIMIT ?`)
-		// Ein negatives Limit heißt in SQLite: keines.
+		// In SQLite a negative limit means: none.
 		.all(accountId, limit ?? -1) as PlayRow[];
 	return withPlayers(db, accountId, rows);
 }
 
-/** Ein Tag mit Partien: wie viele, und das Spiel der neuesten. */
+/** A day with plays: how many, and the game of the newest one. */
 export interface PlayDay {
 	day: string;
 	gameId: number;
 	count: number;
 }
 
-/** Die Tage ab `from`, an denen gespielt wurde, neueste zuerst. */
+/** The days from `from` on which something was played, newest first. */
 export function playDays(db: Database, accountId: number, from: string): PlayDay[] {
 	const rows = db
 		.prepare(`SELECT p.played_on AS day, p.game_id AS gameId FROM plays p WHERE p.account_id = ? AND p.played_on >= ? ${NEWEST_FIRST}`)
@@ -303,7 +301,7 @@ export function playDays(db: Database, accountId: number, from: string): PlayDay
 	return days;
 }
 
-/** Wie viele Partien zu den Filtern von `listPlays` passen, ohne Rücksicht auf das Limit. */
+/** How many plays match the filters of `listPlays`, regardless of the limit. */
 export function countPlays(db: Database, accountId: number, query: PlayQuery): number {
 	const { where, params } = playFilter(db, accountId, query);
 	const row = db
@@ -313,12 +311,11 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
 }
 
 /**
- * Ändert die genannten Angaben einer Partie. Nennt die Änderung `playerIds` oder `newPlayers`, ist
- * ihre Vereinigung die vollständige neue Liste der Mitspieler. Ohne `locationId` bleiben Standort
- * und Name. Mit `locationId: null` werden beide geleert, auch wenn der Standort schon gelöscht ist
- * und nur der Name geblieben war. Eine andere Nummer hält den jetzigen Namen des neuen Standorts
- * fest; dieselbe Nummer lässt den alten Namen stehen. Die `requestId` gehört nur zum Eintragen und
- * lässt sich nicht ändern.
+ * Changes the given details of a play. If the change names `playerIds` or `newPlayers`, the two together
+ * are the complete new list of players. Without `locationId`, location and name stay. With
+ * `locationId: null` both are emptied, even if the location has already been deleted and only the name was
+ * left. A different id records the current name of the new location; the same id leaves the old name as it
+ * is. The `requestId` belongs only to logging a play and cannot be changed.
  */
 export function updatePlay(
 	db: Database,
@@ -332,7 +329,7 @@ export function updatePlay(
 			const current = db
 				.prepare('SELECT location_id AS locationId FROM plays WHERE id = ? AND account_id = ?')
 				.get(id, accountId) as { locationId: number | null } | undefined;
-			if (!current) throw new DomainError('not_found', 'Diese Partie gibt es nicht.');
+			if (!current) throw new DomainError('not_found', 'This play doesn’t exist.');
 			const data = parseInput(playInputPatchSchema, patch);
 
 			const set: string[] = [];

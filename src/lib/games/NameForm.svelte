@@ -1,4 +1,4 @@
-<!-- Formular mit genau einem Namen, zum Anlegen oder Umbenennen. -->
+<!-- Form with exactly one name, for creating or renaming. -->
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
@@ -11,11 +11,11 @@
 		action: string;
 		label: string;
 		submitLabel: string;
-		/** Nummer dessen, was umbenannt wird. */
+		/** Number of what is being renamed. */
 		id?: number;
 		value?: string;
 		done: (name: string) => void | Promise<void>;
-		/** Ob der Name vom Anfangswert abweicht, also etwas im Feld steht, das beim Schließen verloren ginge. */
+		/** Whether the name differs from the initial value, so that the field holds something closing would lose. */
 		changed?: boolean;
 	}
 
@@ -45,7 +45,7 @@
 		return sender.send(async () => {
 			const saved = name.trim();
 			name = value;
-			// Gleich, nicht erst mit dem nächsten Durchlauf: `done` schließt vielleicht schon ein Blatt, das sonst noch fragte.
+			// Right away, not only on the next run: `done` may already close a sheet that would otherwise still ask.
 			changed = false;
 			await done(saved);
 		}, draft)(input);

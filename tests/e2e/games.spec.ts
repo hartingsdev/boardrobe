@@ -1,0 +1,1128 @@
+import { photo } from '../support/pictures';
+import { brokenWords, splitWords } from '../support/words';
+import { expect, test, type Page } from '../support/test';
+import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+
+// Every test has an account of its own (games-*); other files run in parallel on the same database.
+async function account(page: Page) {
+	const user = unique('games').replace(' ', '-');
+	await signInAs(page.context(), user);
+	return keyFor(user);
+}
+
+const phone = { width: 390, height: 800 };
+const desktop = { width: 1280, height: 800 };
+
+const shelf = (page: Page, name: string) => page.getByRole('region', { name });
+const titles = (page: Page, name: string) => shelf(page, name).getByRole('link').locator('b');
+const choose = (page: Page, group: string, option: string) =>
+	page.getByRole('group', { name: group }).getByText(option, { exact: true }).click();
+/** The open game: a full page on top of the collection. */
+const detail = (page: Page) => page.getByRole('dialog');
+const close = (page: Page) => detail(page).getByRole('link', { name: 'Close' }).click();
+const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+
+test('empty collection: first a location, then the first game', async ({ page }) => {
+	await account(page);
+	await page.goto('/games');
+	await expect(page.getByRole('link', { name: 'Add game' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Add location' }).click();
+	await expect(page.getByText('Enter a name.')).toBeVisible();
+	await page.getByLabel('Name of the location').fill('Home');
+	await page.getByRole('button', { name: 'Add location' }).click();
+
+	await page.getByRole('link', { name: 'Add game' }).click();
+	await expect(page).toHaveURL('/games/new');
+	await page.getByLabel('Title').fill('Azul');
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await expect(page).toHaveURL(/\/games\/\d+$/);
+	await expect(toast(page, '“Azul” is now on the shelf.')).toBeVisible();
+	await expect(titles(page, 'Missing details')).toHaveText(['Azul']);
+	await expect(detail(page)).toContainText('unknown');
+	await expect(detail(page)).not.toContainText(/\bnull\b|\b0\b/);
+});
+
+test('5 players and 1 hr show exactly the matching games, ordered by recommendation', async ({
+	page
+}) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const range = { minPlayers: 2, maxPlayers: 5 };
+	await newGame(key, home, { title: 'Aside', ...range, maxMinutes: 45, poorPlayers: [5] });
+	await newGame(key, home, { title: 'Middling', ...range, maxMinutes: 45, bestPlayers: [3], poorPlayers: [2] });
+	await newGame(key, home, { title: 'Zenith', ...range, maxMinutes: 60, bestPlayers: [5] });
+	await newGame(key, home, { title: 'Too long', ...range, maxMinutes: 90 });
+	await newGame(key, home, { title: 'Only for four', minPlayers: 2, maxPlayers: 4, maxMinutes: 45 });
+	await newGame(key, home, { title: 'Puzzle', maxMinutes: 45 });
+
+	await page.goto('/games');
+	await expect(titles(page, '30 to 60 min')).toHaveText([
+		'Aside',
+		'Middling',
+		'Only for four',
+		'Puzzle',
+		'Zenith'
+	]);
+	const requests: string[] = [];
+	page.on('request', (request) => requests.push(request.url()));
+	await choose(page, 'How many players?', '5');
+	await choose(page, 'How much time do you have?', '1 hr');
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Zenith', 'Middling', 'Aside']);
+	await expect(titles(page, 'Missing details')).toHaveText(['Puzzle']);
+	await expect(page.getByRole('link', { name: /Zenith/ })).toContainText('Best with five');
+	await expect(page.getByRole('link', { name: /Aside/ })).toContainText('Not great with five');
+	await expect(page.getByRole('link', { name: /Middling/ })).not.toContainText('with five');
+	await expect(page).toHaveURL('/games?players=5&minutes=60');
+
+	const search = page.getByRole('searchbox', { name: 'Search games' });
+	await search.pressSequentially('no such game');
+	await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
+	await expect(search).toHaveValue('no such game');
+	await expect(search).toBeFocused();
+	expect(requests).toEqual([]);
+});
+
+test('filters survive reloading, choosing a game and Back', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newGame(key, home, { title: 'Azul', minPlayers: 2, maxPlayers: 4, maxMinutes: 45 });
+	await newGame(key, home, { title: 'Solo', minPlayers: 1, maxPlayers: 1, maxMinutes: 45 });
+
+	await page.goto('/diary');
+	await page.getByRole('link', { name: 'Games' }).click();
+	await choose(page, 'How many players?', '4');
+	await page.getByRole('searchbox').fill('az');
+	const filtered = '/games?q=az&players=4';
+	await expect(page).toHaveURL(filtered);
+	await page.reload();
+	await expect(page.getByRole('radio', { name: '4' })).toBeChecked();
+	await expect(page.getByRole('searchbox')).toHaveValue('az');
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Azul']);
+
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await expect(page.getByRole('dialog', { name: 'Azul' })).toBeVisible();
+	await expect(page).toHaveURL(/\/games\/\d+\?q=az&players=4$/);
+	await page.goBack();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page).toHaveURL(filtered);
+	await expect(page.getByRole('radio', { name: '4' })).toBeChecked();
+
+	await page.getByRole('link', { name: 'Diary' }).click();
+	await expect(page).toHaveURL('/diary');
+	await page.goBack();
+	await expect(page).toHaveURL(filtered);
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Azul']);
+});
+
+test('the switch for the main location appears from two locations on', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
+	await page.goto('/games');
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Azul']);
+	const toggle = page.getByRole('button', { name: 'Only Home', exact: true });
+	await expect(toggle).toHaveCount(0);
+
+	const second = await newLocation(key, 'Cellar');
+	await newGame(key, second, { title: 'Catan', maxMinutes: 45 });
+	await page.reload();
+	await expect(page.getByRole('link', { name: /Catan/ })).toContainText('Location: Cellar');
+	await expect(page.getByRole('link', { name: /Azul/ })).not.toContainText('Location');
+	await toggle.click();
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Azul']);
+	await expect(page).toHaveURL('/games?location=main');
+});
+
+test('a game fills the screen at every width, in the colours of its poster', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const azul = await newGame(key, home, { title: 'Azul', maxMinutes: 45, color: 3 });
+	for (const width of [320, 390, 768, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto('/games');
+		const link = page.getByRole('link', { name: /Azul/ });
+		await link.focus();
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(`/games/${azul.id}`);
+		const game = page.getByRole('dialog', { name: 'Azul' });
+		await expect(game).toBeVisible();
+		await expect(game).toHaveCSS('background-color', 'rgb(255, 145, 102)');
+		await expect
+			.poll(() => game.boundingBox())
+			.toEqual({ x: 0, y: 0, width: await page.evaluate(() => document.body.getBoundingClientRect().width), height: 800 });
+		// Poster at the top, from 720 px on the left; the title is never on it.
+		const poster = (await game.locator('svg[viewBox="0 0 300 400"]').boundingBox())!;
+		const title = (await game.getByRole('heading', { name: 'Azul' }).boundingBox())!;
+		expect(poster.x).toBe(0);
+		expect(poster.y).toBe(0);
+		if (width < 720) expect(title.y).toBeGreaterThanOrEqual(poster.y + poster.height);
+		else expect(title.x).toBeGreaterThanOrEqual(poster.x + poster.width);
+
+		await page.keyboard.press('Escape');
+		await expect(detail(page)).toHaveCount(0);
+		await expect(page).toHaveURL('/games');
+		await expect(link).toBeFocused();
+	}
+});
+
+test('a direct link shows the game; Close leads to its poster in the collection', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Home');
+	const rows = Array.from({ length: 60 }, (_, i) => ({ title: `Game ${i + 10}`, location: 'Home', maxMinutes: 45 }));
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+	const { id } = (await restOk(key, 'GET', '/games?text=Game%2060')).games[0];
+	for (const size of [phone, desktop]) {
+		await page.setViewportSize(size);
+		await page.goto(`/games/${id}`);
+		await expect(page.getByRole('dialog', { name: 'Game 60' })).toBeVisible();
+		// The game is really modal: the collection below cannot be used.
+		await expect(page.locator('dialog:modal')).toHaveCount(1);
+		await expect(detail(page).getByRole('link', { name: 'Close' })).toBeFocused();
+		await close(page);
+		await expect(page).toHaveURL('/games');
+		await expect(detail(page)).toHaveCount(0);
+		const tile = page.getByRole('link', { name: /Game 60/ });
+		await expect(tile).toBeFocused();
+		await expect(tile).toBeInViewport();
+	}
+});
+
+test('even after opening a game directly, the message lies on top of the game and not behind it', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newLocation(key, 'Cellar');
+	const game = await newGame(key, home, { title: 'Azul' });
+	for (const [size, target] of [[phone, 'Cellar'], [desktop, 'Home']] as const) {
+		await page.setViewportSize(size);
+		await page.goto(`/games/${game.id}`);
+		await detail(page).getByRole('button', { name: target }).click();
+		const message = page.getByText(`“Azul” moved to ${target}`);
+		await expect(message).toBeVisible();
+		const onTop = await message.evaluate((element) => {
+			const box = element.getBoundingClientRect();
+			return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === element;
+		});
+		expect(onTop).toBe(true);
+	}
+});
+
+test.describe('without JavaScript', () => {
+	test.use({ javaScriptEnabled: false });
+
+	test('collection, game and Close are there, and moving works', async ({ page }) => {
+		const key = await account(page);
+		const home = await newLocation(key, 'Home');
+		await newLocation(key, 'Cellar');
+		const azul = await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
+		for (const size of [phone, desktop]) {
+			await page.setViewportSize(size);
+			await page.goto('/games?minutes=60');
+			const link = page.getByRole('link', { name: /Azul/ });
+			await expect(link.locator('svg')).toBeVisible();
+			await link.click();
+			await expect(page).toHaveURL(`/games/${azul.id}?minutes=60`);
+			const game = page.getByRole('dialog', { name: 'Azul' });
+			// The collection behind it cannot be used: the first tab stop is in the game.
+			await page.keyboard.press('Tab');
+			await expect(game.getByRole('link', { name: 'Close' })).toBeFocused();
+			expect(await game.boundingBox()).toMatchObject({ x: 0, y: 0, height: 800 });
+			await game.getByRole('button', { name: 'Cellar' }).click();
+			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
+			await page.getByRole('link', { name: 'Close' }).click();
+			await expect(page).toHaveURL('/games?minutes=60');
+			await expect(page.getByRole('dialog')).toHaveCount(0);
+		}
+	});
+});
+
+test('from the game, “Edit” leads to the form and not back to the list', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.setViewportSize(phone);
+	await page.goto('/games');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await page.getByRole('dialog').getByRole('link', { name: 'Edit' }).click();
+	await expect(page.getByLabel('Title')).toHaveValue('Azul');
+	// A late `close` of the removed dialog used to lead back.
+	await page.waitForTimeout(300);
+	await expect(page).toHaveURL(`/games/${game.id}/edit`);
+});
+
+for (const [name, leave] of [
+	['Close', (page: Page) => close(page)],
+	['Escape', (page: Page) => page.keyboard.press('Escape')],
+	['Back', async (page: Page) => void (await page.goBack())]
+] as const) {
+	test(`${name} leads to the same position in the collection, the focus to the poster`, async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Home');
+		const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Game ${i + 100}`, location: 'Home', maxMinutes: 45 }));
+		await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+		for (const size of [phone, desktop]) {
+			await page.setViewportSize(size);
+			await page.goto('/games');
+			const link = page.getByRole('link', { name: /Game 175/ });
+			await link.scrollIntoViewIfNeeded();
+			const before = await page.evaluate(() => scrollY);
+			expect(before).toBeGreaterThan(500);
+			await link.click();
+			await expect(page.getByRole('dialog', { name: 'Game 175' })).toBeVisible();
+			await leave(page);
+			await expect(page).toHaveURL('/games');
+			await expect(detail(page)).toHaveCount(0);
+			await expect.poll(() => page.evaluate(() => scrollY)).toBe(before);
+			await expect(link).toBeFocused();
+		}
+	});
+}
+
+test('moving with one tap', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newLocation(key, 'Cellar');
+	const game = await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
+	await page.setViewportSize(phone);
+	await page.goto(`/games/${game.id}?minutes=60`);
+	const sheet = page.getByRole('dialog', { name: 'Azul' });
+	await expect(sheet.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-pressed', 'true');
+	await sheet.getByRole('button', { name: 'Cellar' }).click();
+	await expect(toast(page, '“Azul” moved to Cellar')).toBeVisible();
+	await expect(sheet.getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(page).toHaveURL(`/games/${game.id}?minutes=60`);
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('link', { name: /Azul/ })).toContainText('Location: Cellar');
+});
+
+test('estimates are marked and can be confirmed', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		bestPlayers: [3, 4],
+		poorPlayers: [2],
+		maxMinutes: 45,
+		estimated: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers', 'maxMinutes']
+	});
+	await page.goto(`/games/${game.id}`);
+	const confirm = detail(page).getByRole('button', { name: /Looks right/ });
+	// The player count and both lists of the recommendation are in one line and are confirmed together.
+	await expect(detail(page)).toContainText('2–4, best with 3 or 4, not great with 2');
+	await expect(confirm).toHaveCount(2);
+	await expect(detail(page).getByText('estimated', { exact: true })).toHaveCount(2);
+	await detail(page).getByRole('button', { name: 'Looks right: Players' }).click();
+	await expect(toast(page, 'Players: now counts as your own entry.')).toBeVisible();
+	await expect(confirm).toHaveCount(1);
+	await expect(confirm).toBeFocused();
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual(['maxMinutes']);
+	await page.keyboard.press('Enter');
+	await expect(confirm).toHaveCount(0);
+	await expect(detail(page).getByRole('link', { name: 'Log a play' })).toBeFocused();
+});
+
+test('a recommendation without a known player count appears in the details without “unknown”', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul', bestPlayers: [3], poorPlayers: [1] });
+	await page.goto(`/games/${game.id}`);
+	const people = detail(page).getByRole('term').filter({ hasText: 'Players' });
+	await expect(people).toHaveCount(1);
+	await expect(detail(page).getByRole('definition').first()).toHaveText('best with 3, not great with 1');
+	// Where really nothing is known, it stays “unknown”.
+	const bare = await newGame(key, await newLocation(key, 'Cellar'), { title: 'Catan' });
+	await page.goto(`/games/${bare.id}`);
+	await expect(detail(page).getByRole('definition').first()).toHaveText('unknown');
+});
+
+test('if “Looks right” fails, the focus stays on the pressed button and does not jump to the first one', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		complexity: 'medium',
+		estimated: ['minPlayers', 'maxPlayers', 'complexity']
+	});
+	await page.goto(`/games/${game.id}`);
+	await expect(detail(page).getByRole('button', { name: /Looks right/ })).toHaveCount(2);
+	await page.route(/\/games\/\d+\?\/confirm/, (route) => route.abort());
+	const second = detail(page).getByRole('button', { name: 'Looks right: Complexity' });
+	await second.click();
+	await expect(toast(page, 'That didn’t work. Try again.')).toBeVisible();
+	await expect(detail(page).getByRole('button', { name: /Looks right/ })).toHaveCount(2);
+	await expect(second).toBeEnabled();
+	await expect(second).toBeFocused();
+	// The same with the keyboard: Enter on the second button.
+	await second.press('Enter');
+	await expect(toast(page, 'That didn’t work. Try again.')).toBeVisible();
+	await expect(second).toBeFocused();
+});
+
+test('details name the recommended player count, rank and the latest plays', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		bestPlayers: [3, 4],
+		poorPlayers: [2],
+		complexity: 'medium',
+		tags: ['Tile-laying', 'Family'],
+		note: '<b>Tiles</b>\nsecond line'
+	});
+	const other = await newGame(key, home, { title: 'Catan' });
+	for (let day = 1; day <= 6; day++) {
+		await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: `2026-11-0${day}`, newPlayers: ['Anna'] }, 201);
+	}
+	await restOk(key, 'POST', '/plays', { gameId: other.id, playedOn: '2026-11-01' }, 201);
+
+	await page.goto(`/games/${game.id}`);
+	const column = detail(page);
+	await expect(column).toContainText('2–4, best with 3 or 4, not great with 2');
+	await expect(column).not.toContainText('estimated');
+	await expect(column).toContainText('Medium');
+	await expect(column).toContainText('Tile-laying, Family');
+	await expect(column).toContainText('<b>Tiles</b>');
+	await expect(column).toContainText('6 plays, rank 1 of 2');
+	const plays = column.getByRole('list', { name: 'Latest plays' }).getByRole('listitem');
+	await expect(plays).toHaveCount(5);
+	await expect(plays.first()).toContainText('6 Nov 2026');
+	await expect(plays.first()).toContainText('Home, with Anna');
+	await expect(column.getByRole('link', { name: 'Log a play' })).toHaveAttribute(
+		'href',
+		`/diary/new?game=${game.id}`
+	);
+
+	await close(page);
+	await page.getByRole('link', { name: /Catan/ }).click();
+	await expect(column.getByRole('heading', { name: 'Catan' })).toBeVisible();
+	await expect(column).not.toContainText('best with');
+});
+
+test('with plays a game can be archived, without them deleted only after a confirmation', async ({
+	page
+}) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const played = await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
+	const fresh = await newGame(key, home, { title: 'Catan', maxMinutes: 45 });
+	await newGame(key, home, { title: 'Dominion', maxMinutes: 45 });
+	await restOk(key, 'POST', '/plays', { gameId: played.id }, 201);
+
+	await page.goto('/games?minutes=60');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await expect(detail(page).getByRole('button', { name: 'Delete' })).toHaveCount(0);
+	await detail(page).getByRole('button', { name: 'Archive' }).click();
+	await expect(toast(page, '“Azul” is now in the archive.')).toBeVisible();
+	await expect(page).toHaveURL('/games?minutes=60');
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Catan', 'Dominion']);
+
+	await page.getByRole('link', { name: /Catan/ }).click();
+	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await detail(page).getByRole('button', { name: 'Delete' }).click();
+	await detail(page).getByRole('button', { name: 'Cancel' }).click();
+	await expect(detail(page).getByRole('button', { name: 'Delete' })).toBeFocused();
+	await detail(page).getByRole('button', { name: 'Delete' }).click();
+	await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, '“Catan” has been deleted.')).toBeVisible();
+	await expect(titles(page, '30 to 60 min')).toHaveText(['Dominion']);
+	expect((await restOk(key, 'GET', '/games')).games).toHaveLength(1);
+
+	// An archived game stays reachable through its link, without buttons that do not work.
+	await page.goto(`/games/${played.id}`);
+	await expect(detail(page)).toContainText('In the archive');
+	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await expect(detail(page).getByRole('button', { name: 'Home' })).toHaveCount(0);
+	expect((await page.goto(`/games/${fresh.id}`))!.status()).toBe(404);
+	await expect(page.getByText('This game doesn’t exist.')).toBeVisible();
+});
+
+test('editing: errors at the field, inputs stay, only what was changed becomes your own', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const second = await newLocation(key, 'Cellar');
+	const game = await newGame(key, home, {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		tags: ['Tile-laying'],
+		estimated: ['minPlayers', 'maxPlayers', 'tags']
+	});
+	await page.goto(`/games/${game.id}?minutes=60`);
+	await detail(page).getByRole('link', { name: 'Edit' }).click();
+	await expect(page).toHaveURL(`/games/${game.id}/edit?minutes=60`);
+	const max = page.getByLabel('Maximum players');
+	await expect(max).toHaveValue('4');
+	await expect(max).toHaveAccessibleDescription(
+		'Estimated. If you change it, your value counts.'
+	);
+	await page.getByLabel('Title').fill('Azul Mini');
+	await page.getByLabel('Location').selectOption('Cellar');
+	await max.fill('1');
+	await choose(page, 'Complexity', 'Light');
+	await choose(page, 'Played before the app?', 'Yes');
+	await expect(page.getByLabel('Motif').getByRole('option')).toHaveCount(22);
+	await expect(page.getByLabel('Motif')).toHaveValue('');
+	await page.getByLabel('Motif').selectOption('Gem');
+	await choose(page, 'Poster colour', 'Light green');
+	await page.getByLabel('Note').fill('For in between');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(max).toHaveAccessibleDescription(/can’t be below the minimum/);
+	await expect(max).toBeFocused();
+	await expect(page.getByLabel('Title')).toHaveValue('Azul Mini');
+	await expect(page.getByLabel('Note')).toHaveValue('For in between');
+	await expect(page.getByRole('radio', { name: 'Light', exact: true })).toBeChecked();
+
+	await max.fill('5');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(`/games/${game.id}?minutes=60`);
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	await expect(detail(page).getByRole('heading', { name: 'Azul Mini' })).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		title: 'Azul Mini',
+		locationId: second,
+		minPlayers: 2,
+		maxPlayers: 5,
+		complexity: 'light',
+		playedBefore: true,
+		color: 5,
+		motif: 'gem',
+		note: 'For in between',
+		tags: ['Tile-laying'],
+		estimated: ['minPlayers', 'tags']
+	});
+});
+
+for (const [name, leave, target] of [
+	['Back', (page: Page) => page.goBack(), /\/games$/],
+	['Edit', (page: Page) => detail(page).getByRole('link', { name: 'Edit' }).click(), /\/games\/\d+\/edit$/],
+	['Log a play', (page: Page) => detail(page).getByRole('link', { name: 'Log a play' }).click(), /\/diary\/new\?game=\d+$/],
+	[
+		'Delete',
+		async (page: Page) => {
+			await detail(page).getByRole('button', { name: 'Delete' }).click();
+			await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+		},
+		/\/games$/
+	]
+] as const) {
+	test(`${name} leaves the open game without an error and stays at the target`, async ({ page }) => {
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		const key = await account(page);
+		const home = await newLocation(key, 'Home');
+		await newGame(key, home, { title: 'Azul' });
+		await newGame(key, home, { title: 'Catan' });
+		await page.goto('/more');
+		await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Games' }).click();
+		await page.getByRole('link', { name: /Azul/ }).click();
+		await expect(page.getByRole('dialog', { name: 'Azul' })).toBeVisible();
+		await leave(page);
+		await expect(page).toHaveURL(target);
+		// The `close` of the removed dialog arrives later and must not lead back once more.
+		await page.waitForTimeout(300);
+		await expect(page).toHaveURL(target);
+		expect(errors).toEqual([]);
+	});
+}
+
+test('after deleting, the collection stays in its position, the focus goes to the heading', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Home');
+	const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Game ${i + 100}`, location: 'Home', maxMinutes: 45 }));
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+	await page.setViewportSize(phone);
+	await page.goto('/games');
+	const link = page.getByRole('link', { name: /Game 150/ });
+	await link.scrollIntoViewIfNeeded();
+	const before = await page.evaluate(() => scrollY);
+	expect(before).toBeGreaterThan(500);
+	await link.click();
+	await detail(page).getByRole('button', { name: 'Delete' }).click();
+	await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, '“Game 150” has been deleted.')).toBeVisible();
+	await expect(link).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeFocused();
+	expect(await page.evaluate(() => scrollY)).toBe(before);
+});
+
+test('if a moved game no longer matches the filter, the focus goes to the heading on closing', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newLocation(key, 'Cellar');
+	await newGame(key, home, { title: 'Azul' });
+	await newGame(key, home, { title: 'Catan' });
+	await page.goto('/games?location=main');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await detail(page).getByRole('button', { name: 'Cellar' }).click();
+	await expect(detail(page).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
+	await close(page);
+	await expect(page).toHaveURL('/games?location=main');
+	await expect(page.getByRole('link', { name: /Azul/ })).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeFocused();
+});
+
+test('the switch names the main location and shortens long names at 320 px without crowding out the search', async ({ page }) => {
+	const key = await account(page);
+	const name = 'Holiday flat on the Baltic coast';
+	await newGame(key, await newLocation(key, name), { title: 'Azul' });
+	await newLocation(key, 'Cellar');
+	await page.setViewportSize({ width: 320, height: 700 });
+	await page.goto('/games');
+	const toggle = page.getByRole('button', { name: `Only ${name}`, exact: true });
+	const box = (await toggle.boundingBox())!;
+	expect(box.x + box.width).toBeLessThanOrEqual(await page.evaluate(() => document.body.clientWidth - 16));
+	expect(box.height).toBeLessThanOrEqual(48);
+	const label = toggle.getByText(`Only ${name}`);
+	await expect(label).toHaveCSS('text-overflow', 'ellipsis');
+	expect(await label.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+	expect((await page.getByRole('searchbox').boundingBox())!.width).toBeGreaterThanOrEqual(100);
+
+	// The usual name fits completely.
+	withDb((db) => db.prepare('UPDATE locations SET name = ? WHERE name = ?').run('Home', name));
+	await page.reload();
+	await page.evaluate(() => document.fonts.ready);
+	const usual = page.getByRole('button', { name: 'Only Home', exact: true }).getByText('Only Home');
+	// Measured in fractions: even half a pixel too much shortens the text.
+	const [needed, available] = await usual.evaluate((node) => {
+		const range = document.createRange();
+		range.selectNodeContents(node);
+		return [range.getBoundingClientRect().width, node.getBoundingClientRect().width];
+	});
+	expect(needed).toBeLessThanOrEqual(available);
+});
+
+test('ordinary words in the title of a game stay whole, very long ones are hyphenated', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const usual = await newGame(key, home, { title: 'Städte und Ritter, Erweiterung für sechs (Sonderausgabe)' });
+	const long = await newGame(key, home, { title: 'Donaudampfschifffahrtsgesellschaftskapitänspatent' });
+	const split = () => splitWords(page.getByRole('dialog').getByRole('heading', { level: 2 }));
+	for (const width of [320, 390, 768, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/games/${usual.id}`);
+		await page.evaluate(() => document.fonts.ready);
+		expect(await split(), String(width)).toEqual([]);
+	}
+	await page.setViewportSize({ width: 320, height: 800 });
+	await page.goto(`/games/${long.id}`);
+	expect(await split()).toHaveLength(1);
+});
+
+const counts = (page: Page, list: string) => page.getByRole('group', { name: list, exact: true });
+const count = (page: Page, list: string, n: number) =>
+	counts(page, list).getByRole('button', { name: String(n), exact: true });
+
+test('usual long titles break no word without a hyphen on the game page and below the poster', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const broken: string[] = [];
+	for (const title of ['Carcassonne', 'Die Quacksalber von Quedlinburg', 'Heckmeck am Bratwurmeck', 'Scheibenwelt', 'Millionenstadt', 'Die Siedler von Catan', 'Mensch-ärgere-dich-nicht', 'Rock-Paper-Scissors Deluxe']) {
+		const game = await newGame(key, home, { title });
+		await page.goto(`/games/${game.id}`);
+		await page.evaluate(() => document.fonts.ready);
+		for (const width of [320, 360, 390, 412, 768, 1280]) {
+			await page.setViewportSize({ width, height: 800 });
+			for (const [place, node] of [
+				['game page', detail(page).getByRole('heading', { level: 2 })],
+				['collection', page.locator(`#game-${game.id} b`)]
+			] as const) {
+				for (const word of await brokenWords(node)) broken.push(`${place}: ${word} at ${width} px`);
+			}
+		}
+	}
+	expect(broken).toEqual([]);
+});
+
+test('even with a greatly enlarged system font no word breaks without a hyphen below the poster and in lists', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const titles = ['Carcassonne', 'Burgen', 'Pandemie', 'Zauberberg', 'Himmelsscheibe', 'Mensch-ärgere-dich-nicht'];
+	const games = [];
+	for (const title of titles) games.push(await newGame(key, home, { title }));
+	await page.setViewportSize({ width: 320, height: 800 });
+	const away = await newLocation(key, 'Ferienwohnung Ostseeküste');
+	games.push(await newGame(key, away, { title: 'Azul' }));
+	titles.push('Azul');
+	const broken: string[] = [];
+	const whole = new Set<string>();
+	for (const [path, node] of [
+		['/games', (id: number) => page.locator(`#game-${id}`)],
+		['/stats?list=open', (id: number) => page.getByRole('dialog').locator(`a[href^="/games/${id}"] b`)]
+	] as const) {
+		await page.goto(path);
+		await page.evaluate(() => document.fonts.ready);
+		for (const size of ['100%', '150%', '200%', '250%']) {
+			await page.evaluate((size) => (document.documentElement.style.fontSize = size), size);
+			for (const [i, { id }] of games.entries()) {
+				for (const word of await brokenWords(node(id))) broken.push(`${path}: ${word} at ${size}`);
+				if (!(await splitWords(node(id))).length) whole.add(titles[i]);
+			}
+		}
+	}
+	expect(broken).toEqual([]);
+	expect(whole).toEqual(new Set(titles));
+});
+
+test('a title with hyphens is also called what it is spelled like for screen readers', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const title = 'Mensch-ärgere-dich-nicht';
+	const game = await newGame(key, home, { title });
+	await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-12-01' }, 201);
+	for (const width of [320, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of ['/games', '/stats', '/diary']) {
+			await page.goto(path);
+			await expect(page.getByRole('main').getByRole('link', { name: title }).first(), `${path} at ${width} px`).toBeVisible();
+		}
+	}
+});
+
+test('the browser’s text search finds titles of several words in collection, diary and stats', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	for (const title of ['Die Quacksalber von Quedlinburg', 'Catan – Das Spiel', 'Rock-Paper-Scissors Deluxe']) {
+		const game = await newGame(key, home, { title });
+		await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-12-01' }, 201);
+	}
+	const missed: string[] = [];
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		for (const path of ['/games', '/diary', '/stats']) {
+			await page.goto(path);
+			await expect(page.getByRole('main').getByText('Deluxe').first()).toBeVisible();
+			for (const text of ['Die Quacksalber von Quedlinburg', 'Catan – Das Spiel', 'Rock-Paper-Scissors Deluxe', 'von Quedlinburg']) {
+				const found = await page.evaluate((text) => {
+					getSelection()!.removeAllRanges();
+					// Text, upper and lower case, backwards, from the start again at the end
+					return (window as unknown as { find(...options: unknown[]): boolean }).find(text, true, false, true);
+				}, text);
+				if (!found) missed.push(`${path} at ${width} px: ${text}`);
+			}
+		}
+	}
+	expect(missed).toEqual([]);
+});
+
+test('Reset filters clears all filters and puts the focus on the heading', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	await newLocation(key, 'Cellar');
+	await page.goto('/games?q=xyz&players=5&minutes=30&location=main');
+	await page.getByRole('button', { name: 'Reset filters' }).click();
+	await expect(page).toHaveURL('/games');
+	await expect(page.getByRole('link', { name: /Azul/ })).toBeVisible();
+	await expect(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('');
+	await expect(page.getByRole('group', { name: 'How many players?' }).getByRole('radio', { name: 'Any' })).toBeChecked();
+	await expect(page.getByRole('group', { name: 'How much time do you have?' }).getByRole('radio', { name: 'Any' })).toBeChecked();
+	await expect(page.getByRole('button', { name: 'Only Home' })).toHaveAttribute('aria-pressed', 'false');
+	await expect(page.getByRole('heading', { name: 'Games', level: 1 })).toBeFocused();
+});
+
+test('without JavaScript, an invalid motif or an invalid colour gives the form with a message, not a crash', async ({ page }) => {
+	const key = await account(page);
+	const locationId = String(await newLocation(key));
+	for (const wrong of <Record<string, string>[]>[{ color: '99' }, { motif: 'dragon' }, { motif: 'constructor' }]) {
+		const response = await page.request.post('/games/new', {
+			headers: { origin: 'http://127.0.0.1:4173', accept: 'text/html' },
+			form: { title: 'Azul', locationId, ...wrong }
+		});
+		expect(response.status(), JSON.stringify(wrong)).toBe(400);
+		expect(await response.text()).toContain('value="Azul"');
+	}
+});
+
+test('the form changes both lists of the recommended player count; a number is in only one of them', async ({
+	page
+}) => {
+	await page.setViewportSize(desktop);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		bestPlayers: [3],
+		poorPlayers: [2],
+		estimated: ['minPlayers', 'bestPlayers', 'poorPlayers']
+	});
+	await page.goto(`/games/${game.id}/edit`);
+
+	// Only the allowed player count can be chosen; the saved numbers are chosen.
+	for (const list of ['Best with', 'Not great with']) {
+		for (const n of [1, 5, 6, 7, 8]) await expect(count(page, list, n)).toBeDisabled();
+		for (const n of [2, 3, 4]) await expect(count(page, list, n)).toBeEnabled();
+		await expect(counts(page, list).getByRole('button')).toHaveCount(8);
+		await expect(counts(page, list)).toHaveAccessibleDescription('Estimated. If you change it, your value counts.');
+	}
+	await expect(count(page, 'Best with', 3)).toHaveAttribute('aria-pressed', 'true');
+	await expect(count(page, 'Not great with', 2)).toHaveAttribute('aria-pressed', 'true');
+
+	// A number that moves to the other list disappears from the first.
+	await count(page, 'Best with', 4).click();
+	await count(page, 'Not great with', 3).click();
+	await expect(count(page, 'Best with', 3)).toHaveAttribute('aria-pressed', 'false');
+	await expect(count(page, 'Not great with', 3)).toHaveAttribute('aria-pressed', 'true');
+	await expect(page.getByText('3 is now under “Not great with” and no longer under “Best with”.')).toBeAttached();
+	await count(page, 'Best with', 3).click();
+	await expect(count(page, 'Not great with', 3)).toHaveAttribute('aria-pressed', 'false');
+	await count(page, 'Best with', 3).click();
+	await count(page, 'Not great with', 3).click();
+
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(`/games/${game.id}`);
+	// Both lists were changed and so count as the person's own; the player count stays estimated.
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		bestPlayers: [4],
+		poorPlayers: [2, 3],
+		estimated: ['minPlayers']
+	});
+	await expect(detail(page)).toContainText('2–4, best with 4, not great with 2 or 3');
+});
+
+test('a new game takes the lists of the recommended player count from the form', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Home');
+	await page.goto('/games/new');
+	await page.waitForLoadState('networkidle');
+	await page.getByLabel('Title').fill('Wingspan');
+	// Without limits every number can be chosen; with limits the others are locked.
+	await expect(count(page, 'Best with', 8)).toBeEnabled();
+	await page.getByLabel('Minimum players').fill('1');
+	await page.getByLabel('Maximum players').fill('5');
+	await expect(count(page, 'Best with', 6)).toBeDisabled();
+	await count(page, 'Best with', 4).click();
+	await count(page, 'Best with', 5).click();
+	await count(page, 'Not great with', 1).click();
+	await count(page, 'Not great with', 5).click();
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await expect(page).toHaveURL(/\/games\/\d+$/);
+	const [created] = (await restOk(key, 'GET', '/games?text=Wingspan')).games;
+	expect(created).toMatchObject({ minPlayers: 1, maxPlayers: 5, bestPlayers: [4], poorPlayers: [1, 5] });
+	await expect(detail(page)).toContainText('1–5, best with 4, not great with 1 or 5');
+	expect((await restOk(key, 'GET', `/games/${created.id}`)).estimated).toEqual([]);
+});
+
+test('without a change the lists including “estimated” and saved numbers above 8 are kept', async ({
+	page
+}) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), {
+		title: 'Big group',
+		bestPlayers: [3, 12],
+		poorPlayers: [10],
+		estimated: ['bestPlayers']
+	});
+	await page.goto(`/games/${game.id}/edit`);
+	// Without a known player count every number can be chosen, and the numbers above 8 are visible.
+	await expect(counts(page, 'Best with').getByRole('button')).toHaveCount(10);
+	for (const n of [1, 8, 10, 12]) await expect(count(page, 'Best with', n)).toBeEnabled();
+	await expect(count(page, 'Best with', 12)).toHaveAttribute('aria-pressed', 'true');
+	await expect(count(page, 'Not great with', 10)).toHaveAttribute('aria-pressed', 'true');
+	for (const n of [9, 11]) await expect(count(page, 'Best with', n)).toHaveCount(0);
+
+	await page.getByLabel('Note').fill('Only the note');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(`/games/${game.id}`);
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		bestPlayers: [3, 12],
+		poorPlayers: [10],
+		note: 'Only the note',
+		estimated: ['bestPlayers']
+	});
+});
+
+test('numbers outside the player count report the error at the list, the inputs stay', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), {
+		title: 'Azul',
+		bestPlayers: [3, 12],
+		poorPlayers: [1]
+	});
+	await page.goto(`/games/${game.id}/edit`);
+	await page.getByLabel('Maximum players').fill('4');
+	// The chosen 12 stays available, so that it can be deselected; the free 9 does not.
+	await expect(count(page, 'Best with', 12)).toBeEnabled();
+	await expect(count(page, 'Best with', 9)).toHaveCount(0);
+	await expect(count(page, 'Best with', 5)).toBeDisabled();
+	await page.getByRole('button', { name: 'Save' }).click();
+
+	const best = counts(page, 'Best with');
+	await expect(best).toBeFocused();
+	await expect(best).toHaveAccessibleDescription('12 doesn’t fit “Best with”: the game allows at most 4 players.');
+	await expect(page.getByLabel('Maximum players')).toHaveValue('4');
+	await expect(count(page, 'Best with', 12)).toHaveAttribute('aria-pressed', 'true');
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).bestPlayers).toEqual([3, 12]);
+
+	await count(page, 'Best with', 12).click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page).toHaveURL(`/games/${game.id}`);
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		maxPlayers: 4,
+		bestPlayers: [3],
+		poorPlayers: [1]
+	});
+});
+
+test('at 320 px the form wraps the player counts without scrolling sideways, with large tap targets', async ({
+	page
+}) => {
+	await page.setViewportSize({ width: 320, height: 700 });
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), {
+		title: 'Big group',
+		bestPlayers: [3, 12, 99],
+		poorPlayers: [10, 11]
+	});
+	await page.goto(`/games/${game.id}/edit`);
+	await page.waitForLoadState('networkidle');
+	expect(
+		await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+	).toBeLessThanOrEqual(0);
+	for (const list of ['Best with', 'Not great with']) {
+		const buttons = await counts(page, list).getByRole('button').all();
+		expect(buttons).toHaveLength(12);
+		for (const button of buttons) {
+			const box = (await button.boundingBox())!;
+			expect(box.width).toBeGreaterThanOrEqual(44);
+			expect(box.height).toBeGreaterThanOrEqual(44);
+			expect(box.x + box.width).toBeLessThanOrEqual(320);
+		}
+	}
+});
+
+test('the preview in the form follows title, tags, motif and colour immediately, without anything shifting', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto(`/games/${game.id}/edit`);
+		const preview = page.getByTestId('preview');
+		const look = () => preview.locator('svg').evaluate((svg) => svg.outerHTML);
+		const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+		const before = await height();
+		const seen = [await look()];
+		const changed = async () => {
+			await expect.poll(look).not.toBe(seen.at(-1));
+			seen.push(await look());
+			expect(await height()).toBe(before);
+		};
+		await page.getByLabel('Tags', { exact: true }).fill('Dice game');
+		await changed();
+		await page.getByLabel('Title').fill('Azul, the summer pavilion');
+		await changed();
+		await page.getByLabel('Motif').selectOption('Train');
+		await changed();
+		await page.getByRole('radio', { name: 'Night blue' }).check();
+		await changed();
+		expect(seen.at(-1)).toContain('#1D3170');
+		// A picture of your own pushes away nothing that is above it.
+		const tops = () =>
+			page.evaluate(() =>
+				[...document.querySelectorAll<HTMLElement>('select, input:not([type=hidden])')].map(
+					(node) => node.getBoundingClientRect().top + scrollY
+				)
+			);
+		const above = await tops();
+		await page.getByLabel('Your own picture (optional)').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await photo(400, 300, 1) });
+		await expect(page.getByText('With your own picture, the poster only sets the colours.')).toBeVisible();
+		const last = await page.getByLabel('Your own picture (optional)').evaluate((node) =>
+			[...document.querySelectorAll('select, input:not([type=hidden])')].indexOf(node)
+		);
+		expect((await tops()).slice(0, last + 1)).toEqual(above.slice(0, last + 1));
+		await page.getByRole('button', { name: 'Discard choice' }).click();
+		// The preview is visible beside the motif, from 720 px on along the whole form.
+		await page.getByLabel('Motif').scrollIntoViewIfNeeded();
+		await expect(preview.locator('svg')).toBeInViewport({ ratio: 0.9 });
+	}
+	// Once saved, exactly this poster is the result.
+	const last = await page.getByTestId('preview').locator('svg').evaluate((svg) => svg.outerHTML);
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(detail(page)).toBeVisible();
+	expect(await detail(page).locator('article svg').first().evaluate((svg) => svg.outerHTML)).toBe(last);
+});
+
+test('if the game is gone in the meantime, the form says so and keeps the inputs', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.goto(`/games/${game.id}/edit`);
+	withDb((db) => db.prepare('DELETE FROM games WHERE id = ?').run(game.id));
+	await page.getByLabel('Title').fill('Azul Mini');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('alert')).toHaveText('This game doesn’t exist.');
+	await expect(page.getByLabel('Title')).toHaveValue('Azul Mini');
+});
+
+test('Close keeps the filters and goes back in the history, so that “Back” does not seem to do nothing afterwards', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key), { title: 'Azul', maxMinutes: 45 });
+	await page.setViewportSize(desktop);
+	await page.goto('/more');
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Games' }).click();
+	await choose(page, 'How much time do you have?', '1 hr');
+	await expect(page).toHaveURL('/games?minutes=60');
+	await page.getByRole('link', { name: /Azul/ }).click();
+	await expect(page).toHaveURL(/\/games\/\d+\?minutes=60$/);
+	const button = (await detail(page).getByRole('link', { name: 'Close' }).boundingBox())!;
+	expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
+	await close(page);
+	await expect(page).toHaveURL('/games?minutes=60');
+	await expect(page.getByRole('radio', { name: '1 hr' })).toBeChecked();
+	// One entry for the list, not two: Back leaves it and does not stop at the same view.
+	await page.goBack();
+	await expect(page).toHaveURL('/more');
+});
+
+test('without a session not even __data.json gives any data', async ({ request }) => {
+	const key = keyFor('games-data');
+	const game = await newGame(key, await newLocation(key, 'Secret place'), { title: 'Secret title' });
+	for (const path of ['/games', `/games/${game.id}`, `/games/${game.id}/edit`]) {
+		const response = await request.get(`${path}/__data.json`, { maxRedirects: 0 });
+		// For data requests SvelteKit wraps the redirect from `handle` in JSON; there is nothing more in it.
+		expect(await response.json()).toEqual({
+			type: 'redirect',
+			status: 303,
+			location: `/auth/login?next=${encodeURIComponent(path)}`
+		});
+	}
+});
+
+test('entry and filters are below each other, from 1100 px beside each other', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.goto('/games');
+	const box = async (width: number) => {
+		await page.setViewportSize({ width, height: 800 });
+		return {
+			ask: (await page.getByRole('button', { name: 'What shall we play?' }).boundingBox())!,
+			players: (await page.getByRole('group', { name: 'How many players?' }).boundingBox())!,
+			search: (await page.getByRole('searchbox').boundingBox())!
+		};
+	};
+	for (const width of [320, 390, 768, 1099]) {
+		const { ask, players, search } = await box(width);
+		expect(players.y, String(width)).toBeGreaterThanOrEqual(ask.y + ask.height);
+		expect(search.y).toBeGreaterThanOrEqual(players.y + players.height);
+	}
+	const { ask, players, search } = await box(1100);
+	expect(players.x).toBeGreaterThanOrEqual(ask.x + ask.width);
+	expect(search.y + search.height).toBeCloseTo(ask.y + ask.height, 0);
+});
+
+test('if the server fails while saving, the inputs stay', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Home');
+	await page.goto('/games/new');
+	await page.getByLabel('Title').fill('Azul');
+	await page.route('**/games/new**', (route) =>
+		route.request().method() === 'POST' ? route.abort() : route.continue()
+	);
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await expect(page.getByRole('alert')).toContainText('That didn’t work');
+	await expect(page.getByLabel('Title')).toHaveValue('Azul');
+});
+
+test('other people’s games do not exist, not even for changing', async ({ page }) => {
+	const foreign = keyFor('games-stranger');
+	const game = await newGame(foreign, await newLocation(foreign), { title: 'Secret' });
+	const key = await account(page);
+	const own = await newLocation(key, 'Home');
+	expect((await page.goto(`/games/${game.id}`))!.status()).toBe(404);
+	expect((await page.goto(`/games/${game.id}/edit`))!.status()).toBe(404);
+	expect((await page.goto('/games/abc'))!.status()).toBe(404);
+	for (const action of ['move', 'confirm', 'archive', 'delete']) {
+		const response = await page.request.post(`/games/${game.id}?/${action}`, {
+			headers: { origin: 'http://127.0.0.1:4173' },
+			form: { locationId: String(own), field: 'tags' },
+			maxRedirects: 0
+		});
+		expect(response.status(), action).toBe(404);
+	}
+	expect((await restOk(foreign, 'GET', `/games/${game.id}`)).title).toBe('Secret');
+});
+
+test('“What shall we play?” is the area at the top with three posters and only announces the next step', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	await newGame(key, home, { title: 'Azul', motif: 'tiles' });
+	await page.setViewportSize(desktop);
+	await page.goto('/games');
+	const ask = page.getByRole('button', { name: 'What shall we play?' });
+	await expect(ask).toHaveCSS('background-color', 'rgb(210, 43, 69)');
+	const posters = ask.locator('svg');
+	// One own game, plus fixed examples.
+	await expect(posters).toHaveCount(3);
+	await expect(ask).toContainText('Suggestions will come later');
+	await expect(ask).not.toContainText(/today|tonight/i);
+	const own = await page.getByRole('link', { name: /Azul/ }).locator('svg').innerHTML();
+	expect(await posters.first().innerHTML()).toBe(own);
+
+	await ask.click();
+	await expect(page.getByRole('dialog', { name: 'What shall we play?' })).toContainText(
+		'Suggestions are coming in the next step. Until then, the filters will help you.'
+	);
+});
+
+test('two posters side by side on a phone, six on a computer; all facts are below them', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const second = await newLocation(key, 'Holiday flat on the Baltic coast');
+	const common = { minPlayers: 2, maxPlayers: 5, maxMinutes: 45, bestPlayers: [5] };
+	for (const title of ['Azul', 'Catan', 'Dixit', 'Hanabi', 'Kingdomino', 'Muffin Time']) await newGame(key, home, { title, ...common });
+	await newGame(key, second, { title: 'Donaudampfschifffahrtsgesellschaftskapitänspatent', ...common });
+	await page.goto('/games?players=5');
+	const tiles = shelf(page, '30 to 60 min').getByRole('link');
+	await expect(tiles).toHaveCount(7);
+	for (const [width, columns] of [[320, 2], [390, 2], [719, 2], [768, 4], [1280, 6]] as const) {
+		await page.setViewportSize({ width, height: 800 });
+		const boxes = await Promise.all((await tiles.all()).map(async (tile) => (await tile.boundingBox())!));
+		expect(boxes.filter(({ y }) => y === boxes[0].y), String(width)).toHaveLength(columns);
+		for (const tile of await tiles.all()) {
+			const picture = (await tile.locator('svg').boundingBox())!;
+			expect(picture.height / picture.width).toBeCloseTo(4 / 3, 2);
+			const texts = await tile.locator('b, .facts, .advice').all();
+			expect(texts.length).toBeGreaterThanOrEqual(3);
+			for (const text of texts) expect((await text.boundingBox())!.y).toBeGreaterThanOrEqual(picture.y + picture.height);
+		}
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth - document.body.getBoundingClientRect().width)
+		).toBeLessThanOrEqual(0);
+		for (const label of await page.locator('fieldset label').all()) {
+			expect((await label.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+		}
+	}
+	const far = page.getByRole('link', { name: /Donaudampf/ });
+	await expect(far).toContainText('2–5 players, up to 45 min');
+	await expect(far).toContainText('Best with five');
+	await expect(far).toContainText('Location: Holiday flat on the Baltic coast');
+});
+
+test('with 100 games the browser draws only what is visible; the places are fixed all the same', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Home');
+	const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Game ${i + 100}`, location: 'Home', maxMinutes: 45 }));
+	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+	await page.setViewportSize(phone);
+	await page.goto('/games');
+	const tiles = shelf(page, '30 to 60 min').getByRole('link');
+	await expect(tiles).toHaveCount(100);
+	const drawn = () =>
+		tiles
+			.locator('svg')
+			.evaluateAll((all) => all.filter((svg) => svg.checkVisibility({ contentVisibilityAuto: true })).length);
+	await expect.poll(drawn).toBeLessThan(20);
+	expect(await drawn()).toBeGreaterThan(0);
+	// Even a poster that was never drawn already has its size: the page does not get longer while scrolling.
+	const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+	const before = await height();
+	await tiles.last().scrollIntoViewIfNeeded();
+	await expect(tiles.last().locator('svg')).toBeInViewport();
+	expect(await height()).toBe(before);
+	// The search also finds what was never visible.
+	await page.getByRole('searchbox').fill('187');
+	await expect(tiles).toHaveCount(1);
+	await expect(tiles).toContainText('Game 187');
+});

@@ -3,8 +3,8 @@ import { z } from 'zod';
 export type DomainErrorCode = 'not_found' | 'invalid' | 'conflict';
 
 /**
- * Fehler der Fachlogik. Die Meldung ist deutsch, spricht mit „du“ und ist zum Anzeigen gedacht;
- * `field` nennt, falls vorhanden, die betroffene Angabe (Name im Code, englisch).
+ * Error of the domain logic. The message speaks to “you” and is meant to be shown; `field` names the
+ * affected field, if there is one (its name in the code).
  */
 export class DomainError extends Error {
 	readonly code: DomainErrorCode;
@@ -19,9 +19,9 @@ export class DomainError extends Error {
 }
 
 /**
- * Prüft `value` gegen das Schema und liefert das (gekürzte) Ergebnis. Der erste Fehler wird zum
- * `invalid`-Fehler mit der Meldung des Schemas; `field` ist die oberste Angabe im Pfad,
- * bei unbekannten Feldern das erste unbekannte, sonst `rootField`.
+ * Checks `value` against the schema and returns the (trimmed) result. The first error becomes an
+ * `invalid` error with the message of the schema; `field` is the topmost field in the path, for unknown
+ * fields the first unknown one, otherwise `rootField`.
  */
 export function parseInput<T>(schema: z.ZodType<T>, value: unknown, rootField?: string): T {
 	const result = schema.safeParse(value);
@@ -32,27 +32,27 @@ export function parseInput<T>(schema: z.ZodType<T>, value: unknown, rootField?: 
 }
 
 /**
- * Ein strenges Objektschema mit deutschen Meldungen: unbekannte Angaben werden benannt, alles, was
- * kein Objekt ist, ergibt „Die Angaben müssen als Objekt angegeben werden.“.
+ * A strict object schema with readable messages: unknown fields are named, and anything that is not an
+ * object gives “The details must be given as an object.”.
  */
 export function strict<T extends z.core.$ZodShape>(shape: T) {
 	return z.strictObject(shape, {
 		error: (issue) =>
 			issue.code === 'unrecognized_keys'
-				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
-				: 'Die Angaben müssen als Objekt angegeben werden.'
+				? `Unknown field: ${issue.keys.join(', ')}.`
+				: 'The details must be given as an object.'
 	});
 }
 
 /**
- * Wie `strict`, für die Filter einer Suche: unbekannte Filter werden benannt, alles, was kein Objekt
- * ist, ergibt „Die Suche muss als Objekt angegeben werden.“. Gemeinsam für Spiele und Partien.
+ * Like `strict`, for the filters of a search: unknown filters are named, and anything that is not an
+ * object gives “The search must be given as an object.”. Shared by games and plays.
  */
 export function strictFilters<T extends z.core.$ZodShape>(shape: T) {
 	return z.strictObject(shape, {
 		error: (issue) =>
 			issue.code === 'unrecognized_keys'
-				? `Unbekannter Filter: ${issue.keys.join(', ')}.`
-				: 'Die Suche muss als Objekt angegeben werden.'
+				? `Unknown filter: ${issue.keys.join(', ')}.`
+				: 'The search must be given as an object.'
 	});
 }

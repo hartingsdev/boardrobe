@@ -12,17 +12,17 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ url, cookies }) => {
 	const { config } = getRuntime();
 	const next = safeNext(url.searchParams.get('next'));
-	// Nach dem Abmelden soll der Anbieter die Person neu anmelden, statt sie still wieder einzulassen.
+	// After signing out, the provider should ask the person to log in again instead of quietly letting them back in.
 	const forceLogin = cookies.get(RELOGIN_COOKIE) !== undefined;
 
 	let attempt;
 	try {
 		attempt = await startLogin(config, next, { forceLogin }, new Date());
 	} catch (problem) {
-		console.error('Anmeldung nicht möglich:', (problem as Error).message);
+		console.error('Sign-in not possible:', (problem as Error).message);
 		error(
 			502,
-			'Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es später noch einmal.'
+			'The sign-in service is unavailable right now. Please try again later.'
 		);
 	}
 
@@ -31,14 +31,14 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		cookies.delete(name, { path: '/auth' });
 	}
 	cookies.set(added.name, added.value, {
-		// Nur für die Rückkehr unter /auth/callback nötig.
+		// Needed only for the return under /auth/callback.
 		path: '/auth',
 		httpOnly: true,
-		// Lax: der Anbieter leitet mit einem normalen Seitenaufruf zurück, das Cookie muss mitkommen.
+		// Lax: the provider redirects back with an ordinary page view, and the cookie has to come along.
 		sameSite: 'lax',
 		secure: config.origin.protocol === 'https:',
 		maxAge: LOGIN_ATTEMPT_LIFETIME_S
 	});
-	// Das Ziel stammt aus dem Discovery-Dokument des Anbieters, nicht aus der Anfrage.
+	// The target comes from the provider's discovery document, not from the request.
 	redirect(303, attempt.url, { external: true });
 };

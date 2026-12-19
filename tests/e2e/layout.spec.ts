@@ -4,16 +4,16 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, restOk, signInAs, withDb } from '../support/api';
 
-// Qualität des Layouts, unabhängig vom jetzigen Aussehen: Es gilt für jede Gestaltung der App. Die Prüfung
-// wählt darum nach Rolle, Text und Aufbau der Seite, nie nach Klassen, Farben oder Maßen aus dem Theme.
+// Quality of the layout, independent of the current look: it applies to every design of the app. The check
+// therefore selects by role, text and structure of the page, never by classes, colours or sizes from the theme.
 //
-// Für alle Seiten, Blätter und Formulare mit 100 Spielen, dazu Leerzustände, Meldungen an Feldern und Fehlerseiten,
-// bei 320, 390, 768 und 1280 px, hell und dunkel:
-//  - kein seitliches Scrollen,
-//  - jedes sichtbare Bedienelement mindestens 44 px hoch,
-//  - keine Verstöße gegen WCAG 2.1 A und AA (axe).
+// For all pages, sheets and forms with 100 games, plus empty states, messages at fields and error pages,
+// at 320, 390, 768 and 1280 px, light and dark:
+//  - no sideways scrolling,
+//  - every visible control at least 44 px high,
+//  - no violations of WCAG 2.1 A and AA (axe).
 //
-// Mit LAYOUT_SCREENSHOTS=<Ordner> legt jeder Lauf zusätzlich ein Bildschirmfoto dort ab.
+// With LAYOUT_SCREENSHOTS=<folder> every run also puts a screenshot there.
 
 const WIDTHS = [320, 390, 768, 1280] as const;
 const SCHEMES = ['light', 'dark'] as const;
@@ -24,30 +24,30 @@ interface Fixture {
 	user: string;
 	key: string;
 	game: { id: number; title: string };
-	/** Das Spiel mit dem Titel ohne Leerzeichen: der härteste Fall für schmale Bereiche. */
+	/** The game with the title without spaces: the hardest case for narrow areas. */
 	long: { id: number; title: string };
 	location: number;
-	/** Eine Partie und eine Person darin. */
+	/** A play and a person in it. */
 	play: number;
 	player: number;
-	/** Ein archiviertes Spiel. */
+	/** An archived game. */
 	archived: number;
-	/** Konten ohne alles, nur mit Standort und nur mit einem Spiel. */
+	/** Accounts with nothing at all, with only a location and with only one game. */
 	empty: { nothing: string; location: string; game: string };
 }
 let fx: Fixture;
 
-// Jeder Aufruf von `seed` legt eigene Konten an (siehe `freshUser`); die Tests laufen parallel.
+// Every call of `seed` creates accounts of its own (see `freshUser`); the tests run in parallel.
 test.describe.configure({ mode: 'parallel' });
 
-/** 100 Spiele, wie eine Sammlung sie hat: alle Dauern, Komplexitäten und Schlagwörter, lange Titel, an zwei Standorten. */
+/** 100 games, as a collection has them: all playing times, complexities and tags, long titles, at two locations. */
 function collection() {
 	const named = [
 		'Azul',
 		'Catan',
 		'Carcassonne',
 		'Wingspan',
-		'Pandemie',
+		'Pandemic',
 		'Dominion',
 		'Agricola',
 		'Codenames',
@@ -57,21 +57,21 @@ function collection() {
 		'Nochmallangeraneinandergeschriebenerwortbestandteiletitelohneleerzeichenzumumbrechen'
 	];
 	const durations = [20, 30, 45, 60, 90, 150, null];
-	const complexities = ['leicht', 'mittel', 'schwer', null] as const;
-	const tags = [[], ['Legespiel'], ['Kartenspiel'], ['Würfelspiel'], ['Sechsecke'], ['Familie', 'Kinder'], ['Strategie']];
+	const complexities = ['light', 'medium', 'heavy', null] as const;
+	const tags = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
 	return Array.from({ length: 100 }, (_, index) => {
 		const minPlayers = 1 + (index % 3);
 		const maxPlayers = minPlayers + 1 + (index % 4);
 		const known = index % 9 !== 0;
 		return {
-			title: named[index] ?? `Spiel ${String(index + 1).padStart(3, '0')}`,
-			location: index % 7 === 0 ? 'Keller' : 'Zuhause',
+			title: named[index] ?? `Game ${String(index + 1).padStart(3, '0')}`,
+			location: index % 7 === 0 ? 'Cellar' : 'Home',
 			...(known ? { minPlayers, maxPlayers } : {}),
 			...(known && index % 2 === 0 ? { bestPlayers: [minPlayers + 1], poorPlayers: maxPlayers > minPlayers + 1 ? [maxPlayers] : [] } : {}),
 			...(durations[index % durations.length] ? { maxMinutes: durations[index % durations.length] } : {}),
 			...(complexities[index % complexities.length] ? { complexity: complexities[index % complexities.length] } : {}),
 			tags: tags[index % tags.length],
-			...(index % 5 === 0 ? { note: 'Eine Notiz zum Spiel, die auch in den Details erscheint und etwas länger ist.' } : {}),
+			...(index % 5 === 0 ? { note: 'A note about the game that also appears in the details and is a little longer.' } : {}),
 			...(index % 4 === 0 && known ? { estimated: ['minPlayers', 'maxPlayers'] } : {})
 		};
 	});
@@ -80,12 +80,12 @@ function collection() {
 async function seed() {
 	const user = freshUser('layout');
 	const key = keyFor(user);
-	const location: number = (await restOk(key, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;
-	await restOk(key, 'POST', '/locations', { name: 'Keller' }, 201);
+	const location: number = (await restOk(key, 'POST', '/locations', { name: 'Home' }, 201)).id;
+	await restOk(key, 'POST', '/locations', { name: 'Cellar' }, 201);
 	await restOk(key, 'POST', '/games/import', { dryRun: false, rows: collection() });
 	const games: { id: number; title: string }[] = (await restOk(key, 'GET', '/games')).games;
 	expect(games).toHaveLength(100);
-	// Partien mit Mitspielern und Notizen, damit Tagebuch, Statistik und Details gefüllt sind.
+	// Plays with players and notes, so that diary, stats and details are filled.
 	for (const [index, game] of games.slice(0, 14).entries()) {
 		for (let count = 0; count <= index % 3; count += 1) {
 			await restOk(
@@ -96,126 +96,126 @@ async function seed() {
 					gameId: game.id,
 					playedOn: `2026-1${index % 2}-${String(1 + ((index + count) % 28)).padStart(2, '0')}`,
 					newPlayers: ['Anna', 'Ben', 'Clara'].slice(0, 1 + (index % 3)),
-					note: index % 2 ? 'Knapp, aber schön.' : null
+					note: index % 2 ? 'Close, but fun.' : null
 				},
 				201
 			);
 		}
 	}
-	// Archivierte Spiele für die Seite „Archivierte Spiele“; zwei Schlüssel für die Seite der Zugänge.
+	// Archived games for the page “Archived games”; two keys for the access page.
 	for (const game of games.slice(60, 63)) await restOk(key, 'POST', `/games/${game.id}/archive`, {});
 	keyFor(user, true);
 	const long = games.find(({ title }) => title.startsWith('Nochmallang')) ?? games[0];
 	const play = (await restOk(key, 'GET', '/plays')).plays[0];
-	// Eine Person mit langem Namen und eine zum Bearbeiten, dazu ein archiviertes Spiel ohne Standort.
+	// A person with a long name and one to edit, plus an archived game without a location.
 	await restOk(key, 'POST', '/players', { name: 'Maximiliane-Theodora-Wilhelmine-von-Hohenlohe' }, 201);
 	const player: number = (await restOk(key, 'POST', '/players', { name: 'Dana' }, 201)).id;
 	withDb((db) => db.prepare('UPDATE games SET location_id = NULL WHERE id = ?').run(games[61].id));
-	const empty = { nothing: freshUser('layout-nichts'), location: freshUser('layout-ort'), game: freshUser('layout-spiel') };
-	await restOk(keyFor(empty.location), 'POST', '/locations', { name: 'Zuhause' }, 201);
+	const empty = { nothing: freshUser('layout-nothing'), location: freshUser('layout-location'), game: freshUser('layout-game') };
+	await restOk(keyFor(empty.location), 'POST', '/locations', { name: 'Home' }, 201);
 	const single = keyFor(empty.game);
-	const shelf: number = (await restOk(single, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;
+	const shelf: number = (await restOk(single, 'POST', '/locations', { name: 'Home' }, 201)).id;
 	await restOk(single, 'POST', '/games', { title: 'Azul', locationId: shelf }, 201);
 	fx = { play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 interface Area {
 	name: string;
-	/** Konto, wenn nicht das mit 100 Spielen. */
+	/** Account, if not the one with 100 games. */
 	user?: () => string;
-	/** Was vor der Prüfung zu tun ist, etwa ein Formular mit Fehlern absenden. */
+	/** What has to be done before the check, for example submitting a form with errors. */
 	prepare?: (page: Page) => Promise<unknown>;
 	path: () => string;
-	/** Woran man erkennt, dass die Seite (auch ein Blatt darauf) steht. */
+	/** How to tell that the page (or a sheet on it) is there. */
 	ready: (page: Page) => ReturnType<Page['locator']>;
-	/** Steht in einem Blatt (`dialog`), bei dieser Breite? */
+	/** Is it in a sheet (`dialog`) at this width? */
 	sheet?: (width: number) => boolean;
 }
 
 const heading = (name: string) => (page: Page) => page.getByRole('heading', { name, level: 1 });
 const AREAS: Area[] = [
-	{ name: 'Spiele', path: () => '/spiele', ready: heading('Spiele') },
-	{ name: 'Tagebuch', path: () => '/tagebuch', ready: heading('Tagebuch') },
-	{ name: 'Statistik', path: () => '/statistik', ready: heading('Statistik') },
-	{ name: 'Statistik, ganze Liste', path: () => '/statistik?liste=offen', ready: (page) => page.getByRole('dialog'), sheet: () => true },
-	{ name: 'Mehr', path: () => '/mehr', ready: heading('Mehr') },
+	{ name: 'Games', path: () => '/games', ready: heading('Games') },
+	{ name: 'Diary', path: () => '/diary', ready: heading('Diary') },
+	{ name: 'Stats', path: () => '/stats', ready: heading('Stats') },
+	{ name: 'Stats, full list', path: () => '/stats?list=open', ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'More', path: () => '/more', ready: heading('More') },
 	{
 		name: 'Details',
-		path: () => `/spiele/${fx.game.id}`,
+		path: () => `/games/${fx.game.id}`,
 		ready: (page) => page.getByRole('heading', { name: fx.game.title, level: 2 }),
-		// Bei jeder Breite eine ganze Seite über der Sammlung.
+		// At every width a full page on top of the collection.
 		sheet: () => true
 	},
 	{
-		name: 'Details, Titel ohne Leerzeichen',
-		path: () => `/spiele/${fx.long.id}`,
+		name: 'Details, title without spaces',
+		path: () => `/games/${fx.long.id}`,
 		ready: (page) => page.getByRole('heading', { name: fx.long.title, level: 2 }),
 		sheet: () => true
 	},
-	{ name: 'Formular: Spiel anlegen', path: () => '/spiele/neu', ready: (page) => page.getByLabel('Titel') },
+	{ name: 'Form: add a game', path: () => '/games/new', ready: (page) => page.getByLabel('Title') },
 	{
-		name: 'Formular: Spiel ändern',
-		path: () => `/spiele/${fx.game.id}/bearbeiten`,
-		ready: (page) => page.getByLabel('Titel')
+		name: 'Form: edit a game',
+		path: () => `/games/${fx.game.id}/edit`,
+		ready: (page) => page.getByLabel('Title')
 	},
-	{ name: 'Formular: Partie eintragen', path: () => '/tagebuch/neu', ready: (page) => page.getByRole('dialog', { name: 'Partie eintragen' }), sheet: () => true },
-	{ name: 'Standorte', path: () => '/mehr/standorte', ready: heading('Standorte') },
-	{ name: 'Standort bearbeiten', path: () => `/mehr/standorte?bearbeiten=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
-	{ name: 'Mitspieler', path: () => '/mehr/mitspieler', ready: heading('Mitspieler') },
-	{ name: 'Archivierte Spiele', path: () => '/mehr/archiv', ready: heading('Archivierte Spiele') },
-	{ name: 'Zugänge für KI und API', path: () => '/mehr/zugaenge', ready: heading('Zugänge für KI und API') },
-	{ name: 'Statistik, alle Plätze', path: () => '/statistik?liste=oft', ready: (page) => page.getByRole('dialog'), sheet: () => true },
-	{ name: 'Formular: Partie ändern', path: () => `/tagebuch/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Partie bearbeiten' }), sheet: () => true },
-	{ name: 'Mitspieler bearbeiten', path: () => `/mehr/mitspieler?bearbeiten=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
-	{ name: 'Details, archiviertes Spiel', path: () => `/spiele/${fx.archived}`, ready: (page) => page.getByText('Im Archiv, steht nicht mehr im Regal.'), sheet: () => true },
-	{ name: 'Daten exportieren', path: () => '/mehr/export', ready: heading('Daten exportieren') },
-	{ name: 'Fehlerseite', path: () => '/gibt-es-nicht', ready: heading('Diese Seite gibt es nicht') },
-	{ name: 'Gescheiterte Anmeldung', path: () => '/auth/callback?code=x&state=y', ready: heading('Das hat nicht geklappt') },
-	{ name: 'Spiele ohne Treffer', path: () => '/spiele?q=xyz', ready: (page) => page.getByRole('heading', { name: 'Dazu passt kein Spiel' }) },
+	{ name: 'Form: log a play', path: () => '/diary/new', ready: (page) => page.getByRole('dialog', { name: 'Log a play' }), sheet: () => true },
+	{ name: 'Locations', path: () => '/more/locations', ready: heading('Locations') },
+	{ name: 'Edit location', path: () => `/more/locations?edit=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Players', path: () => '/more/players', ready: heading('Players') },
+	{ name: 'Archived games', path: () => '/more/archive', ready: heading('Archived games') },
+	{ name: 'Access for AI and API', path: () => '/more/access', ready: heading('Access for AI and API') },
+	{ name: 'Stats, all ranks', path: () => '/stats?list=most', ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Form: edit a play', path: () => `/diary/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Edit play' }), sheet: () => true },
+	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Details, archived game', path: () => `/games/${fx.archived}`, ready: (page) => page.getByText('In the archive, no longer on the shelf.'), sheet: () => true },
+	{ name: 'Export data', path: () => '/more/export', ready: heading('Export data') },
+	{ name: 'Error page', path: () => '/no-such-page', ready: heading('This page doesn’t exist') },
+	{ name: 'Failed sign-in', path: () => '/auth/callback?code=x&state=y', ready: heading('That didn’t work') },
+	{ name: 'Games without a match', path: () => '/games?q=xyz', ready: (page) => page.getByRole('heading', { name: 'No game fits' }) },
 	{
-		name: 'Formular: Spiel mit Fehler',
-		path: () => `/spiele/${fx.game.id}/bearbeiten`,
+		name: 'Form: game with an error',
+		path: () => `/games/${fx.game.id}/edit`,
 		prepare: async (page) => {
-			await page.getByLabel('Personen mindestens').fill('viele');
-			await page.getByRole('button', { name: 'Speichern' }).click();
+			await page.getByLabel('Minimum players').fill('many');
+			await page.getByRole('button', { name: 'Save' }).click();
 		},
 		ready: (page) => page.locator('input[aria-invalid=true]')
 	},
 	{
-		name: 'Formular: Partie mit Fehler',
-		path: () => '/tagebuch/neu',
-		prepare: (page) => page.getByRole('dialog').getByRole('button', { name: 'Partie eintragen' }).click(),
+		name: 'Form: play with an error',
+		path: () => '/diary/new',
+		prepare: (page) => page.getByRole('dialog').getByRole('button', { name: 'Log a play' }).click(),
 		ready: (page) => page.locator('select[aria-invalid=true]'),
 		sheet: () => true
 	},
-	{ name: 'Leer: kein Standort', user: () => fx.empty.nothing, path: () => '/spiele', ready: (page) => page.getByText('Lege zuerst einen Standort an') },
-	{ name: 'Leer: kein Spiel', user: () => fx.empty.location, path: () => '/spiele', ready: (page) => page.getByText('Noch nichts im Regal') },
-	{ name: 'Leer: Tagebuch', user: () => fx.empty.game, path: () => '/tagebuch', ready: (page) => page.getByText('Noch keine Partie eingetragen') },
-	{ name: 'Leer: Statistik', user: () => fx.empty.nothing, path: () => '/statistik', ready: (page) => page.getByText('Noch nichts zu zählen') },
-	{ name: 'Leer: Statistik ohne Partien', user: () => fx.empty.game, path: () => '/statistik', ready: (page) => page.getByText('Trag eure erste Partie ein') },
-	{ name: 'Leer: Standorte', user: () => fx.empty.nothing, path: () => '/mehr/standorte', ready: (page) => page.getByText('Noch kein Standort') },
-	{ name: 'Leer: Mitspieler', user: () => fx.empty.nothing, path: () => '/mehr/mitspieler', ready: (page) => page.getByText('Noch niemand eingetragen') },
-	{ name: 'Leer: Archiv', user: () => fx.empty.nothing, path: () => '/mehr/archiv', ready: (page) => page.getByText('Das Archiv ist leer') }
+	{ name: 'Empty: no location', user: () => fx.empty.nothing, path: () => '/games', ready: (page) => page.getByText('Add a location first') },
+	{ name: 'Empty: no game', user: () => fx.empty.location, path: () => '/games', ready: (page) => page.getByText('Nothing on the shelf yet') },
+	{ name: 'Empty: diary', user: () => fx.empty.game, path: () => '/diary', ready: (page) => page.getByText('No play logged yet') },
+	{ name: 'Empty: stats', user: () => fx.empty.nothing, path: () => '/stats', ready: (page) => page.getByText('Nothing to count yet') },
+	{ name: 'Empty: stats without plays', user: () => fx.empty.game, path: () => '/stats', ready: (page) => page.getByText('Log your first play') },
+	{ name: 'Empty: locations', user: () => fx.empty.nothing, path: () => '/more/locations', ready: (page) => page.getByText('No location yet') },
+	{ name: 'Empty: players', user: () => fx.empty.nothing, path: () => '/more/players', ready: (page) => page.getByText('Nobody added yet') },
+	{ name: 'Empty: archive', user: () => fx.empty.nothing, path: () => '/more/archive', ready: (page) => page.getByText('The archive is empty') }
 ];
 
-/** Läuft im Browser: alles, was die Prüfungen über die Seite wissen wollen. */
+/** Runs in the browser: everything the checks want to know about the page. */
 function inspectPage(tap: number) {
 	const isVisible = (element: Element) => {
 		if (!(element as HTMLElement).checkVisibility({ visibilityProperty: true })) return false;
 		const box = element.getBoundingClientRect();
-		// Nur für Vorleseprogramme versteckt (1 px) oder ohne Fläche: nichts, worauf man tippt.
+		// Hidden except for screen readers (1 px) or without area: nothing anybody taps.
 		return box.width > 1 && box.height > 1;
 	};
 	const describe = (element: Element) => {
 		const name = (element.getAttribute('aria-label') ?? element.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
 		const role = element.getAttribute('role') ?? (element as HTMLInputElement).type ?? '';
-		return `${element.tagName.toLowerCase()}${role ? `[${role}]` : ''} „${name}“`;
+		return `${element.tagName.toLowerCase()}${role ? `[${role}]` : ''} “${name}”`;
 	};
 
-	// 1. Seitliches Scrollen: die Seite selbst, der Inhalt, jedes offene Blatt und jeder Bereich, der innen scrollt
-	// (der Inhalt eines Blatts, eine Spalte, die Leiste): jedes sichtbare Element, dessen Überlauf nicht
-	// sichtbar bleibt (`overflow-x` ist nicht `visible`) und dessen Inhalt breiter ist als es selbst. Was nur für
-	// Vorleseprogramme da ist (1 px, abgeschnitten), zählt nicht; das filtert `isVisible`.
+	// 1. Sideways scrolling: the page itself, the content, every open sheet and every area that scrolls inside
+	// (the content of a sheet, a column, the bar): every visible element whose overflow does not stay
+	// visible (`overflow-x` is not `visible`) and whose content is wider than itself. What is only there for
+	// screen readers (1 px, cut off) does not count; `isVisible` filters that out.
 	const scrolling: string[] = [];
 	const overflows = (element: Element) => element.scrollWidth > element.clientWidth + 1;
 	for (const [name, element] of [
@@ -225,19 +225,19 @@ function inspectPage(tap: number) {
 	] as const) {
 		if (overflows(element)) scrolling.push(`${name}: scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth}`);
 	}
-	// Welche inneren Bereiche geprüft wurden (Etikett: Tag, im Blatt oder nicht); die Tests sehen so, dass sie erfasst sind.
+	// Which inner areas were checked (label: tag, in a sheet or not); this is how the tests see that they are covered.
 	const areas: string[] = [];
 	for (const element of document.querySelectorAll('*')) {
 		if (!isVisible(element) || getComputedStyle(element).overflowX === 'visible') continue;
-		areas.push(`${element.tagName.toLowerCase()}${element.parentElement?.closest('dialog') ? ' im Blatt' : ''}`);
+		areas.push(`${element.tagName.toLowerCase()}${element.parentElement?.closest('dialog') ? ' in a sheet' : ''}`);
 		if (!overflows(element)) continue;
 		scrolling.push(
 			`${describe(element)} (overflow-x ${getComputedStyle(element).overflowX}): scrollWidth ${element.scrollWidth} > clientWidth ${element.clientWidth}`
 		);
 	}
 
-	// 2. Bedienelemente: Höhe der Tippfläche. Bei Kästchen und Auswahlknöpfen zählt auch ihre Beschriftung mit,
-	// denn ein Tipp darauf schaltet sie.
+	// 2. Controls: height of the tap target. For checkboxes and radio buttons their label counts too,
+	// because a tap on it switches them.
 	const selector = [
 		'a[href]',
 		'button',
@@ -261,70 +261,70 @@ function inspectPage(tap: number) {
 		const labels = Array.from((element as HTMLInputElement).labels ?? []);
 		const heights = [element, ...labels].filter((node) => isVisible(node)).map((node) => node.getBoundingClientRect().height);
 		const height = Math.max(...heights);
-		if (height < tap - 0.5) small.push(`${describe(element)}: ${Math.round(height * 10) / 10} px hoch`);
+		if (height < tap - 0.5) small.push(`${describe(element)}: ${Math.round(height * 10) / 10} px high`);
 	}
 	return { scrolling, small, controls, areas };
 }
 
-// Prüft die Prüfung: Eine Seite mit genau den Fehlern, die sie finden soll, und eine ohne.
-test.describe('Die Prüfung erkennt Verstöße', () => {
-	const broken = `<!doctype html><html lang="de"><title>t</title><body style="margin:0">
+// Checks the check: a page with exactly the faults it should find, and one without.
+test.describe('The check recognises violations', () => {
+	const broken = `<!doctype html><html lang="en"><title>t</title><body style="margin:0">
 		<main><h1>Test</h1>
-		<button style="height:20px">Klein</button>
+		<button style="height:20px">Small</button>
 		<a href="/x" style="display:inline-block;height:30px">Link</a>
-		<label><input type="checkbox" style="width:16px;height:16px"> Kästchen mit kleiner Beschriftung</label>
-		<button style="height:48px">Groß genug</button>
+		<label><input type="checkbox" style="width:16px;height:16px"> Checkbox with a label in small type</label>
+		<button style="height:48px">Large enough</button>
 		<div style="width:900px;height:10px;background:#ccc"></div>
-		<p style="color:#777;background:#888">Zu wenig Kontrast</p>
+		<p style="color:#777;background:#888">Too little contrast</p>
 		<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></main></body></html>`;
-	const sound = `<!doctype html><html lang="de"><title>t</title><body style="margin:0">
-		<main><h1>Test</h1><button style="height:48px">Groß genug</button>
-		<label style="display:block;height:48px"><input type="checkbox"> Kästchen</label></main></body></html>`;
+	const sound = `<!doctype html><html lang="en"><title>t</title><body style="margin:0">
+		<main><h1>Test</h1><button style="height:48px">Large enough</button>
+		<label style="display:block;height:48px"><input type="checkbox"> Checkbox</label></main></body></html>`;
 
-	test('zu kleine Bedienelemente, seitliches Scrollen und axe-Verstöße', async ({ page }) => {
+	test('controls that are too small, sideways scrolling and axe violations', async ({ page }) => {
 		await page.setViewportSize({ width: 320, height: 640 });
 		await page.setContent(broken);
 		const found = await page.evaluate(inspectPage, TAP);
 		expect(found.small).toHaveLength(2);
-		expect(found.small.join('\n')).toContain('Klein');
+		expect(found.small.join('\n')).toContain('Small');
 		expect(found.small.join('\n')).toContain('Link');
 		expect(found.scrolling.length).toBeGreaterThan(0);
 		const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 		expect(axe.violations.map(({ id }) => id)).toEqual(expect.arrayContaining(['image-alt', 'color-contrast']));
 	});
 
-	// Bereiche, die innen scrollen, merkt `scrollWidth` der Seite nicht: Ein Blatt (`dialog`) und eine Spalte
-	// (`aside`) haben ihren eigenen Bildlauf, in dem etwas zu breit sein kann, ohne dass die Seite breiter wird.
-	test('ein zu breiter Inhalt in einem Blatt oder in einer Spalte', async ({ page }) => {
+	// The page's `scrollWidth` does not notice areas that scroll inside: a sheet (`dialog`) and a column
+	// (`aside`) have their own scrolling, in which something can be too wide without the page getting wider.
+	test('content that is too wide in a sheet or in a column', async ({ page }) => {
 		await page.setViewportSize({ width: 320, height: 640 });
-		await page.setContent(`<!doctype html><html lang="de"><title>t</title><body style="margin:0">
+		await page.setContent(`<!doctype html><html lang="en"><title>t</title><body style="margin:0">
 			<main><h1>Test</h1></main>
 			<dialog open style="position:fixed;inset:0;width:100%;margin:0;padding:0;overflow:hidden">
-				<div style="max-height:300px;overflow-y:auto"><div style="width:700px;height:20px;background:#ccc">zu breit</div></div>
+				<div style="max-height:300px;overflow-y:auto"><div style="width:700px;height:20px;background:#ccc">too wide</div></div>
 			</dialog>
-			<aside style="width:200px;height:100px;overflow-y:auto"><div style="width:600px;height:20px;background:#ccc">zu breit</div></aside>
+			<aside style="width:200px;height:100px;overflow-y:auto"><div style="width:600px;height:20px;background:#ccc">too wide</div></aside>
 		</body></html>`);
 		const found = await page.evaluate(inspectPage, TAP);
 		const list = found.scrolling.join('\n');
-		// Die Seite selbst scrollt nicht (das Blatt ist fest, die Spalte schneidet ab): Nur der Blick nach innen findet es.
+		// The page itself does not scroll (the sheet is fixed, the column cuts off): only looking inside finds it.
 		expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 		expect(found.scrolling).toHaveLength(2);
 		expect(list).toMatch(/^div .*overflow-x auto/m);
 		expect(list).toMatch(/^aside .*overflow-x auto/m);
-		expect(found.areas).toEqual(expect.arrayContaining(['dialog', 'div im Blatt', 'aside']));
+		expect(found.areas).toEqual(expect.arrayContaining(['dialog', 'div in a sheet', 'aside']));
 	});
 
-	test('Text nur für Vorleseprogramme und abgeschnittene Ränder gelten nicht als Überlauf', async ({ page }) => {
+	test('text only for screen readers and cut-off edges do not count as overflow', async ({ page }) => {
 		await page.setViewportSize({ width: 320, height: 640 });
-		await page.setContent(`<!doctype html><html lang="de"><title>t</title><body style="margin:0">
+		await page.setContent(`<!doctype html><html lang="en"><title>t</title><body style="margin:0">
 			<main><h1>Test</h1>
-			<p style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">Ein sehr langer Text nur für Vorleseprogramme, der weit über seinen Kasten hinausreicht</p>
+			<p style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">A very long text only for screen readers that reaches far beyond the edges of its box</p>
 			</main></body></html>`);
 		const found = await page.evaluate(inspectPage, TAP);
 		expect(found.scrolling).toEqual([]);
 	});
 
-	test('eine Seite ohne Fehler besteht', async ({ page }) => {
+	test('a page without faults passes', async ({ page }) => {
 		await page.setViewportSize({ width: 320, height: 640 });
 		await page.setContent(sound);
 		const found = await page.evaluate(inspectPage, TAP);
@@ -334,16 +334,16 @@ test.describe('Die Prüfung erkennt Verstöße', () => {
 	});
 });
 
-test.describe('Layout mit 100 Spielen', () => {
+test.describe('Layout with 100 games', () => {
 	test.beforeAll(seed);
 
 	for (const scheme of SCHEMES) {
-		test.describe(`${scheme === 'light' ? 'hell' : 'dunkel'}`, () => {
+		test.describe(scheme, () => {
 			test.use({ colorScheme: scheme, reducedMotion: 'reduce' });
 
 			for (const width of WIDTHS) {
 				for (const area of AREAS) {
-					test(`${area.name} bei ${width} px`, async ({ page }) => {
+					test(`${area.name} at ${width} px`, async ({ page }) => {
 						await signInAs(page.context(), area.user?.() ?? fx.user);
 						await page.setViewportSize({ width, height: HEIGHT[width] });
 						await page.goto(area.path());
@@ -353,14 +353,14 @@ test.describe('Layout mit 100 Spielen', () => {
 						await page.evaluate(() => document.fonts.ready);
 
 						const found = await page.evaluate(inspectPage, TAP);
-						test.info().annotations.push({ type: 'geprüfte Bedienelemente', description: String(found.controls) });
-						test.info().annotations.push({ type: 'geprüfte innere Bereiche', description: [...new Set(found.areas)].join(', ') });
-						// Die Prüfung erreicht die inneren Bereiche der App: das Blatt und seinen Inhalt.
-						if (area.sheet?.(width)) expect(found.areas, 'das Blatt ist erfasst').toContain('dialog');
-						if (area.sheet?.(width)) expect(found.areas, 'sein Inhalt ist erfasst').toContain('div im Blatt');
-						expect(found.controls, 'es gibt Bedienelemente zu prüfen').toBeGreaterThan(0);
-						expect(found.scrolling, 'kein seitliches Scrollen').toEqual([]);
-						expect(found.small, `Bedienelemente mindestens ${TAP} px hoch`).toEqual([]);
+						test.info().annotations.push({ type: 'checked controls', description: String(found.controls) });
+						test.info().annotations.push({ type: 'checked inner areas', description: [...new Set(found.areas)].join(', ') });
+						// The check reaches the inner areas of the app: the sheet and its content.
+						if (area.sheet?.(width)) expect(found.areas, 'the sheet is covered').toContain('dialog');
+						if (area.sheet?.(width)) expect(found.areas, 'its content is covered').toContain('div in a sheet');
+						expect(found.controls, 'there are controls to check').toBeGreaterThan(0);
+						expect(found.scrolling, 'no sideways scrolling').toEqual([]);
+						expect(found.small, `controls at least ${TAP} px high`).toEqual([]);
 
 						const axe = await new AxeBuilder({ page })
 							.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
@@ -369,13 +369,13 @@ test.describe('Layout mit 100 Spielen', () => {
 							axe.violations.map(
 								({ id, help, nodes }) => `${id} (${help}): ${nodes.slice(0, 4).map((node) => node.target.join(' ')).join(' | ')}`
 							),
-							'keine Verstöße gegen WCAG 2.1 A und AA'
+							'no violations of WCAG 2.1 A and AA'
 						).toEqual([]);
 
 						const folder = process.env.LAYOUT_SCREENSHOTS;
 						if (folder) {
 							mkdirSync(folder, { recursive: true });
-							const file = `${area.name.replace(/[^A-Za-zÄÖÜäöüß]+/g, '-')}-${width}-${scheme}.png`;
+							const file = `${area.name.replace(/[^A-Za-z]+/g, '-')}-${width}-${scheme}.png`;
 							await page.screenshot({ path: join(folder, file) });
 						}
 					});

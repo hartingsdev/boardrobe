@@ -1,4 +1,4 @@
-/* Grundlagen für alle Seiten. Alle Werte kommen aus dem Theme. */
+/* Basics for all pages. All values come from the theme. */
 *,
 *::before,
 *::after {
@@ -7,9 +7,9 @@
 }
 
 html {
-	/* Platz für die Bildlaufleiste bleibt, auch wenn ein Dialog sie wegnimmt. */
+	/* Room for the scrollbar stays, even when a dialog takes it away. */
 	scrollbar-gutter: stable;
-	/* Das Hochformat am Handy soll Text nicht eigenmächtig vergrößern. */
+	/* Portrait mode on a phone should not enlarge text on its own. */
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;
 }
@@ -68,8 +68,8 @@ a {
 }
 
 /*
- * Eingabefelder; Auswahlkästchen und Radioknöpfe behalten ihr Aussehen. Mit `:where` gewinnt jede
- * gezieltere Regel, auch die für Fehler weiter unten.
+ * Input fields; checkboxes and radio buttons keep their look. With `:where`, every more specific
+ * rule wins, including the one for errors further down.
  */
 :where(
 	input:not([type='checkbox'], [type='radio'], [type='file'], [type='hidden']),
@@ -91,7 +91,7 @@ textarea {
 	resize: vertical;
 }
 
-/* Kästchen und Radioknöpfe: die Beschriftung darum herum ist die Tippfläche. */
+/* Checkboxes and radio buttons: the label around them is the tap target. */
 :where(label:has(> input:is([type='checkbox'], [type='radio']))) {
 	display: flex;
 	align-items: center;
@@ -116,7 +116,7 @@ textarea {
 	opacity: 1;
 }
 
-/* Nur für Vorleseprogramme */
+/* For screen readers only */
 .visually-hidden {
 	position: absolute;
 	width: 1px;
@@ -126,7 +126,7 @@ textarea {
 	white-space: nowrap;
 }
 
-/* Kopf einer Seite: Überschrift links, wichtigste Aktion rechts */
+/* Head of a page: heading on the left, most important action on the right */
 .page-head {
 	display: flex;
 	flex-wrap: wrap;
@@ -137,7 +137,7 @@ textarea {
 	margin-bottom: var(--s4);
 }
 
-/* Solange ein Dialog offen ist, rollt die Seite dahinter nicht. */
+/* While a dialog is open, the page behind it does not scroll. */
 :root:has(dialog[open]) {
 	overflow: hidden;
 }

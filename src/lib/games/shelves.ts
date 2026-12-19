@@ -1,8 +1,8 @@
-// Reine Logik, läuft auch im Browser: nichts aus `src/lib/server` und keine Node-Module einbinden.
+// Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating, type Rating } from '#lib/games/rating.js';
 import { textKey, type Game } from '#lib/games/types.js';
 
-export type ShelfKey = 'kurz' | 'mittel' | 'lang' | 'unbekannt';
+export type ShelfKey = 'short' | 'medium' | 'long' | 'unknown';
 
 export interface Shelf {
 	key: ShelfKey;
@@ -11,29 +11,29 @@ export interface Shelf {
 }
 
 export interface ShelfFilter {
-	/** Teil des Titels; leer: alle. */
+	/** Part of the title; empty: all. */
 	text: string;
-	/** „Wie viele seid ihr?“; `null`: egal. */
+	/** “How many players?”; `null`: any. */
 	players: number | null;
-	/** „Wie viel Zeit habt ihr?“ in Minuten; `null`: egal. */
+	/** “How much time do you have?” in minutes; `null`: any. */
 	minutes: number | null;
-	/** Nur Spiele an diesem Standort; `null`: alle. */
+	/** Only games at this location; `null`: all. */
 	locationId: number | null;
 }
 
 const SHELVES: { key: ShelfKey; title: string }[] = [
-	{ key: 'kurz', title: 'Bis 30 min' },
-	{ key: 'mittel', title: '30 bis 60 min' },
-	{ key: 'lang', title: 'Über 1 Stunde' },
-	{ key: 'unbekannt', title: 'Angaben fehlen' }
+	{ key: 'short', title: 'Up to 30 min' },
+	{ key: 'medium', title: '30 to 60 min' },
+	{ key: 'long', title: 'Over 1 hour' },
+	{ key: 'unknown', title: 'Missing details' }
 ];
 
-/** Maßgeblich ist die längste angegebene Dauer, sonst die kürzeste. */
+/** What counts is the longest given playing time, otherwise the shortest. */
 const duration = (game: Game): number | null => game.maxMinutes ?? game.minMinutes;
 
 /**
- * `out`: eine bekannte Grenze schließt die Zahl aus. Sonst müssen beide Grenzen bekannt sein
- * (`fits`), andernfalls lässt sich nichts sagen (`unknown`).
+ * `out`: a known limit rules the number out. Otherwise both limits must be known (`fits`); if not,
+ * nothing can be said (`unknown`).
  */
 function fitsPlayers(game: Game, players: number): 'fits' | 'out' | 'unknown' {
 	const { minPlayers, maxPlayers } = game;
@@ -43,19 +43,19 @@ function fitsPlayers(game: Game, players: number): 'fits' | 'out' | 'unknown' {
 	return minPlayers === null || maxPlayers === null ? 'unknown' : 'fits';
 }
 
-/** Bei gewählter Personenzahl: „am besten“ zuerst, „eher nicht“ zuletzt, dazwischen alles andere. */
+/** With a chosen number of players: “best with” first, “not great with” last, everything else in between. */
 const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2 };
 
 /**
- * Filtert die Spiele und ordnet sie nach Dauer auf Bretter, jeweils alphabetisch (deutsch), bei
- * gewählter Personenzahl zuerst nach Empfehlung. Spiele, deren Dauer oder, bei gewählter
- * Personenzahl, deren Spielerzahl nicht bekannt ist, stehen unter „Angaben fehlen“. Leere Bretter
- * entfallen. Archivierte Spiele filtert die Funktion nicht; wer sie aufruft, übergibt nur Spiele
- * im Regal.
+ * Filters the games and sorts them onto shelves by playing time, each alphabetically (in English), with a
+ * chosen number of players by recommendation first. Games whose playing time or, with a chosen number
+ * of players, whose player count is unknown are under “Missing details”. Empty shelves are left
+ * out. The function does not filter archived games; whoever calls it passes only games
+ * on the shelf.
  */
 export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 	const text = textKey(f.text);
-	const placed: Record<ShelfKey, Game[]> = { kurz: [], mittel: [], lang: [], unbekannt: [] };
+	const placed: Record<ShelfKey, Game[]> = { short: [], medium: [], long: [], unknown: [] };
 
 	for (const game of games) {
 		if (text && !textKey(game.title).includes(text)) continue;
@@ -70,13 +70,13 @@ export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 		const minutes = duration(game);
 		if (f.minutes !== null && minutes !== null && minutes > f.minutes) continue;
 
-		if (unknown || minutes === null) placed.unbekannt.push(game);
-		else if (minutes <= 30) placed.kurz.push(game);
-		else if (minutes <= 60) placed.mittel.push(game);
-		else placed.lang.push(game);
+		if (unknown || minutes === null) placed.unknown.push(game);
+		else if (minutes <= 30) placed.short.push(game);
+		else if (minutes <= 60) placed.medium.push(game);
+		else placed.long.push(game);
 	}
 
-	const collator = new Intl.Collator('de');
+	const collator = new Intl.Collator('en');
 	const players = f.players;
 	const rank = (game: Game) => (players === null ? 0 : RANK[rating(game, players) ?? 'none']);
 	return SHELVES.filter(({ key }) => placed[key].length > 0).map(({ key, title }) => ({

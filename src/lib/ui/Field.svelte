@@ -1,8 +1,8 @@
 <!--
-	Beschriftung, Hinweis und Fehler für ein Eingabefeld. Das Feld selbst kommt als Snippet und
-	übernimmt die Verknüpfungen:
+	Label, hint and error for an input field. The field itself comes as a snippet and takes over the
+	associations:
 
-	<Field label="Titel" error={form?.error}>
+	<Field label="Title" error={form?.error}>
 		{#snippet children(control)}<input name="title" {...control} />{/snippet}
 	</Field>
 -->

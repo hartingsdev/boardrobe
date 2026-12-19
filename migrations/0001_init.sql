@@ -1,6 +1,6 @@
--- Schritt 1: Konten, Anmeldung, Standorte, Mitspieler, Spiele, Partien, BGG-Daten.
--- Alle Zeitpunkte sind ISO-8601-Text in UTC (YYYY-MM-DDTHH:MM:SS.mmmZ); `played_on` ist ein
--- Kalenderdatum (YYYY-MM-DD) in Europe/Berlin. JSON-Spalten enthalten gültiges JSON.
+-- Step 1: accounts, sign-in, locations, players, games, plays, BGG data.
+-- All points in time are ISO 8601 text in UTC (YYYY-MM-DDTHH:MM:SS.mmmZ); `played_on` is a
+-- calendar date (YYYY-MM-DD) in Europe/Berlin. JSON columns hold valid JSON.
 
 CREATE TABLE accounts (
 	id INTEGER PRIMARY KEY,
@@ -29,7 +29,7 @@ CREATE TABLE api_keys (
 );
 CREATE INDEX idx_api_keys_account_id ON api_keys (account_id);
 
--- name_key, title_key: textKey() des Namens, für Eindeutigkeit und Suche.
+-- name_key, title_key: textKey() of the name, for uniqueness and search.
 CREATE TABLE locations (
 	id INTEGER PRIMARY KEY,
 	account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -47,8 +47,8 @@ CREATE TABLE players (
 	UNIQUE (account_id, name_key)
 );
 
--- Ein Standort mit Spielen lässt sich nicht löschen; archivierte Spiele haben keinen Standort.
--- tags: JSON-Array von Text. estimated: JSON-Array der von der KI geschätzten Felder.
+-- A location with games cannot be deleted; archived games have no location.
+-- tags: JSON array of text. estimated: JSON array of the fields the AI estimated.
 CREATE TABLE games (
 	id INTEGER PRIMARY KEY,
 	account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -74,8 +74,8 @@ CREATE TABLE games (
 CREATE INDEX idx_games_account_id ON games (account_id);
 CREATE INDEX idx_games_location_id ON games (location_id);
 
--- Partien behalten den Standortnamen (location_name), wenn der Standort gelöscht wird.
--- request_id: vom Client vergebene Kennung, macht das Eintragen wiederholbar.
+-- Plays keep the name of the location (location_name) when the location is deleted.
+-- request_id: an identifier chosen by the client; makes logging a play repeatable.
 CREATE TABLE plays (
 	id INTEGER PRIMARY KEY,
 	account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
@@ -99,7 +99,7 @@ CREATE TABLE play_players (
 );
 CREATE INDEX idx_play_players_player_id ON play_players (player_id);
 
--- Unveränderte Werte von BoardGameGeek, getrennt von den eigenen Angaben. Gehört keinem Konto.
+-- Unchanged values from BoardGameGeek, separate from the user's own details. Belongs to no account.
 CREATE TABLE bgg_data (
 	bgg_id INTEGER PRIMARY KEY,
 	name TEXT NOT NULL,

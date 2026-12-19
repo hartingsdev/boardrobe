@@ -10,16 +10,16 @@ import type { RequestHandler } from './$types';
 const CLAUDE_ORIGIN = 'https://claude.ai';
 
 /**
- * MCP über Streamable HTTP, ohne Sitzungen: jede Anfrage bekommt ihren eigenen Server. Zugang nur
- * mit Schlüssel oder Zugriffstoken, nie über das Sitzungscookie der Weboberfläche.
+ * MCP over Streamable HTTP, without sessions: every request gets a server of its own. Access only with a
+ * key or access token, never through the session cookie of the web interface.
  */
 const handler: RequestHandler = async ({ request }) => {
 	const { config, db } = getRuntime();
 
-	// Browser nennen die aufrufende Seite. Fremde Seiten sollen den Dienst nicht benutzen.
+	// Browsers name the calling site. Other sites are not supposed to use the service.
 	const origin = request.headers.get('origin');
 	if (origin !== null && origin !== config.origin.origin && origin !== CLAUDE_ORIGIN) {
-		return json({ message: 'Anfragen von dieser Seite sind nicht erlaubt.' }, { status: 403 });
+		return json({ message: 'Requests from this site aren’t allowed.' }, { status: 403 });
 	}
 
 	const authorization = request.headers.get('authorization');
@@ -28,36 +28,36 @@ const handler: RequestHandler = async ({ request }) => {
 		caller = await authenticateBearer(db, config, authorization);
 	} catch (problem) {
 		if (!(problem instanceof ProviderError)) throw problem;
-		console.error('MCP-Zugang nicht prüfbar:', problem.message);
+		console.error('MCP access cannot be checked:', problem.message);
 		return json(
-			{ message: 'Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es später noch einmal.' },
+			{ message: 'The sign-in service is unavailable right now. Please try again later.' },
 			{ status: 503 }
 		);
 	}
 	if (!caller) return unauthorized(config, authorization !== null);
 
-	// Ohne Sitzungen gibt es weder einen Ereignisstrom (GET) noch etwas zu beenden (DELETE).
+	// Without sessions there is neither an event stream (GET) nor anything to end (DELETE).
 	if (request.method !== 'POST') {
-		return json({ message: 'Nur POST ist erlaubt.' }, { status: 405, headers: { allow: 'POST' } });
+		return json({ message: 'Only POST is allowed.' }, { status: 405, headers: { allow: 'POST' } });
 	}
 
-	// Sammelanfragen (JSON-Arrays) kennt das Protokoll seit 2025-06-18 nicht mehr. Ohnehin bliebe
-	// eine Anfrage, die im selben Aufruf per `notifications/cancelled` abgebrochen wird, ohne Antwort.
-	// Ungültiges JSON beantwortet der Transport selbst.
+	// The protocol has not had batch requests (JSON arrays) since 2025-06-18. Besides, a request that is
+	// cancelled in the same call through `notifications/cancelled` would stay without an answer.
+	// The transport itself answers invalid JSON.
 	const body: unknown = await request.clone().json().catch(() => undefined);
 	if (Array.isArray(body)) {
 		return json(
 			{
 				jsonrpc: '2.0',
-				error: { code: -32600, message: 'Sammelanfragen werden nicht unterstützt.' },
+				error: { code: -32600, message: 'Batch requests aren’t supported.' },
 				id: null
 			},
 			{ status: 400 }
 		);
 	}
 
-	// Der Aufrufer ist schon weg (Abbruch, während Anmeldung und Body geprüft wurden): nichts tun.
-	// Ein Listener auf ein bereits abgebrochenes Signal würde nie ausgelöst.
+	// The caller has already gone (aborted while sign-in and body were being checked): do nothing.
+	// A listener on a signal that has already been aborted would never fire.
 	if (request.signal.aborted) return new Response(null, { status: 499 });
 
 	const server = buildMcpServer(db, config, caller);
@@ -65,13 +65,13 @@ const handler: RequestHandler = async ({ request }) => {
 		sessionIdGenerator: undefined,
 		enableJsonResponse: true
 	});
-	// Bricht der Aufrufer ab, schließt der Server: Das SDK setzt dann `extra.signal` laufender
-	// Werkzeuge und schickt keine Antwort mehr. `handleRequest` kehrt in diesem Fall nie zurück; das
-	// ist harmlos, denn niemand wartet mehr, und nach dem Schließen hält nichts mehr daran fest. Das
-	// `finally` unten läuft deshalb nur, wenn die Anfrage zu Ende geführt wird.
+	// If the caller aborts, the server closes: the SDK then sets `extra.signal` of running tools and sends
+	// no answer any more. `handleRequest` never returns in that case; this is harmless, because nobody is
+	// waiting any more, and after closing nothing holds on to it. The `finally` below therefore runs only
+	// if the request is carried through to the end.
 	const abandon = () => {
 		server.close().catch((error: unknown) => {
-			console.error('MCP: Server ließ sich nach Abbruch nicht schließen:', (error as Error)?.name);
+			console.error('MCP: the server could not be closed after an abort:', (error as Error)?.name);
 		});
 	};
 	request.signal.addEventListener('abort', abandon, { once: true });
@@ -84,12 +84,12 @@ const handler: RequestHandler = async ({ request }) => {
 	}
 };
 
-/** 401 mit dem Weg zur Anmeldung (RFC 9728); `error` nur, wenn Zugangsdaten dabei waren (RFC 6750). */
+/** 401 with the way to the sign-in (RFC 9728); `error` only if credentials were sent (RFC 6750). */
 function unauthorized(config: Config, hadCredentials: boolean): Response {
 	const metadata = new URL('/.well-known/oauth-protected-resource/mcp', config.origin);
 	const challenge = `Bearer resource_metadata="${metadata.href}"`;
 	return json(
-		{ message: 'Der Zugang fehlt oder ist ungültig.' },
+		{ message: 'The key or token is missing or invalid.' },
 		{
 			status: 401,
 			headers: {

@@ -1,6 +1,6 @@
 <!--
-	Ein Monat als Kalender, Montag zuerst. Tage mit Partien zeigen das Bild des Spiels, heute ist umrandet.
-	Vorleseprogramme bekommen ihn nicht: Die Partien stehen in der Liste daneben.
+	A month as a calendar, Monday first. Days with plays show the picture of the game, today is outlined.
+	Screen readers do not get it: the plays are in the list beside it.
 -->
 <script lang="ts">
 	import { monthGrid, WEEKDAYS } from '#lib/games/diary.js';
@@ -8,11 +8,11 @@
 	import type { PosterGame } from '#lib/games/poster.js';
 
 	interface Props {
-		/** `JJJJ-MM` */
+		/** `YYYY-MM` */
 		month: string;
-		/** Das Spiel eines Tages `JJJJ-MM-TT`, wenn gespielt wurde. */
+		/** The game of a day `YYYY-MM-DD`, if something was played. */
 		gameOn: (day: string) => PosterGame | undefined;
-		/** Der heutige Tag in Europe/Berlin. */
+		/** Today's date in Europe/Berlin. */
 		today: string;
 	}
 
@@ -21,12 +21,12 @@
 	const grid = $derived(monthGrid(month));
 </script>
 
-<div class="calendar" aria-hidden="true" data-testid="kalender">
+<div class="calendar" aria-hidden="true" data-testid="calendar">
 	{#each WEEKDAYS as name (name)}<span class="name">{name}</span>{/each}
 	{#each { length: grid.blanks }}<span></span>{/each}
 	{#each grid.days as day, index (day)}
 		{@const game = gameOn(day)}
-		<span class={['day', game && 'played', day === today && 'today']} data-testid={day === today ? 'heute' : undefined}>
+		<span class={['day', game && 'played', day === today && 'today']} data-testid={day === today ? 'today' : undefined}>
 			{#if game}<Poster {game} fill />{:else}{index + 1}{/if}
 		</span>
 	{/each}
@@ -64,7 +64,7 @@
 		color: var(--ink);
 		font-weight: 700;
 	}
-	/* Um das Bild herum, mit einem Spalt: Auf einem roten Plakat fiele der Rand sonst nicht auf. */
+	/* Around the picture, with a gap: on a red poster the border would not stand out otherwise. */
 	.today.played {
 		outline-offset: 1px;
 	}

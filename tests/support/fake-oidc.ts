@@ -1,6 +1,6 @@
-// Falscher Anbieter für Fehlerfälle, die der Testdienst in oidc.ts nicht erzeugen kann: Token-Endpunkt
-// mit beliebiger Antwort oder ohne Antwort, ID-Tokens mit fremder Signatur, JWKS, das nicht lädt.
-// Nur Discovery, Token-Endpunkt und JWKS; eine Anmeldeseite gibt es nicht. Läuft auf 127.0.0.1.
+// Fake provider for error cases that the test service in oidc.ts cannot produce: a token endpoint with any
+// answer or with none, ID tokens with someone else's signature, a JWKS that does not load. Only discovery,
+// token endpoint and JWKS; there is no login page. Runs on 127.0.0.1.
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -13,20 +13,20 @@ export interface FakeReply {
 
 export interface FakeOidc {
 	issuer: string;
-	/** Antwort des Token-Endpunkts; `'hang'` beantwortet die Anfrage nie. */
+	/** Answer of the token endpoint; `'hang'` never answers the request. */
 	token: (request: IncomingMessage) => FakeReply | 'hang';
-	/** Status der Antwort des JWKS-Endpunkts, 200 liefert den öffentlichen Schlüssel. */
+	/** Status of the answer of the JWKS endpoint; 200 returns the public key. */
 	jwksStatus: number;
 	/**
-	 * Ein RS256-ID-Token. `listed` ist mit dem Schlüssel signiert, den das JWKS nennt, `unlisted`
-	 * mit einem anderen, trägt aber dieselbe `kid`. `header` ergänzt oder ersetzt Kopffelder.
+	 * An RS256 ID token. `listed` is signed with the key that the JWKS names, `unlisted` with a different one
+	 * but carrying the same `kid`. `header` adds or replaces header fields.
 	 */
 	idToken(
 		claims: Record<string, unknown>,
 		key?: 'listed' | 'unlisted',
 		header?: Record<string, unknown>
 	): string;
-	/** Die Pfade aller bisherigen Anfragen. */
+	/** The paths of all requests so far. */
 	requests: string[];
 	stop(): Promise<void>;
 }

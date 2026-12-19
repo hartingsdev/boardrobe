@@ -1,6 +1,6 @@
 <!--
-	Auswahl genau einer Option, als Radiogruppe mit den üblichen Pfeiltasten. Passen die Optionen mit
-	je 44 px nicht in eine Zeile, verteilen sie sich auf zwei. In einem Formular braucht die Gruppe
+	Choice of exactly one option, as a radio group with the usual arrow keys. If the options do not fit
+	in one row at 44 px each, they spread over two. In a form the group needs
 	`name`.
 -->
 <script lang="ts" generics="T extends string | number">
@@ -9,7 +9,7 @@
 		options: { value: T; label: string }[];
 		value: T;
 		name?: string;
-		/** Ohne Flächen hinter den Optionen, kurze groß: für Zahlen. */
+		/** Without surfaces behind the options, short ones large: for numbers. */
 		plain?: boolean;
 	}
 
@@ -43,7 +43,7 @@
 		font-weight: 650;
 	}
 	.options {
-		/* Spaltenbreite: alle in einer Zeile, sonst zwei Zeilen. Der große Faktor schaltet um. */
+		/* Column width: all in one row, otherwise two rows. The large factor switches between them. */
 		--gap: 6px;
 		--row: calc((100% - (var(--count) - 1) * var(--gap)) / var(--count) - 0.1px);
 		--rows: calc((100% - (var(--half) - 1) * var(--gap)) / var(--half) - 0.1px);
@@ -95,6 +95,12 @@
 		outline-offset: 2px;
 	}
 
+	/* Four words side by side, the longest being “Medium”, still fit. */
+	@media (max-width: 359px) {
+		label:not(.short) {
+			font-size: var(--text-small);
+		}
+	}
 	@media (forced-colors: active) {
 		label:has(:checked) {
 			forced-color-adjust: none;

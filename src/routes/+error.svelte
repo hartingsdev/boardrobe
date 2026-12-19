@@ -8,14 +8,14 @@
 	import { appName, nav } from './nav.js';
 
 	const missing = $derived(page.status === 404);
-	const title = $derived(missing ? 'Diese Seite gibt es nicht' : 'Das hat nicht geklappt');
+	const title = $derived(missing ? 'This page doesn’t exist' : 'That didn’t work');
 </script>
 
 <svelte:head><title>{title} – {appName}</title></svelte:head>
 
 <AppShell title={appName} {nav} current={page.url.pathname}>
 	<EmptyState page {title} text={page.error?.message ?? ''}>
-		{#snippet picture()}<Poster game={samplePoster(missing ? 'mars' : 'kessel')} />{/snippet}
-		{#snippet action()}<Button href="/spiele" variant="primary">Zur Startseite</Button>{/snippet}
+		{#snippet picture()}<Poster game={samplePoster(missing ? 'mars' : 'cauldron')} />{/snippet}
+		{#snippet action()}<Button href="/games" variant="primary">Go to your games</Button>{/snippet}
 	</EmptyState>
 </AppShell>

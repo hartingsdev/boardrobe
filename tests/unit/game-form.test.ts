@@ -18,7 +18,7 @@ import { createLocation } from '#lib/server/domain/locations.js';
 import { expectDomainError } from '../support/domain';
 import { testDb } from '../support/db';
 
-/** Ein Formular; eine Liste wird zu mehreren Werten unter demselben Namen, wie bei den Knöpfen der Personenzahlen. */
+/** A form; a list becomes several values under the same name, as with the buttons of the player counts. */
 function data(values: Record<string, string | (string | number)[]>) {
 	const form = new FormData();
 	for (const [name, value] of Object.entries(values)) {
@@ -27,8 +27,8 @@ function data(values: Record<string, string | (string | number)[]>) {
 	return form;
 }
 
-describe('Formular für Spiele', () => {
-	it('macht aus leeren Feldern unbekannte Angaben', () => {
+describe('form for games', () => {
+	it('turns empty fields into unknown values', () => {
 		expect(inputFromForm(data({ title: 'Azul', locationId: '3' }))).toEqual({
 			title: 'Azul',
 			locationId: 3,
@@ -47,7 +47,7 @@ describe('Formular für Spiele', () => {
 		});
 	});
 
-	it('liest alle Felder', () => {
+	it('reads all fields', () => {
 		expect(
 			inputFromForm(
 				data({
@@ -59,12 +59,12 @@ describe('Formular für Spiele', () => {
 					poorPlayers: ['2'],
 					minMinutes: '30',
 					maxMinutes: '45',
-					complexity: 'leicht',
-					tags: 'Legespiel, , Familie ,',
-					note: 'Zeile 1\r\nZeile 2',
+					complexity: 'light',
+					tags: 'Tile-laying, , Family ,',
+					note: 'Line 1\r\nLine 2',
 					color: '4',
-					motif: 'kessel',
-					playedBefore: 'nein'
+					motif: 'cauldron',
+					playedBefore: 'no'
 				})
 			)
 		).toMatchObject({
@@ -74,41 +74,41 @@ describe('Formular für Spiele', () => {
 			poorPlayers: [2],
 			minMinutes: 30,
 			maxMinutes: 45,
-			complexity: 'leicht',
-			tags: ['Legespiel', 'Familie'],
-			note: 'Zeile 1\nZeile 2',
+			complexity: 'light',
+			tags: ['Tile-laying', 'Family'],
+			note: 'Line 1\nLine 2',
 			color: 4,
-			motif: 'kessel',
+			motif: 'cauldron',
 			playedBefore: false
 		});
 	});
 
-	it('lässt die Domäne falsche Zahlen mit Feld ablehnen', () => {
+	it('lets the domain reject wrong numbers with their field', () => {
 		const { db, a } = testDb();
-		const locationId = String(createLocation(db, a, 'Zuhause'));
+		const locationId = String(createLocation(db, a, 'Home'));
 		const create = (extra: Record<string, string | string[]>) => () =>
 			createGame(db, a, inputFromForm(data({ title: 'Azul', locationId, ...extra })));
-		expectDomainError(create({ minPlayers: 'zwei' }), 'invalid', 'minPlayers');
+		expectDomainError(create({ minPlayers: 'two' }), 'invalid', 'minPlayers');
 		expectDomainError(create({ maxMinutes: '0x10' }), 'invalid', 'maxMinutes');
-		expectDomainError(create({ bestPlayers: ['3', 'drei'] }), 'invalid', 'bestPlayers');
+		expectDomainError(create({ bestPlayers: ['3', 'three'] }), 'invalid', 'bestPlayers');
 		expectDomainError(create({ poorPlayers: ['0'] }), 'invalid', 'poorPlayers');
 		expectDomainError(create({ locationId: '' }), 'invalid', 'locationId');
 		expectDomainError(create({ title: ' ' }), 'invalid', 'title');
-		expectDomainError(create({ motif: 'drache' }), 'invalid', 'motif');
+		expectDomainError(create({ motif: 'dragon' }), 'invalid', 'motif');
 	});
 
-	it('behält „geschätzt“ nur bei Feldern, die unverändert zurückkommen', () => {
+	it('keeps “estimated” only for fields that come back unchanged', () => {
 		const { db, a } = testDb();
-		const locationId = createLocation(db, a, 'Zuhause');
+		const locationId = createLocation(db, a, 'Home');
 		const game = createGame(db, a, {
 			title: 'Azul',
 			locationId,
 			minPlayers: 2,
 			maxPlayers: 4,
-			tags: ['Legespiel', 'Familie'],
+			tags: ['Tile-laying', 'Family'],
 			playedBefore: true,
 			color: 2,
-			motif: 'fliesen',
+			motif: 'tiles',
 			estimated: ['minPlayers', 'maxPlayers', 'tags']
 		});
 		const save = (changes: Record<string, string>) => {
@@ -117,24 +117,24 @@ describe('Formular für Spiele', () => {
 		};
 		expect(save({ title: 'Azul Mini' })).toEqual({ ...game, title: 'Azul Mini' });
 		expect(save({ maxPlayers: '5' }).estimated).toEqual(['minPlayers', 'tags']);
-		expect(save({ tags: 'Legespiel' }).estimated).toEqual(['minPlayers', 'maxPlayers']);
+		expect(save({ tags: 'Tile-laying' }).estimated).toEqual(['minPlayers', 'maxPlayers']);
 		expect(save({ minPlayers: '' }).estimated).toEqual(['maxPlayers', 'tags']);
 	});
 
-	it('lässt die Domäne Listen ablehnen, die nicht zusammenpassen', () => {
+	it('lets the domain reject lists that do not go together', () => {
 		const { db, a } = testDb();
-		const locationId = String(createLocation(db, a, 'Zuhause'));
+		const locationId = String(createLocation(db, a, 'Home'));
 		const create = (extra: Record<string, string | string[]>) => () =>
 			createGame(db, a, inputFromForm(data({ title: 'Azul', locationId, ...extra })));
 		expectDomainError(create({ bestPlayers: ['3'], poorPlayers: ['3'] }), 'invalid', 'poorPlayers');
 		expectDomainError(create({ maxPlayers: '4', bestPlayers: ['5'] }), 'invalid', 'bestPlayers');
 	});
 
-	it('übersetzt die Listen für das Formular und zurück, ohne die Liste des Spiels zu teilen', () => {
+	it('translates the lists for the form and back without sharing the list of the game', () => {
 		const { db, a } = testDb();
 		const game = createGame(db, a, {
 			title: 'Azul',
-			locationId: createLocation(db, a, 'Zuhause'),
+			locationId: createLocation(db, a, 'Home'),
 			bestPlayers: [3, 12],
 			poorPlayers: [2]
 		});
@@ -147,17 +147,17 @@ describe('Formular für Spiele', () => {
 		});
 	});
 
-	it('füllt das Formular nach einem Fehler wieder mit den gesendeten Listen; Unlesbares entfällt', () => {
+	it('fills the form again with the submitted lists after an error; what is unreadable is dropped', () => {
 		const values = submittedValues(data({ title: 'Azul', bestPlayers: ['4', 'x', '3', '2.5'], poorPlayers: [] }));
 		expect(values).toMatchObject({ title: 'Azul', bestPlayers: [4, 3], poorPlayers: [] });
 		expect(submittedValues()).toMatchObject({ bestPlayers: [], poorPlayers: [] });
 	});
 
-	it('behält „geschätzt“ bei den Listen nur, wenn sie unverändert zurückkommen, gleich in welcher Reihenfolge', () => {
+	it('keeps “estimated” for the lists only if they come back unchanged, whatever their order', () => {
 		const { db, a } = testDb();
 		const game = createGame(db, a, {
 			title: 'Azul',
-			locationId: createLocation(db, a, 'Zuhause'),
+			locationId: createLocation(db, a, 'Home'),
 			minPlayers: 2,
 			maxPlayers: 6,
 			bestPlayers: [3, 4],
@@ -176,42 +176,42 @@ describe('Formular für Spiele', () => {
 		expect(save({ maxPlayers: '8' }).estimated).toEqual(['bestPlayers', 'poorPlayers']);
 	});
 
-	it('nennt bei archivierten Spielen keinen Standort', () => {
+	it('gives no location for archived games', () => {
 		expect(inputFromForm(data({ title: 'Azul' }))).not.toHaveProperty('locationId');
 	});
 });
 
-describe('Motiv und Farbe im Formular', () => {
-	it('bietet jedes Motiv einmal an, deutsch benannt und nach Namen geordnet', () => {
+describe('motif and colour in the form', () => {
+	it('offers every motif once, labelled in English and sorted by label', () => {
 		expect(MOTIF_CHOICES.map(({ value }) => value).sort()).toEqual([...MOTIFS].sort());
 		const labels = MOTIF_CHOICES.map(({ label }) => label);
-		expect(labels).toEqual(expect.arrayContaining(['Würfel', 'Edelstein']));
-		expect(labels).toEqual([...labels].sort(new Intl.Collator('de').compare));
+		expect(labels).toEqual(expect.arrayContaining(['Dice', 'Gem']));
+		expect(labels).toEqual([...labels].sort(new Intl.Collator('en').compare));
 		expect(new Set(labels).size).toBe(MOTIFS.length);
 	});
 
-	it('nennt zu jedem Farbsatz einen Namen', () => {
-		expect(COLOR_NAMES).toEqual(['Gelb', 'Hellblau', 'Orange', 'Nachtblau', 'Hellgrün', 'Rosa', 'Petrol', 'Flieder']);
+	it('has a name for every palette', () => {
+		expect(COLOR_NAMES).toEqual(['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac']);
 		expect(COLOR_NAMES).toHaveLength(PALETTES.length);
 	});
 });
 
 describe('posterPreview', () => {
 	it.each([
-		{ title: '  Das  Spiel ', tags: 'Familie, Würfelspiel' },
-		{ title: 'Azul', tags: ' ,Legespiel,', motif: 'zug' },
+		{ title: '  The  Game ', tags: 'Family, Dice game' },
+		{ title: 'Azul', tags: ' ,Tile-laying,', motif: 'train' },
 		{ title: 'Azul', color: '4' },
 		{ title: 'Azul' }
-	])('zeigt schon beim Tippen das Plakat, das gespeichert entsteht: %j', (changes) => {
+	])('shows the poster that will be saved while you are still typing: %j', (changes) => {
 		const { db, a } = testDb();
-		const locationId = String(createLocation(db, a, 'Zuhause'));
+		const locationId = String(createLocation(db, a, 'Home'));
 		const values = { ...submittedValues(), locationId, ...changes };
 		const game = createGame(db, a, inputFromForm(data(values)));
 		expect(posterSvg(posterPreview(values, game.id))).toBe(posterSvg(game));
 	});
 
-	it.each([{ color: '99' }, { color: '0' }, { color: '1.5' }, { color: 'rot' }, { motif: 'drache' }, { motif: 'constructor' }])(
-		'zeigt für unbekannte Werte das Plakat ohne Angabe: %j',
+	it.each([{ color: '99' }, { color: '0' }, { color: '1.5' }, { color: 'red' }, { motif: 'dragon' }, { motif: 'constructor' }])(
+		'shows the poster without the value for unknown values: %j',
 		(wrong) => {
 			const preview = posterPreview({ ...submittedValues(), title: 'Azul', ...wrong }, 3);
 			expect(preview).toMatchObject({ motif: null, color: null });
@@ -219,20 +219,20 @@ describe('posterPreview', () => {
 		}
 	);
 
-	it('kommt mit leerem Formular aus', () => {
+	it('copes with an empty form', () => {
 		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', tags: [], motif: null, color: null });
 	});
 });
 
-describe('Personenzahlen im Formular', () => {
+describe('player counts in the form', () => {
 	const none = { minPlayers: '', maxPlayers: '', bestPlayers: [], poorPlayers: [] };
 
-	it('bietet 1 bis 8 an und behält gespeicherte Zahlen darüber, aufsteigend und einmal', () => {
+	it('offers 1 to 8 and keeps saved numbers above them, ascending and once', () => {
 		expect(countChoices()).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
 		expect(countChoices([12, 3], [9, 12])).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 12]);
 	});
 
-	it('wählt eine Zahl in einer Liste, geordnet, und nimmt sie aus der anderen', () => {
+	it('selects a number in a list, in order, and takes it out of the other', () => {
 		expect(chooseCount({ bestPlayers: [4], poorPlayers: [3, 5] }, 'bestPlayers', 3, true)).toEqual({
 			bestPlayers: [3, 4],
 			poorPlayers: [5]
@@ -247,7 +247,7 @@ describe('Personenzahlen im Formular', () => {
 		});
 	});
 
-	it('wählt eine Zahl ab, ohne die andere Liste anzufassen', () => {
+	it('deselects a number without touching the other list', () => {
 		expect(chooseCount({ bestPlayers: [3, 4], poorPlayers: [2] }, 'bestPlayers', 3, false)).toEqual({
 			bestPlayers: [4],
 			poorPlayers: [2]
@@ -258,17 +258,17 @@ describe('Personenzahlen im Formular', () => {
 		});
 	});
 
-	it('verändert die übergebenen Listen nicht', () => {
+	it('does not change the lists passed in', () => {
 		const values = { bestPlayers: [4], poorPlayers: [3] };
 		chooseCount(values, 'bestPlayers', 3, true);
 		expect(values).toEqual({ bestPlayers: [4], poorPlayers: [3] });
 	});
 
-	it('lässt ohne bekannte Spielerzahl jede Zahl zu', () => {
+	it('allows every number without a known player count', () => {
 		for (const count of [1, 5, 8, 12]) expect(countAvailable(none, 'bestPlayers', count)).toBe(true);
 	});
 
-	it('begrenzt auf die erlaubte Spielerzahl, auch wenn nur eine Grenze bekannt ist', () => {
+	it('limits to the allowed player count, even if only one limit is known', () => {
 		const range = (minPlayers: string, maxPlayers: string) => ({ ...none, minPlayers, maxPlayers });
 		const open = (values: ReturnType<typeof range>) =>
 			[1, 2, 3, 4, 5, 6, 7, 8].filter((count) => countAvailable(values, 'bestPlayers', count));
@@ -278,12 +278,12 @@ describe('Personenzahlen im Formular', () => {
 		expect(open(range('4', '4'))).toEqual([4]);
 	});
 
-	it('behandelt ein leeres oder unlesbares Feld der Spielerzahl wie unbekannt', () => {
-		expect(countAvailable({ ...none, minPlayers: 'zwei', maxPlayers: ' ' }, 'poorPlayers', 7)).toBe(true);
+	it('treats an empty or unreadable player count field as unknown', () => {
+		expect(countAvailable({ ...none, minPlayers: 'two', maxPlayers: ' ' }, 'poorPlayers', 7)).toBe(true);
 		expect(countAvailable({ ...none, minPlayers: ' 3 ', maxPlayers: '4' }, 'poorPlayers', 2)).toBe(false);
 	});
 
-	it('lässt eine schon gewählte Zahl außerhalb der Grenzen wählbar, damit sie sich abwählen lässt', () => {
+	it('keeps an already chosen number outside the limits available, so that it can be deselected', () => {
 		const values = { minPlayers: '2', maxPlayers: '4', bestPlayers: [6], poorPlayers: [] };
 		expect(countAvailable(values, 'bestPlayers', 6)).toBe(true);
 		expect(countAvailable(values, 'poorPlayers', 6)).toBe(false);

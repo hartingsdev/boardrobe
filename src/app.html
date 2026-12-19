@@ -1,31 +1,31 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="text-scale" content="scale" />
-		<!-- Wie --bg in src/lib/ui/theme.css -->
+		<!-- Same as --bg in src/lib/ui/theme.css -->
 		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
 		<meta name="theme-color" content="#1b1833" media="(prefers-color-scheme: dark)" />
 		<script>
-			// Wer etwas tut, bevor die Seite bereit ist, tut es für die Seite, wie sie vom Server kam:
-			//  - Ein abgeschicktes Formular ginge ohne JavaScript ab. Die Seite lädt neu, Eingaben und
-			//    Meldungen gehen verloren. Stattdessen merkt sich dieses Skript es und sperrt die Schaltfläche.
-			//  - Eine Auswahl (Liste, Kästchen, Auswahlknopf, Knopf mit zwei Zuständen) würde beim Start
-			//    zurückgesetzt. Auch sie wird gemerkt, mit oder ohne Abschicken.
-			// `releaseEarlySubmits` (src/lib/ui/early-submit.ts) gibt alles wieder, sobald die Seite bereit ist.
-			// Wird sie nie bereit (Datei nicht ladbar, Verbindung hängt), geht es nach einem Ladefehler oder
-			// einigen Sekunden so ab, wie es ohne JavaScript abginge. Aufgeben heißt nicht, dass die Seite tot
-			// ist: Wird sie doch noch bereit, bekommt sie die Auswahlen von Listen und Kästchen zurück. Knöpfe mit
-			// zwei Zuständen kehren beim Aufgeben in ihren Zustand zurück und werden nicht mehr gemerkt, denn
-			// ohne JavaScript tun sie nichts und sollen es auch nicht vortäuschen.
+			// Whoever acts before the page is ready acts on the page as it came from the server:
+			//  - A submitted form would go off without JavaScript. The page reloads, inputs and messages are
+			//    lost. Instead this script remembers it and locks the button.
+			//  - A choice (list, checkbox, radio button, button with two states) would be reset at startup.
+			//    It is remembered too, with or without submitting.
+			// `releaseEarlySubmits` (src/lib/ui/early-submit.ts) replays everything as soon as the page is ready.
+			// If it never becomes ready (file cannot be loaded, connection hangs), after a load error or a few
+			// seconds things go off just as they would without JavaScript. Giving up does not mean the page is
+			// dead: if it does become ready after all, it gets back the choices of lists and checkboxes. Buttons with
+			// two states return to their state on giving up and are no longer remembered, because without JavaScript
+			// they do nothing and should not pretend otherwise.
 			window.earlySubmits = [];
 			window.earlyChoices = [];
 
 			function remember(choice) {
 				const choices = window.earlyChoices;
 				if (!choices) return;
-				// Es zählt die letzte Wahl je Element, und sie steht hinten.
+				// The last choice per element counts, and it goes to the end.
 				const known = choices.findIndex((other) => other.element === choice.element);
 				if (known >= 0) choices.splice(known, 1);
 				choices.push(choice);
@@ -35,8 +35,8 @@
 				const queue = window.earlySubmits;
 				if (!queue) return;
 				window.earlySubmits = undefined;
-				// Die Auswahlen bleiben gemerkt (`releaseEarlySubmits` löscht sie, sobald die Seite bereit ist),
-				// die Knöpfe nicht: Jeder Druck hat ihn sichtbar umgeschaltet, ohne dass etwas geschah.
+				// The choices stay remembered (`releaseEarlySubmits` deletes them as soon as the page is ready),
+				// the buttons do not: every press visibly flipped it without anything happening.
 				const choices = window.earlyChoices ?? [];
 				for (const choice of choices) {
 					if (choice.kind === 'toggle' && choice.clicks % 2 === 1) {
@@ -50,7 +50,7 @@
 						if (submitter) submitter.disabled = false;
 						if (form.isConnected) form.requestSubmit(submitter);
 					} catch {
-						// Die übrigen sollen trotzdem abgehen.
+						// The others should still go off.
 					}
 				}
 			}
@@ -84,12 +84,12 @@
 				true
 			);
 
-			// Ein Knopf mit zwei Zuständen tut vor der Bereitschaft nichts; der Druck wird gezählt und gleich
-			// sichtbar gemacht.
+			// A button with two states does nothing before the page is ready; the press is counted and made
+			// visible right away.
 			document.addEventListener(
 				'click',
 				({ target }) => {
-					// Nur solange die Seite noch wartet: Nach dem Aufgeben bliebe der Druck ohne Wirkung und ohne Grund sichtbar.
+					// Only while the page is still waiting: after giving up, the press would stay without effect and visible for no reason.
 					const button =
 						window.earlySubmits && window.earlyChoices && target instanceof Element && target.closest('button[aria-pressed][type="button"]');
 					if (!button) return;
@@ -100,7 +100,7 @@
 				true
 			);
 
-			// Lässt sich eine Datei der App nicht laden, wird die Seite nie bereit.
+			// If one of the app's files cannot be loaded, the page never becomes ready.
 			window.addEventListener(
 				'error',
 				({ target }) => {

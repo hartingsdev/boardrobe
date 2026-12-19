@@ -7,8 +7,8 @@ import { listLocations } from '#lib/server/domain/locations.js';
 import { playersByLastPlay } from '#lib/server/domain/players.js';
 
 /**
- * Was im Formular einer Partie zur Wahl steht: die Spiele im Regal und `current`, das auch im Archiv
- * sein darf, dazu Standorte, Mitspieler und der heutige Tag.
+ * What the form of a play offers to choose from: the games on the shelf and `current`, which may also be
+ * in the archive, plus locations, players and today's date.
  */
 export function playChoices(db: Database, accountId: number, current?: Game) {
 	const shelf = searchGames(db, accountId, {});

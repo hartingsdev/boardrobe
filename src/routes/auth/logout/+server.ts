@@ -7,8 +7,8 @@ import {
 import { getRuntime } from '#lib/server/runtime.js';
 import type { RequestHandler } from './$types';
 
-// Nur POST: ein Link auf einer fremden Seite kann niemanden abmelden. SvelteKit lehnt zudem
-// Formulare von anderen Adressen ab.
+// POST only: a link on another site cannot sign anyone out. SvelteKit also rejects forms from other
+// addresses.
 export const POST: RequestHandler = ({ cookies }) => {
 	const { config, db } = getRuntime();
 
@@ -18,7 +18,7 @@ export const POST: RequestHandler = ({ cookies }) => {
 	if (token) deleteSession(db, token);
 	cookies.delete(cookieName, { path: '/', secure });
 
-	// Der Anbieter kennt die Person noch. Die nächste Anmeldung soll trotzdem erneut fragen.
+	// The provider still knows the person. The next sign-in should ask again all the same.
 	cookies.set(RELOGIN_COOKIE, '1', {
 		path: '/auth',
 		httpOnly: true,
@@ -26,8 +26,8 @@ export const POST: RequestHandler = ({ cookies }) => {
 		secure,
 		maxAge: SESSION_LIFETIME_MS / 1000
 	});
-	// Eigene Bilder darf der Browser sehr lange behalten (Cache-Control: immutable). Wer sich auf einem
-	// geteilten Gerät abmeldet, soll sie nicht zurücklassen: Der Browser leert beim Abmelden seinen
-	// Zwischenspeicher für diese Adresse.
+	// The browser may keep people’s own pictures for a very long time (Cache-Control: immutable). Someone who signs
+	// out on a shared device should not leave them behind: on signing out, the browser empties its cache for
+	// this address.
 	return new Response(null, { status: 303, headers: { location: '/', 'clear-site-data': '"cache"' } });
 };

@@ -1,10 +1,10 @@
-// Stellt eine Sicherung wieder her: `npm run restore -- <Sicherungsordner>`. Die App muss dabei
-// gestoppt sein. Reines Node-Skript ohne Code der App, damit es auch im Container läuft: Es braucht
-// nur `better-sqlite3` und den Ordner `migrations/` (für die Version der Datenbank).
+// Restores a backup: `npm run restore -- <backup folder>`. The app has to be stopped meanwhile. A plain
+// Node script without code of the app, so that it also runs in the container: it needs only
+// `better-sqlite3` and the folder `migrations/` (for the version of the database).
 //
-// Das Ziel ist DATA_DIR. Enthält es schon Daten (app.db oder Bilder), bricht das Skript ab, denn es
-// überschreibt nie etwas. Zuerst wird in einen Arbeitsordner im Ziel kopiert und dort geprüft; erst
-// dann, nach einer zweiten Prüfung des Ziels, rücken Bilder und Datenbank an ihren Platz.
+// The target is DATA_DIR. If it already holds data (app.db or pictures), the script stops, because it
+// never overwrites anything. It first copies into a work folder inside the target and checks everything
+// there; only then, after a second check of the target, do pictures and database move into place.
 import {
 	closeSync,
 	copyFileSync,
@@ -26,7 +26,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 
-/** Ein Fehler, den der Aufrufer lesen soll: Die Meldung steht auf Deutsch in der Ausgabe. */
+/** An error meant for the person who called the script: its message is printed. */
 export class Failure extends Error {}
 
 export interface Restored {
@@ -35,33 +35,33 @@ export interface Restored {
 	images: number;
 }
 
-/** Nur für Tests: Hier lässt sich ändern, was im Ziel liegt, während die Wiederherstellung läuft. */
+/** For tests only: a chance to change what is in the target while the restore is running. */
 export interface RestoreOptions {
-	/** Nach dem Kopieren und Prüfen, vor der zweiten Prüfung des Ziels. */
+	/** After copying and checking, before the second check of the target. */
 	beforePlace?: () => void;
-	/** Nach der zweiten Prüfung, unmittelbar vor dem Umbenennen. */
+	/** After the second check, immediately before renaming. */
 	afterCheck?: () => void;
-	/** Nachdem Bilder und Datenbank an ihrem Platz sind. */
+	/** After pictures and database are in place. */
 	afterPlace?: () => void;
 }
 
-const WORK = '.wiederherstellung';
-/** Vorläufige Dateien eines Uploads (src/lib/server/images.ts); sie gehören in keine Sicherung. */
+const WORK = '.restoring';
+/** Temporary files of an upload (src/lib/server/images.ts); they belong in no backup. */
 const TEMPORARY_FILE = /^\.tmp-/;
 
-/** Die höchste Version, die die App kennt: die größte Nummer unter `migrations/`. */
+/** The highest version the app knows: the largest number under `migrations/`. */
 function knownVersion(): number {
 	const folder = fileURLToPath(new URL('../migrations/', import.meta.url));
-	if (!existsSync(folder)) throw new Failure('Der Ordner migrations/ fehlt; daran erkennt das Skript die Version der App.');
+	if (!existsSync(folder)) throw new Failure('The folder migrations/ is missing; the script needs it to tell the version of the app.');
 	const numbers = readdirSync(folder)
 		.map((name) => /^(\d+)_.*\.sql$/.exec(name)?.[1])
 		.filter((number) => number !== undefined)
 		.map(Number);
-	if (numbers.length === 0) throw new Failure('Der Ordner migrations/ enthält keine Migration.');
+	if (numbers.length === 0) throw new Failure('The folder migrations/ contains no migration.');
 	return Math.max(...numbers);
 }
 
-/** Was im Ziel schon liegt und es unbrauchbar macht, oder `null`. Der Ordner `backup/` zählt nicht. */
+/** What is already in the target and makes it unusable, or `null`. The folder `backup/` does not count. */
 function existingData(dataDir: string): string | null {
 	for (const name of ['app.db', 'app.db-wal', 'app.db-shm', 'app.db-journal']) {
 		if (existsSync(join(dataDir, name))) return name;
@@ -73,31 +73,31 @@ function existingData(dataDir: string): string | null {
 
 function refuseExisting(target: string, present: string): never {
 	throw new Failure(
-		`Das Ziel ${target} enthält schon Daten (${present}). Das Skript überschreibt nichts. Leere den Ordner zuerst oder wähle ein anderes DATA_DIR; die Daten dort bleiben unberührt.`
+		`The target ${target} already contains data (${present}). The script overwrites nothing. Empty the folder first or choose another DATA_DIR; the data there stays untouched.`
 	);
 }
 
 /**
- * Eine Sicherung der App ist eine einzige Datei. Liegt neben app.db ein nicht leeres app.db-wal oder
- * app.db-journal, stammt sie nicht von der App, oder sie wurde unvollständig kopiert; die Änderungen
- * darin würden beim Wiederherstellen stillschweigend fehlen.
+ * A backup made by the app is a single file. If there is a non-empty app.db-wal or app.db-journal next to
+ * app.db, the backup was not made by the app or was copied incompletely; the changes in that file would
+ * silently be missing after the restore.
  */
 function refuseUnfinished(source: string): void {
 	const help: Record<string, string> = {
-		'app.db-wal': `Öffne die Datenbank einmal mit sqlite3 (sqlite3 ${join(source, 'app.db')} "PRAGMA wal_checkpoint(TRUNCATE)"), damit die Änderungen in app.db landen`,
-		'app.db-journal': `Öffne die Datenbank einmal mit sqlite3 (sqlite3 ${join(source, 'app.db')} "SELECT 1"), damit SQLite die unvollständige Änderung zurücknimmt`
+		'app.db-wal': `Open the database once with sqlite3 (sqlite3 ${join(source, 'app.db')} "PRAGMA wal_checkpoint(TRUNCATE)") so that the changes end up in app.db`,
+		'app.db-journal': `Open the database once with sqlite3 (sqlite3 ${join(source, 'app.db')} "SELECT 1") so that SQLite rolls back the incomplete change`
 	};
 	for (const name of Object.keys(help)) {
 		const file = join(source, name);
 		if (existsSync(file) && statSync(file).size > 0) {
 			throw new Failure(
-				`Neben app.db liegt eine nicht leere Datei ${name}. Darin stehen Änderungen, die nicht in app.db sind; eine Sicherung der App enthält so etwas nie. ${help[name]}, oder lösche ${name}, wenn du die Änderungen nicht brauchst. Starte die Wiederherstellung danach noch einmal.`
+				`There is a non-empty file ${name} next to app.db. It holds changes that are not in app.db; a backup made by the app never contains such a file. ${help[name]}, or delete ${name} if you do not need the changes. Then start the restore again.`
 			);
 		}
 	}
 }
 
-/** Schreibt eine Datei auf den Datenträger, damit nach einem Absturz nichts fehlt. Scheitert das, scheitert alles. */
+/** Flushes a file to disk so that nothing is missing after a crash. If that fails, everything fails. */
 function syncPath(path: string): void {
 	const fd = openSync(path, 'r');
 	try {
@@ -108,25 +108,25 @@ function syncPath(path: string): void {
 }
 
 /**
- * Schreibt auch einen Ordner (seine Einträge) auf den Datenträger. Nicht jedes Dateisystem kennt das
- * (Netzlaufwerke, manche Bind-Mounts lehnen `fsync` auf einem Ordner ab); das ist kein Grund abzubrechen,
- * schon gar nicht, wenn alles an seinem Platz ist. Es ist eine Zusatzsicherung gegen Abstürze.
+ * Flushes a folder (its entries) to disk as well. Not every file system can do that (network drives and
+ * some bind mounts refuse `fsync` on a folder); that is no reason to stop, least of all when everything is
+ * in place. It is an extra safeguard against crashes.
  */
 function syncFolder(path: string): void {
 	try {
 		syncPath(path);
 	} catch {
-		// Keine Zusage des Dateisystems, kein Fehler der Wiederherstellung.
+		// The file system makes no promise; that is not a failure of the restore.
 	}
 }
 
-/** Fehler eines Links, die sagen: Dieses Dateisystem kennt keine harten Links (oder nicht hier). */
+/** Errors of a link that say: this file system has no hard links (or not here). */
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK']);
 
 /**
- * Legt eine neue Datei `to` mit dem Inhalt von `from` an und überschreibt nie eine vorhandene: `wx` scheitert
- * mit `EEXIST`, wenn es `to` schon gibt. Bricht das Kopieren ab, kommt die halbe Datei wieder weg; sie ist
- * dann sicher die eigene, denn nur das Anlegen mit `wx` hat sie erzeugt.
+ * Creates a new file `to` with the content of `from` and never overwrites an existing one: `wx` fails
+ * with `EEXIST` if `to` already exists. If the copy breaks off, the half-written file is removed again; it
+ * is certainly our own, because only creating it with `wx` brought it about.
  */
 function copyNew(from: string, to: string): void {
 	const input = openSync(from, 'r');
@@ -146,7 +146,7 @@ function copyNew(from: string, to: string): void {
 				try {
 					closeSync(output);
 				} catch {
-					// Schon geschlossen oder nicht mehr zu schließen; die halbe Datei muss trotzdem weg.
+					// Already closed or impossible to close; the half-written file has to go anyway.
 				}
 				rmSync(to, { force: true });
 			}
@@ -157,8 +157,8 @@ function copyNew(from: string, to: string): void {
 }
 
 /**
- * Bringt `from` als `to` an seinen Platz, ohne je etwas zu überschreiben. Der Weg ist ein harter Link; wo das
- * Dateisystem keine kennt (FAT, manche Netzlaufwerke), eine neue Datei mit demselben Inhalt.
+ * Moves `from` into place as `to` without ever overwriting anything. It uses a hard link, or, where the
+ * file system has none (FAT, some network drives), a new file with the same content.
  */
 function placeNew(from: string, to: string, target: string): void {
 	try {
@@ -178,10 +178,10 @@ function placeNew(from: string, to: string, target: string): void {
 }
 
 /**
- * Kopiert den Ordner samt Unterordnern auf den Datenträger und zählt die Bilder. Jedes Bild hat zwei
- * Dateien, `…-gross.webp` und `…-klein.webp` (src/lib/server/images.ts); gezählt wird es einmal, ohne die
- * kleine. Vorläufige Dateien eines Uploads bleiben draußen. Alles, was weder Datei noch Ordner ist,
- * bricht ab, ohne einen Namen zu nennen.
+ * Copies the folder with its subfolders to disk and counts the pictures. Every picture has two files,
+ * `…-large.webp` and `…-small.webp` (src/lib/server/images.ts); it is counted once, leaving out the small
+ * one. Temporary files of an upload are left out. Anything that is neither a file nor a folder stops the
+ * restore, without giving a name.
  */
 function copyTree(from: string, to: string): number {
 	mkdirSync(to);
@@ -193,10 +193,10 @@ function copyTree(from: string, to: string): number {
 			if (TEMPORARY_FILE.test(entry.name)) continue;
 			copyFileSync(join(from, entry.name), join(to, entry.name));
 			syncPath(join(to, entry.name));
-			if (!entry.name.endsWith('-klein.webp')) images += 1;
+			if (!entry.name.endsWith('-small.webp')) images += 1;
 		} else {
 			throw new Failure(
-				'In images/ der Sicherung liegt ein Verweis oder eine Sonderdatei. Das Skript kopiert nur Dateien und Ordner und würde sie sonst stillschweigend weglassen. Entferne sie aus der Sicherung und starte die Wiederherstellung noch einmal.'
+				'images/ in the backup contains a link or a special file. The script copies only files and folders and would otherwise leave it out silently. Remove it from the backup and start the restore again.'
 			);
 		}
 	}
@@ -204,44 +204,44 @@ function copyTree(from: string, to: string): number {
 	return images;
 }
 
-/** Prüft die kopierte Datenbank und liefert die Zahl der Spiele und Partien. */
+/** Checks the copied database and returns the number of games and plays. */
 function inspect(file: string, newest: number): { games: number; plays: number } {
 	let db;
 	try {
 		db = new Database(file, { readonly: true, fileMustExist: true });
 	} catch {
-		throw new Failure('Die Datenbank der Sicherung lässt sich nicht öffnen: Sie ist beschädigt oder keine Datenbank.');
+		throw new Failure('The database in the backup cannot be opened: it is damaged or not a database.');
 	}
 	try {
 		let check;
 		try {
 			check = db.pragma('integrity_check', { simple: true });
 		} catch {
-			check = 'fehlerhaft';
+			check = 'failed';
 		}
-		if (check !== 'ok') throw new Failure('Die Datenbank der Sicherung ist beschädigt (die Prüfung integrity_check schlägt fehl).');
+		if (check !== 'ok') throw new Failure('The database in the backup is damaged (the integrity_check fails).');
 		const version = db.pragma('user_version', { simple: true }) as number;
 		if (version > newest) {
 			throw new Failure(
-				`Die Sicherung stammt aus einer neueren Version der App (Datenbankstand ${version}, diese App kennt ${newest}). Stelle sie mit der neueren Version wieder her.`
+				`The backup was made by a newer version of the app (database version ${version}, this app knows ${newest}). Restore it with the newer version.`
 			);
 		}
 		try {
 			const count = (table: string) => Number(db.prepare(`SELECT COUNT(*) FROM ${table}`).pluck().get());
 			return { games: count('games'), plays: count('plays') };
 		} catch {
-			throw new Failure('Die Datei ist keine Datenbank dieser App: Es fehlen die Tabellen für Spiele und Partien.');
+			throw new Failure('The file is not a database of this app: the tables for games and plays are missing.');
 		}
 	} finally {
 		db.close();
 	}
 }
 
-/** Stellt die Sicherung `sourceArg` in `dataDirArg` wieder her und liefert die Zahlen; wirft `Failure`, wenn es nicht geht. */
+/** Restores the backup `sourceArg` into `dataDirArg` and returns the counts; throws `Failure` if it cannot be done. */
 export function restore(sourceArg: string, dataDirArg: string, options: RestoreOptions = {}): Restored {
 	const source = resolve(sourceArg);
-	if (!existsSync(source) || !statSync(source).isDirectory()) throw new Failure(`Den Ordner ${source} gibt es nicht.`);
-	if (!existsSync(join(source, 'app.db'))) throw new Failure(`In ${source} liegt keine app.db; das ist keine Sicherung.`);
+	if (!existsSync(source) || !statSync(source).isDirectory()) throw new Failure(`The folder ${source} does not exist.`);
+	if (!existsSync(join(source, 'app.db'))) throw new Failure(`There is no app.db in ${source}; this is not a backup.`);
 	refuseUnfinished(source);
 	const newest = knownVersion();
 
@@ -264,26 +264,26 @@ export function restore(sourceArg: string, dataDirArg: string, options: RestoreO
 		const { games, plays } = inspect(join(work, 'app.db'), newest);
 		syncFolder(work);
 
-		// Seit der ersten Prüfung kann etwas ins Ziel gekommen sein: unmittelbar vor dem Umbenennen noch einmal.
+		// Something may have appeared in the target since the first check: look again immediately before renaming.
 		options.beforePlace?.();
 		const now = existingData(target);
 		if (now) refuseExisting(target, now);
 		options.afterCheck?.();
 
-		// Ein leeres images/ im Ziel weicht (ein gefülltes lässt `rmdirSync` scheitern). Die Datenbank kommt
-		// mit einem Link an ihren Platz: Der überschreibt nie, anders als ein Umbenennen.
+		// An empty images/ in the target gives way (a filled one makes `rmdirSync` fail). The database moves into
+		// place through a link: unlike renaming, that never overwrites.
 		if (existsSync(join(target, 'images'))) rmdirSync(join(target, 'images'));
 		renameSync(join(work, 'images'), join(target, 'images'));
 		imagesInPlace = true;
 		placeNew(join(work, 'app.db'), join(target, 'app.db'), target);
-		// Von hier an ist alles da. Was jetzt noch schiefgeht, nimmt nichts mehr weg: Die Bilder gehören zu
-		// dieser Datenbank, und ohne sie wäre eine fertige Wiederherstellung halb.
+		// From here on everything is there. Whatever goes wrong now takes nothing away again: the pictures belong
+		// to this database, and without them a finished restore would be only half of one.
 		placed = true;
 		syncFolder(target);
 		options.afterPlace?.();
 		return { games, plays, images };
 	} catch (error) {
-		// Ist nur ein Teil an seinem Platz, kommt er wieder weg: Das Ziel war leer und soll es bleiben.
+		// If only part of it is in place, it is removed again: the target was empty and should stay so.
 		if (imagesInPlace && !placed) {
 			rmSync(join(target, 'images'), { recursive: true, force: true });
 			if (hadImagesFolder) mkdirSync(join(target, 'images'));
@@ -298,25 +298,25 @@ const plural = (number: number, one: string, many: string) => `${number} ${numbe
 
 function main(args: string[]): void {
 	try {
-		if (args.length !== 1) throw new Failure('Aufruf: npm run restore -- <Ordner>. Der Ordner ist eine Sicherung mit app.db, zum Beispiel /backup/2026-12-19.');
+		if (args.length !== 1) throw new Failure('Usage: npm run restore -- <folder>. The folder is a backup with app.db, for example /backup/2026-12-19.');
 		const dataDir = process.env.DATA_DIR?.trim();
-		if (!dataDir) throw new Failure('DATA_DIR ist nicht gesetzt. Es nennt den Ordner, in den die Daten kommen.');
+		if (!dataDir) throw new Failure('DATA_DIR is not set. It names the folder that the data goes into.');
 		const { games, plays, images } = restore(args[0], dataDir);
 		console.log(
-			`Wiederhergestellt aus ${resolve(args[0])} nach ${resolve(dataDir)}: ${plural(games, 'Spiel', 'Spiele')}, ${plural(plays, 'Partie', 'Partien')}, ${plural(images, 'Bild', 'Bilder')}.\nStarte die App jetzt wieder.`
+			`Restored from ${resolve(args[0])} to ${resolve(dataDir)}: ${plural(games, 'game', 'games')}, ${plural(plays, 'play', 'plays')}, ${plural(images, 'picture', 'pictures')}.\nYou can start the app again now.`
 		);
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;
 		console.error(
 			error instanceof Failure
-				? `Fehler: ${error.message}`
-				: `Fehler: Die Wiederherstellung ist gescheitert (${(error as Error).name}${code ? ` ${code}` : ''}).`
+				? `Error: ${error.message}`
+				: `Error: The restore failed (${(error as Error).name}${code ? ` ${code}` : ''}).`
 		);
 		process.exitCode = 1;
 	}
 }
 
-// Als Skript gestartet, nicht von einem Test geladen.
+// Started as a script, not loaded by a test.
 if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
 	main(process.argv.slice(2));
 }

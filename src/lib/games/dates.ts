@@ -1,4 +1,4 @@
-// Läuft auch im Browser: nichts importieren, nichts aus `src/lib/server`, keine Node-Module.
+// Also runs in the browser: import nothing, nothing from `src/lib/server`, no Node modules.
 
 const berlinDay = new Intl.DateTimeFormat('en-CA', {
 	timeZone: 'Europe/Berlin',
@@ -7,7 +7,7 @@ const berlinDay = new Intl.DateTimeFormat('en-CA', {
 	day: '2-digit'
 });
 
-/** Der Kalendertag `JJJJ-MM-TT` in Europe/Berlin zu diesem Zeitpunkt. */
+/** The calendar day `YYYY-MM-DD` in Europe/Berlin at this point in time. */
 export function todayInBerlin(now: Date): string {
 	const parts = berlinDay.formatToParts(now);
 	const part = (type: string) => parts.find((p) => p.type === type)?.value;

@@ -11,33 +11,33 @@ import { testDb } from '../support/db';
 const NOW = new Date('2026-12-18T12:00:00Z');
 
 describe('exportAccount', () => {
-	it('enthält alle eigenen Daten, auch archivierte Spiele und mehr als 500 Partien', () => {
+	it('contains all of the account’s own data, including archived games and more than 500 plays', () => {
 		const { db, a } = testDb();
-		const home = createLocation(db, a, 'Zuhause');
-		const away = createLocation(db, a, 'Ferienhaus');
+		const home = createLocation(db, a, 'Home');
+		const away = createLocation(db, a, 'Holiday home');
 		const azul = createGame(db, a, {
 			title: 'Azul',
 			locationId: home,
-			note: 'Geschenk',
-			motif: 'kessel',
+			note: 'Gift',
+			motif: 'cauldron',
 			minPlayers: 2,
 			maxPlayers: 4,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
 			estimated: ['tags', 'bestPlayers', 'poorPlayers'],
-			tags: ['Legespiel']
+			tags: ['Tile-laying']
 		});
 		const old = createGame(db, a, { title: 'Monopoly', locationId: away });
 		archiveGame(db, a, old.id);
 		const anna = createPlayer(db, a, 'Anna');
-		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `Nr. ${i}` }, NOW);
+		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `No. ${i}` }, NOW);
 
 		const data = exportAccount(db, a, NOW);
 		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'games', 'plays']);
-		expect(data).toMatchObject({ version: 1, exportedAt: '2026-12-18T12:00:00.000Z' });
+		expect(data).toMatchObject({ version: 2, exportedAt: '2026-12-18T12:00:00.000Z' });
 		expect(data.locations).toEqual([
-			{ id: home, name: 'Zuhause', isMain: true },
-			{ id: away, name: 'Ferienhaus', isMain: false }
+			{ id: home, name: 'Home', isMain: true },
+			{ id: away, name: 'Holiday home', isMain: false }
 		]);
 		expect(data.players).toEqual([{ id: anna, name: 'Anna' }]);
 		const exported = (id: number) => {
@@ -46,7 +46,7 @@ describe('exportAccount', () => {
 		};
 		expect(data.games).toEqual([exported(azul.id), exported(old.id)]);
 		expect(data.games[0]).toMatchObject({
-			motif: 'kessel',
+			motif: 'cauldron',
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
 			estimated: ['bestPlayers', 'poorPlayers', 'tags']
@@ -56,9 +56,9 @@ describe('exportAccount', () => {
 		expect(data.plays).toEqual(newestPlays(db, a));
 	});
 
-	it('nennt bei einem Spiel nur, ob es ein eigenes Bild hat, nicht dessen Kennung', () => {
+	it('says of a game only whether it has a picture of its own, not the picture’s identifier', () => {
 		const { db, a } = testDb();
-		const home = createLocation(db, a, 'Zuhause');
+		const home = createLocation(db, a, 'Home');
 		const with_ = createGame(db, a, { title: 'Azul', locationId: home });
 		const without = createGame(db, a, { title: 'Brass', locationId: home });
 		const id = 'abcdef0123456789abcdef0123456789';
@@ -72,13 +72,13 @@ describe('exportAccount', () => {
 		expect(JSON.stringify(data)).not.toContain(id);
 	});
 
-	it('enthält nichts Fremdes, keine Schlüssel und Sitzungen', () => {
+	it('contains nothing of others, no keys and no sessions', () => {
 		const { db, a, b } = testDb();
-		const home = createLocation(db, b, 'Geheimort');
-		const game = createGame(db, b, { title: 'Geheimspiel', locationId: home, bestPlayers: [7] });
-		createPlay(db, b, { gameId: game.id, newPlayers: ['Geheimperson'], note: 'Geheimnotiz' }, NOW);
-		const mine = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Zuhause') });
-		const key = createKey(db, a, 'Schlüsselname', false);
+		const home = createLocation(db, b, 'SecretPlace');
+		const game = createGame(db, b, { title: 'SecretGame', locationId: home, bestPlayers: [7] });
+		createPlay(db, b, { gameId: game.id, newPlayers: ['SecretPerson'], note: 'SecretNote' }, NOW);
+		const mine = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Home') });
+		const key = createKey(db, a, 'KeyName', false);
 		const session = createSession(db, a, NOW);
 		const hashes = [
 			...(db.prepare('SELECT key_hash AS h FROM api_keys').all() as { h: string }[]),
@@ -87,7 +87,7 @@ describe('exportAccount', () => {
 
 		const data = exportAccount(db, a, NOW);
 		const text = JSON.stringify(data);
-		for (const secret of ['Geheim', '"bestPlayers":[7]', 'Schlüsselname', key.secret, session, ...hashes, 'konto-a', 'id.test']) {
+		for (const secret of ['Secret', '"bestPlayers":[7]', 'KeyName', key.secret, session, ...hashes, 'account-a', 'id.test']) {
 			expect(text, secret).not.toContain(secret);
 		}
 		expect(data.games).toMatchObject([{ id: mine.id, minPlayers: null, bestPlayers: [], poorPlayers: [] }]);

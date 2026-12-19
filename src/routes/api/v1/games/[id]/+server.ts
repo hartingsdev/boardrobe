@@ -14,5 +14,5 @@ export const PATCH: RequestHandler = api(
 		publicGame(updateGame(db, accountId, restId(params.id, NO_GAME), body as Partial<GameInput>))
 );
 
-// Endgültig gelöscht wird nur in der Oberfläche.
+// Games are deleted for good only in the web interface.
 export const fallback = methodNotAllowed('GET', 'PATCH');

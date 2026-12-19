@@ -13,8 +13,8 @@ import type { RequestHandler } from './$types';
 export const GET: RequestHandler = async ({ url, cookies }) => {
 	const { config, db } = getRuntime();
 
-	// Der Zwischenzustand gilt für genau einen Versuch, egal wie er ausgeht.
-	// Andere Anmeldungen, die in diesem Browser noch laufen, behalten ihren.
+	// The login state is valid for exactly one attempt, however it turns out.
+	// Other sign-ins still in progress in this browser keep theirs.
 	const attemptName = loginCookieName(url.searchParams.get('state'));
 	const attemptCookie = attemptName === null ? undefined : cookies.get(attemptName);
 	if (attemptName !== null && attemptCookie !== undefined) cookies.delete(attemptName, { path: '/auth' });
@@ -23,22 +23,22 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	try {
 		identity = await finishLogin(config, url, attemptCookie, new Date());
 	} catch (problem) {
-		console.error('Anmeldung fehlgeschlagen:', (problem as Error).message);
+		console.error('Sign-in failed:', (problem as Error).message);
 		if (problem instanceof LoginError) {
 			error(
 				400,
-				'Die Anmeldung ist fehlgeschlagen oder abgelaufen. Bitte melde dich noch einmal an.'
+				'The sign-in failed or expired. Please sign in again.'
 			);
 		}
 		error(
 			502,
-			'Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es später noch einmal.'
+			'The sign-in service is unavailable right now. Please try again later.'
 		);
 	}
 
 	const accountId = accountFor(db, identity.issuer, identity.sub);
 
-	// Jede Anmeldung bekommt ein neues Token; eine bisherige Sitzung dieses Browsers endet.
+	// Every sign-in gets a new token; an earlier session of this browser ends.
 	const cookieName = sessionCookieName(config);
 	const previous = cookies.get(cookieName);
 	if (previous) deleteSession(db, previous);

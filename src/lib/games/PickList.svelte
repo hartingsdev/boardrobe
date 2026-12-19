@@ -1,18 +1,19 @@
-<!-- Spiele ohne Partie zum Auswählen; der Titel öffnet das Spiel. Die Knöpfe senden die Auswahl. -->
+<!-- Games without a play to choose from; the title opens the game. The buttons submit the selection. -->
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { gamesText } from '#lib/games/format.js';
 	import GameRow from '#lib/games/GameRow.svelte';
 	import type { OpenRow } from '#lib/games/statistics-rows.js';
 	import Button from '#lib/ui/Button.svelte';
 
 	interface Props {
 		rows: OpenRow[];
-		/** Nummern der ausgewählten Spiele, auch solcher, die diese Liste nicht zeigt. */
+		/** Numbers of the selected games, including those this list does not show. */
 		selected: number[];
 		action: string;
 		submit: SubmitFunction;
 		busy: boolean;
-		/** Einen Knopf zeigen, der alle auswählt. */
+		/** Show a button that selects all. */
 		all?: boolean;
 	}
 
@@ -27,7 +28,7 @@
 	{#if all && rows.length}
 		<div>
 			<Button onclick={() => (selected = full ? [] : rows.map(({ game }) => game.id))}>
-				{full ? 'Keine auswählen' : 'Alle auswählen'}
+				{full ? 'Select none' : 'Select all'}
 			</Button>
 		</div>
 	{/if}
@@ -35,31 +36,31 @@
 		{#each rows as { game, playedBefore } (game.id)}
 			<li>
 				<label>
-					<!-- Kein bind:group: Das kennt nur die Kästchen dieser Liste und vergäße alle anderen. -->
+					<!-- No bind:group: it only knows the checkboxes of this list and would forget all others. -->
 					<input
 						type="checkbox"
 						aria-label={game.title}
 						bind:checked={() => selected.includes(game.id), (on) => toggle(game.id, on)}
 					/>
 				</label>
-				<GameRow {game} href="/spiele/{game.id}">
-					{#if playedBefore}<span>Schon gespielt</span>{/if}
+				<GameRow {game} href="/games/{game.id}">
+					{#if playedBefore}<span>Played before</span>{/if}
 				</GameRow>
 			</li>
 		{:else}
-			<li>Alles einsortiert.</li>
+			<li>All sorted.</li>
 		{/each}
 	</ul>
-	{#each selected as id (id)}<input type="hidden" name="spiel" value={id} />{/each}
-	<!-- Der Bereich für die Ansage steht von Anfang an da: Einer, der erst mit seinem Text entsteht, bleibt oft stumm. -->
+	{#each selected as id (id)}<input type="hidden" name="game" value={id} />{/each}
+	<!-- The live region is there from the start: one that only appears along with its text often stays silent. -->
 	<div class="count" class:idle={selected.length === 0}>
-		<p aria-live="polite">{#if selected.length}{selected.length === 1 ? '1 Spiel' : `${selected.length} Spiele`} ausgewählt{/if}</p>
-		{#if selected.length}<Button onclick={() => (selected = [])}>Auswahl aufheben</Button>{/if}
+		<p aria-live="polite">{#if selected.length}{gamesText(selected.length)} selected{/if}</p>
+		{#if selected.length}<Button onclick={() => (selected = [])}>Clear selection</Button>{/if}
 	</div>
 	{#if rows.length}
 		<div class="buttons">
-			<Button type="submit" name="gespielt" value="ja" disabled={busy}>Schon gespielt</Button>
-			<Button type="submit" name="gespielt" value="nein" disabled={busy}>Noch nie gespielt</Button>
+			<Button type="submit" name="played" value="yes" disabled={busy}>Played before</Button>
+			<Button type="submit" name="played" value="no" disabled={busy}>Never played</Button>
 		</div>
 	{/if}
 </form>
@@ -81,7 +82,7 @@
 	li + li {
 		border-top: 1px solid var(--line);
 	}
-	/* Über die ganze Höhe der Zeile zu treffen. */
+	/* Can be hit over the full height of the row. */
 	label {
 		flex: none;
 		align-self: stretch;
@@ -93,8 +94,8 @@
 		align-items: center;
 		font-weight: 600;
 	}
-	/* Ohne Auswahl ist der Bereich leer: Er bleibt für Vorleseprogramme da, nimmt aber keinen Platz im Raster
-	   (und keine Lücke davor und danach). */
+	/* Without a selection the area is empty: it stays there for screen readers but takes no room in the grid
+	   (and no gap before or after it). */
 	.idle {
 		position: absolute;
 	}

@@ -1,4 +1,4 @@
-// `oidc-provider` liefert keine Typen. Hier steht nur, was der Testdienst in oidc.ts braucht.
+// `oidc-provider` ships no types. This lists only what the test service in oidc.ts needs.
 declare module 'oidc-provider' {
 	import type { IncomingMessage, ServerResponse } from 'node:http';
 

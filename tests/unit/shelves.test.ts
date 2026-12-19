@@ -37,54 +37,54 @@ const keys = (result: ReturnType<typeof shelves>) => result.map((entry) => entry
 describe('rating', () => {
 	const lists = (bestPlayers: number[], poorPlayers: number[]) => ({ bestPlayers, poorPlayers });
 
-	it('nennt „best“, wenn die Personenzahl in der Liste „am besten“ steht', () => {
+	it('says “best” if the number of players is in the “best with” list', () => {
 		expect(rating(lists([3, 4], [2]), 3)).toBe('best');
 		expect(rating(lists([3, 4], [2]), 4)).toBe('best');
 	});
 
-	it('nennt „poor“, wenn die Personenzahl in der Liste „eher nicht“ steht', () => {
+	it('says “poor” if the number of players is in the “not great with” list', () => {
 		expect(rating(lists([3, 4], [2, 6]), 2)).toBe('poor');
 		expect(rating(lists([3, 4], [2, 6]), 6)).toBe('poor');
 	});
 
-	it('sagt sonst nichts: weder in einer Liste noch mit leeren Listen', () => {
+	it('says nothing otherwise: neither in a list nor with empty lists', () => {
 		expect(rating(lists([3, 4], [2]), 5)).toBeNull();
 		expect(rating(lists([], []), 3)).toBeNull();
 		expect(rating(lists([3], []), 2)).toBeNull();
 	});
 
-	it('vergleicht ganze Zahlen, nicht Teile: 1 steht nicht in [10, 11]', () => {
+	it('compares whole numbers, not parts: 1 is not in [10, 11]', () => {
 		expect(rating(lists([10, 11], []), 1)).toBeNull();
 		expect(rating(lists([], [10]), 10)).toBe('poor');
 	});
 
-	it('braucht vom Spiel nur die beiden Listen', () => {
+	it('only needs the two lists from the game', () => {
 		expect(rating(item('Azul', { bestPlayers: [2] }), 2)).toBe('best');
 	});
 });
 
 describe('buildShelves', () => {
-	describe('Bretter nach Dauer', () => {
-		it('ordnet 30, 31, 60 und 61 Minuten kurz, mittel, mittel und lang zu', () => {
+	describe('shelves by playing time', () => {
+		it('puts 30, 31, 60 and 61 minutes on short, medium, medium and long', () => {
 			const result = shelves([
 				item('A30', { maxMinutes: 30 }),
 				item('B31', { maxMinutes: 31 }),
 				item('C60', { maxMinutes: 60 }),
 				item('D61', { maxMinutes: 61 })
 			]);
-			expect(shelf(result, 'kurz')).toEqual(['A30']);
-			expect(shelf(result, 'mittel')).toEqual(['B31', 'C60']);
-			expect(shelf(result, 'lang')).toEqual(['D61']);
-			expect(shelf(result, 'unbekannt')).toBeUndefined();
+			expect(shelf(result, 'short')).toEqual(['A30']);
+			expect(shelf(result, 'medium')).toEqual(['B31', 'C60']);
+			expect(shelf(result, 'long')).toEqual(['D61']);
+			expect(shelf(result, 'unknown')).toBeUndefined();
 		});
 
-		it('legt Spiele ohne Dauer unter „Angaben fehlen“', () => {
+		it('puts games without a playing time under “Missing details”', () => {
 			const result = shelves([item('Azul'), item('Catan', { maxMinutes: 45 })]);
-			expect(shelf(result, 'unbekannt')).toEqual(['Azul']);
-			expect(shelf(result, 'mittel')).toEqual(['Catan']);
+			expect(shelf(result, 'unknown')).toEqual(['Azul']);
+			expect(shelf(result, 'medium')).toEqual(['Catan']);
 		});
 
-		it('trägt Schlüssel, Titel und Reihenfolge der Bretter; leere Bretter entfallen', () => {
+		it('has key, title and order of the shelves; empty shelves are left out', () => {
 			const all = shelves([
 				item('Z', { maxMinutes: 30 }),
 				item('Y', { maxMinutes: 45 }),
@@ -92,30 +92,30 @@ describe('buildShelves', () => {
 				item('W')
 			]);
 			expect(all.map((entry) => [entry.key, entry.title])).toEqual([
-				['kurz', 'Bis 30 min'],
-				['mittel', '30 bis 60 min'],
-				['lang', 'Über 1 Stunde'],
-				['unbekannt', 'Angaben fehlen']
+				['short', 'Up to 30 min'],
+				['medium', '30 to 60 min'],
+				['long', 'Over 1 hour'],
+				['unknown', 'Missing details']
 			]);
 			expect(keys(shelves([item('X', { maxMinutes: 90 }), item('Z', { maxMinutes: 10 })]))).toEqual([
-				'kurz',
-				'lang'
+				'short',
+				'long'
 			]);
 			expect(shelves([])).toEqual([]);
 		});
 
-		it('misst die längste Dauer, sonst die kürzeste', () => {
+		it('measures the longest playing time, otherwise the shortest', () => {
 			const result = shelves([
-				item('Spanne', { minMinutes: 20, maxMinutes: 45 }),
-				item('Nur ab', { minMinutes: 20 }),
-				item('Nur bis', { maxMinutes: 90 })
+				item('Range', { minMinutes: 20, maxMinutes: 45 }),
+				item('Only from', { minMinutes: 20 }),
+				item('Only up to', { maxMinutes: 90 })
 			]);
-			expect(shelf(result, 'kurz')).toEqual(['Nur ab']);
-			expect(shelf(result, 'mittel')).toEqual(['Spanne']);
-			expect(shelf(result, 'lang')).toEqual(['Nur bis']);
+			expect(shelf(result, 'short')).toEqual(['Only from']);
+			expect(shelf(result, 'medium')).toEqual(['Range']);
+			expect(shelf(result, 'long')).toEqual(['Only up to']);
 		});
 
-		it('sortiert alphabetisch nach deutscher Sortierung, bei Gleichstand nach Nummer', () => {
+		it('sorts alphabetically with umlauts next to their base letters, in a tie by number', () => {
 			const first = item('Azul', { maxMinutes: 20 });
 			const second = item('Azul', { maxMinutes: 20 });
 			const result = shelves([
@@ -125,12 +125,12 @@ describe('buildShelves', () => {
 				first,
 				item('ärgern', { maxMinutes: 20 })
 			]);
-			expect(shelf(result, 'kurz')).toEqual(['Älter', 'ärgern', 'Azul', 'Azul', 'Zoo']);
+			expect(shelf(result, 'short')).toEqual(['Älter', 'ärgern', 'Azul', 'Azul', 'Zoo']);
 			expect(result[0].games[2]).toBe(first);
 			expect(result[0].games[3]).toBe(second);
 		});
 
-		it('behält die Einträge selbst und verändert die übergebene Liste nicht', () => {
+		it('keeps the entries themselves and does not change the list passed in', () => {
 			const list = [item('B', { maxMinutes: 20 }), item('A', { maxMinutes: 20 })];
 			const copy = [...list];
 			const result = shelves(list);
@@ -140,22 +140,22 @@ describe('buildShelves', () => {
 		});
 	});
 
-	describe('Personenzahl', () => {
-		const field = (extra: Partial<Game>) => item('Spiel', { maxMinutes: 20, ...extra });
+	describe('number of players', () => {
+		const field = (extra: Partial<Game>) => item('Game', { maxMinutes: 20, ...extra });
 
-		it('behält bei 4 Personen 2–4 und entfernt 5–8', () => {
+		it('keeps 2–4 for 4 players and removes 5–8', () => {
 			const result = shelves(
 				[
-					item('Passt', { minPlayers: 2, maxPlayers: 4, maxMinutes: 20 }),
-					item('Zu viele', { minPlayers: 5, maxPlayers: 8, maxMinutes: 20 })
+					item('Fits', { minPlayers: 2, maxPlayers: 4, maxMinutes: 20 }),
+					item('Too many', { minPlayers: 5, maxPlayers: 8, maxMinutes: 20 })
 				],
 				{ players: 4 }
 			);
-			expect(shelf(result, 'kurz')).toEqual(['Passt']);
-			expect(keys(result)).toEqual(['kurz']);
+			expect(shelf(result, 'short')).toEqual(['Fits']);
+			expect(keys(result)).toEqual(['short']);
 		});
 
-		it('behält die Grenzen selbst und entfernt knapp daneben', () => {
+		it('keeps the limits themselves and removes what just misses them', () => {
 			const fits = (min: number, max: number, players: number) =>
 				shelves([field({ minPlayers: min, maxPlayers: max })], { players }).length === 1;
 			expect(fits(2, 4, 2)).toBe(true);
@@ -165,64 +165,64 @@ describe('buildShelves', () => {
 			expect(fits(1, 1, 1)).toBe(true);
 		});
 
-		it('legt Spiele ohne Angabe zur Spielerzahl unter „Angaben fehlen“', () => {
-			const result = shelves([item('Unklar', { maxMinutes: 20 }), item('Auch ohne')], { players: 4 });
-			expect(shelf(result, 'unbekannt')).toEqual(['Auch ohne', 'Unklar']);
-			expect(keys(result)).toEqual(['unbekannt']);
+		it('puts games without a player count under “Missing details”', () => {
+			const result = shelves([item('Unclear', { maxMinutes: 20 }), item('Also without')], { players: 4 });
+			expect(shelf(result, 'unknown')).toEqual(['Also without', 'Unclear']);
+			expect(keys(result)).toEqual(['unknown']);
 		});
 
-		it('entfernt ein Spiel, dessen bekannte Grenze die Zahl ausschließt, auch ohne die andere', () => {
+		it('removes a game whose known limit rules the number out, even without the other limit', () => {
 			const result = shelves(
 				[
-					item('Nur bis 3', { maxPlayers: 3, maxMinutes: 20 }),
-					item('Nur ab 5', { minPlayers: 5, maxMinutes: 20 })
+					item('Only up to 3', { maxPlayers: 3, maxMinutes: 20 }),
+					item('Only from 5', { minPlayers: 5, maxMinutes: 20 })
 				],
 				{ players: 4 }
 			);
 			expect(result).toEqual([]);
 		});
 
-		it('verlangt sonst beide Grenzen: eine einzelne passende Grenze führt zu „Angaben fehlen“', () => {
+		it('otherwise requires both limits: a single fitting limit leads to “Missing details”', () => {
 			const result = shelves(
 				[
-					item('Nur bis 6', { maxPlayers: 6, maxMinutes: 20 }),
-					item('Nur ab 2', { minPlayers: 2, maxMinutes: 20 })
+					item('Only up to 6', { maxPlayers: 6, maxMinutes: 20 }),
+					item('Only from 2', { minPlayers: 2, maxMinutes: 20 })
 				],
 				{ players: 4 }
 			);
-			expect(shelf(result, 'unbekannt')).toEqual(['Nur ab 2', 'Nur bis 6']);
-			expect(keys(result)).toEqual(['unbekannt']);
+			expect(shelf(result, 'unknown')).toEqual(['Only from 2', 'Only up to 6']);
+			expect(keys(result)).toEqual(['unknown']);
 		});
 
-		it('sieht ohne gewählte Personenzahl nicht auf die Spielerzahl', () => {
+		it('ignores the player count if no number of players is chosen', () => {
 			const result = shelves([
-				item('Zu viele', { minPlayers: 5, maxPlayers: 8, maxMinutes: 20 }),
-				item('Ohne', { maxMinutes: 20 })
+				item('Too many', { minPlayers: 5, maxPlayers: 8, maxMinutes: 20 }),
+				item('None', { maxMinutes: 20 })
 			]);
-			expect(shelf(result, 'kurz')).toEqual(['Ohne', 'Zu viele']);
+			expect(shelf(result, 'short')).toEqual(['None', 'Too many']);
 		});
 
 	});
 
-	describe('Zeit', () => {
-		it('entfernt bei 60 Minuten ein Spiel mit 61, behält 60', () => {
+	describe('time', () => {
+		it('with 60 minutes removes a game with 61, keeps 60', () => {
 			const result = shelves(
-				[item('Genau', { maxMinutes: 60 }), item('Zu lang', { maxMinutes: 61 })],
+				[item('Exact', { maxMinutes: 60 }), item('Too long', { maxMinutes: 61 })],
 				{ minutes: 60 }
 			);
-			expect(shelf(result, 'mittel')).toEqual(['Genau']);
-			expect(keys(result)).toEqual(['mittel']);
+			expect(shelf(result, 'medium')).toEqual(['Exact']);
+			expect(keys(result)).toEqual(['medium']);
 		});
 
-		it('behält ohne Dauer das Spiel unter „Angaben fehlen“', () => {
-			const result = shelves([item('Unklar'), item('Lang', { maxMinutes: 90 })], { minutes: 60 });
-			expect(shelf(result, 'unbekannt')).toEqual(['Unklar']);
-			expect(keys(result)).toEqual(['unbekannt']);
+		it('keeps a game without a playing time under “Missing details”', () => {
+			const result = shelves([item('Unclear'), item('Long', { maxMinutes: 90 })], { minutes: 60 });
+			expect(shelf(result, 'unknown')).toEqual(['Unclear']);
+			expect(keys(result)).toEqual(['unknown']);
 		});
 
-		it('vergleicht die längste Dauer, sonst die kürzeste', () => {
+		it('compares the longest playing time, otherwise the shortest', () => {
 			const fits = (over: Partial<Game>, minutes: number) =>
-				shelves([item('Spiel', over)], { minutes }).length === 1;
+				shelves([item('Game', over)], { minutes }).length === 1;
 			expect(fits({ minMinutes: 30, maxMinutes: 90 }, 60)).toBe(false);
 			expect(fits({ minMinutes: 30, maxMinutes: 90 }, 90)).toBe(true);
 			expect(fits({ minMinutes: 45 }, 30)).toBe(false);
@@ -230,7 +230,7 @@ describe('buildShelves', () => {
 		});
 	});
 
-	describe('Suche und Standort', () => {
+	describe('search and location', () => {
 		const titlesIn = (result: ReturnType<typeof shelves>) =>
 			result.flatMap((entry) => entry.games.map((game) => game.title));
 		const library = () => [
@@ -240,41 +240,41 @@ describe('buildShelves', () => {
 			item('Der Herr der Ringe')
 		];
 
-		it('findet den Suchtext überall im Titel, ohne auf Groß- und Kleinschreibung zu achten', () => {
+		it('finds the search text anywhere in the title, regardless of case', () => {
 			expect(titlesIn(shelves(library(), { text: 'UM' }))).toEqual(['Zug um Zug']);
 			expect(titlesIn(shelves(library(), { text: 'zug' }))).toEqual(['Zug um Zug']);
 			expect(titlesIn(shelves(library(), { text: 'ZUL' }))).toEqual(['Azul']);
 			expect(titlesIn(shelves(library(), { text: 'ringe' }))).toEqual(['Der Herr der Ringe']);
 		});
 
-		it('vergleicht über textKey: Leerraum zusammengefasst, Umlaute und Unicode normalisiert', () => {
+		it('compares with textKey: whitespace collapsed, umlauts and Unicode normalised', () => {
 			expect(titlesIn(shelves(library(), { text: '  zug   um\tzug ' }))).toEqual(['Zug um Zug']);
 			expect(titlesIn(shelves(library(), { text: 'FLÜGEL' }))).toEqual(['Flügelschlag']);
 			expect(titlesIn(shelves(library(), { text: 'Flu\u0308gel' }))).toEqual(['Flügelschlag']);
 		});
 
-		it('zeigt bei leerem oder leerraumigem Suchtext alles', () => {
+		it('shows everything for an empty or whitespace-only search text', () => {
 			expect(titlesIn(shelves(library(), { text: '' }))).toHaveLength(4);
 			expect(titlesIn(shelves(library(), { text: '   ' }))).toHaveLength(4);
 		});
 
-		it('behandelt Sonderzeichen im Suchtext wörtlich', () => {
+		it('takes special characters in the search text literally', () => {
 			expect(titlesIn(shelves(library(), { text: '%' }))).toEqual([]);
 			expect(titlesIn(shelves(library(), { text: '.*' }))).toEqual([]);
 		});
 
-		it('zeigt bei gewähltem Standort nur dessen Spiele', () => {
+		it('with a chosen location shows only its games', () => {
 			const games = [
-				item('Zuhause 1', { locationId: 1, maxMinutes: 20 }),
-				item('Keller', { locationId: 2, maxMinutes: 20 }),
-				item('Zuhause 2', { locationId: 1, maxMinutes: 20 })
+				item('Home 1', { locationId: 1, maxMinutes: 20 }),
+				item('Cellar', { locationId: 2, maxMinutes: 20 }),
+				item('Home 2', { locationId: 1, maxMinutes: 20 })
 			];
-			expect(titlesIn(shelves(games, { locationId: 1 }))).toEqual(['Zuhause 1', 'Zuhause 2']);
-			expect(titlesIn(shelves(games, { locationId: 2 }))).toEqual(['Keller']);
+			expect(titlesIn(shelves(games, { locationId: 1 }))).toEqual(['Home 1', 'Home 2']);
+			expect(titlesIn(shelves(games, { locationId: 2 }))).toEqual(['Cellar']);
 			expect(titlesIn(shelves(games, { locationId: null }))).toHaveLength(3);
 		});
 
-		it('verbindet alle Filter', () => {
+		it('combines all filters', () => {
 			const games = [
 				item('Azul', { locationId: 1, minPlayers: 2, maxPlayers: 4, maxMinutes: 45 }),
 				item('Azul Duell', { locationId: 2, minPlayers: 2, maxPlayers: 2, maxMinutes: 30 }),
@@ -286,33 +286,33 @@ describe('buildShelves', () => {
 		});
 	});
 
-	describe('Reihenfolge nach Empfehlung', () => {
-		const order = (result: ReturnType<typeof shelves>, key = 'kurz') => shelf(result, key);
+	describe('order by recommendation', () => {
+		const order = (result: ReturnType<typeof shelves>, key = 'short') => shelf(result, key);
 		const rated = (title: string, bestPlayers: number[], poorPlayers: number[] = [], over: Partial<Game> = {}) =>
 			item(title, { minPlayers: 1, maxPlayers: 8, maxMinutes: 20, bestPlayers, poorPlayers, ...over });
 		const games = () => [
-			rated('Anker', [], [5]),
-			rated('Berg', []),
+			rated('Anchor', [], [5]),
+			rated('Bridge', []),
 			rated('Cafe', [5]),
-			rated('Dorf', [3], [4]),
-			rated('Eis', [5, 6]),
-			rated('Fisch', [], [4, 5])
+			rated('Dune', [3], [4]),
+			rated('Echo', [5, 6]),
+			rated('Fish', [], [4, 5])
 		];
 
-		it('stellt bei 5 Personen „am besten“ nach oben, „eher nicht“ nach unten, den Rest alphabetisch dazwischen', () => {
-			expect(order(shelves(games(), { players: 5 }))).toEqual(['Cafe', 'Eis', 'Berg', 'Dorf', 'Anker', 'Fisch']);
+		it('with 5 players puts “best with” at the top, “not great with” at the bottom, the rest alphabetically in between', () => {
+			expect(order(shelves(games(), { players: 5 }))).toEqual(['Cafe', 'Echo', 'Bridge', 'Dune', 'Anchor', 'Fish']);
 		});
 
-		it('wertet nur die gewählte Personenzahl', () => {
-			expect(order(shelves(games(), { players: 3 }))).toEqual(['Dorf', 'Anker', 'Berg', 'Cafe', 'Eis', 'Fisch']);
-			expect(order(shelves(games(), { players: 4 }))).toEqual(['Anker', 'Berg', 'Cafe', 'Eis', 'Dorf', 'Fisch']);
+		it('only considers the chosen number of players', () => {
+			expect(order(shelves(games(), { players: 3 }))).toEqual(['Dune', 'Anchor', 'Bridge', 'Cafe', 'Echo', 'Fish']);
+			expect(order(shelves(games(), { players: 4 }))).toEqual(['Anchor', 'Bridge', 'Cafe', 'Echo', 'Dune', 'Fish']);
 		});
 
-		it('sortiert ohne gewählte Personenzahl nur alphabetisch', () => {
-			expect(order(shelves(games()))).toEqual(['Anker', 'Berg', 'Cafe', 'Dorf', 'Eis', 'Fisch']);
+		it('sorts only alphabetically without a chosen number of players', () => {
+			expect(order(shelves(games()))).toEqual(['Anchor', 'Bridge', 'Cafe', 'Dune', 'Echo', 'Fish']);
 		});
 
-		it('ordnet innerhalb der Gruppen deutsch alphabetisch', () => {
+		it('sorts alphabetically within the groups, umlauts included', () => {
 			const list = [
 				rated('Zoo', [2]),
 				rated('Älter', [2]),
@@ -322,48 +322,48 @@ describe('buildShelves', () => {
 			expect(order(shelves(list, { players: 2 }))).toEqual(['Älter', 'Zoo', 'Ärger', 'Azul']);
 		});
 
-		it('gilt auf jedem Brett und nach dem Filtern', () => {
+		it('applies on every shelf and after filtering', () => {
 			const withRange = (title: string, best: number[], poor: number[], minutes: number) =>
 				rated(title, best, poor, { minPlayers: 2, maxPlayers: 4, maxMinutes: minutes });
 			const result = shelves(
 				[
-					withRange('Kurz nicht', [], [3], 20),
-					withRange('Kurz best', [3], [], 20),
-					withRange('Lang nicht', [], [3], 90),
-					withRange('Lang ohne', [], [], 90),
-					withRange('Lang best', [3], [], 90),
-					withRange('Kurz neutral', [], [], 20)
+					withRange('Short poor', [], [3], 20),
+					withRange('Short best', [3], [], 20),
+					withRange('Long poor', [], [3], 90),
+					withRange('Long neutral', [], [], 90),
+					withRange('Long best', [3], [], 90),
+					withRange('Short neutral', [], [], 20)
 				],
 				{ players: 3 }
 			);
-			expect(shelf(result, 'kurz')).toEqual(['Kurz best', 'Kurz neutral', 'Kurz nicht']);
-			expect(shelf(result, 'lang')).toEqual(['Lang best', 'Lang ohne', 'Lang nicht']);
+			expect(shelf(result, 'short')).toEqual(['Short best', 'Short neutral', 'Short poor']);
+			expect(shelf(result, 'long')).toEqual(['Long best', 'Long neutral', 'Long poor']);
 		});
 
-		it('ordnet auch das Brett „Angaben fehlen“ nach Empfehlung, wenn die Spielerzahl unbekannt ist', () => {
+		it('also sorts the shelf “Missing details” by recommendation if the player count is unknown', () => {
 			const result = shelves(
 				[
 					item('Zebra', { maxMinutes: 20, poorPlayers: [3] }),
-					item('Mitte', { maxMinutes: 20 }),
-					item('Spitze', { maxMinutes: 20, bestPlayers: [3] })
+					item('Middle', { maxMinutes: 20 }),
+					item('Top', { maxMinutes: 20, bestPlayers: [3] })
 				],
 				{ players: 3 }
 			);
-			expect(shelf(result, 'unbekannt')).toEqual(['Spitze', 'Mitte', 'Zebra']);
+			expect(shelf(result, 'unknown')).toEqual(['Top', 'Middle', 'Zebra']);
 		});
 
-		it('schließt nichts wegen der Listen aus: Aussortiert wird nur nach der erlaubten Spielerzahl', () => {
+		it('rules nothing out because of the lists: only the allowed player count removes games', () => {
 			const result = shelves(
-				[rated('Passt', [], [4], { minPlayers: 2, maxPlayers: 4 }), rated('Zu klein', [2], [], { minPlayers: 1, maxPlayers: 2 })],
+				[rated('Fits', [], [4], { minPlayers: 2, maxPlayers: 4 }), rated('Too small', [2], [], { minPlayers: 1, maxPlayers: 2 })],
 				{ players: 4 }
 			);
-			expect(shelf(result, 'kurz')).toEqual(['Passt']);
+			expect(shelf(result, 'short')).toEqual(['Fits']);
 		});
 	});
 });
 
-describe('Module im Browser', () => {
-	it.each(['rating', 'shelves'])('%s.ts importiert nichts vom Server', (name) => {
+describe('modules in the browser', () => {
+	it.each(['rating', 'shelves'])('%s.ts imports nothing from the server', (name) => {
 		const source = readFileSync(new URL(`../../src/lib/games/${name}.ts`, import.meta.url), 'utf8');
 		const imports = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gmu)].map(
 			(match) => match[1]

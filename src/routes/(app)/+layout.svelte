@@ -11,16 +11,16 @@
 
 	let account = untrack(() => data.account);
 	/**
-	 * Ein Spiel kommt vom Server schon offen, aber erst das JavaScript macht es zum Dialog. Bis dahin sperrt
-	 * `inert` alles dahinter; danach nie wieder, sonst bekäme das Plakat beim Schließen den Fokus nicht zurück.
+	 * A game already comes open from the server, but only the JavaScript turns it into a dialog. Until then
+	 * `inert` locks everything behind it; never again afterwards, or the poster would not get the focus back on closing.
 	 */
 	let ready = $state(false);
-	const covered = $derived(!ready && page.route.id === '/(app)/spiele/(liste)/[id]');
+	const covered = $derived(!ready && page.route.id === '/(app)/games/(list)/[id]');
 	onMount(() => {
 		ready = true;
 		dropForeignDrafts(tabStorage(), account);
 	});
-	// In einem anderen Tab hat sich jemand anderes angemeldet: Auch alles schon Geladene ist überholt.
+	// Somebody else has signed in in another tab: everything already loaded is outdated too.
 	afterNavigate(() => {
 		if (data.account === account) return;
 		account = data.account;

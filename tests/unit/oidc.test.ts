@@ -27,75 +27,75 @@ function configFor(issuer: string, overrides: Record<string, string> = {}): Conf
 		OIDC_ISSUER: issuer,
 		OIDC_CLIENT_ID: testClient.clientId,
 		OIDC_CLIENT_SECRET: testClient.clientSecret,
-		SESSION_SECRET: 'geheimnis-nur-fuer-tests-0123456789abcdef',
+		SESSION_SECRET: 'secret-only-for-tests-0123456789abcdef',
 		...overrides
 	});
 }
 
 describe('safeNext', () => {
-	it('lässt Pfade mit genau einem führenden Schrägstrich durch', () => {
-		expect(safeNext('/spiele')).toBe('/spiele');
-		expect(safeNext('/spiele/12?tab=partien')).toBe('/spiele/12?tab=partien');
+	it('lets paths with exactly one leading slash through', () => {
+		expect(safeNext('/games')).toBe('/games');
+		expect(safeNext('/games/12?tab=plays')).toBe('/games/12?tab=plays');
 		expect(safeNext('/')).toBe('/');
-		expect(safeNext('/spiele?next=//evil.example')).toBe('/spiele?next=//evil.example');
+		expect(safeNext('/games?next=//evil.example')).toBe('/games?next=//evil.example');
 	});
 
 	it.each([
 		['https://evil.example'],
-		['http://evil.example/spiele'],
+		['http://evil.example/games'],
 		['//evil.example'],
-		['//evil.example/spiele'],
+		['//evil.example/games'],
 		['/\\evil.example'],
 		['\\\\evil.example'],
 		['/\t/evil.example'],
 		['/\n/evil.example'],
 		['/\r/evil.example'],
-		['spiele'],
+		['games'],
 		['javascript:alert(1)'],
 		[''],
-		['  /spiele'],
-		['/auth/login?next=/spiele'],
+		['  /games'],
+		['/auth/login?next=/games'],
 		['/auth/callback'],
-		// Nach dem Normalisieren würde daraus `//evil.example`, eine Adresse auf einem fremden Host.
+		// Normalising would turn this into `//evil.example`, an address on another host.
 		['/.//evil.example'],
 		['/%2e//evil.example'],
 		['/x/..//evil.example'],
 		['/.\\/evil.example'],
-		// `new URL` wirft hier.
+		// `new URL` throws here.
 		['/\\[']
-	])('fällt bei %j auf /spiele zurück', (next) => {
-		expect(safeNext(next)).toBe('/spiele');
+	])('falls back to /games for %j', (next) => {
+		expect(safeNext(next)).toBe('/games');
 	});
 
-	it('fällt ohne Angabe auf /spiele zurück', () => {
-		expect(safeNext(null)).toBe('/spiele');
+	it('falls back to /games if nothing is given', () => {
+		expect(safeNext(null)).toBe('/games');
 	});
 });
 
-describe('Zwischenzustand der Anmeldung', () => {
+describe('Login state', () => {
 	const config = configFor('http://127.0.0.1:1');
 	const attempt = {
 		state: 's',
 		nonce: 'n',
 		verifier: 'v',
-		next: '/spiele',
+		next: '/games',
 		expires: now.getTime() + 10 * 60_000
 	};
 
-	it('übersteht den Weg über das Cookie', () => {
+	it('survives the way through the cookie', () => {
 		expect(openLoginAttempt(config, sealLoginAttempt(config, attempt), now)).toEqual(attempt);
 	});
 
-	it('gilt 10 Minuten', () => {
+	it('is valid for 10 minutes', () => {
 		const cookie = sealLoginAttempt(config, attempt);
 		expect(openLoginAttempt(config, cookie, minutes(9.99))).not.toBeNull();
 		expect(openLoginAttempt(config, cookie, minutes(10))).toBeNull();
 	});
 
-	it('verwirft veränderte, fremd signierte und kaputte Cookies', () => {
+	it('discards altered, foreign-signed and broken cookies', () => {
 		const cookie = sealLoginAttempt(config, attempt);
 		const [payload, signature] = cookie.split('.');
-		const other = { ...attempt, next: '/spiele?x' };
+		const other = { ...attempt, next: '/games?x' };
 		const forgedPayload = Buffer.from(JSON.stringify(other)).toString('base64url');
 		expect(openLoginAttempt(config, `${forgedPayload}.${signature}`, now)).toBeNull();
 		expect(openLoginAttempt(config, `${payload}.${signature.slice(0, -2)}AA`, now)).toBeNull();
@@ -103,13 +103,13 @@ describe('Zwischenzustand der Anmeldung', () => {
 		expect(openLoginAttempt(foreign, cookie, now)).toBeNull();
 		expect(openLoginAttempt(config, undefined, now)).toBeNull();
 		expect(openLoginAttempt(config, '', now)).toBeNull();
-		expect(openLoginAttempt(config, 'kein-cookie', now)).toBeNull();
+		expect(openLoginAttempt(config, 'not-a-cookie', now)).toBeNull();
 		expect(openLoginAttempt(config, `${payload}.`, now)).toBeNull();
 		expect(openLoginAttempt(config, `${payload}.${signature}.x`, now)).toBeNull();
 	});
 });
 
-describe('Anmeldung gegen den Testdienst', () => {
+describe('Signing in against the test service', () => {
 	let oidc: Awaited<ReturnType<typeof startOidc>>;
 	let config: Config;
 
@@ -119,15 +119,15 @@ describe('Anmeldung gegen den Testdienst', () => {
 	});
 	afterAll(() => oidc.stop());
 
-	/** Beginnt eine Anmeldung und lässt `user` sie beim Anbieter abschließen. */
-	async function attemptLogin(user: string, next = '/spiele') {
+	/** Begins a sign-in and lets `user` complete it at the provider. */
+	async function attemptLogin(user: string, next = '/games') {
 		const attempt = await startLogin(config, next, { forceLogin: false }, now);
 		const callback = await loginAtProvider(attempt.url, user);
 		return { ...attempt, callback };
 	}
 
-	it('baut eine Anfrage mit Code-Ablauf, PKCE (S256), state, nonce und Scope openid', async () => {
-		const { url } = await startLogin(config, '/spiele', { forceLogin: false }, now);
+	it('builds a request with code flow, PKCE (S256), state, nonce and scope openid', async () => {
+		const { url } = await startLogin(config, '/games', { forceLogin: false }, now);
 		expect(url.origin).toBe(new URL(oidc.issuer).origin);
 		expect(url.searchParams.get('response_type')).toBe('code');
 		expect(url.searchParams.get('client_id')).toBe(testClient.clientId);
@@ -141,54 +141,54 @@ describe('Anmeldung gegen den Testdienst', () => {
 		expect(url.searchParams.has('prompt')).toBe(false);
 	});
 
-	it('verwendet bei jeder Anmeldung neue Zufallswerte', async () => {
-		const first = await startLogin(config, '/spiele', { forceLogin: false }, now);
-		const second = await startLogin(config, '/spiele', { forceLogin: false }, now);
+	it('uses new random values for every sign-in', async () => {
+		const first = await startLogin(config, '/games', { forceLogin: false }, now);
+		const second = await startLogin(config, '/games', { forceLogin: false }, now);
 		for (const name of ['state', 'nonce', 'code_challenge']) {
 			expect(first.url.searchParams.get(name)).not.toBe(second.url.searchParams.get(name));
 		}
 		expect(first.cookie).not.toBe(second.cookie);
 	});
 
-	it('verlangt mit forceLogin eine erneute Anmeldung beim Anbieter', async () => {
-		const { url } = await startLogin(config, '/spiele', { forceLogin: true }, now);
+	it('demands a fresh login at the provider with forceLogin', async () => {
+		const { url } = await startLogin(config, '/games', { forceLogin: true }, now);
 		expect(url.searchParams.get('prompt')).toBe('login');
 	});
 
-	it('liefert Aussteller, sub und Ziel nach erfolgreicher Anmeldung', async () => {
-		const { cookie, callback } = await attemptLogin('anna', '/spiele?x=1');
+	it('returns issuer, sub and destination after a successful sign-in', async () => {
+		const { cookie, callback } = await attemptLogin('anna', '/games?x=1');
 		const result = await finishLogin(config, callback, cookie, minutes(1));
-		expect(result).toEqual({ issuer: oidc.issuer, sub: 'anna', next: '/spiele?x=1' });
+		expect(result).toEqual({ issuer: oidc.issuer, sub: 'anna', next: '/games?x=1' });
 	});
 
-	it('prüft das Ziel aus dem Cookie noch einmal', async () => {
+	it('checks the destination from the cookie once more', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		const attempt = openLoginAttempt(config, cookie, now)!;
 		const forged = sealLoginAttempt(config, { ...attempt, next: '//evil.example' });
 		const result = await finishLogin(config, callback, forged, now);
-		expect(result.next).toBe('/spiele');
+		expect(result.next).toBe('/games');
 	});
 
-	it('unterscheidet die Nutzer des Anbieters', async () => {
+	it('tells the users of the provider apart', async () => {
 		const ben = await attemptLogin('ben');
 		expect((await finishLogin(config, ben.callback, ben.cookie, now)).sub).toBe('ben');
 	});
 
-	it('lehnt einen falschen state ab, ohne den Code zu verbrauchen', async () => {
+	it('rejects a wrong state without using up the code', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		const tampered = new URL(callback);
-		tampered.searchParams.set('state', 'falsch');
+		tampered.searchParams.set('state', 'wrong');
 		await expect(finishLogin(config, tampered, cookie, now)).rejects.toBeInstanceOf(LoginError);
 		const withoutState = new URL(callback);
 		withoutState.searchParams.delete('state');
 		await expect(finishLogin(config, withoutState, cookie, now)).rejects.toBeInstanceOf(LoginError);
-		// Der Code wurde nicht eingelöst: mit richtigem state klappt es noch.
+		// The code was not redeemed: with the right state it still works.
 		await expect(finishLogin(config, callback, cookie, now)).resolves.toMatchObject({
 			sub: 'anna'
 		});
 	});
 
-	it('lehnt ab, wenn das Cookie fehlt, abgelaufen ist oder nicht zum Cookie gehört', async () => {
+	it('rejects if the cookie is missing, has expired or does not belong to the answer', async () => {
 		const first = await attemptLogin('anna');
 		const second = await attemptLogin('anna');
 		await expect(finishLogin(config, first.callback, undefined, now)).rejects.toBeInstanceOf(
@@ -197,36 +197,36 @@ describe('Anmeldung gegen den Testdienst', () => {
 		await expect(finishLogin(config, first.callback, first.cookie, minutes(11))).rejects.toBeInstanceOf(
 			LoginError
 		);
-		// Antwort aus einer anderen Anmeldung (anderer state) mit fremdem Cookie
+		// Answer from another sign-in (different state) with a foreign cookie
 		await expect(finishLogin(config, first.callback, second.cookie, now)).rejects.toBeInstanceOf(
 			LoginError
 		);
 	});
 
-	it('lehnt eine nonce ab, die nicht zur Anfrage passt', async () => {
+	it('rejects a nonce that does not match the request', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		const attempt = openLoginAttempt(config, cookie, now)!;
-		const forged = sealLoginAttempt(config, { ...attempt, nonce: 'eine-andere-nonce-0123456789' });
+		const forged = sealLoginAttempt(config, { ...attempt, nonce: 'a-different-nonce-0123456789' });
 		await expect(finishLogin(config, callback, forged, now)).rejects.toBeInstanceOf(LoginError);
 	});
 
-	it('lehnt einen falschen PKCE-Verifier ab', async () => {
+	it('rejects a wrong PKCE verifier', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		const attempt = openLoginAttempt(config, cookie, now)!;
 		const forged = sealLoginAttempt(config, {
 			...attempt,
-			verifier: 'ein-anderer-verifier-0123456789-0123456789-abcdefgh'
+			verifier: 'a-different-verifier-0123456789-0123456789-abcdefgh'
 		});
 		await expect(finishLogin(config, callback, forged, now)).rejects.toBeInstanceOf(LoginError);
 	});
 
-	it('löst einen Code nur einmal ein', async () => {
+	it('redeems a code only once', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		await finishLogin(config, callback, cookie, now);
 		await expect(finishLogin(config, callback, cookie, now)).rejects.toBeInstanceOf(LoginError);
 	});
 
-	it('lehnt eine Fehlerantwort des Anbieters ab', async () => {
+	it('rejects an error answer of the provider', async () => {
 		const { cookie } = await attemptLogin('anna');
 		const attempt = openLoginAttempt(config, cookie, now)!;
 		const denied = new URL('/auth/callback', config.origin);
@@ -235,7 +235,7 @@ describe('Anmeldung gegen den Testdienst', () => {
 		await expect(finishLogin(config, denied, cookie, now)).rejects.toBeInstanceOf(LoginError);
 	});
 
-	it('lehnt eine Antwort ohne Code ab', async () => {
+	it('rejects an answer without a code', async () => {
 		const { cookie } = await attemptLogin('anna');
 		const attempt = openLoginAttempt(config, cookie, now)!;
 		const empty = new URL('/auth/callback', config.origin);
@@ -243,15 +243,15 @@ describe('Anmeldung gegen den Testdienst', () => {
 		await expect(finishLogin(config, empty, cookie, now)).rejects.toBeInstanceOf(LoginError);
 	});
 
-	it('meldet einen falschen Client-Schlüssel als Problem beim Anbieter, nicht als Fehler der Person', async () => {
+	it('reports a wrong client secret as a problem with the provider, not as a mistake of the person', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
-		const wrongSecret = configFor(oidc.issuer, { OIDC_CLIENT_SECRET: 'falsches-geheimnis' });
+		const wrongSecret = configFor(oidc.issuer, { OIDC_CLIENT_SECRET: 'wrong-secret' });
 		await expect(finishLogin(wrongSecret, callback, cookie, now)).rejects.toBeInstanceOf(
 			ProviderError
 		);
 	});
 
-	it('nennt weder Codes noch Tokens in den Fehlermeldungen', async () => {
+	it('names neither codes nor tokens in the error messages', async () => {
 		const { cookie, callback } = await attemptLogin('anna');
 		const code = callback.searchParams.get('code')!;
 		await finishLogin(config, callback, cookie, now);
@@ -261,7 +261,7 @@ describe('Anmeldung gegen den Testdienst', () => {
 	});
 });
 
-describe('Bindung an den konfigurierten Aussteller', () => {
+describe('Binding to the configured issuer', () => {
 	let fake: Server;
 	let fakeIssuer: string;
 
@@ -272,7 +272,7 @@ describe('Bindung an den konfigurierten Aussteller', () => {
 				const base = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
 				response.end(
 					JSON.stringify({
-						// Das Dokument behauptet einen anderen Aussteller als den, unter dem es liegt.
+						// The document claims an issuer other than the one under which it is found.
 						issuer: 'https://evil.example',
 						authorization_endpoint: `${base}/auth`,
 						token_endpoint: `${base}/token`,
@@ -292,29 +292,29 @@ describe('Bindung an den konfigurierten Aussteller', () => {
 	});
 	afterAll(() => new Promise<void>((resolve) => fake.close(() => resolve())));
 
-	it('lehnt ein Discovery-Dokument mit anderem Aussteller ab', async () => {
+	it('rejects a discovery document with a different issuer', async () => {
 		await expect(getOidcConfiguration(configFor(fakeIssuer))).rejects.toThrow(/ATTRIBUTE_COMPARISON/);
 	});
 
-	it('beginnt dann keine Anmeldung', async () => {
+	it('then begins no sign-in', async () => {
 		await expect(
-			startLogin(configFor(fakeIssuer), '/spiele', { forceLogin: false }, now)
+			startLogin(configFor(fakeIssuer), '/games', { forceLogin: false }, now)
 		).rejects.toBeInstanceOf(ProviderError);
 	});
 
-	it('spricht mit einem Aussteller über http nur bei localhost oder 127.0.0.1', async () => {
-		// loadConfig lässt so einen Aussteller schon nicht zu; hier die zweite Sperre in der Anmeldung.
+	it('talks to an issuer over http only on localhost or 127.0.0.1', async () => {
+		// loadConfig does not even allow such an issuer; here the second barrier in the sign-in.
 		const config = { ...configFor(fakeIssuer), oidcIssuer: new URL('http://id.example.org') };
-		// Die Bibliothek verweigert die Anfrage, bevor etwas das Netz erreicht.
+		// The library refuses the request before anything reaches the network.
 		await expect(getOidcConfiguration(config)).rejects.toThrow(/HTTP_REQUEST_FORBIDDEN/);
 	});
 });
 
-describe('Anbieter fällt zwischen Anmeldung und Rückkehr aus', () => {
-	it('meldet einen gestoppten Anbieter als ProviderError, nicht als LoginError', async () => {
+describe('Provider fails between sign-in and return', () => {
+	it('reports a stopped provider as a ProviderError, not as a LoginError', async () => {
 		const oidc = await startOidc(0, ['anna']);
 		const config = configFor(oidc.issuer);
-		const attempt = await startLogin(config, '/spiele', { forceLogin: false }, new Date());
+		const attempt = await startLogin(config, '/games', { forceLogin: false }, new Date());
 		const callback = await loginAtProvider(attempt.url, 'anna');
 		await oidc.stop();
 		const error = await finishLogin(config, callback, attempt.cookie, new Date()).catch(
@@ -325,7 +325,7 @@ describe('Anbieter fällt zwischen Anmeldung und Rückkehr aus', () => {
 	});
 });
 
-describe('Antworten des Token-Endpunkts', () => {
+describe('Answers of the token endpoint', () => {
 	let fake: FakeOidc;
 	let config: Config;
 	let cookie: string;
@@ -335,18 +335,18 @@ describe('Antworten des Token-Endpunkts', () => {
 	beforeAll(async () => {
 		fake = await startFakeOidc();
 		config = configFor(fake.issuer);
-		// Kurze Frist, damit der Test mit der nie beantworteten Anfrage nicht 10 Sekunden dauert.
+		// Short deadline, so that the test with the request that is never answered does not take 10 seconds.
 		(await getOidcConfiguration(config)).timeout = 0.3;
 	});
 	afterAll(() => fake.stop());
 
 	beforeEach(async () => {
-		const attempt = await startLogin(config, '/spiele', { forceLogin: false }, new Date());
+		const attempt = await startLogin(config, '/games', { forceLogin: false }, new Date());
 		cookie = attempt.cookie;
 		const opened = openLoginAttempt(config, cookie, new Date())!;
 		nonce = opened.nonce;
 		callback = new URL('/auth/callback', config.origin);
-		callback.searchParams.set('code', 'irgendein-code');
+		callback.searchParams.set('code', 'some-code');
 		callback.searchParams.set('state', opened.state);
 	});
 
@@ -373,26 +373,26 @@ describe('Antworten des Token-Endpunkts', () => {
 			JSON.stringify({ access_token: 'a', token_type: 'Bearer', id_token: idToken(key) })
 		);
 
-	it('nimmt ein ID-Token mit passender Signatur an (Gegenprobe für die Fehlerfälle)', async () => {
+	it('accepts an ID token with a matching signature (cross-check for the error cases)', async () => {
 		fake.token = () => tokenResponse('listed');
 		await expect(finishLogin(config, callback, cookie, new Date())).resolves.toEqual({
 			issuer: fake.issuer,
 			sub: 'zora',
-			next: '/spiele'
+			next: '/games'
 		});
 	});
 
-	it('prüft die Signatur des ID-Tokens gegen das JWKS des Anbieters', async () => {
+	it('checks the signature of the ID token against the JWKS of the provider', async () => {
 		fake.token = () => tokenResponse('unlisted');
 		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
 			LoginError
 		);
 	});
 
-	it('meldet ein JWKS, das nicht lädt, als ProviderError', async () => {
+	it('reports a JWKS that does not load as a ProviderError', async () => {
 		fake.token = () => tokenResponse('listed');
 		fake.jwksStatus = 500;
-		// Eine frische Konfiguration, denn die Bibliothek merkt sich ein einmal geladenes JWKS.
+		// A fresh configuration, because the library remembers a JWKS once it has been loaded.
 		const fresh = configFor(fake.issuer);
 		try {
 			await expect(finishLogin(fresh, callback, cookie, new Date())).rejects.toBeInstanceOf(
@@ -404,21 +404,21 @@ describe('Antworten des Token-Endpunkts', () => {
 	});
 
 	it.each([
-		['500 mit OAuth-Fehler', reply(500, '{"error":"server_error"}')],
-		['503 mit HTML', reply(503, '<h1>Wartung</h1>', 'text/html')],
-		['502 ohne Inhalt', reply(502, '', 'text/plain')],
+		['500 with an OAuth error', reply(500, '{"error":"server_error"}')],
+		['503 with HTML', reply(503, '<h1>Maintenance</h1>', 'text/html')],
+		['502 without content', reply(502, '', 'text/plain')],
 		['401 invalid_client', reply(401, '{"error":"invalid_client"}')],
 		['400 unauthorized_client', reply(400, '{"error":"unauthorized_client"}')],
 		['400 temporarily_unavailable', reply(400, '{"error":"temporarily_unavailable"}')],
-		['200 mit HTML statt JSON', reply(200, '<h1>Anmelden</h1>', 'text/html')]
-	])('meldet %s als ProviderError', async (_name, answer) => {
+		['200 with HTML instead of JSON', reply(200, '<h1>Sign in</h1>', 'text/html')]
+	])('reports %s as a ProviderError', async (_name, answer) => {
 		fake.token = () => answer;
 		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
 			ProviderError
 		);
 	});
 
-	it('meldet eine Anfrage ohne Antwort nach Ablauf der Frist als ProviderError', async () => {
+	it('reports a request without an answer as a ProviderError after the deadline', async () => {
 		fake.token = () => 'hang';
 		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
 			ProviderError
@@ -428,16 +428,16 @@ describe('Antworten des Token-Endpunkts', () => {
 	it.each([
 		['400 invalid_grant', reply(400, '{"error":"invalid_grant"}')],
 		['400 invalid_request', reply(400, '{"error":"invalid_request"}')]
-	])('meldet %s als LoginError', async (_name, answer) => {
+	])('reports %s as a LoginError', async (_name, answer) => {
 		fake.token = () => answer;
 		await expect(finishLogin(config, callback, cookie, new Date())).rejects.toBeInstanceOf(
 			LoginError
 		);
 	});
 
-	it('nennt in keiner Fehlermeldung Antworten des Anbieters', async () => {
-		fake.token = () => reply(500, '{"error":"server_error","error_description":"GEHEIM-123"}');
+	it('repeats answers of the provider in no error message', async () => {
+		fake.token = () => reply(500, '{"error":"server_error","error_description":"SECRET-123"}');
 		const error = await finishLogin(config, callback, cookie, new Date()).catch((e: Error) => e);
-		expect((error as Error).message).not.toContain('GEHEIM-123');
+		expect((error as Error).message).not.toContain('SECRET-123');
 	});
 });

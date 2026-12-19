@@ -18,31 +18,31 @@ beforeEach(() => {
 
 const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 
-describe('createLocation und listLocations', () => {
-	it('legt Standorte an und listet sie in der Reihenfolge des Anlegens', () => {
+describe('createLocation and listLocations', () => {
+	it('creates locations and lists them in the order of creation', () => {
 		const { db, a } = fx;
-		const home = createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
+		const home = createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
 		expect(listLocations(db, a)).toEqual([
-			{ id: home, name: 'Zuhause', isMain: true, gameCount: 0 },
-			{ id: cellar, name: 'Keller', isMain: false, gameCount: 0 }
+			{ id: home, name: 'Home', isMain: true, gameCount: 0 },
+			{ id: cellar, name: 'Cellar', isMain: false, gameCount: 0 }
 		]);
 	});
 
-	it('macht den ersten Standort zum Hauptstandort und lässt ihn beim zweiten unberührt', () => {
+	it('makes the first location the main location and leaves it untouched for the second', () => {
 		const { db, a } = fx;
-		const first = createLocation(db, a, 'Zuhause');
-		createLocation(db, a, 'Keller');
+		const first = createLocation(db, a, 'Home');
+		createLocation(db, a, 'Cellar');
 		expect(listLocations(db, a).filter((row) => row.isMain).map((row) => row.id)).toEqual([first]);
 	});
 
-	it('kürzt den Namen', () => {
+	it('trims the name', () => {
 		const { db, a } = fx;
-		createLocation(db, a, '  Zuhause \n');
-		expect(names(listLocations(db, a))).toEqual(['Zuhause']);
+		createLocation(db, a, '  Home \n');
+		expect(names(listLocations(db, a))).toEqual(['Home']);
 	});
 
-	it('weist leere, zu lange und falsche Namen mit Feld name ab', () => {
+	it('rejects empty, too long and wrong names with the field name', () => {
 		const { db, a } = fx;
 		expectDomainError(() => createLocation(db, a, ''), 'invalid', 'name');
 		expectDomainError(() => createLocation(db, a, '   '), 'invalid', 'name');
@@ -53,119 +53,119 @@ describe('createLocation und listLocations', () => {
 		expect(listLocations(db, a)).toHaveLength(1);
 	});
 
-	it('erkennt „Zuhause“ und „ZUHAUSE “ als denselben Namen', () => {
+	it('recognises “Home” and “HOME ” as the same name', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const error = expectDomainError(() => createLocation(db, a, 'ZUHAUSE '), 'conflict', 'name');
-		expect(error.message).toBe('Es gibt schon einen Standort „ZUHAUSE“.');
+		createLocation(db, a, 'Home');
+		const error = expectDomainError(() => createLocation(db, a, 'HOME '), 'conflict', 'name');
+		expect(error.message).toBe('There is already a location called “HOME”.');
 	});
 
-	it('gleicht Umlaute über Unicode-Normalisierung an', () => {
+	it('matches umlauts through Unicode normalisation', () => {
 		const { db, a } = fx;
 		createLocation(db, a, '\u00dcbungsraum');
 		expectDomainError(() => createLocation(db, a, 'U\u0308bungsraum'), 'conflict', 'name');
 	});
 
-	it('lässt denselben Namen in einem anderen Konto zu', () => {
+	it('allows the same name in another account', () => {
 		const { db, a, b } = fx;
-		createLocation(db, a, 'Zuhause');
-		const other = createLocation(db, b, 'Zuhause');
-		expect(listLocations(db, b)).toEqual([{ id: other, name: 'Zuhause', isMain: true, gameCount: 0 }]);
+		createLocation(db, a, 'Home');
+		const other = createLocation(db, b, 'Home');
+		expect(listLocations(db, b)).toEqual([{ id: other, name: 'Home', isMain: true, gameCount: 0 }]);
 	});
 
-	it('zählt nur Spiele im Regal, nicht archivierte', () => {
+	it('counts only games on the shelf, not archived ones', () => {
 		const { db, a } = fx;
-		const home = createLocation(db, a, 'Zuhause');
+		const home = createLocation(db, a, 'Home');
 		createGame(db, a, { title: 'Azul', locationId: home });
-		const gone = createGame(db, a, { title: 'Alt', locationId: home });
+		const gone = createGame(db, a, { title: 'Old', locationId: home });
 		archiveGame(db, a, gone.id);
 		expect(listLocations(db, a)[0].gameCount).toBe(1);
 	});
 
-	it('zeigt dem anderen Konto nichts', () => {
+	it('shows the other account nothing', () => {
 		const { db, a, b } = fx;
-		createLocation(db, a, 'Zuhause');
+		createLocation(db, a, 'Home');
 		expect(listLocations(db, b)).toEqual([]);
 	});
 });
 
 describe('renameLocation', () => {
-	it('benennt um und kürzt', () => {
+	it('renames and trims', () => {
 		const { db, a } = fx;
-		const id = createLocation(db, a, 'Zuhause');
-		renameLocation(db, a, id, '  Wohnung ');
-		expect(names(listLocations(db, a))).toEqual(['Wohnung']);
+		const id = createLocation(db, a, 'Home');
+		renameLocation(db, a, id, '  Flat ');
+		expect(names(listLocations(db, a))).toEqual(['Flat']);
 	});
 
-	it('erlaubt, nur die Schreibweise des eigenen Namens zu ändern', () => {
+	it('allows changing only the spelling of its own name', () => {
 		const { db, a } = fx;
-		const id = createLocation(db, a, 'zuhause');
-		renameLocation(db, a, id, 'Zuhause');
-		expect(names(listLocations(db, a))).toEqual(['Zuhause']);
+		const id = createLocation(db, a, 'home');
+		renameLocation(db, a, id, 'Home');
+		expect(names(listLocations(db, a))).toEqual(['Home']);
 	});
 
-	it('weist einen Namen ab, den ein anderer Standort schon trägt', () => {
+	it('rejects a name that another location already has', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
-		expectDomainError(() => renameLocation(db, a, cellar, ' zuhause'), 'conflict', 'name');
-		expect(names(listLocations(db, a))).toEqual(['Zuhause', 'Keller']);
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
+		expectDomainError(() => renameLocation(db, a, cellar, ' home'), 'conflict', 'name');
+		expect(names(listLocations(db, a))).toEqual(['Home', 'Cellar']);
 	});
 
-	it('weist ungültige Namen ab', () => {
+	it('rejects invalid names', () => {
 		const { db, a } = fx;
-		const id = createLocation(db, a, 'Zuhause');
+		const id = createLocation(db, a, 'Home');
 		expectDomainError(() => renameLocation(db, a, id, ' '), 'invalid', 'name');
 		expectDomainError(() => renameLocation(db, a, id, 'x'.repeat(201)), 'invalid', 'name');
 	});
 
-	it('kennt unbekannte Standorte nicht', () => {
-		expectDomainError(() => renameLocation(fx.db, fx.a, 9999, 'Keller'), 'not_found');
+	it('does not know unknown locations', () => {
+		expectDomainError(() => renameLocation(fx.db, fx.a, 9999, 'Cellar'), 'not_found');
 	});
 });
 
 describe('setMainLocation', () => {
-	it('legt den Hauptstandort fest', () => {
+	it('sets the main location', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
 		setMainLocation(db, a, cellar);
 		expect(listLocations(db, a).map((row) => row.isMain)).toEqual([false, true]);
 	});
 
-	it('berührt das andere Konto nicht', () => {
+	it('does not touch the other account', () => {
 		const { db, a, b } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
-		const other = createLocation(db, b, 'Zuhause');
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
+		const other = createLocation(db, b, 'Home');
 		setMainLocation(db, a, cellar);
 		expect(listLocations(db, b)[0]).toMatchObject({ id: other, isMain: true });
 	});
 });
 
 describe('deleteLocation', () => {
-	it('löscht einen leeren Standort', () => {
+	it('deletes an empty location', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
 		deleteLocation(db, a, cellar);
-		expect(names(listLocations(db, a))).toEqual(['Zuhause']);
+		expect(names(listLocations(db, a))).toEqual(['Home']);
 	});
 
-	it('weist einen Standort mit Spiel ab und lässt alles stehen', () => {
+	it('rejects a location with a game and leaves everything in place', () => {
 		const { db, a } = fx;
-		const home = createLocation(db, a, 'Zuhause');
+		const home = createLocation(db, a, 'Home');
 		const game = createGame(db, a, { title: 'Azul', locationId: home });
 		const error = expectDomainError(() => deleteLocation(db, a, home), 'conflict');
-		expect(error.message).toBe('An diesem Standort stehen noch Spiele. Ziehe sie zuerst um.');
-		expect(names(listLocations(db, a))).toEqual(['Zuhause']);
+		expect(error.message).toBe('There are still games at this location. Move them first.');
+		expect(names(listLocations(db, a))).toEqual(['Home']);
 		expect(getGame(db, a, game.id).locationId).toBe(home);
 	});
 
-	it('gelingt mit nur archivierten Spielen; deren Standort ist dann leer, Wiederherstellen verlangt einen', () => {
+	it('works with archived games only; their location is then empty, restoring demands one', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
 		const game = createGame(db, a, { title: 'Azul', locationId: cellar });
 		archiveGame(db, a, game.id);
 		deleteLocation(db, a, cellar);
@@ -174,32 +174,32 @@ describe('deleteLocation', () => {
 		expectDomainError(() => restoreGame(db, a, game.id), 'invalid', 'locationId');
 	});
 
-	it('weist einen Standort mit archivierten und aktiven Spielen ab und lässt auch die archivierten stehen', () => {
+	it('rejects a location with archived and active games and leaves the archived ones in place, too', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
-		const archived = createGame(db, a, { title: 'Archiviert', locationId: cellar });
-		const active = createGame(db, a, { title: 'Im Regal', locationId: cellar });
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
+		const archived = createGame(db, a, { title: 'Archived', locationId: cellar });
+		const active = createGame(db, a, { title: 'On the shelf', locationId: cellar });
 		archiveGame(db, a, archived.id);
 
 		const error = expectDomainError(() => deleteLocation(db, a, cellar), 'conflict');
 
-		expect(error.message).toBe('An diesem Standort stehen noch Spiele. Ziehe sie zuerst um.');
-		expect(names(listLocations(db, a))).toEqual(['Zuhause', 'Keller']);
-		// Nichts wurde halb getan: Das archivierte Spiel hat seinen Standort noch.
+		expect(error.message).toBe('There are still games at this location. Move them first.');
+		expect(names(listLocations(db, a))).toEqual(['Home', 'Cellar']);
+		// Nothing was done halfway: the archived game still has its location.
 		expect(getGame(db, a, archived.id).locationId).toBe(cellar);
 		expect(getGame(db, a, active.id).locationId).toBe(cellar);
-		// Ist das aktive Spiel umgezogen, geht es, und das archivierte verliert den Standort.
+		// Once the active game has moved, it works, and the archived one loses its location.
 		updateGame(db, a, active.id, { locationId: listLocations(db, a)[0].id });
 		deleteLocation(db, a, cellar);
-		expect(names(listLocations(db, a))).toEqual(['Zuhause']);
+		expect(names(listLocations(db, a))).toEqual(['Home']);
 		expect(getGame(db, a, archived.id).locationId).toBeNull();
 	});
 
-	it('setzt auch ein archiviertes Spiel zurück, das noch einen Standort trägt', () => {
+	it('also resets an archived game that still has a location', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
 		const game = createGame(db, a, { title: 'Azul', locationId: cellar });
 		db.prepare("UPDATE games SET archived_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").run(game.id);
 		deleteLocation(db, a, cellar);
@@ -207,27 +207,27 @@ describe('deleteLocation', () => {
 		expectDomainError(() => restoreGame(db, a, game.id), 'invalid', 'locationId');
 	});
 
-	it('lässt Partien den Namen des gelöschten Standorts behalten', () => {
+	it('lets plays keep the name of the deleted location', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		const cellar = createLocation(db, a, 'Keller');
+		createLocation(db, a, 'Home');
+		const cellar = createLocation(db, a, 'Cellar');
 		const home = listLocations(db, a)[0].id;
 		const game = createGame(db, a, { title: 'Azul', locationId: home });
 		db.prepare(
-			"INSERT INTO plays(account_id, game_id, played_on, location_id, location_name) VALUES (?, ?, '2026-12-01', ?, 'Keller')"
+			"INSERT INTO plays(account_id, game_id, played_on, location_id, location_name) VALUES (?, ?, '2026-12-01', ?, 'Cellar')"
 		).run(a, game.id, cellar);
 		deleteLocation(db, a, cellar);
 		expect(db.prepare('SELECT location_id, location_name FROM plays').get()).toEqual({
 			location_id: null,
-			location_name: 'Keller'
+			location_name: 'Cellar'
 		});
 	});
 
-	it('macht nach dem Löschen des Hauptstandorts den ältesten anderen zum Hauptstandort', () => {
+	it('makes the oldest other location the main location after the main location is deleted', () => {
 		const { db, a } = fx;
-		const first = createLocation(db, a, 'Zuhause');
-		const second = createLocation(db, a, 'Keller');
-		createLocation(db, a, 'Garten');
+		const first = createLocation(db, a, 'Home');
+		const second = createLocation(db, a, 'Cellar');
+		createLocation(db, a, 'Garden');
 		deleteLocation(db, a, first);
 		expect(listLocations(db, a).map((row) => [row.id, row.isMain])).toEqual([
 			[second, true],
@@ -235,48 +235,48 @@ describe('deleteLocation', () => {
 		]);
 	});
 
-	it('lässt den Hauptstandort stehen, wenn ein anderer Standort geht', () => {
+	it('leaves the main location in place if another location goes', () => {
 		const { db, a } = fx;
-		const first = createLocation(db, a, 'Zuhause');
-		setMainLocation(db, a, createLocation(db, a, 'Keller'));
+		const first = createLocation(db, a, 'Home');
+		setMainLocation(db, a, createLocation(db, a, 'Cellar'));
 		deleteLocation(db, a, first);
-		expect(listLocations(db, a).map((row) => [row.name, row.isMain])).toEqual([['Keller', true]]);
+		expect(listLocations(db, a).map((row) => [row.name, row.isMain])).toEqual([['Cellar', true]]);
 	});
 
-	it('wählt nach dem Löschen eines später gewählten Hauptstandorts den ältesten, nicht den zuletzt angelegten', () => {
+	it('after a main location chosen later is deleted, picks the oldest, not the one created last', () => {
 		const { db, a } = fx;
-		createLocation(db, a, 'Zuhause');
-		createLocation(db, a, 'Keller');
-		const third = createLocation(db, a, 'Garten');
+		createLocation(db, a, 'Home');
+		createLocation(db, a, 'Cellar');
+		const third = createLocation(db, a, 'Garden');
 		setMainLocation(db, a, third);
 		deleteLocation(db, a, third);
 		expect(listLocations(db, a).map((row) => [row.name, row.isMain])).toEqual([
-			['Zuhause', true],
-			['Keller', false]
+			['Home', true],
+			['Cellar', false]
 		]);
 	});
 
-	it('lässt nach dem Löschen des letzten Standorts keinen Hauptstandort; der nächste neue wird einer', () => {
+	it('leaves no main location after the last location is deleted; the next new one becomes it', () => {
 		const { db, a } = fx;
-		deleteLocation(db, a, createLocation(db, a, 'Zuhause'));
+		deleteLocation(db, a, createLocation(db, a, 'Home'));
 		expect(listLocations(db, a)).toEqual([]);
-		const next = createLocation(db, a, 'Keller');
-		expect(listLocations(db, a)).toEqual([{ id: next, name: 'Keller', isMain: true, gameCount: 0 }]);
+		const next = createLocation(db, a, 'Cellar');
+		expect(listLocations(db, a)).toEqual([{ id: next, name: 'Cellar', isMain: true, gameCount: 0 }]);
 	});
 });
 
-describe('fremde Standorte', () => {
+describe('someone else’s locations', () => {
 	type Call = (db: typeof fx.db, account: number, id: number) => void;
 	const calls: [string, Call][] = [
-		['renameLocation', (db, account, id) => renameLocation(db, account, id, 'Neu')],
+		['renameLocation', (db, account, id) => renameLocation(db, account, id, 'New')],
 		['setMainLocation', (db, account, id) => setMainLocation(db, account, id)],
 		['deleteLocation', (db, account, id) => deleteLocation(db, account, id)]
 	];
 
-	it.each(calls)('ergeben bei %s not_found und ändern nichts', (_name, call) => {
+	it.each(calls)('give not_found for %s and change nothing', (_name, call) => {
 		const { db, a, b } = fx;
-		const mine = createLocation(db, a, 'Zuhause');
-		createLocation(db, b, 'Zuhause');
+		const mine = createLocation(db, a, 'Home');
+		createLocation(db, b, 'Home');
 		const before = JSON.stringify([listLocations(db, a), listLocations(db, b)]);
 		expectDomainError(() => call(db, b, mine), 'not_found');
 		expect(JSON.stringify([listLocations(db, a), listLocations(db, b)])).toBe(before);
@@ -284,17 +284,17 @@ describe('fremde Standorte', () => {
 });
 
 describe('requireLocation', () => {
-	it('liefert den aktuellen Namen des Standorts', () => {
+	it('returns the current name of the location', () => {
 		const { db, a } = fx;
-		const home = createLocation(db, a, 'Zuhause');
-		expect(requireLocation(db, a, home)).toBe('Zuhause');
-		renameLocation(db, a, home, 'Wohnzimmer');
-		expect(requireLocation(db, a, home)).toBe('Wohnzimmer');
+		const home = createLocation(db, a, 'Home');
+		expect(requireLocation(db, a, home)).toBe('Home');
+		renameLocation(db, a, home, 'Living room');
+		expect(requireLocation(db, a, home)).toBe('Living room');
 	});
 
-	it('wirft not_found für fremde und unbekannte Standorte, mit dem Feld', () => {
+	it('throws not_found for unknown locations and those of others, with the field', () => {
 		const { db, a, b } = fx;
-		const other = createLocation(db, b, 'Zuhause');
+		const other = createLocation(db, b, 'Home');
 		expectDomainError(() => requireLocation(db, a, other, 'locationId'), 'not_found', 'locationId');
 		expectDomainError(() => requireLocation(db, a, 99999), 'not_found');
 		expectDomainError(() => requireLocation(db, a, 1.5), 'not_found');

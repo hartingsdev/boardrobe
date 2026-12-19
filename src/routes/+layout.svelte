@@ -8,7 +8,7 @@
 
 	let { children }: LayoutProps = $props();
 
-	// Die Seite ist bereit: frühe Auswahlen kommen zurück, früh abgeschickte Formulare gehen jetzt ab.
+	// The page is ready: early choices come back, forms submitted early are sent now.
 	onMount(() => void releaseEarlySubmits(window));
 </script>
 

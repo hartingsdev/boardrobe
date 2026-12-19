@@ -1,5 +1,5 @@
 <!--
-	Schaltfläche, mit `href` ein Link im selben Aussehen. Ohne `type` sendet sie kein Formular ab.
+	A button, or with `href` a link that looks the same. Without `type` it does not submit a form.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';

@@ -1,13 +1,13 @@
-<!-- Was hier fehlt und wie es weitergeht, wenn es nichts anzuzeigen gibt; auf Wunsch mit einem Bild als Schmuck. -->
+<!-- What is missing here and how to go on when there is nothing to show; optionally with a picture as decoration. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
 	interface Props {
 		title: string;
 		text: string;
-		/** Überschrift der ganzen Seite statt eines Abschnitts. */
+		/** Heading of the whole page instead of a section. */
 		page?: boolean;
-		/** Füllt die Breite, die es bekommt. */
+		/** Fills the width it is given. */
 		picture?: Snippet;
 		action?: Snippet;
 	}
@@ -48,7 +48,7 @@
 		margin-top: var(--s2);
 	}
 
-	/* Niedriger Bildschirm: Die Aktion darunter soll ohne Rollen zu sehen sein. */
+	/* Low screen: the action below should be visible without scrolling. */
 	@media (max-width: 719px) and (max-height: 700px) {
 		.picture {
 			width: 96px;

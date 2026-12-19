@@ -1,6 +1,6 @@
 <!--
-	Ein Spiel als ganze Seite: das Plakat oben, ab 720 px links, dazu Angaben, letzte Partien und Aktionen. Die
-	Formulare gehen an die Aktionen der Seite /spiele/<id>. Die Farben des Plakats setzt, wer es einbindet
+	A game as a full page: the poster at the top, from 720 px on the left, with facts, latest plays and actions. The
+	forms go to the actions of the page /games/<id>. The colours of the poster are set by whoever embeds it
 	(`posterStyle`).
 -->
 <script lang="ts">
@@ -8,7 +8,7 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
-	import { dayText, minutesText, peopleText, UNKNOWN } from '#lib/games/format.js';
+	import { dayText, minutesText, peopleText, playsText, UNKNOWN } from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
@@ -19,18 +19,18 @@
 	interface Props {
 		game: Game;
 		rank: { rank: number; of: number; count: number } | null;
-		/** Die letzten Partien, neueste zuerst. */
+		/** The latest plays, newest first. */
 		plays: Play[];
 		locations: { id: number; name: string }[];
-		/** Filter der Liste als Anhang für Adressen, mit `?`, oder leer. */
+		/** Filters of the list as a suffix for addresses, with `?`, or empty. */
 		query: string;
-		/** Kennung der Überschrift. */
+		/** Id of the heading. */
 		titleId: string;
 	}
 
 	let { game, rank, plays, locations, query, titleId }: Props = $props();
 
-	const complexity = { leicht: 'Leicht', mittel: 'Mittel', schwer: 'Schwer' };
+	const complexity = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
 
 	interface Fact {
 		label: string;
@@ -39,40 +39,43 @@
 	}
 	const facts = $derived<Fact[]>([
 		{
-			label: 'Personen',
+			label: 'Players',
 			value: peopleText(game),
 			fields: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']
 		},
 		{
-			label: 'Dauer',
+			label: 'Playing time',
 			value: minutesText(game.minMinutes, game.maxMinutes),
 			fields: ['minMinutes', 'maxMinutes']
 		},
 		{
-			label: 'Komplexität',
+			label: 'Complexity',
 			value: game.complexity ? complexity[game.complexity] : UNKNOWN,
 			fields: ['complexity']
 		},
-		{ label: 'Art', value: game.tags.join(', ') || UNKNOWN, fields: ['tags'] }
+		{ label: 'Tags', value: game.tags.join(', ') || UNKNOWN, fields: ['tags'] }
 	]);
 	const played = $derived(
 		rank
-			? `${rank.count}-mal, Platz ${rank.rank} von ${rank.of}`
+			? `${playsText(rank.count)}, rank ${rank.rank} of ${rank.of}`
 			: game.playedBefore === false
-				? 'Noch nie'
+				? 'Never'
 				: game.playedBefore
-					? 'Schon vor der App, noch keine Partie eingetragen'
-					: 'Noch keine Partie eingetragen'
+					? 'Before the app, no play logged yet'
+					: 'No play logged yet'
 	);
 
-	/** Nummer des Spiels, für das die Rückfrage zum Löschen offen ist. */
+	/** The title has a word that may be too long for one line. */
+	const long = $derived(/\p{L}{14}/u.test(game.title));
+
+	/** Number of the game for which the confirmation of the deletion is open. */
 	let asking = $state<number | null>(null);
 	let busy = $state(false);
 	let root: HTMLElement;
 
-	const action = (name: string) => `/spiele/${game.id}?/${name}${query.replace('?', '&')}`;
+	const action = (name: string) => `/games/${game.id}?/${name}${query.replace('?', '&')}`;
 
-	/** Sendet im Hintergrund und meldet das Ergebnis; `done` erst nach Erfolg. */
+	/** Submits in the background and reports the result; `done` only after success. */
 	const send =
 		(done: string): SubmitFunction =>
 		({ cancel }) => {
@@ -81,16 +84,16 @@
 			return async ({ result, update }) => {
 				try {
 					if (result.type === 'failure') {
-						showToast(result.data?.message ?? 'Das hat nicht geklappt.');
+						showToast(result.data?.message ?? 'That didn’t work.');
 					} else if (result.type === 'error') {
-						const message = handleProblem(result, 'Das hat nicht geklappt. Versuch es noch einmal.');
+						const message = handleProblem(result, 'That didn’t work. Try again.');
 						if (message) showToast(message);
 					} else {
-						// Das Spiel ist weg: Zurück soll nicht mehr dorthin führen.
+						// The game is gone: Back should no longer lead there.
 						if (result.type === 'redirect') {
 							await goto(result.location, { replace: true, refreshAll: true, reset: false });
 						} else await update();
-						// Danach, damit die Seite sie vorliest, die jetzt zu sehen ist.
+						// Afterwards, so that the page now visible reads it out.
 						showToast(done);
 					}
 				} finally {
@@ -102,23 +105,23 @@
 	const move: SubmitFunction = (input) => {
 		const target = locations.find(({ id }) => String(id) === input.formData.get('locationId'));
 		if (!target || target.id === game.locationId) return input.cancel();
-		return send(`„${game.title}“ steht jetzt hier: ${target.name}`)(input);
+		return send(`“${game.title}” moved to ${target.name}`)(input);
 	};
 
 	/**
-	 * Der bestätigte Knopf verschwindet: weiter beim nächsten, sonst bei der ersten Aktion. Hat es nicht
-	 * geklappt, steht er noch da (und war während des Sendens gesperrt): Der Fokus bleibt bei ihm.
+	 * The confirmed button disappears: on to the next one, otherwise to the first action. If it did not work,
+	 * it is still there (and was locked while sending): the focus stays with it.
 	 */
 	const confirm =
 		(label: string): SubmitFunction =>
 		async (input) => {
 			const pressed = input.submitter;
-			const finish = await send(`${label}: gilt jetzt als deine Angabe.`)(input);
+			const finish = await send(`${label}: now counts as your own entry.`)(input);
 			if (!finish) return;
 			return async (response) => {
 				await finish(response);
 				await tick();
-				// Ohne Fokus ist es die Seite oder der Dialog um alles herum.
+				// Without focus it is the page or the dialog around everything.
 				if (!document.activeElement?.contains(root)) return;
 				const next = pressed?.isConnected ? pressed : root.querySelector<HTMLElement>('.confirm');
 				(next ?? root.querySelector<HTMLElement>('a, button'))?.focus();
@@ -135,15 +138,17 @@
 </script>
 
 <article>
-	<div class="picture"><Poster {game} size="gross" alt="Eigenes Bild von „{game.title}“" fill /></div>
+	<div class="picture"><Poster {game} size="large" alt="Your picture of “{game.title}”" fill /></div>
 	<div class="text" bind:this={root}>
-		<h2 id={titleId} class:long={/\p{L}{14}/u.test(game.title)}>{game.title}</h2>
+		<!-- `lang` is only for the hyphenation rules: titles are often German, Chromium does not hyphenate capitalised
+			words in English, and the German rules split English words acceptably. -->
+		<h2 id={titleId} class:long lang={long ? 'de' : undefined}>{game.title}</h2>
 
 		{#if game.archivedAt}
-			<p class="archived">Im Archiv, steht nicht mehr im Regal.</p>
+			<p class="archived">In the archive, no longer on the shelf.</p>
 		{:else}
 			<div class="main">
-				<Button variant="primary" href="/tagebuch/neu?spiel={game.id}{query.replace('?', '&')}">Partie eintragen</Button>
+				<Button variant="primary" href="/diary/new?game={game.id}{query.replace('?', '&')}">Log a play</Button>
 			</div>
 		{/if}
 
@@ -156,10 +161,10 @@
 						<span class:unknown={value === UNKNOWN}>{value}</span>
 						{#if estimated.length}
 							<div class="origin">
-								<small>geschätzt</small>
-								<form method="POST" action={action('bestaetigen')} use:enhance={confirm(label)}>
-									{#each estimated as field (field)}<input type="hidden" name="feld" value={field} />{/each}
-									<button class="confirm" aria-label="Stimmt so: {label}" disabled={busy}>Stimmt so</button>
+								<small>estimated</small>
+								<form method="POST" action={action('confirm')} use:enhance={confirm(label)}>
+									{#each estimated as field (field)}<input type="hidden" name="field" value={field} />{/each}
+									<button class="confirm" aria-label="Looks right: {label}" disabled={busy}>Looks right</button>
 								</form>
 							</div>
 						{/if}
@@ -167,7 +172,7 @@
 				</div>
 			{/each}
 			<div>
-				<dt>Gespielt</dt>
+				<dt>Played</dt>
 				<dd>{played}</dd>
 			</div>
 		</dl>
@@ -175,8 +180,8 @@
 
 		{#if !game.archivedAt}
 			<section>
-				<h3>Steht hier</h3>
-				<form class="chips" method="POST" action={action('umziehen')} use:enhance={move}>
+				<h3>Location</h3>
+				<form class="chips" method="POST" action={action('move')} use:enhance={move}>
 					{#each locations as { id, name } (id)}
 						<Toggle type="submit" label={name} name="locationId" value={id} pressed={game.locationId === id} />
 					{/each}
@@ -186,14 +191,14 @@
 
 		{#if plays.length}
 			<section>
-				<h3 id="partien-{game.id}">Letzte Partien</h3>
-				<ul aria-labelledby="partien-{game.id}">
+				<h3 id="plays-{game.id}">Latest plays</h3>
+				<ul aria-labelledby="plays-{game.id}">
 					{#each plays as play (play.id)}
 						{@const place = play.locationName ?? ''}
 						{@const people = play.players.map(({ name }) => name).join(', ')}
 						<li>
 							<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
-							<span>{[place, people && `mit ${people}`].filter(Boolean).join(', ')}</span>
+							<span>{[place, people && `with ${people}`].filter(Boolean).join(', ')}</span>
 						</li>
 					{/each}
 				</ul>
@@ -202,29 +207,29 @@
 
 		<div class="actions">
 			{#if asking === game.id}
-				<p>„{game.title}“ endgültig löschen?</p>
+				<p>Delete “{game.title}” for good?</p>
 				<div class="chips" {@attach focus}>
-					<Button onclick={keep}>Abbrechen</Button>
+					<Button onclick={keep}>Cancel</Button>
 					<form
 						method="POST"
-						action={action('loeschen')}
-						use:enhance={send(`„${game.title}“ ist gelöscht.`)}
+						action={action('delete')}
+						use:enhance={send(`“${game.title}” has been deleted.`)}
 					>
-						<Button type="submit" variant="danger" disabled={busy}>Ja, löschen</Button>
+						<Button type="submit" variant="danger" disabled={busy}>Yes, delete</Button>
 					</form>
 				</div>
 			{:else}
 				<div class="chips">
-					<Button href="/spiele/{game.id}/bearbeiten{query}">Bearbeiten</Button>
+					<Button href="/games/{game.id}/edit{query}">Edit</Button>
 					{#if !rank}
-						<Button variant="danger" onclick={() => (asking = game.id)}>Löschen</Button>
+						<Button variant="danger" onclick={() => (asking = game.id)}>Delete</Button>
 					{:else if !game.archivedAt}
 						<form
 							method="POST"
-							action={action('archivieren')}
-							use:enhance={send(`„${game.title}“ ist jetzt im Archiv.`)}
+							action={action('archive')}
+							use:enhance={send(`“${game.title}” is now in the archive.`)}
 						>
-							<Button type="submit" disabled={busy}>Archivieren</Button>
+							<Button type="submit" disabled={busy}>Archive</Button>
 						</form>
 					{/if}
 				</div>
@@ -251,7 +256,7 @@
 		font-size: clamp(1.875rem, 11vw - 6px, 2.875rem);
 		line-height: 1.02;
 	}
-	/* Nur Wörter, die sonst nicht in eine Zeile passen; gewöhnliche rutschen ganz in die nächste. */
+	/* Only words that otherwise do not fit in one line; ordinary ones move to the next line whole. */
 	.long {
 		hyphens: auto;
 		hyphenate-limit-chars: 14 4 4;

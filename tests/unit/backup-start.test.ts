@@ -27,7 +27,7 @@ describe('startBackups', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('sichert beim Start, wenn es noch keine Sicherung gibt, und bleibt sonst still', async () => {
+	it('backs up at start-up if there is no backup yet, and otherwise stays quiet', async () => {
 		const schedule = startBackups(runtime);
 		await settle();
 		expect(runBackup).toHaveBeenCalledTimes(1);
@@ -36,53 +36,53 @@ describe('startBackups', () => {
 		schedule.stop();
 	});
 
-	it('meldet BACKUP_DIR in den Bildern deutlich und sichert nicht', async () => {
+	it('reports BACKUP_DIR inside the pictures clearly and does not back up', async () => {
 		vi.mocked(checkBackupDir).mockResolvedValue('inside-images');
 		const schedule = startBackups(runtime);
 		await settle();
 		expect(error).toHaveBeenCalledTimes(1);
-		expect(String(error.mock.calls[0][0])).toMatch(/BACKUP_DIR liegt in DATA_DIR\/images/);
+		expect(String(error.mock.calls[0][0])).toMatch(/BACKUP_DIR lies in DATA_DIR\/images/);
 		expect(runBackup).not.toHaveBeenCalled();
 		schedule.stop();
 	});
 
-	it('meldet einen nicht beschreibbaren BACKUP_DIR deutlich und versucht es trotzdem', async () => {
+	it('reports a BACKUP_DIR that cannot be written to clearly and tries anyway', async () => {
 		vi.mocked(checkBackupDir).mockResolvedValue('not-writable');
-		vi.mocked(runBackup).mockRejectedValue(Object.assign(new Error('Pfad'), { code: 'EACCES' }));
+		vi.mocked(runBackup).mockRejectedValue(Object.assign(new Error('Path'), { code: 'EACCES' }));
 		const schedule = startBackups(runtime);
 		await settle();
 		const lines = error.mock.calls.map(([line]) => String(line));
-		expect(lines[0]).toMatch(/In BACKUP_DIR lässt sich nichts schreiben/);
-		expect(lines[1]).toMatch(/Sicherung fehlgeschlagen: Error EACCES/);
+		expect(lines[0]).toMatch(/BACKUP_DIR cannot be written to/);
+		expect(lines[1]).toMatch(/Backup failed: Error EACCES/);
 		expect(runBackup).toHaveBeenCalledTimes(1);
 		schedule.stop();
 	});
 
-	it('lässt die App weiterlaufen, wenn schon die Prüfung scheitert', async () => {
+	it('lets the app keep running if even the check fails', async () => {
 		const unhandled = vi.fn();
 		process.on('unhandledRejection', unhandled);
 		try {
-			vi.mocked(checkBackupDir).mockRejectedValue(new TypeError('Pfad /geheim'));
+			vi.mocked(checkBackupDir).mockRejectedValue(new TypeError('Path /secret'));
 			const schedule = startBackups(runtime);
 			await settle();
 			expect(unhandled).not.toHaveBeenCalled();
 			expect(error).toHaveBeenCalledTimes(1);
 			expect(String(error.mock.calls[0][0])).toContain('TypeError');
-			expect(String(error.mock.calls[0][0])).not.toContain('geheim');
+			expect(String(error.mock.calls[0][0])).not.toContain('secret');
 			schedule.stop();
 		} finally {
 			process.off('unhandledRejection', unhandled);
 		}
 	});
 
-	it('hört auf, wenn der Server sich beendet', async () => {
+	it('stops when the server shuts down', async () => {
 		vi.useFakeTimers();
 		try {
 			vi.setSystemTime(new Date('2026-12-19T10:00:00Z'));
 			vi.mocked(listBackups).mockResolvedValue(['2026-12-19']);
 			startBackups(runtime);
 			await vi.advanceTimersByTimeAsync(0);
-			expect(vi.getTimerCount()).toBe(1); // wartet auf 04:00 Uhr
+			expect(vi.getTimerCount()).toBe(1); // waiting for 04:00
 			process.emit('sveltekit:shutdown' as never);
 			expect(vi.getTimerCount()).toBe(0);
 			await vi.advanceTimersByTimeAsync(48 * 60 * 60 * 1000);

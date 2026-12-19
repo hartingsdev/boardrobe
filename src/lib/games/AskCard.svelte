@@ -1,4 +1,4 @@
-<!-- Die rote Fläche „Was spielen wir?“ mit drei Plakaten aus der Sammlung. -->
+<!-- The red area “What shall we play?” with three posters from the collection. -->
 <script lang="ts">
 	import Poster from '#lib/games/Poster.svelte';
 	import { featuredPosters } from '#lib/games/poster.js';
@@ -6,14 +6,14 @@
 
 	let { games, onclick }: { games: Game[]; onclick: () => void } = $props();
 
-	/** Immer gezeichnet: Eigene Fotos wären hier nur Ausschnitte. */
+	/** Always drawn: own photos would only be cut-outs here. */
 	const posters = $derived(featuredPosters(games).map((game) => ({ ...game, imageId: null })));
 </script>
 
 <button type="button" {onclick}>
 	<span class="text">
-		<b>Was spielen wir?</b>
-		<span>Vorschläge kommen später dazu</span>
+		<b>What shall we play?</b>
+		<span>Suggestions will come later</span>
 	</span>
 	<span class="fan" aria-hidden="true">
 		{#each posters as poster (poster.id)}<span class="card"><Poster game={poster} /></span>{/each}
@@ -27,7 +27,7 @@
 		width: 100%;
 		min-height: 150px;
 		padding: 0;
-		/* Die äußeren Plakate ragen absichtlich über den Rand und sind dort abgeschnitten. */
+		/* The outer posters deliberately stick out over the edge and are cut off there. */
 		contain: paint;
 		border: 0;
 		border-radius: var(--r-card);
@@ -42,10 +42,10 @@
 		padding: 18px 0 18px 18px;
 	}
 	b {
-		/* So schmal, dass jedes Wort in seiner Zeile steht. */
+		/* So narrow that the question breaks into short lines. */
 		width: 4.6em;
 		font-family: var(--font-display);
-		font-size: clamp(1.875rem, 9vw, 2.375rem);
+		font-size: clamp(1.625rem, 8vw, 2.375rem);
 		font-weight: var(--display-weight);
 		letter-spacing: -0.005em;
 		line-height: 1;

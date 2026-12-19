@@ -1,15 +1,15 @@
-// Läuft im Browser: Formulare, die im Hintergrund gesendet werden. Meldungen, abgelaufene Anmeldung
-// und Entwürfe, gemeinsam für alle Formulare.
+// Runs in the browser: forms that are submitted in the background. Messages, expired sign-in
+// and drafts, shared by all forms.
 import { onMount } from 'svelte';
 import type { ActionResult } from '$app/forms';
 import { page } from '$app/state';
 import { dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
 
-export const KEPT = 'Deine Eingaben sind noch da. Speichere sie noch einmal.';
+export const KEPT = 'Your entries are still here. Save them again.';
 
 /**
- * Warum das Senden scheiterte: die Meldung der App, wenn der Server eine bekannte Antwort gab (etwa
- * 404), sonst `otherwise`, zum Beispiel ohne Verbindung oder bei einem unerwarteten Fehler.
+ * Why sending failed: the app's message if the server gave a known answer (404 for example), otherwise
+ * `otherwise`, for example without a connection or on an unexpected error.
  */
 function problemText(result: Extract<ActionResult, { type: 'error' }>, otherwise: string): string {
 	const known = result.status !== undefined && result.status >= 400 && result.status < 500;
@@ -17,19 +17,19 @@ function problemText(result: Extract<ActionResult, { type: 'error' }>, otherwise
 }
 
 export interface Draft {
-	/** Legt die jetzigen Eingaben ab; `false`, wenn der Browser das nicht zulässt. */
+	/** Stores the current inputs; `false` if the browser does not allow it. */
 	save(): boolean;
-	/** Nach einer Antwort der App: Der Entwurf ist überholt. */
+	/** After a response from the app: the draft is outdated. */
 	clear(): void;
 }
 
 /**
- * Entwurf zum Formular `form`, aufgerufen beim Aufbau der Komponente. Liegt auf dieser Adresse und in
- * diesem Konto noch einer, bekommt ihn `restore`. Wer das Formular innerhalb der App verlässt, etwa mit
- * „Abbrechen“, verwirft ihn; beim Weg zur Anmeldung bleibt er, denn der lädt eine neue Seite.
+ * Draft for the form `form`, called while the component is set up. If there still is one at this address
+ * and in this account, `restore` gets it. Leaving the form within the app, for example with “Cancel”,
+ * discards it; on the way to the sign-in it stays, because that loads a new page.
  */
 export function keepDraft<T>(form: string, values: () => T, restore: (values: T) => void): Draft {
-	// Das Konto, in dem das Formular aufging, auch wenn inzwischen ein anderes angemeldet ist.
+	// The account in which the form was opened, even if another one is signed in by now.
 	let account = 0;
 	const place = () => ({ account, url: page.url.pathname + page.url.search });
 	const clear = () => dropDraft(tabStorage(), form);
@@ -43,14 +43,14 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 }
 
 export interface Notice {
-	/** Legt einen Hinweis für die Seite `url` ab (Pfad und Suche), im Konto dieser Seite; `false`, wenn der Browser das nicht zulässt. */
+	/** Stores a notice for the page `url` (path and search), in the account of this page; `false` if the browser does not allow it. */
 	leave(url: string, text: string): boolean;
 }
 
 /**
- * Ein Hinweis, der einen Wechsel der Seite oder eine Anmeldung überlebt und genau einmal erscheint: auf der
- * Seite, für die er abgelegt wurde, und im selben Konto. `show` bekommt ihn beim Aufbau der Komponente. Er
- * liegt unter den Entwürfen, geht also wie sie beim Abmelden verloren und erscheint nie in einem anderen Konto.
+ * A notice that survives a change of page or a sign-in and appears exactly once: on the page it was left
+ * for, and in the same account. `show` gets it while the component is set up. It is stored among the
+ * drafts, so like them it is lost when signing out and never appears in a different account.
  */
 export function keepNotice(name: string, show: (text: string) => void): Notice {
 	let account = 0;
@@ -65,9 +65,9 @@ export function keepNotice(name: string, show: (text: string) => void): Notice {
 }
 
 /**
- * Reagiert auf eine Anfrage, die keine Antwort der Fachlogik bekam, und liefert die Meldung dazu. Ist
- * die Anmeldung abgelaufen, geht es stattdessen zur Anmeldung und danach auf diese Seite zurück; dann
- * ist das Ergebnis `null`.
+ * Reacts to a request that got no answer from the domain logic and returns the message for it. If the
+ * sign-in has expired, the way leads to the sign-in instead and then back to this page; in that case
+ * the result is `null`.
  */
 export function handleProblem(
 	result: Extract<ActionResult, { type: 'error' }>,
@@ -76,7 +76,7 @@ export function handleProblem(
 ): string | null {
 	if (result.status !== 401) return problemText(result, otherwise);
 	if (draft && !draft.save()) {
-		return 'Du bist nicht mehr angemeldet. Melde dich in einem neuen Tab an und speichere hier noch einmal.';
+		return 'You are no longer signed in. Sign in in a new tab and save here again.';
 	}
 	location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 	return null;

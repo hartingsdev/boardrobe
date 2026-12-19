@@ -1,10 +1,10 @@
 /*
- * Das Theme: Farben, Schrift, Abstände und Radien. Für ein anderes Projekt ändert man nur diese
- * Datei. Danach `node scripts/render-icons.ts` ausführen und die Farben in `app.html`,
- * `error.html` und im Manifest nachziehen, denn dort gibt es keine CSS-Variablen (tests/unit/theme.test.ts prüft das).
+ * The theme: colours, type, spacing and radii. For another project you only change this file.
+ * Afterwards run `node scripts/render-icons.ts` and update the colours in `app.html`, `error.html`
+ * and the manifest, because there are no CSS variables there (tests/unit/theme.test.ts checks this).
  */
 
-/* Beide Schriften kommen aus Paketen und werden damit von der App ausgeliefert. */
+/* Both typefaces come from packages and are therefore served by the app. */
 @font-face {
 	font-family: 'Caprasimo';
 	font-style: normal;
@@ -55,66 +55,66 @@
 :root {
 	color-scheme: light dark;
 
-	/* Flächen und Text */
+	/* Surfaces and text */
 	--bg: #ffffff;
 	--surface: #f0eff8;
 	--ink: #1e1b3a;
 	--muted: #5b5776;
 	--line: #d9d6e8;
-	/* Rand von Feldern, 3:1 gegen --bg und --surface */
+	/* Border of fields, 3:1 against --bg and --surface */
 	--line-control: #827d9e;
-	/* Rand von Knöpfen: Hier genügt ihre Fläche. */
+	/* Border of buttons: here their surface is enough. */
 	--line-button: transparent;
 	--action: #1e1b3a;
 	--on-action: #ffffff;
-	/* Die eine kräftige Farbe: wo man ist und womit man anfängt; in beiden Varianten gleich */
+	/* The one strong colour: where you are and where you start; the same in both variants */
 	--brand: #d22b45;
 	--on-brand: #ffffff;
 	--danger: #b01b36;
 	--backdrop: rgb(18 14 45 / 0.65);
 	--shadow: 0 2px 10px rgb(60 0 20 / 0.35);
 
-	/* Schrift */
+	/* Type */
 	--font: 'Instrument Sans Variable', system-ui, sans-serif;
 	--font-display: 'Caprasimo', serif;
 	--display-weight: 400;
 	--text-tiny: 0.8125rem;
 	--text-small: 0.9375rem;
 	--text: 1rem;
-	/* Namen in Listen und unter Bildern */
+	/* Names in lists and below pictures */
 	--text-strong: 1.0625rem;
 	--text-big: 1.375rem;
 	--text-brand: 1.625rem;
-	/* Überschriften, jeweils schmal und ab 720 px */
+	/* Headings, each narrow and from 720 px */
 	--text-h2: 1.5625rem;
 	--text-h2-wide: 1.875rem;
 	--text-h1: 2.25rem;
 	--text-h1-wide: 2.875rem;
 
-	/* Abstände */
+	/* Spacing */
 	--s1: 4px;
 	--s2: 8px;
 	--s3: 12px;
 	--s4: 16px;
 	--s5: 24px;
 	--s6: 40px;
-	/* Innerhalb einer Zeile, zwischen Feldern eines Formulars und zwischen Spalten */
+	/* Within a row, between fields of a form and between columns */
 	--s-row: 14px;
 	--s-field: 20px;
 	--s-column: 36px;
-	/* Rand der Seite links und rechts ab 720 px */
+	/* Margin of the page on the left and right from 720 px */
 	--gutter: 28px;
 
-	/* Höhe von Schaltflächen und Feldern; kleinste erlaubte Tippfläche */
+	/* Height of buttons and fields; smallest allowed tap target */
 	--control: 48px;
 	--tap: 44px;
 
-	/* Rahmen der App; die Umbrüche bei 720 und 1100 px stehen in den Bausteinen */
+	/* Frame of the app; the breakpoints at 720 and 1100 px are in the components */
 	--nav-height: 62px;
 	--page-width: 1320px;
 	--sheet-width: 500px;
 
-	/* Radien */
+	/* Radii */
 	--r-image: 3px;
 	--r-card: 6px;
 	--r-control: 24px;

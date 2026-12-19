@@ -15,8 +15,8 @@ import type { Database } from '#lib/server/db.js';
 
 export type { Caller };
 
-// Nur asymmetrische Verfahren: `none` und HMAC könnte auch jemand ohne den Schlüssel des Anbieters
-// erzeugen.
+// Asymmetric algorithms only: `none` and HMAC could also be produced by someone without the provider's
+// key.
 const ALGORITHMS = [
 	'RS256',
 	'RS384',
@@ -33,9 +33,9 @@ const ALGORITHMS = [
 const CLOCK_TOLERANCE_S = 30;
 
 /**
- * Das Konto zu einem `Authorization`-Header mit persönlichem Schlüssel oder Zugriffstoken (JWT) des
- * OIDC-Anbieters. `null` heißt: kein oder kein gültiges Token. Wirft `ProviderError`, wenn sich ein
- * JWT nicht prüfen lässt, weil der Anbieter nicht erreichbar ist; Schlüssel brauchen ihn nicht.
+ * The account for an `Authorization` header with a personal key or an access token (JWT) of the OIDC
+ * provider. `null` means: no token or no valid one. Throws `ProviderError` if a JWT cannot be checked
+ * because the provider cannot be reached; keys do not need it.
  */
 export async function authenticateBearer(
 	db: Database,
@@ -50,13 +50,13 @@ export async function authenticateBearer(
 	if (type === null) return null;
 	const claims = await verifyJwt(config, token);
 	if (!claims || isIdToken(type, claims)) return null;
-	// Aussteller wie beim Web-Login: genau der Text aus dem Token, der dem Discovery-Dokument gleicht.
+	// Issuer as in the web sign-in: exactly the text from the token, which equals the discovery document.
 	return { accountId: accountFor(db, claims.iss, claims.sub), readOnly: false };
 }
 
 /**
- * Die Art des Tokens laut Kopf (`typ`), oder `null`, wenn es kein JWT mit erlaubtem Verfahren ist
- * oder sich als etwas anderes als ein Zugriffstoken ausweist. Braucht den Anbieter nicht.
+ * The kind of token according to its header (`typ`), or `null` if it is not a JWT with an allowed
+ * algorithm or declares itself to be something other than an access token. Does not need the provider.
  */
 function jwtType(token: string): 'at+jwt' | 'jwt' | null {
 	if (token.split('.').length !== 3) return null;
@@ -71,15 +71,15 @@ function jwtType(token: string): 'at+jwt' | 'jwt' | null {
 }
 
 /**
- * Ist es ein ID-Token? `at_hash` ist die Prüfsumme des zugehörigen Zugriffstokens, ein
- * Zugriffstoken kann seine eigene nicht enthalten. Mehr unterscheidet die beiden nicht verlässlich,
- * wenn der Anbieter Zugriffstokens nicht als `at+jwt` (RFC 9068) kennzeichnet.
+ * Is it an ID token? `at_hash` is the checksum of the access token that goes with it; an access token
+ * cannot contain its own. Nothing else tells the two apart reliably if the provider does not mark access
+ * tokens as `at+jwt` (RFC 9068).
  */
 function isIdToken(type: 'at+jwt' | 'jwt', claims: JWTPayload): boolean {
 	return type !== 'at+jwt' && claims.at_hash !== undefined;
 }
 
-/** Prüft Signatur, Aussteller, Empfänger und Zeiten. `null`, wenn das Token nicht gilt. */
+/** Checks signature, issuer, audience and times. `null` if the token is not valid. */
 async function verifyJwt(
 	config: Config,
 	token: string
@@ -105,18 +105,18 @@ async function verifyJwt(
 const keySets = new WeakMap<Configuration, JWTVerifyGetKey>();
 
 /**
- * Die Signaturschlüssel des Anbieters aus dem JWKS. jose speichert sie zwischen und lädt sie bei
- * unbekannter `kid` neu. Lädt das JWKS nicht, ist das ein `ProviderError` und kein ungültiges Token.
+ * The provider's signing keys from the JWKS. jose caches them and reloads them for an unknown `kid`.
+ * If the JWKS cannot be loaded, that is a `ProviderError` and not an invalid token.
  */
 function keysOf(config: Config, oidc: Configuration): JWTVerifyGetKey {
 	const cached = keySets.get(oidc);
 	if (cached) return cached;
 
 	const uri = oidc.serverMetadata().jwks_uri;
-	if (!uri) throw new ProviderError('Discovery-Dokument ohne jwks_uri');
+	if (!uri) throw new ProviderError('Discovery document without jwks_uri');
 	const url = new URL(uri);
 	if (url.protocol !== 'https:' && !allowsInsecureRequests(config.oidcIssuer)) {
-		throw new ProviderError('jwks_uri muss https verwenden');
+		throw new ProviderError('jwks_uri must use https');
 	}
 	const remote = createRemoteJWKSet(url);
 	const keys: JWTVerifyGetKey = async (header, jws) => {
@@ -129,7 +129,7 @@ function keysOf(config: Config, oidc: Configuration): JWTVerifyGetKey {
 			) {
 				throw error;
 			}
-			throw new ProviderError(`JWKS nicht ladbar: ${(error as Error).name}`);
+			throw new ProviderError(`JWKS cannot be loaded: ${(error as Error).name}`);
 		}
 	};
 	keySets.set(oidc, keys);

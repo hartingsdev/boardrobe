@@ -1,0 +1,50 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { backTo } from '#lib/games/diary.js';
+	import { tabStorage, writeDraft } from '#lib/games/drafts.js';
+	import { headerStyle } from '#lib/games/poster.js';
+	import PlayForm, { EDIT_DRAFT } from '#lib/games/PlayForm.svelte';
+	import { showToast } from '#lib/ui/Toast.svelte';
+	import LinkedSheet from '../../LinkedSheet.svelte';
+	import type { PageProps } from './$types';
+	import { appName } from '../../../nav.js';
+
+	let { data }: PageProps = $props();
+
+	let changed = $state(false);
+	let chosen = $state(untrack((): number | undefined => data.gameId));
+	const theme = $derived(headerStyle(data.games.find(({ id }) => id === chosen)));
+</script>
+
+<svelte:head><title>Log a play – {appName}</title></svelte:head>
+
+<LinkedSheet title="Log a play" back={backTo(page.url)} {theme} unsaved={changed}>
+	{#snippet children(close)}
+		<PlayForm
+			gameId={data.gameId}
+			games={data.games}
+			locations={data.locations}
+			players={data.players}
+			today={data.today}
+			bind:changed
+			bind:chosen
+			cancel={close}
+			done={async (result, values) => {
+				if (result.type !== 'redirect') return;
+				const differs = result.location.includes('saved=differently');
+				// The play is saved in an older version: the form there starts with the current inputs, as a
+				// draft, so that they also survive a reload.
+				if (differs) {
+					const place = { account: data.account, url: result.location };
+					writeDraft(tabStorage(), EDIT_DRAFT, place, { ...values, requestId: '' });
+				}
+				// Back should not lead into the form again.
+				await goto(result.location, { replace: true, refreshAll: true });
+				// Only afterwards: the sheet would take the message with it before it has been read out.
+				if (!differs) showToast('Play logged');
+			}}
+		/>
+	{/snippet}
+</LinkedSheet>

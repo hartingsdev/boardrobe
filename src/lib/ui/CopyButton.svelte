@@ -1,4 +1,4 @@
-<!-- Kopiert einen Text in die Zwischenablage und meldet, ob es ging. -->
+<!-- Copies a text to the clipboard and reports whether it worked. -->
 <script lang="ts">
 	import Button from './Button.svelte';
 	import { showToast } from './Toast.svelte';
@@ -7,11 +7,11 @@
 
 	async function copy() {
 		try {
-			// Ohne https oder ohne Erlaubnis gibt es die Zwischenablage nicht.
+			// Without https or without permission there is no clipboard.
 			await navigator.clipboard.writeText(value);
-			showToast('Kopiert.');
+			showToast('Copied.');
 		} catch {
-			showToast('Kopieren ging nicht. Markiere den Text und kopiere ihn selbst.');
+			showToast('Copying didn’t work. Select the text and copy it yourself.');
 		}
 	}
 </script>

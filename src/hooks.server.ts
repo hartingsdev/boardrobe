@@ -8,22 +8,22 @@ import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
 /**
- * Die Route, die Bilder liefert und annimmt (src/routes/(app)/spiele/[id]/bild). Sie darf als einzige
- * einen großen Body annehmen und ihre Bilder lange zwischenspeichern lassen.
+ * The route that serves and accepts pictures (src/routes/(app)/games/[id]/image). It is the only one that
+ * may accept a large body and let its pictures be cached for a long time.
  */
-const IMAGE_ROUTE = '/(app)/spiele/[id]/bild';
+const IMAGE_ROUTE = '/(app)/games/[id]/image';
 
 /**
- * Läuft einmal beim Start des Servers. Konfiguration und Datenbank (samt Migrationen) werden hier
- * geöffnet, nicht erst bei der ersten Anfrage: Ist etwas fehlerhaft, startet der Server nicht. Der
- * Prozess endet mit Fehlercode, und die Meldung nennt die fehlerhaften Variablen (nie Werte). Beim
- * Bauen gibt es weder Konfiguration noch Datenbank. Der Entwicklungsserver beendet sich nicht: SvelteKit
- * ersetzt dort `handle` durch eine Funktion, die den Fehler wirft. Jede Anfrage, auch `/healthz` und die
- * Anmeldung, antwortet dann mit 500, und die Konsole nennt bei jeder den Grund. Die `handle` unten läuft
- * in diesem Fall gar nicht.
+ * Runs once when the server starts. Configuration and database (with its migrations) are opened here,
+ * not on the first request: if something is wrong, the server does not start. The process exits with an
+ * error code, and the message names the faulty variables (never values). During the build there is
+ * neither a configuration nor a database. The development server does not exit: SvelteKit replaces
+ * `handle` with a function that throws the error. Every request, including `/healthz` and the sign-in,
+ * then answers with 500, and the console gives the reason each time. The `handle` below does not run at
+ * all in that case.
  *
- * Danach beginnt die tägliche Sicherung, und verwaiste Bilder werden entfernt. Der Entwicklungsserver
- * tut beides nicht: Er lädt dieses Modul bei jeder Änderung neu und bekäme dann mehrere Zeitpläne.
+ * After that the daily backup begins, and orphaned pictures are removed. The development server does
+ * neither: it reloads this module on every change and would end up with several schedules.
  */
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -31,25 +31,25 @@ export const init: ServerInit = async () => {
 	if (dev) return;
 	startBackups(runtime);
 	cleanUpImages(runtime);
-	// Reicht das Limit des Node-Servers nicht für Bilder, bemerkt es sonst erst, wer eines hochlädt.
+	// If the limit of the Node server is too low for pictures, nobody would notice until they upload one.
 	const problem = bodyLimitProblem(process.env.BODY_SIZE_LIMIT);
 	if (problem) console.error(problem);
 };
 
 /**
- * Lädt die Sitzung nach `event.locals.accountId` und schützt alle Seiten unter `(app)`.
- * `/auth`, `/healthz`, `/api`, `/mcp` und `/.well-known` liegen außerhalb von `(app)` und regeln
- * ihren Zugang selbst.
+ * Loads the session into `event.locals.accountId` and protects all pages under `(app)`.
+ * `/auth`, `/healthz`, `/api`, `/mcp` and `/.well-known` are outside `(app)` and control access to
+ * themselves.
  */
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.accountId = null;
-	// Der Node-Server erlaubt für alle Routen bis 11 MB (wegen der Bilder); sonst gelten 512 KB.
-	// (`request` ist nur im Typ schreibgeschützt; SvelteKit liest es erst später aus dem Ereignis.)
+	// The Node server allows up to 11 MB for all routes (because of the pictures); everywhere else 512 KB apply.
+	// (`request` is read-only only in its type; SvelteKit does not read it from the event until later.)
 	if (event.route.id !== IMAGE_ROUTE) (event as { request: Request }).request = limitBody(event.request);
-	// Der Produktionsserver startet mit fehlerhafter Konfiguration gar nicht, und der Entwicklungsserver
-	// überspringt diese Funktion nach einem Fehler in `init` (siehe dort). Antwortet `getRuntime()` trotzdem
-	// einmal nicht, kennt niemand eine Sitzung: Seiten unter (app) leiten zur Anmeldung, die den Fehler
-	// meldet, und /healthz meldet ihn selbst (503), statt dass diese Funktion abstürzt.
+	// The production server does not start at all with a faulty configuration, and the development server
+	// skips this function after an error in `init` (see there). Should `getRuntime()` fail to answer anyway,
+	// nobody has a session: pages under (app) redirect to the sign-in, which reports the error, and /healthz
+	// reports it itself (503), instead of this function crashing.
 	const runtime = tryRuntime();
 	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
 	if (runtime && token) {
@@ -58,25 +58,24 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
 	const response = isPrivate && event.locals.accountId === null ? signedOut(event) : await resolve(event);
-	// Seiten und Daten eines Kontos gehören in keinen Zwischenspeicher, auch nicht in den des Browsers.
-	// Nur ein Bild (dessen Adresse seine Kennung enthält) darf der Browser behalten, und nur, wenn die
-	// Route es selbst so festgelegt hat.
+	// Pages and data of an account belong in no cache, not even the browser's. The browser may keep only a
+	// picture (whose address contains its identifier), and only if the route itself has said so.
 	const keep = event.route.id === IMAGE_ROUTE && response.ok && response.headers.has('cache-control');
 	if (isPrivate && !keep) response.headers.set('cache-control', 'private, no-store');
 	return response;
 };
 
-/** Antwort auf Seiten unter `(app)`, wenn niemand angemeldet ist: zur Anmeldung. */
+/** The answer to pages under `(app)` when nobody is signed in: off to the sign-in. */
 function signedOut(event: RequestEvent): Response {
-	// Nur Lesezugriffe können nach der Anmeldung wiederholt werden.
+	// Only read requests can be repeated after the sign-in.
 	const readOnly = event.request.method === 'GET' || event.request.method === 'HEAD';
-	// Formulare und Uploads im Hintergrund könnten der Weiterleitung zum Anbieter nicht folgen. Sie
-	// bekommen eine Antwort, die der Browser versteht; dort geht es samt Entwurf zur Anmeldung (submit.ts).
+	// Forms and uploads in the background could not follow the redirect to the provider. They get an answer
+	// that the browser understands; from there it goes to the sign-in, draft included (submit.ts).
 	const background =
 		event.request.headers.get('x-sveltekit-action') === 'true' ||
 		(!readOnly && (event.request.headers.get('accept') ?? '').includes('application/json'));
 	if (background) {
-		const error = { status: 401, message: 'Bitte melde dich an.' };
+		const error = { status: 401, message: 'Please sign in.' };
 		return Response.json({ type: 'error', status: 401, error }, { status: 401 });
 	}
 	const next = readOnly
@@ -86,9 +85,9 @@ function signedOut(event: RequestEvent): Response {
 }
 
 /**
- * Deutsche Meldungen für die Fehlerseiten. Eigene Fehler (`error(404, '…')`) bringen ihre schon mit.
- * Unerwartete Fehler werden mit Route, Name und Fundstelle protokolliert, aber ohne ihre Meldung und
- * ohne Adresse, denn darin können Namen und Notizen stehen.
+ * Messages for the error pages. Our own errors (`error(404, '…')`) already bring theirs.
+ * Unexpected errors are logged with route, name and place in the code, but without their message and
+ * without the address, because those can contain names and notes.
  */
 export const handleError: HandleServerError = (problem) => {
 	if (problem.kind === 'app') return;
@@ -96,17 +95,17 @@ export const handleError: HandleServerError = (problem) => {
 		return {
 			message:
 				problem.error.status === 404
-					? 'Vielleicht wurde sie gelöscht, oder in der Adresse steckt ein Tippfehler.'
-					: 'Diese Anfrage versteht die App nicht.'
+					? 'Perhaps it was deleted, or there is a typo in the address.'
+					: 'The app doesn’t understand this request.'
 		};
 	}
 	const { error, event } = problem;
-	const name = error instanceof Error ? error.name : 'Unbekannt';
+	const name = error instanceof Error ? error.name : 'Unknown';
 	const frames = (error instanceof Error ? (error.stack ?? '') : '')
 		.split('\n')
 		.filter((line) => /^\s+at /.test(line));
-	console.error([`seite ${event.request.method} ${event.route.id ?? '-'} 500 ${name}`, ...frames].join('\n'));
-	return { message: 'Versuch es in ein paar Minuten noch einmal.' };
+	console.error([`page ${event.request.method} ${event.route.id ?? '-'} 500 ${name}`, ...frames].join('\n'));
+	return { message: 'Try again in a few minutes.' };
 };
 
 function tryRuntime() {

@@ -1,32 +1,41 @@
 <!--
-	Ein Titel oder kurzer Text, dessen Wörter ganz in die nächste Zeile rutschen und sich, mit Trennstrich, nur
-	trennen, wenn sie allein zu lang sind. Auch nach dem Bindestrich einer Zusammensetzung darf die Zeile enden; ein
-	geschütztes Leerzeichen hält Wörter zusammen.
+	A title or short text whose words move to the next line whole and are only hyphenated if they are too long on
+	their own. A line may also end after the hyphen of a compound; a non-breaking space keeps
+	words together.
 
-	Silbentrennung im Fließtext trennt auch Wörter, die in die nächste Zeile passten. Ein Wort, das zu lang sein könnte,
-	ist deshalb ein eigener Kasten. Alle anderen stehen im Fließtext: An einem Kasten endet die Textsuche des Browsers,
-	und Vorleseprogramme bekommen davor und danach ein Leerzeichen („Mensch- ärgere-“). Wie viel in eine Zeile passt,
-	weiß das umgebende Element: Es braucht `container-type: inline-size`, sonst ist jedes Wort ein Kasten.
+	Hyphenation in running text also breaks words that would fit on the next line. A word that might be too long
+	is therefore a box of its own. All others are in running text: the browser's text search stops at a box, and
+	screen readers get a space before and after it (“Mensch- ärgere-”). How much fits in a line is known to the
+	surrounding element: it needs `container-type: inline-size`, otherwise every word is a box.
 -->
 <script lang="ts">
-	let { text }: { text: string } = $props();
+	/** `names`: the text contains a title or name the person entered, possibly in German. */
+	let { text, names = false }: { text: string; names?: boolean } = $props();
 
 	const words = $derived(text.split(/[^\S\u00a0]+/).map((word) => word.split(/(?<=\p{L}-)(?=\p{L})/u)));
-	/** Bis 8 und bis 11 Zeichen ohne den Bindestrich am Ende, passend zu den Breiten unten. */
+	/** Up to 8 and up to 11 characters without the hyphen at the end, matching the widths below. */
 	const size = (part: string) => {
+		// A range such as “30–45 min” would otherwise break after its dash: as a box it moves to the next line whole.
+		if (/–.*\u00a0/.test(part)) return undefined;
 		const { length } = part.replace(/-$/, '');
 		return length <= 8 ? 'short' : length <= 11 ? 'medium' : undefined;
 	};
+	/**
+	 * Only for the hyphenation: Chromium does not hyphenate capitalised words in English. Titles are often German, and
+	 * the German rules split English words acceptably. Words of every size from five characters need it, because in a
+	 * narrow area or with large text the short ones are boxes too.
+	 */
+	const rules = (part: string) => (names && /^\P{L}*\p{Lu}.{4}/u.test(part) ? 'de' : undefined);
 </script>
 
-{#each words as parts, n (n)}{n ? ' ' : ''}{#each parts as part, k (k)}<span class={size(part)}>{part}</span>{/each}{/each}
+{#each words as parts, n (n)}{n ? ' ' : ''}{#each parts as part, k (k)}<span class={size(part)} lang={rules(part)}>{part}</span>{/each}{/each}
 
 <style>
 	span {
 		display: inline-block;
 		max-width: 100%;
 		hyphens: auto;
-		/* Die Unterstreichung eines Elements reicht nicht in Kästen darin; so gilt sie auch für das Wort. */
+		/* The underline of an element does not reach into boxes inside it; this way it applies to the word too. */
 		text-decoration: inherit;
 	}
 	@container (min-width: 5.5em) {

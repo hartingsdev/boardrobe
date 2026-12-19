@@ -1,12 +1,12 @@
-// Eigene Bilder der Spiele: prüfen, verkleinern, ohne Metadaten als WebP unter DATA_DIR/images/<Konto>/
-// ablegen und nur im eigenen Konto wieder herausgeben.
+// Own pictures of the games: check them, scale them down, store them without metadata as WebP under
+// DATA_DIR/images/<account>/ and hand them out only within the same account.
 //
-// Jedes Bild bekommt bei jedem Speichern eine neue zufällige Kennung (`games.image_id`) und zwei Dateien,
-// `<Kennung>-gross.webp` und `<Kennung>-klein.webp`. Wer ein Bild ersetzt, bekommt deshalb eine neue
-// Adresse, und der Browser darf die alte beliebig lange behalten. Geschrieben wird unter einem
-// vorläufigen Namen (`.tmp-…`), umbenannt erst, wenn alles da ist; dann erst ändert sich die Datenbank,
-// und danach werden die alten Dateien gelöscht. Ein Absturz dazwischen lässt höchstens Verwaiste zurück,
-// die `removeOrphans` beim Start nach einem Tag entfernt.
+// Every time a picture is saved it gets a new random identifier (`games.image_id`) and two files,
+// `<identifier>-large.webp` and `<identifier>-small.webp`. Replacing a picture therefore gives a new
+// address, and the browser may keep the old one for as long as it likes. Files are written under a
+// temporary name (`.tmp-…`) and renamed only when everything is there; only then does the database change,
+// and after that the old files are deleted. A crash in between leaves at most orphans, which
+// `removeOrphans` removes at start-up once they are a day old.
 import { randomBytes } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
@@ -26,15 +26,15 @@ import { DomainError } from '#lib/server/domain/errors.js';
 export type ImageConfig = Pick<Config, 'dataDir'>;
 
 /**
- * Es wird immer nur ein Bild umgewandelt: Jede Umwandlung belegt viel Speicher (gemessen bei 49 Megapixel
- * 15 bis 196 MB bei gewöhnlichen Bildern, am meisten bei verlustfreiem WebP, bis 254 MB bei den
- * schwersten erlaubten; ohne die Grenze `MAX_HEAVY_IMAGE_PIXELS` wären es 465 MB; Tabelle in docs/betrieb.md). Bis zu `MAX_WAITING` weitere warten; wer danach kommt,
- * bekommt `ImageBusyError`.
+ * Only one picture is converted at a time: every conversion takes a lot of memory (measured at 49
+ * megapixels: 15 to 196 MB for ordinary pictures, the most for lossless WebP, up to 254 MB for the heaviest
+ * ones allowed; without the limit `MAX_HEAVY_IMAGE_PIXELS` it would be 465 MB; table in docs/operations.md).
+ * Up to `MAX_WAITING` more wait; whoever comes after that gets `ImageBusyError`.
  */
 export const MAX_CONVERSIONS = 1;
 export const MAX_WAITING = 10;
 
-/** Es warten schon so viele Bilder, dass dieses nicht mehr angenommen wird. */
+/** So many pictures are already waiting that this one is no longer accepted. */
 export class ImageBusyError extends Error {
 	constructor() {
 		super(IMAGE_MESSAGES.busy);
@@ -42,27 +42,27 @@ export class ImageBusyError extends Error {
 	}
 }
 
-/** Breite der beiden Größen. Das Bild wird nie vergrößert und nie höher als das Vierfache der Breite. */
-const WIDTH: Record<ImageSize, number> = { gross: 1200, klein: 160 };
+/** Width of the two sizes. The picture is never enlarged and never taller than four times the width. */
+const WIDTH: Record<ImageSize, number> = { large: 1200, small: 160 };
 const HEIGHT_FACTOR = 4;
-const QUALITY: Record<ImageSize, number> = { gross: 82, klein: 80 };
+const QUALITY: Record<ImageSize, number> = { large: 82, small: 80 };
 
-const NO_GAME = 'Dieses Spiel gibt es nicht.';
-/** Eine Kennung besteht aus 32 Kleinbuchstaben und Ziffern des Hexadezimalsystems; nur so landet sie in einem Pfad. */
+const NO_GAME = 'This game doesn’t exist.';
+/** An identifier consists of 32 lower-case hexadecimal digits; only then does it end up in a path. */
 const ID = /^[0-9a-f]{32}$/;
-/** Dateien der App: fertig oder noch vorläufig. Nur solche löscht `removeOrphans`. */
-const OWN_FILE = /^(\.tmp-)?([0-9a-f]{32})-(gross|klein)\.webp$/;
+/** Files of the app: finished or still temporary. `removeOrphans` deletes only these. */
+const OWN_FILE = /^(\.tmp-)?([0-9a-f]{32})-(large|small)\.webp$/;
 const TEMP_PREFIX = '.tmp-';
-/** So alt muss eine Verwaiste sein, damit sie gelöscht wird. */
+/** An orphan has to be this old to be deleted. */
 const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
 
-// Nur JPEG, PNG und WebP dürfen gelesen werden. Alles andere, was libvips könnte (SVG, HEIC, TIFF, PDF,
-// GIF, …), ist schon dort gesperrt, auch wenn die Prüfung unten einmal eine Lücke hätte.
+// Only JPEG, PNG and WebP may be read. Everything else libvips could handle (SVG, HEIC, TIFF, PDF, GIF, …)
+// is already blocked there, even if the check below should ever have a gap.
 sharp.cache(false);
 sharp.block({ operation: ['VipsForeignLoad'] });
 sharp.unblock({ operation: ['VipsForeignLoadJpeg', 'VipsForeignLoadPng', 'VipsForeignLoadWebp'] });
 
-/** Das Format nach den ersten Bytes, nicht nach Endung oder angegebenem Typ. */
+/** The format according to the first bytes, not the extension or the declared type. */
 function sniff(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
 	const at = (offset: number, text: string) => text.split('').every((c, i) => bytes[offset + i] === c.charCodeAt(0));
 	if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
@@ -80,12 +80,12 @@ const invalid = (message: string) => new DomainError('invalid', message, 'image'
 let running = 0;
 const waiting: (() => void)[] = [];
 
-/** Wie viele Umwandlungen laufen und wie viele warten. */
+/** How many conversions are running and how many are waiting. */
 export const conversionLoad = () => ({ running, waiting: waiting.length });
-/** Lohnt es sich, ein Bild anzunehmen, oder ist die Schlange schon voll? */
+/** Is it worth accepting a picture, or is the queue already full? */
 export const isBusy = () => running >= MAX_CONVERSIONS && waiting.length >= MAX_WAITING;
 
-/** Läuft höchstens `MAX_CONVERSIONS` gleichzeitig; weitere warten (bis `MAX_WAITING`), bis ein Platz frei wird. */
+/** Runs at most `MAX_CONVERSIONS` at the same time; more wait (up to `MAX_WAITING`) until a slot is free. */
 async function withSlot<T>(work: () => Promise<T>): Promise<T> {
 	if (running >= MAX_CONVERSIONS) {
 		if (waiting.length >= MAX_WAITING) throw new ImageBusyError();
@@ -96,7 +96,7 @@ async function withSlot<T>(work: () => Promise<T>): Promise<T> {
 	try {
 		return await work();
 	} finally {
-		// Der Platz geht direkt an den nächsten Wartenden.
+		// The slot goes straight to the next one waiting.
 		const next = waiting.shift();
 		if (next) next();
 		else running -= 1;
@@ -104,9 +104,9 @@ async function withSlot<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Prüft das Bild und wandelt es in die beiden Größen. Reihenfolge: Größe der Datei, Format am Inhalt,
- * Pixelzahl aus dem Kopf (vor dem Dekodieren), dann erst das Dekodieren. Es zählt nur das erste Bild
- * einer Datei; Drehung wird angewendet, alle Metadaten entfallen.
+ * Checks the picture and converts it to the two sizes. Order: size of the file, format by content, number
+ * of pixels from the header (before decoding), and only then the decoding. Only the first picture of a file
+ * counts; rotation is applied, all metadata is dropped.
  */
 async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 	if (bytes.length === 0) throw invalid(IMAGE_MESSAGES.empty);
@@ -115,10 +115,10 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 
 	const options = { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'error', pages: 1 } as const;
 	try {
-		// Nur der Kopf wird gelesen; die Grenze prüfen wir selbst, damit die Meldung stimmt.
+		// Only the header is read; we check the limit ourselves so that the message is right.
 		const { width = 0, height = 0, isProgressive, depth } = await sharp(bytes, { ...options, limitInputPixels: false }).metadata();
 		if (width * height > MAX_IMAGE_PIXELS) throw invalid(IMAGE_MESSAGES.tooManyPixels);
-		// Interlace, progressiv und mehr als 8 Bit je Farbe: Das ganze Bild liegt beim Verkleinern im Speicher.
+		// Interlaced, progressive and more than 8 bits per colour: the whole picture is in memory while it is scaled down.
 		if (width * height > MAX_HEAVY_IMAGE_PIXELS && (isProgressive || (depth !== undefined && depth !== 'uchar'))) {
 			throw invalid(IMAGE_MESSAGES.heavy);
 		}
@@ -131,15 +131,15 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 		try {
 			const fit = (size: ImageSize) =>
 				({ width: WIDTH[size], height: WIDTH[size] * HEIGHT_FACTOR, fit: 'inside', withoutEnlargement: true }) as const;
-			// `rotate()` ohne Wert dreht nach der EXIF-Angabe und löscht sie; sharp schreibt sonst keine Metadaten.
-			const gross = await sharp(bytes, options)
+			// `rotate()` without a value rotates according to the EXIF data and deletes it; sharp writes no other metadata.
+			const large = await sharp(bytes, options)
 				.rotate()
-				.resize(fit('gross'))
-				.webp({ quality: QUALITY.gross })
+				.resize(fit('large'))
+				.webp({ quality: QUALITY.large })
 				.toBuffer();
-			// Die kleine Größe entsteht aus der großen: Das Bild wird nur einmal dekodiert.
-			const klein = await sharp(gross).resize(fit('klein')).webp({ quality: QUALITY.klein }).toBuffer();
-			return { gross, klein };
+			// The small size is made from the large one: the picture is decoded only once.
+			const small = await sharp(large).resize(fit('small')).webp({ quality: QUALITY.small }).toBuffer();
+			return { large, small };
 		} catch {
 			throw invalid(IMAGE_MESSAGES.unreadable);
 		}
@@ -147,14 +147,14 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 }
 
 const accountFolder = (config: ImageConfig, accountId: number): string => {
-	// Nur eine Nummer wird Teil des Pfads.
-	if (!Number.isSafeInteger(accountId) || accountId < 1) throw new Error('Ungültige Kontonummer');
+	// Only a number becomes part of the path.
+	if (!Number.isSafeInteger(accountId) || accountId < 1) throw new Error('Invalid account id');
 	return join(config.dataDir, 'images', String(accountId));
 };
 const fileName = (imageId: string, size: ImageSize, temporary = false) =>
 	`${temporary ? TEMP_PREFIX : ''}${imageId}-${size}.webp`;
 
-/** Kennung des Bildes eines Spiels im Konto; `undefined`, wenn es das Spiel dort nicht gibt. */
+/** Identifier of the picture of a game in the account; `undefined` if the game does not exist there. */
 function currentImageId(db: Database, accountId: number, gameId: number): string | null | undefined {
 	const row = db.prepare('SELECT image_id AS imageId FROM games WHERE id = ? AND account_id = ?').get(gameId, accountId) as
 		| { imageId: string | null }
@@ -162,26 +162,26 @@ function currentImageId(db: Database, accountId: number, gameId: number): string
 	return row === undefined ? undefined : row.imageId;
 }
 
-/** Wirft `not_found`, wenn es das Spiel im Konto nicht gibt; so lässt sich ein Upload ablehnen, bevor er gelesen wird. */
+/** Throws `not_found` if the game does not exist in the account; this way an upload can be rejected before it is read. */
 export function requireGame(db: Database, accountId: number, gameId: number): void {
 	if (currentImageId(db, accountId, gameId) === undefined) throw new DomainError('not_found', NO_GAME);
 }
 
-/** Löscht beide Dateien eines Bildes, ohne zu warten. Schlägt das fehl, bleibt eine Verwaiste; das ist kein Grund, die Anfrage scheitern zu lassen. */
+/** Deletes both files of a picture without waiting. If that fails, an orphan is left; that is no reason to let the request fail. */
 export function removeImageFiles(config: ImageConfig, accountId: number, imageId: string | null): void {
 	if (imageId === null || !ID.test(imageId)) return;
-	for (const size of ['gross', 'klein'] as const) {
+	for (const size of ['large', 'small'] as const) {
 		try {
 			rmSync(join(accountFolder(config, accountId), fileName(imageId, size)), { force: true });
 		} catch (problem) {
-			// Nur die Art des Fehlers: Pfade und Kennungen gehören nicht ins Protokoll.
-			console.error(`Bilder: Eine Datei ließ sich nicht löschen (${(problem as NodeJS.ErrnoException).code ?? 'Fehler'}).`);
+			// Only the kind of error: paths and identifiers do not belong in the log.
+			console.error(`Pictures: a file could not be deleted (${(problem as NodeJS.ErrnoException).code ?? 'error'}).`);
 		}
 	}
 }
 
 async function writeFile(path: string, data: Buffer): Promise<void> {
-	// `wx`: nie eine vorhandene Datei überschreiben.
+	// `wx`: never overwrite an existing file.
 	const handle = await open(path, 'wx', 0o600);
 	try {
 		await handle.writeFile(data);
@@ -192,9 +192,9 @@ async function writeFile(path: string, data: Buffer): Promise<void> {
 }
 
 /**
- * Speichert das Bild als neues Bild des Spiels und liefert seine Kennung. Das alte Bild bleibt, wenn
- * etwas scheitert; sonst sind seine Dateien nach dem Wechsel gelöscht. Wirft `not_found` für ein Spiel,
- * das es im Konto nicht gibt, und `invalid` (Feld `image`) für ein Bild, das nicht geht.
+ * Stores the picture as the new picture of the game and returns its identifier. The old picture stays if
+ * anything fails; otherwise its files are deleted after the change. Throws `not_found` for a game that does
+ * not exist in the account, and `invalid` (field `image`) for a picture that cannot be used.
  */
 export async function saveImage(
 	db: Database,
@@ -210,7 +210,7 @@ export async function saveImage(
 	const folder = accountFolder(config, accountId);
 	const place = (size: ImageSize, temporary = false) => join(folder, fileName(imageId, size, temporary));
 	const clean = () => {
-		for (const size of ['gross', 'klein'] as const) {
+		for (const size of ['large', 'small'] as const) {
 			rmSync(place(size, true), { force: true });
 			rmSync(place(size), { force: true });
 		}
@@ -218,16 +218,16 @@ export async function saveImage(
 
 	try {
 		await mkdir(folder, { recursive: true, mode: 0o700 });
-		// Beide zu Ende laufen lassen, auch wenn eine scheitert: Sonst legt die andere ihre Datei noch an,
-		// nachdem `clean` unten schon aufgeräumt hat.
+		// Let both finish even if one fails: otherwise the other would still create its file after `clean`
+		// below has already tidied up.
 		const written = await Promise.allSettled([
-			writeFile(place('gross', true), sizes.gross),
-			writeFile(place('klein', true), sizes.klein)
+			writeFile(place('large', true), sizes.large),
+			writeFile(place('small', true), sizes.small)
 		]);
 		const failed = written.find((result) => result.status === 'rejected');
 		if (failed) throw failed.reason;
-		await rename(place('klein', true), place('klein'));
-		await rename(place('gross', true), place('gross'));
+		await rename(place('small', true), place('small'));
+		await rename(place('large', true), place('large'));
 	} catch (problem) {
 		clean();
 		throw problem;
@@ -238,7 +238,7 @@ export async function saveImage(
 		previous = db
 			.transaction(() => {
 				const before = currentImageId(db, accountId, gameId);
-				// Das Spiel wurde inzwischen gelöscht.
+				// The game has been deleted in the meantime.
 				if (before === undefined) throw new DomainError('not_found', NO_GAME);
 				db.prepare('UPDATE games SET image_id = ? WHERE id = ? AND account_id = ?').run(imageId, gameId, accountId);
 				return before;
@@ -253,9 +253,9 @@ export async function saveImage(
 }
 
 /**
- * Das Bild des Spiels in dieser Größe. Nennt der Aufruf die Kennung (`imageId`, aus der Adresse), muss
- * sie die des jetzigen Bildes sein; eine alte Adresse ergibt `not_found`. Auch ein fremdes oder
- * unbekanntes Spiel und ein Spiel ohne Bild ergeben `not_found`.
+ * The picture of the game in this size. If the call gives the identifier (`imageId`, from the address), it
+ * has to be that of the current picture; an old address gives `not_found`. A game that is unknown or
+ * belongs to someone else and a game without a picture also give `not_found`.
  */
 export async function readImage(
 	db: Database,
@@ -278,7 +278,7 @@ export async function readImage(
 	}
 }
 
-/** Entfernt das Bild des Spiels. Ohne Bild geschieht nichts; ein fremdes oder unbekanntes Spiel ergibt `not_found`. */
+/** Removes the picture of the game. Without a picture nothing happens; a game that is unknown or belongs to someone else gives `not_found`. */
 export async function removeImage(db: Database, config: ImageConfig, accountId: number, gameId: number): Promise<void> {
 	const previous = db
 		.transaction(() => {
@@ -294,10 +294,11 @@ export async function removeImage(db: Database, config: ImageConfig, accountId: 
 }
 
 /**
- * Löscht Verwaiste: Dateien der App unter `DATA_DIR/images/<Kontonummer>/`, auf die kein Spiel des Kontos
- * zeigt (oder die noch vorläufig heißen) und die älter als einen Tag sind. Alles andere bleibt: Dateien
- * mit fremden Namen, Verweise, Ordner, Ordner von Konten, die es in der Datenbank nicht gibt, und alles
- * außerhalb dieses Ordners. Kennt die Datenbank gar kein Spiel, geschieht nichts. Liefert die Zahl der Löschungen.
+ * Deletes orphans: files of the app under `DATA_DIR/images/<account id>/` that no game of the account
+ * points to (or that still have a temporary name) and that are older than a day. Everything else stays:
+ * files with other names, links, folders, folders of accounts that do not exist in the database, and
+ * everything outside this folder. If the database knows no game at all, nothing happens. Returns the number
+ * of deletions.
  */
 export async function removeOrphans(db: Database, config: ImageConfig, now: Date = new Date()): Promise<number> {
 	const root = join(config.dataDir, 'images');
@@ -308,13 +309,13 @@ export async function removeOrphans(db: Database, config: ImageConfig, now: Date
 		if ((problem as NodeJS.ErrnoException).code === 'ENOENT') return 0;
 		throw problem;
 	}
-	// Kennt die Datenbank kein einziges Spiel, ist sie leer oder die falsche (neu angelegt, zurückgesetzt):
-	// Dann zeigt nichts auf die Bilder, und doch sollen sie nicht deswegen verschwinden.
+	// If the database knows not a single game, it is empty or the wrong one (newly created, reset): then
+	// nothing points to the pictures, and yet they should not disappear because of that.
 	if ((db.prepare('SELECT COUNT(*) FROM games').pluck().get() as number) === 0) return 0;
 	let removed = 0;
 	for (const account of accounts) {
 		if (!account.isDirectory() || !/^[1-9]\d*$/.test(account.name)) continue;
-		// Ein Ordner, zu dem es kein Konto gibt, gehört nicht zu dieser Datenbank.
+		// A folder for which there is no account does not belong to this database.
 		if (!db.prepare('SELECT 1 FROM accounts WHERE id = ?').get(Number(account.name))) continue;
 		const folder = join(root, account.name);
 		const used = new Set(
@@ -338,15 +339,15 @@ export async function removeOrphans(db: Database, config: ImageConfig, now: Date
 	return removed;
 }
 
-/** Beim Start: Verwaiste entfernen, ohne den Start aufzuhalten. Das Ergebnis steht im Protokoll, ohne Namen. */
+/** At start-up: remove orphans without holding up the start. The result goes to the log, without names. */
 export function cleanUpImages({ config, db }: { config: ImageConfig; db: Database }): void {
 	removeOrphans(db, config).then(
 		(removed) => {
-			if (removed > 0) console.info(`Bilder: ${removed} verwaiste Dateien entfernt.`);
+			if (removed > 0) console.info(`Pictures: ${removed} orphaned ${removed === 1 ? 'file' : 'files'} removed.`);
 		},
 		(problem: unknown) => {
 			const code = (problem as NodeJS.ErrnoException)?.code;
-			console.error(`Bilder: Aufräumen fehlgeschlagen: ${(problem as Error)?.name ?? 'Fehler'}${code ? ` ${code}` : ''}.`);
+			console.error(`Pictures: clearing up failed: ${(problem as Error)?.name ?? 'Error'}${code ? ` ${code}` : ''}.`);
 		}
 	);
 }

@@ -1,4 +1,4 @@
-// Das Gemeinsame der Seiten unter `(app)`: Konto, Nummern aus dem Pfad und Fehler der Fachlogik.
+// What the pages under `(app)` share: account, ids from the path and errors of the domain logic.
 import { error, fail } from '@sveltejs/kit';
 import { restId } from '#lib/server/api.js';
 import type { Database } from '#lib/server/db.js';
@@ -6,13 +6,13 @@ import { DomainError } from '#lib/server/domain/errors.js';
 import { NO_GAME } from '#lib/server/operations.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
-/** Datenbank und Konto der Anfrage. `handle` lässt nur Angemeldete zu Seiten unter `(app)`. */
+/** Database and account of the request. `handle` lets only signed-in people reach pages under `(app)`. */
 export function session(locals: App.Locals): { db: Database; accountId: number } {
-	if (locals.accountId === null) error(401, 'Bitte melde dich an.');
+	if (locals.accountId === null) error(401, 'Please sign in.');
 	return { db: getRuntime().db, accountId: locals.accountId };
 }
 
-/** Führt `run` aus; was es im Konto nicht gibt, wird zur Fehlerseite 404. */
+/** Runs `run`; whatever does not exist in the account becomes the 404 error page. */
 export function orNotFound<T>(run: () => T): T {
 	try {
 		return run();
@@ -24,12 +24,12 @@ export function orNotFound<T>(run: () => T): T {
 	}
 }
 
-/** Die Nummer eines Spiels aus dem Pfad. */
+/** The id of a game from the path. */
 export const gameId = (value: string): number => orNotFound(() => restId(value, NO_GAME));
 
 /**
- * Antwort einer Formularaktion auf einen Fehler der Fachlogik: Meldung und Feld, dazu `extra`, etwa
- * die Eingaben. Ein fehlender Datensatz ohne Feld ist die Seite selbst und ergibt 404.
+ * Answer of a form action to an error of the domain logic: message and field, plus `extra`, for example
+ * the input. A missing record without a field is the page itself and gives 404.
  */
 export function failed<T extends Record<string, unknown>>(problem: unknown, extra: T) {
 	if (!(problem instanceof DomainError)) throw problem;
@@ -42,11 +42,11 @@ interface FormContext {
 	db: Database;
 	accountId: number;
 	form: FormData;
-	/** Die Nummer aus dem Feld `id`; fehlt sie oder ist sie keine, ergibt das 404. */
+	/** The id from the field `id`; if it is missing or not an id, the result is 404. */
 	id: () => number;
 }
 
-/** Führt eine Formularaktion aus; Fehler der Fachlogik kommen als Meldung zurück (siehe `failed`). */
+/** Runs a form action; errors of the domain logic come back as a message (see `failed`). */
 export async function formAction<T>(
 	{ locals, request }: { locals: App.Locals; request: Request },
 	run: (context: FormContext) => T
@@ -54,13 +54,13 @@ export async function formAction<T>(
 	const { db, accountId } = session(locals);
 	const form = await request.formData();
 	try {
-		return run({ db, accountId, form, id: () => restId(String(form.get('id')), 'Das gibt es nicht mehr.') });
+		return run({ db, accountId, form, id: () => restId(String(form.get('id')), 'This no longer exists.') });
 	} catch (problem) {
 		return failed(problem, {});
 	}
 }
 
-/** Die Filter in der Adresse einer Formularaktion, ohne deren eigenen Namen (`?/name`). */
+/** The filters in the address of a form action, without the action's own name (`?/name`). */
 export function queryWithoutAction(url: URL): string {
 	const params = new URLSearchParams(url.searchParams);
 	for (const name of [...params.keys()]) if (name.startsWith('/')) params.delete(name);

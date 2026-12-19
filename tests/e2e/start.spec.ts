@@ -4,28 +4,28 @@ import { createServer, type AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '../support/test';
 
-// Der Server aus `npm run build` (vom Test-Webserver gebaut) muss bei einem Fehler gar nicht erst
-// starten. Sonst liefe ein Container weiter und meldete nur über /healthz, dass etwas nicht stimmt.
+// The server from `npm run build` (built by the test web server) must not start at all if something is wrong.
+// Otherwise a container would keep running and only report through /healthz that something is not right.
 const project = fileURLToPath(new URL('../..', import.meta.url));
 
-/** Wie lange ein Start höchstens dauern darf. Großzügig: Auf einem ausgelasteten Rechner dauert er länger. */
+/** How long a start may take at most. Generous: on a busy machine it takes longer. */
 const LIMIT_MS = 30_000;
 test.describe.configure({ timeout: 2 * LIMIT_MS });
 
 const valid = {
 	HOST: '127.0.0.1',
-	// Wie im Image: Bilder bis 10 MB brauchen mehr als die 512 KB, die der Server sonst annimmt.
+	// As in the image: pictures up to 10 MB need more than the 512 KB the server accepts otherwise.
 	BODY_SIZE_LIMIT: '11M',
-	ORIGIN: 'https://spiele.example.org',
+	ORIGIN: 'https://games.example.org',
 	DATA_DIR: '.e2e-data/start/data',
 	BACKUP_DIR: '.e2e-data/start/backup',
 	OIDC_ISSUER: 'http://127.0.0.1:1',
-	OIDC_CLIENT_ID: 'brettspiele-test',
-	OIDC_CLIENT_SECRET: 'test-geheimnis',
-	SESSION_SECRET: 'nur-fuer-browsertests-nicht-geheim-0123456789'
+	OIDC_CLIENT_ID: 'boardrobe-test',
+	OIDC_CLIENT_SECRET: 'test-secret',
+	SESSION_SECRET: 'only-for-browser-tests-not-secret-0123456789'
 };
 
-/** Ein Port, den gerade niemand belegt; so stören sich parallele Läufe und fremde Server nicht. */
+/** A port nobody is using right now; that way parallel runs and other servers do not get in each other's way. */
 function freePort(): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const server = createServer();
@@ -37,7 +37,7 @@ function freePort(): Promise<string> {
 	});
 }
 
-/** Startet den Server, der sich wegen eines Fehlers selbst beenden soll. */
+/** Starts the server, which should exit by itself because of an error. */
 async function start(env: Record<string, string>) {
 	return spawnSync(process.execPath, ['build'], {
 		cwd: project,
@@ -48,8 +48,8 @@ async function start(env: Record<string, string>) {
 }
 
 /**
- * Startet den Server, wartet, bis er meldet, dass er lauscht, und beendet ihn dann mit SIGTERM, was er
- * ordentlich behandelt. Es wartet auf die Meldung statt auf eine feste Zeit.
+ * Starts the server, waits until it reports that it is listening, and then ends it with SIGTERM, which it
+ * handles properly. It waits for the report instead of for a fixed time.
  */
 async function runUntilListening(env: Record<string, string>) {
 	const child = spawn(process.execPath, ['build'], {
@@ -86,28 +86,28 @@ async function runUntilListening(env: Record<string, string>) {
 	return { stdout, stderr };
 }
 
-test('mit fehlerhafter Konfiguration endet der Server sofort mit Fehlercode und nennt den Grund', async () => {
-	const secret = 'zu-kurz-und-geheim';
+test('with a faulty configuration the server exits immediately with an error code and names the reason', async () => {
+	const secret = 'too-short-and-secret';
 	const result = await start({ ...valid, SESSION_SECRET: secret, OIDC_CLIENT_ID: '' });
 	expect(result.signal).toBeNull();
 	expect(result.status).not.toBe(0);
 	expect(result.stdout).not.toContain('Listening');
-	expect(result.stderr).toContain('Konfiguration fehlerhaft');
+	expect(result.stderr).toContain('Invalid configuration');
 	expect(result.stderr).toContain('SESSION_SECRET');
 	expect(result.stderr).toContain('OIDC_CLIENT_ID');
 	expect(result.stderr).not.toContain(secret);
 });
 
-test('mit einer unbrauchbaren Datenbank endet der Server sofort mit Fehlercode', async () => {
-	mkdirSync(`${project}/.e2e-data/start/kaputt`, { recursive: true });
-	writeFileSync(`${project}/.e2e-data/start/kaputt/app.db`, 'das ist keine SQLite-Datenbank'.repeat(50));
-	const result = await start({ ...valid, DATA_DIR: '.e2e-data/start/kaputt' });
+test('with an unusable database the server exits immediately with an error code', async () => {
+	mkdirSync(`${project}/.e2e-data/start/broken`, { recursive: true });
+	writeFileSync(`${project}/.e2e-data/start/broken/app.db`, 'this is not an SQLite database'.repeat(50));
+	const result = await start({ ...valid, DATA_DIR: '.e2e-data/start/broken' });
 	expect(result.signal).toBeNull();
 	expect(result.status).not.toBe(0);
 	expect(result.stdout).not.toContain('Listening');
 });
 
-test('mit gültiger Konfiguration öffnet der Server die Datenbank schon beim Start', async () => {
+test('with a valid configuration the server opens the database right at the start', async () => {
 	const port = await freePort();
 	const result = await runUntilListening({ ...valid, PORT: port });
 	expect(result.stdout).toContain(`Listening on http://127.0.0.1:${port}`);
@@ -115,11 +115,11 @@ test('mit gültiger Konfiguration öffnet der Server die Datenbank schon beim St
 	expect(existsSync(`${project}/.e2e-data/start/data/app.db`)).toBe(true);
 });
 
-test('fehlt BODY_SIZE_LIMIT, startet der Server trotzdem und sagt beim Start, dass Bilder dann nicht gehen', async () => {
+test('if BODY_SIZE_LIMIT is missing, the server starts anyway and says at the start that pictures will not work', async () => {
 	const { BODY_SIZE_LIMIT: _unused, ...without } = valid;
 	const port = await freePort();
 	const result = await runUntilListening({ ...without, PORT: port });
 	expect(result.stdout).toContain(`Listening on http://127.0.0.1:${port}`);
-	expect(result.stderr).toContain('Bilder: BODY_SIZE_LIMIT fehlt');
+	expect(result.stderr).toContain('Pictures: BODY_SIZE_LIMIT is missing');
 	expect(result.stderr).toContain('BODY_SIZE_LIMIT=11M');
 });

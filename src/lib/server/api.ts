@@ -6,37 +6,37 @@ import type { Database } from '#lib/server/db.js';
 import { DomainError, type DomainErrorCode } from '#lib/server/domain/errors.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
-// Das Gemeinsame aller Routen unter `/api/v1`: Herkunft und Zugang prüfen, Nur-lesen-Schlüssel
-// abweisen, den JSON-Body lesen, Fehler ins einheitliche Format bringen und protokollieren. Der
-// Zugang gilt nur mit Schlüssel oder Zugriffstoken (`Authorization: Bearer`), nie mit dem
-// Sitzungscookie der Weboberfläche. CORS-Köpfe gibt es nicht: Browser dürfen die Schnittstelle von
-// fremden Seiten aus nicht benutzen. Anfragen mit Body brauchen `Content-Type: application/json`,
-// sonst lehnt SvelteKit sie als Formular von fremder Herkunft ab, bevor die Route sie sieht.
+// What all routes under `/api/v1` share: checking origin and access, turning away read-only keys,
+// reading the JSON body, bringing errors into one format and logging. Access needs a key or an access
+// token (`Authorization: Bearer`), never the session cookie of the web interface. There are no CORS
+// headers: browsers must not use the API from other sites. Requests with a body need
+// `Content-Type: application/json`, otherwise SvelteKit rejects them as a form from another origin before
+// the route sees them.
 
 export interface ApiContext<Params extends Record<string, string>> {
 	db: Database;
 	config: Config;
 	accountId: number;
 	params: Params;
-	/** Die Suchparameter nach `ApiOptions.query`, umgewandelt, aber noch nicht von der Fachlogik geprüft. */
+	/** The search parameters as described by `ApiOptions.query`, converted but not yet checked by the domain logic. */
 	filters: Record<string, string | number | boolean>;
-	/** Der JSON-Body; `undefined`, wenn die Route keinen liest oder ein optionaler fehlt. */
+	/** The JSON body; `undefined` if the route reads none or an optional one is missing. */
 	body: unknown;
 	now: Date;
 }
 
 export interface ApiOptions {
-	/** Die Route ändert Daten (auch als Probelauf): ein Nur-lesen-Schlüssel bekommt 403. */
+	/** The route changes data (a dry run counts too): a read-only key gets 403. */
 	write?: boolean;
-	/** Die Suchparameter, die die Route kennt; alle anderen sind `invalid`. Standard: keine. */
+	/** The search parameters the route knows; all others are `invalid`. Default: none. */
 	query?: Readonly<Record<string, QueryKind>>;
-	/** Die Route liest einen JSON-Body; `'required'` verlangt ihn. */
+	/** The route reads a JSON body; `'required'` insists on one. */
 	body?: 'required' | 'optional';
-	/** Status der Antwort, Standard 200. Bei 204 gibt es keinen Inhalt. */
+	/** Status of the answer, 200 by default. With 204 there is no content. */
 	status?: 200 | 201 | 204;
 }
 
-/** Ein Fehler mit allem, was die Antwort und das Protokoll brauchen. */
+/** An error with everything the answer and the log need. */
 class ApiFailure extends Error {
 	constructor(
 		readonly status: number,
@@ -44,7 +44,7 @@ class ApiFailure extends Error {
 		message: string,
 		readonly field?: string,
 		readonly headers: Record<string, string> = {},
-		/** Was ins Protokoll kommt: der Fehlercode, bei unerwarteten Fehlern ihr Name. */
+		/** What goes into the log: the error code, or the name for unexpected errors. */
 		readonly logged: string = code
 	) {
 		super(message);
@@ -64,17 +64,17 @@ function toFailure(thrown: unknown): ApiFailure {
 		return new ApiFailure(
 			503,
 			'unavailable',
-			'Der Anmeldedienst ist gerade nicht erreichbar. Bitte versuche es später noch einmal.'
+			'The sign-in service is unavailable right now. Please try again later.'
 		);
 	}
-	// Meldungen unerwarteter Fehler können Namen und Notizen enthalten: nur der Name wird protokolliert.
+	// Messages of unexpected errors can contain names and notes: only the name is logged.
 	return new ApiFailure(
 		500,
 		'internal',
-		'Etwas ist schiefgegangen. Bitte versuche es später noch einmal.',
+		'Something went wrong. Please try again later.',
 		undefined,
 		{},
-		thrown instanceof Error ? thrown.name : 'Unbekannt'
+		thrown instanceof Error ? thrown.name : 'Unknown'
 	);
 }
 
@@ -86,14 +86,14 @@ function failureResponse(failure: ApiFailure): Response {
 	);
 }
 
-/** Nur Methode, Routenmuster (ohne Nummern), Status und Fehlercode oder -name. */
+/** Only method, route pattern (without ids), status and error code or name. */
 function log(event: RequestEvent, status: number, detail?: string): void {
 	const line = `api ${event.request.method} ${event.route.id ?? '-'} ${status}${detail ? ` ${detail}` : ''}`;
 	if (status >= 500) console.error(line);
 	else console.info(line);
 }
 
-/** Der Adapter bricht das Lesen eines Bodys über seiner Größengrenze (`BODY_SIZE_LIMIT`, 512 KB) mit 413 ab. */
+/** The adapter stops reading a body above its size limit (`BODY_SIZE_LIMIT`, 512 KB) with 413. */
 const isTooLarge = (thrown: unknown): boolean =>
 	typeof thrown === 'object' && thrown !== null && 'status' in thrown && thrown.status === 413;
 
@@ -106,23 +106,23 @@ async function readBody(request: Request, mode: 'required' | 'optional'): Promis
 		throw new ApiFailure(
 			413,
 			'too_large',
-			'Die Anfrage ist zu groß. Teile sie in mehrere kleinere Anfragen auf.'
+			'The request is too large. Split it into several smaller requests.'
 		);
 	}
 	if (text.trim() === '') {
 		if (mode === 'optional') return undefined;
-		throw new ApiFailure(400, 'invalid', 'Sende die Angaben als JSON im Body.');
+		throw new ApiFailure(400, 'invalid', 'Send the details as JSON in the body.');
 	}
 	try {
 		return JSON.parse(text);
 	} catch {
-		throw new ApiFailure(400, 'invalid', 'Der Body ist kein gültiges JSON.');
+		throw new ApiFailure(400, 'invalid', 'The body isn’t valid JSON.');
 	}
 }
 
 /**
- * Macht aus `run` den Handler einer Route. `run` liefert das Ergebnis als Wert (er wird zu JSON)
- * und wirft `DomainError` für Fehler der Fachlogik.
+ * Turns `run` into the handler of a route. `run` returns the result as a value (it becomes JSON)
+ * and throws `DomainError` for errors of the domain logic.
  */
 export function api<Params extends Record<string, string> = Record<string, string>>(
 	options: ApiOptions,
@@ -135,21 +135,21 @@ export function api<Params extends Record<string, string> = Record<string, strin
 			const { config, db } = getRuntime();
 			const { request } = event;
 
-			// Browser nennen die aufrufende Seite. Fremde Seiten sollen die Schnittstelle nicht benutzen.
+			// Browsers name the calling site. Other sites are not supposed to use the API.
 			const from = request.headers.get('origin');
 			if (from !== null && from !== config.origin.origin) {
-				throw new ApiFailure(403, 'cross_origin', 'Anfragen von dieser Seite sind nicht erlaubt.');
+				throw new ApiFailure(403, 'cross_origin', 'Requests from this site aren’t allowed.');
 			}
 
 			const authorization = request.headers.get('authorization');
 			const caller = await authenticateBearer(db, config, authorization);
 			if (!caller) {
-				throw new ApiFailure(401, 'unauthorized', 'Der Zugang fehlt oder ist ungültig.', undefined, {
+				throw new ApiFailure(401, 'unauthorized', 'The key or token is missing or invalid.', undefined, {
 					'www-authenticate': authorization === null ? 'Bearer' : 'Bearer error="invalid_token"'
 				});
 			}
 			if (options.write && caller.readOnly) {
-				throw new ApiFailure(403, 'read_only', 'Dieser Zugang darf nur lesen.');
+				throw new ApiFailure(403, 'read_only', 'This key is read-only.');
 			}
 
 			const filters = parseQuery(event.url.searchParams, options.query ?? {});
@@ -179,15 +179,15 @@ export function api<Params extends Record<string, string> = Record<string, strin
 }
 
 /**
- * Handler für alle Methoden, die eine Route nicht kennt (`fallback`): 405 mit `Allow` und im
- * Fehlerformat. Er braucht keinen Zugang und verrät nichts. Auch die Vorabfrage (`OPTIONS`) von
- * Browsern landet hier und bekommt keine Erlaubnis.
+ * Handler for all methods a route does not know (`fallback`): 405 with `Allow` and in the error format.
+ * It needs no access and reveals nothing. The preflight request (`OPTIONS`) of browsers also ends up here
+ * and gets no permission.
  */
 export function methodNotAllowed(...allowed: string[]): RequestHandler {
-	// HEAD beantwortet SvelteKit mit dem GET-Handler.
+	// SvelteKit answers HEAD with the GET handler.
 	const allow = allowed.flatMap((method) => (method === 'GET' ? ['GET', 'HEAD'] : [method]));
 	return (event) => {
-		const failure = new ApiFailure(405, 'method_not_allowed', 'Diese Methode gibt es hier nicht.', undefined, {
+		const failure = new ApiFailure(405, 'method_not_allowed', 'This method isn’t available here.', undefined, {
 			allow: allow.join(', ')
 		});
 		log(event, 405, failure.logged);
@@ -195,13 +195,13 @@ export function methodNotAllowed(...allowed: string[]): RequestHandler {
 	};
 }
 
-/** Wie `parseQuery` die Werte eines Suchparameters liest. */
+/** How `parseQuery` reads the values of a search parameter. */
 export type QueryKind = 'text' | 'int' | 'bool';
 
 /**
- * Die Suchparameter einer Anfrage als Filterobjekt für die Fachlogik. Unbekannte und wiederholte
- * Namen sind `invalid`. Zahlen und Wahrheitswerte werden umgewandelt; was nicht passt, bleibt
- * Text, damit die Fachlogik es mit ihrer eigenen deutschen Meldung ablehnt.
+ * The search parameters of a request as a filter object for the domain logic. Unknown and repeated
+ * names are `invalid`. Numbers and booleans are converted; whatever does not fit stays text, so that the
+ * domain logic rejects it with its own message.
  */
 export function parseQuery(
 	params: URLSearchParams,
@@ -210,11 +210,11 @@ export function parseQuery(
 	const filters: Record<string, string | number | boolean> = {};
 	for (const name of new Set(params.keys())) {
 		if (!Object.hasOwn(spec, name)) {
-			throw new DomainError('invalid', `Unbekannter Filter: ${name}.`, name);
+			throw new DomainError('invalid', `Unknown filter: ${name}.`, name);
 		}
 		const values = params.getAll(name);
 		if (values.length > 1) {
-			throw new DomainError('invalid', `Der Filter ${name} darf nur einmal vorkommen.`, name);
+			throw new DomainError('invalid', `The filter ${name} may appear only once.`, name);
 		}
 		const [raw] = values;
 		const kind = spec[name];
@@ -225,7 +225,7 @@ export function parseQuery(
 	return filters;
 }
 
-/** Die Nummer aus einem Pfad. Alles, was keine Nummer ist, kann es nicht geben: `not_found`. */
+/** The id from a path. Anything that is not an id cannot exist: `not_found`. */
 export function restId(value: string, notFound: string): number {
 	const id = /^[1-9]\d*$/.test(value) ? Number(value) : NaN;
 	if (!Number.isSafeInteger(id)) throw new DomainError('not_found', notFound);

@@ -7,30 +7,30 @@ import { todayInBerlin } from '#lib/games/dates.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 
-/** So viele Sicherungen bleiben; die älteren werden gelöscht. */
+/** This many backups are kept; older ones are deleted. */
 export const KEEP_BACKUPS = 14;
 
 /**
- * Arbeitsordner dieses Prozesses. Erst wenn er fertig ist, bekommt er den Namen des Tages. Der Name
- * ist je Prozess neu: Ein Prozess, der abstürzt, hinterlässt seinen, und der nächste erkennt ihn daran
- * nicht als eigenen, sondern räumt ihn nach einem Tag ab (`recover`).
+ * Work folder of this process. Only when it is finished does it get the name of the day. The name is new
+ * for each process: a process that crashes leaves its folder behind, and the next one sees from the name
+ * that it is not its own and clears it away after a day (`recover`).
  */
-export const WORK_FOLDER = `.in-arbeit-${randomBytes(4).toString('hex')}`;
+export const WORK_FOLDER = `.in-progress-${randomBytes(4).toString('hex')}`;
 /**
- * Alle Arbeitsordner der App, auch der namenlose `.in-arbeit` aus früheren Fassungen. Nur Namen genau
- * dieser Form räumt die App ab; etwas anderes mit demselben Anfang hat jemand selbst abgelegt.
+ * All work folders of the app, including a plain `.in-progress` without a suffix. The app clears away only
+ * names of exactly this form; anything else with the same beginning was put there by someone else.
  */
-const WORK_FOLDER_NAME = /^\.in-arbeit(-[0-9a-f]{8})?$/;
-/** So alt muss ein fremder Arbeitsordner sein, damit er als Rest eines Absturzes gilt. */
+const WORK_FOLDER_NAME = /^\.in-progress(-[0-9a-f]{8})?$/;
+/** Someone else's work folder has to be this old to count as the remains of a crash. */
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
-/** Vorläufige Dateien eines Uploads (src/lib/server/images.ts); sie gehören in keine Sicherung. */
+/** Temporary files of an upload (src/lib/server/images.ts); they belong in no backup. */
 const TEMPORARY_FILE = /^\.tmp-/;
-/** Die Sicherung des Tages, solange ihre Nachfolgerin an ihren Platz rückt: `.ersetzt-JJJJ-MM-TT`. */
-const REPLACED = '.ersetzt-';
+/** The backup of the day while its successor moves into its place: `.replaced-YYYY-MM-DD`. */
+const REPLACED = '.replaced-';
 
 export type BackupConfig = Pick<Config, 'dataDir' | 'backupDir'>;
 
-/** Fehler, die die App selbst erkennt; `name` steht im Protokoll. */
+/** Errors the app itself detects; `name` appears in the log. */
 class BackupError extends Error {
 	constructor(name: string, message: string) {
 		super(message);
@@ -38,7 +38,7 @@ class BackupError extends Error {
 	}
 }
 
-/** Ein Ordnername `JJJJ-MM-TT`, der ein wirklicher Kalendertag ist. Nur solche gelten als Sicherung. */
+/** A folder name `YYYY-MM-DD` that is a real calendar day. Only those count as backups. */
 function isBackupDay(name: string): boolean {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(name)) return false;
 	const date = new Date(`${name}T00:00:00Z`);
@@ -47,14 +47,14 @@ function isBackupDay(name: string): boolean {
 
 const missing = (error: unknown) => (error as NodeJS.ErrnoException)?.code === 'ENOENT';
 
-/** Name und, falls vorhanden, Code eines Fehlers. Nie die Meldung: Darin können Pfade, Namen oder Notizen stehen. */
+/** Name and, if present, code of an error. Never the message: it can contain paths, names or notes. */
 export function errorName(error: unknown): string {
-	const name = error instanceof Error ? error.name : 'Unbekannt';
+	const name = error instanceof Error ? error.name : 'Unknown';
 	const code = (error as NodeJS.ErrnoException)?.code;
 	return code ? `${name} ${code}` : name;
 }
 
-/** Schreibt eine Datei auf den Datenträger, damit nach einem Absturz nichts fehlt. Scheitert das, scheitert der Lauf. */
+/** Flushes a file to disk so that nothing is missing after a crash. If that fails, the run fails. */
 async function syncPath(path: string): Promise<void> {
 	const handle = await open(path, 'r');
 	try {
@@ -65,15 +65,15 @@ async function syncPath(path: string): Promise<void> {
 }
 
 /**
- * Schreibt auch einen Ordner (seine Einträge) auf den Datenträger. Nicht jedes Dateisystem kennt das:
- * Netzlaufwerke und manche Bind-Mounts lehnen `fsync` auf einem Ordner ab, und unter Windows lässt er sich
- * gar nicht öffnen. Das ist kein Grund, eine fertige Sicherung zu verwerfen; es ist eine Zusatzsicherung.
+ * Flushes a folder (its entries) to disk as well. Not every file system can do that: network drives and
+ * some bind mounts refuse `fsync` on a folder, and on Windows a folder cannot be opened at all. That is no
+ * reason to throw away a finished backup; it is an extra safeguard.
  */
 async function syncFolder(path: string): Promise<void> {
 	try {
 		await syncPath(path);
 	} catch {
-		// Keine Zusage des Dateisystems, kein Fehler der Sicherung.
+		// The file system makes no promise; that is not a failure of the backup.
 	}
 }
 
@@ -84,7 +84,7 @@ async function exists(path: string): Promise<boolean> {
 	);
 }
 
-/** Die Sicherungen in `dir`, die neueste zuerst. Ein Ordner, der noch fehlt, hat keine. */
+/** The backups in `dir`, newest first. A folder that does not exist yet has none. */
 export async function listBackups(dir: string): Promise<string[]> {
 	try {
 		const entries = await readdir(dir, { withFileTypes: true });
@@ -99,7 +99,7 @@ export async function listBackups(dir: string): Promise<string[]> {
 	}
 }
 
-/** Der Pfad mit aufgelösten Verweisen, soweit er schon besteht; der Rest bleibt, wie er ist. */
+/** The path with links resolved as far as it already exists; the rest stays as it is. */
 async function realPath(path: string): Promise<string> {
 	const absolute = resolve(path);
 	try {
@@ -116,9 +116,9 @@ async function isInside(path: string, folder: string): Promise<boolean> {
 }
 
 /**
- * Prüft `BACKUP_DIR` beim Start. `inside-images`: Der Ordner läge in den Bildern, die er sichern
- * soll; das ginge nie gut. `not-writable`: Es lässt sich nichts hineinschreiben. Fehlt der Ordner,
- * wird er angelegt.
+ * Checks `BACKUP_DIR` at start-up. `inside-images`: the folder would lie in the pictures it is meant to
+ * back up; that could never work. `not-writable`: nothing can be written into it. If the folder is
+ * missing, it is created.
  */
 export async function checkBackupDir(
 	config: BackupConfig
@@ -134,9 +134,9 @@ export async function checkBackupDir(
 }
 
 /**
- * Macht die Kopie der Datenbank zur Sicherung: eine einzige Datei ohne Sitzungen. Deren Hashes
- * gehören nicht in eine Sicherung, und `VACUUM` überschreibt auch die freien Seiten, in denen sie
- * sonst als Rest stünden. Die Kopie muss sich prüfen lassen, sonst ist die Sicherung wertlos.
+ * Turns the copy of the database into the backup: a single file without sessions. Their hashes do not
+ * belong in a backup, and `VACUUM` also overwrites the free pages in which remains of them would
+ * otherwise be left. The copy has to pass its check, otherwise the backup is worthless.
  */
 function prepareCopy(file: string): void {
 	const copy = new BetterSqlite3(file);
@@ -145,7 +145,7 @@ function prepareCopy(file: string): void {
 		copy.prepare('DELETE FROM sessions').run();
 		copy.exec('VACUUM');
 		if (copy.pragma('integrity_check', { simple: true }) !== 'ok') {
-			throw new BackupError('BackupNotReadable', 'Die Kopie der Datenbank ist beschädigt.');
+			throw new BackupError('BackupNotReadable', 'The copy of the database is damaged.');
 		}
 	} finally {
 		copy.close();
@@ -153,11 +153,11 @@ function prepareCopy(file: string): void {
 }
 
 /**
- * Kopiert die Bilder und schreibt sie auf den Datenträger. Fehlt der Ordner, gibt es noch keine.
- * Vorläufige Dateien eines Uploads bleiben draußen. Ein Bild, das zwischen Auflisten und Kopieren
- * verschwindet, wurde gelöscht und gehört nicht mehr dazu. Alles, was weder Datei noch Ordner ist
- * (Verweis, Sonderdatei), ließe sich nicht sichern und würde stillschweigend fehlen: Das bricht ab,
- * ohne einen Namen zu nennen. Jeder andere Fehler bricht ebenfalls ab.
+ * Copies the pictures and flushes them to disk. If the folder is missing, there are none yet. Temporary
+ * files of an upload are left out. A picture that disappears between listing and copying was deleted and
+ * no longer belongs. Anything that is neither a file nor a folder (link, special file) could not be backed
+ * up and would silently be missing: that stops the run, without giving a name. Any other error stops it
+ * as well.
  */
 async function copyImages(from: string, to: string): Promise<void> {
 	await mkdir(to);
@@ -186,14 +186,14 @@ async function copyImages(from: string, to: string): Promise<void> {
 		} else {
 			throw new BackupError(
 				'BackupUnsupportedEntry',
-				'In DATA_DIR/images liegt ein Verweis oder eine Sonderdatei. Die Sicherung kopiert nur Dateien und Ordner und würde sie sonst stillschweigend weglassen.'
+				'DATA_DIR/images contains a link or a special file. The backup copies only files and folders and would otherwise leave it out silently.'
 			);
 		}
 	}
 	await syncFolder(to);
 }
 
-/** Bringt den fertigen Arbeitsordner an den Platz des Tages. Eine ältere Sicherung weicht erst jetzt. */
+/** Moves the finished work folder to the place of the day. An older backup gives way only now. */
 async function putInPlace(building: string, target: string, replaced: string): Promise<void> {
 	const replacing = await exists(target);
 	if (replacing) await rename(target, replaced);
@@ -203,15 +203,15 @@ async function putInPlace(building: string, target: string, replaced: string): P
 		if (replacing) await rename(replaced, target);
 		throw error;
 	}
-	// Auch die Umbenennung selbst soll einen Absturz überstehen.
+	// The renaming itself should survive a crash, too.
 	await syncFolder(dirname(target));
 	if (replacing) await rm(replaced, { recursive: true, force: true });
 }
 
 /**
- * Räumt Reste abgebrochener Läufe auf: den eigenen Arbeitsordner, Arbeitsordner anderer Prozesse, die
- * älter als einen Tag sind (jüngere gehören einem Lauf, der gerade arbeitet), und eine Sicherung, die
- * gerade ersetzt wurde. Fehlt deren Nachfolgerin, kommt sie an ihren Platz zurück.
+ * Clears away the remains of interrupted runs: its own work folder, work folders of other processes that
+ * are older than a day (younger ones belong to a run that is still working), and a backup that was just
+ * being replaced. If its successor is missing, it goes back to its place.
  */
 async function recover(backupDir: string): Promise<void> {
 	await rm(join(backupDir, WORK_FOLDER), { recursive: true, force: true });
@@ -228,7 +228,7 @@ async function recover(backupDir: string): Promise<void> {
 	}
 }
 
-/** Löscht die ältesten Sicherungen über `KEEP_BACKUPS` hinaus, nie `current` und nie etwas anderes. */
+/** Deletes the oldest backups beyond `KEEP_BACKUPS`, never `current` and never anything else. */
 async function prune(backupDir: string, current: string): Promise<void> {
 	const days = await listBackups(backupDir);
 	const keep = new Set([...days.slice(0, KEEP_BACKUPS), current]);
@@ -238,7 +238,7 @@ async function prune(backupDir: string, current: string): Promise<void> {
 }
 
 export interface BackupOptions {
-	/** Wohin Meldungen gehen, die den Lauf nicht scheitern lassen. Standard: die Konsole. */
+	/** Where messages go that do not make the run fail. Default: the console. */
 	log?: { error(line: string): void };
 }
 
@@ -246,7 +246,7 @@ async function backUp(db: Database, config: BackupConfig, now: Date, options: Ba
 	const backupDir = resolve(config.backupDir);
 	const images = join(resolve(config.dataDir), 'images');
 	if (await isInside(backupDir, images)) {
-		throw new BackupError('BackupDirInsideImages', 'BACKUP_DIR liegt in DATA_DIR/images.');
+		throw new BackupError('BackupDirInsideImages', 'BACKUP_DIR lies in DATA_DIR/images.');
 	}
 
 	const day = todayInBerlin(now);
@@ -259,7 +259,7 @@ async function backUp(db: Database, config: BackupConfig, now: Date, options: Ba
 		await mkdir(building, { mode: 0o700 });
 		await db.backup(join(building, 'app.db'));
 		prepareCopy(join(building, 'app.db'));
-		// Nach der Datenbank: Jedes Bild, auf das sie verweist und das jetzt existiert, ist dabei.
+		// After the database: every picture it refers to and that exists now is included.
 		await copyImages(images, join(building, 'images'));
 		await syncPath(join(building, 'app.db'));
 		await syncFolder(building);
@@ -268,28 +268,28 @@ async function backUp(db: Database, config: BackupConfig, now: Date, options: Ba
 		await rm(building, { recursive: true, force: true }).catch(() => {});
 		throw error;
 	}
-	// Die Sicherung steht. Scheitert nur das Aufräumen, ist sie trotzdem fertig und wird nicht wiederholt;
-	// der nächste Lauf räumt dann mit auf.
+	// The backup stands. If only the clearing up fails, it is finished all the same and is not repeated;
+	// the next run clears up along with its own.
 	try {
 		await prune(backupDir, day);
 	} catch (error) {
 		(options.log ?? console).error(
-			`Sicherung: Das Aufräumen alter Sicherungen ist fehlgeschlagen: ${errorName(error)}. Die neue Sicherung ist fertig; das Aufräumen kommt beim nächsten Lauf wieder dran.`
+			`Backup: clearing away old backups failed: ${errorName(error)}. The new backup is finished; the next run clears up again.`
 		);
 	}
 	return target;
 }
 
-/** Läufe in denselben Ordner, einer nach dem anderen. */
+/** Runs into the same folder, one after the other. */
 const queue = new Map<string, Promise<unknown>>();
 
 /**
- * Sichert Datenbank und Bilder nach `<BACKUP_DIR>/<Tag in Berlin>` und liefert diesen Ordner. Die
- * Sicherung entsteht in einem Arbeitsordner und bekommt ihren Namen erst, wenn sie fertig ist; eine
- * ältere desselben Tages weicht erst dann. Danach bleiben die letzten `KEEP_BACKUPS`; scheitert nur
- * dieses Aufräumen, geht eine Meldung an `options.log`, und der Lauf gilt als gelungen. Scheitert der
- * Lauf, ist nichts gelöscht oder ersetzt. Es läuft immer nur ein Lauf je Ordner und Prozess; mehrere
- * Instanzen der App dürfen nicht dieselbe `BACKUP_DIR` benutzen.
+ * Backs up database and pictures to `<BACKUP_DIR>/<day in Berlin>` and returns that folder. The backup is
+ * made in a work folder and gets its name only when it is finished; an older one of the same day gives way
+ * only then. After that the last `KEEP_BACKUPS` remain; if only this clearing up fails, a message goes to
+ * `options.log`, and the run counts as successful. If the run fails, nothing is deleted or replaced. There
+ * is always only one run per folder and process; several instances of the app must not use the same
+ * `BACKUP_DIR`.
  */
 export function runBackup(
 	db: Database,

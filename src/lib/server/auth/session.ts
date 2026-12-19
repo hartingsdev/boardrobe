@@ -5,17 +5,17 @@ import type { Database } from '#lib/server/db.js';
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
- * Name des Sitzungscookies; sein Wert ist das Token, in der Datenbank steht nur dessen Hash. Bei
- * https trägt es das Präfix `__Host-`: der Browser nimmt es dann nur mit `Secure`, Pfad `/` und ohne
- * `Domain` an, und eine Nachbar-Domain kann es nicht überschreiben.
+ * Name of the session cookie; its value is the token, the database holds only the token's hash. With
+ * https it carries the prefix `__Host-`: the browser then accepts it only with `Secure`, path `/` and
+ * without `Domain`, and a neighbouring domain cannot overwrite it.
  */
 export function sessionCookieName(config: Config): string {
-	return config.origin.protocol === 'https:' ? '__Host-bs_session' : 'bs_session';
+	return config.origin.protocol === 'https:' ? '__Host-brb_session' : 'brb_session';
 }
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** Die ID des Kontos zu `(issuer, sub)`; das Konto wird beim ersten Mal angelegt. */
+/** The id of the account for `(issuer, sub)`; the account is created the first time. */
 export function accountFor(db: Database, issuer: string, sub: string): number {
 	const row = db
 		.prepare(
@@ -28,8 +28,8 @@ export function accountFor(db: Database, issuer: string, sub: string): number {
 }
 
 /**
- * Legt eine Sitzung an und liefert das Token. Jede Sitzung bekommt ein neues Token. Abgelaufene
- * Sitzungen aller Konten werden dabei gelöscht.
+ * Creates a session and returns the token. Every session gets a new token. Expired sessions of all
+ * accounts are deleted along the way.
  */
 export function createSession(db: Database, accountId: number, now: Date): string {
 	db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now.toISOString());
@@ -43,7 +43,7 @@ export function createSession(db: Database, accountId: number, now: Date): strin
 	return token;
 }
 
-/** Das Konto der Sitzung, oder `null`, wenn das Token unbekannt oder abgelaufen ist. */
+/** The account of the session, or `null` if the token is unknown or expired. */
 export function accountForSession(db: Database, token: string, now: Date): number | null {
 	const row = db
 		.prepare('SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
@@ -55,7 +55,7 @@ export function deleteSession(db: Database, token: string): void {
 	db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(hashToken(token));
 }
 
-/** Cookie-Einstellungen für das Sitzungscookie; `Secure` nur, wenn die App über https läuft. */
+/** Cookie settings for the session cookie; `Secure` only if the app runs over https. */
 export function sessionCookieOptions(config: Config) {
 	return {
 		path: '/',

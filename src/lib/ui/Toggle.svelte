@@ -1,7 +1,7 @@
 <!--
-	Knopf mit zwei Zuständen, etwa für einen Filter. Mit `name` geht `value` im Formular mit, solange
-	er gedrückt ist. Mit `type="submit"` schaltet er nicht selbst um, sondern sendet das Formular mit
-	`name` und `value` ab. `disabled` sperrt ihn; ein gesperrter, gedrückter Knopf sendet weiter.
+	Button with two states, for a filter for example. With `name`, `value` goes along in the form as long as
+	it is pressed. With `type="submit"` it does not flip itself but submits the form with `name` and
+	`value`. `disabled` locks it; a locked, pressed button is still submitted.
 -->
 <script lang="ts">
 	interface Props {
@@ -11,7 +11,7 @@
 		value?: string | number;
 		type?: 'button' | 'submit';
 		disabled?: boolean;
-		/** Als Schieber statt als Pille; ein zu langer Text ist gekürzt. */
+		/** As a slider instead of a pill; a text that is too long is truncated. */
 		slider?: boolean;
 	}
 
@@ -43,7 +43,7 @@
 
 <style>
 	button {
-		/* In einem Raster nur so breit wie der Text, wie eine Pille eben. */
+		/* In a grid only as wide as the text, just like a pill. */
 		justify-self: start;
 		min-height: var(--tap);
 		min-width: var(--tap);
@@ -62,7 +62,7 @@
 		background: var(--action);
 		color: var(--on-action);
 	}
-	/* Gesperrt: gestrichelt und blass, ohne Fläche; gedrückt bleibt gedrückt. */
+	/* Locked: dashed and pale, without a surface; pressed stays pressed. */
 	button:disabled:not([aria-pressed='true']) {
 		border: 1.5px dashed var(--line-control);
 		background: transparent;
@@ -81,7 +81,7 @@
 		background: none;
 		color: var(--ink);
 	}
-	/* Zu lang für den Platz: gekürzt. Der ganze Text bleibt der Name des Knopfs. */
+	/* Too long for the space: truncated. The whole text remains the name of the button. */
 	.text {
 		min-width: 0;
 		overflow: hidden;

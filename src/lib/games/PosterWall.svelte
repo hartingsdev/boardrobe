@@ -1,6 +1,7 @@
-<!-- Ein Abschnitt der Sammlung mit seinen Plakaten. -->
+<!-- A section of the collection with its posters. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { gamesText } from '#lib/games/format.js';
 
 	let { title, count, children }: { title: string; count: number; children: Snippet } = $props();
 
@@ -10,7 +11,7 @@
 <section aria-labelledby={id}>
 	<header>
 		<h2 {id}>{title}</h2>
-		<span>{count} {count === 1 ? 'Spiel' : 'Spiele'}</span>
+		<span>{gamesText(count)}</span>
 	</header>
 	<div class="wall">{@render children()}</div>
 </section>
@@ -41,7 +42,7 @@
 			justify-content: start;
 		}
 		.wall {
-			/* Vier nebeneinander auf einem Tablet im Hochformat, auch neben einer Bildlaufleiste. */
+			/* Four side by side on a tablet in portrait, even next to a scrollbar. */
 			grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
 			gap: 30px 22px;
 		}

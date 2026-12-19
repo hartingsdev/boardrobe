@@ -1,6 +1,6 @@
-# Prüft jeden Stand und baut das Docker-Image. Nur von main landet es in der Registry
-# (ghcr.io/<Besitzer>/<Repository>); ein anderer Branch zeigt, ob der Bau gelingt.
-# Die Aktionen sind auf Commits festgelegt, der Kommentar nennt die Version.
+# Checks every revision and builds the Docker image. Only from main does it land in the registry
+# (ghcr.io/<owner>/<repository>); any other branch shows whether the build succeeds.
+# The actions are pinned to commits; the comment names the version.
 name: Image
 
 on:
@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: image-${{ github.ref }}
-  # Auf main läuft ein begonnener Bau zu Ende, damit kein Stand ohne Image bleibt.
+  # On main a build that has begun runs to the end, so that no revision is left without an image.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -30,19 +30,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Typen und Svelte
+      - name: Types and Svelte
         run: npm run check
-      - name: Unit-Tests
+      - name: Unit tests
         run: npx vitest run
-      - name: Browser für Playwright
+      - name: Browser for Playwright
         run: npx playwright install --with-deps chromium
-      - name: Browsertests
+      - name: Browser tests
         run: npm run test:e2e
-      - name: Ergebnisse gescheiterter Browsertests
+      - name: Results of failed browser tests
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browsertests
+          name: browser-tests
           path: |
             test-results/
             .e2e-data/server.log
@@ -65,7 +65,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Bauen
+      - name: Build
         run: |
           tag="$(git show -s --format=%cd --date=format:%Y%m%d HEAD)-${GITHUB_SHA::12}"
           echo "TAG=$tag" >> "$GITHUB_ENV"
@@ -74,43 +74,43 @@ jobs:
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --tag "$IMAGE:$tag" .
 
-      # Startet genau das Image, das danach hochgeladen wird, mit leeren Volumes und Platzhaltern.
-      - name: Ausprobieren
+      # Starts exactly the image that is uploaded afterwards, with empty volumes and placeholders.
+      - name: Try out
         run: |
           docker run --detach --name probe --memory 1g \
             --publish 127.0.0.1:3000:3000 \
             --volume probe-data:/data --volume probe-backup:/backup \
-            --env ORIGIN=https://spiele.example.org \
+            --env ORIGIN=https://games.example.org \
             --env BACKUP_DIR=/backup \
             --env OIDC_ISSUER=https://id.example.org/ \
             --env OIDC_CLIENT_ID=probe \
             --env OIDC_CLIENT_SECRET=probe \
             --env SESSION_SECRET="$(openssl rand -base64 48)" \
             "$IMAGE:$TAG"
-          gesund() {
+          healthy() {
             for _ in $(seq 45); do
               state="$(docker inspect --format '{{.State.Health.Status}}' probe)"
               if [ "$state" = healthy ]; then return 0; fi
               sleep 2
             done
-            echo "Zustand nach 90 Sekunden: $state"
+            echo "State after 90 seconds: $state"
             return 1
           }
-          gesund
+          healthy
           curl --fail --silent --show-error http://127.0.0.1:3000/healthz
           test "$(docker exec probe id -u)" = 1000
           docker exec probe test -s /data/app.db
           docker exec probe test -w /backup
           docker stop --time 20 probe
           test "$(docker inspect --format '{{.State.ExitCode}}' probe)" = 0
-          # Zweiter Start auf der vorhandenen Datenbank.
+          # Second start on the existing database.
           docker start probe
-          gesund
-      - name: Protokoll des Containers
+          healthy
+      - name: Container log
         if: always()
         run: docker logs probe || true
 
-      - name: Hochladen
+      - name: Upload
         if: github.ref == 'refs/heads/main'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,7 +120,7 @@ jobs:
           docker logout ghcr.io
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
           {
-            echo "Image für den Betrieb (Tag und Digest):"
+            echo "Image for production (tag and digest):"
             echo '```'
             echo "$IMAGE:$TAG@${digest#*@}"
             echo '```'

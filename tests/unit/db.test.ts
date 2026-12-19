@@ -16,13 +16,13 @@ const tableNames = (db: Database) =>
 describe('openDb', () => {
 	let dir: string;
 	beforeEach(() => {
-		dir = mkdtempSync(join(tmpdir(), 'brettspiele-db-'));
+		dir = mkdtempSync(join(tmpdir(), 'boardrobe-db-'));
 	});
 	afterEach(() => {
 		rmSync(dir, { recursive: true, force: true });
 	});
 
-	it('migriert eine neue Datei, schaltet WAL und Fremdschlüssel ein', () => {
+	it('migrates a new file and switches on WAL and foreign keys', () => {
 		const db = openDb(join(dir, 'app.db'));
 		expect(userVersion(db)).toBeGreaterThanOrEqual(1);
 		expect(db.pragma('journal_mode', { simple: true })).toBe('wal');
@@ -42,7 +42,7 @@ describe('openDb', () => {
 		db.close();
 	});
 
-	it('ändert user_version beim zweiten Öffnen derselben Datei nicht', () => {
+	it('does not change user_version when the same file is opened a second time', () => {
 		const path = join(dir, 'app.db');
 		const first = openDb(path);
 		const version = userVersion(first);
@@ -55,11 +55,11 @@ describe('openDb', () => {
 		second.close();
 	});
 
-	it('wendet nur neue Migrationen an, nach Nummer geordnet', () => {
+	it('applies only new migrations, ordered by number', () => {
 		const path = join(dir, 'app.db');
-		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
-		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
-		const m3: Migration = { version: 10, name: 'zehn', sql: 'CREATE TABLE c (x INTEGER);' };
+		const m1: Migration = { version: 1, name: 'one', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'two', sql: 'CREATE TABLE b (x INTEGER);' };
+		const m3: Migration = { version: 10, name: 'ten', sql: 'CREATE TABLE c (x INTEGER);' };
 		openDb(path, [m1]).close();
 		const db = openDb(path, [m3, m2, m1]);
 		expect(userVersion(db)).toBe(10);
@@ -67,17 +67,17 @@ describe('openDb', () => {
 		db.close();
 	});
 
-	it('hinterlässt bei fehlerhafter Migration weder Tabellen noch neue user_version', () => {
+	it('leaves neither tables nor a new user_version behind after a faulty migration', () => {
 		const path = join(dir, 'app.db');
-		const good: Migration = { version: 1, name: 'gut', sql: 'CREATE TABLE a (x INTEGER);' };
+		const good: Migration = { version: 1, name: 'good', sql: 'CREATE TABLE a (x INTEGER);' };
 		const bad: Migration = {
 			version: 2,
-			name: 'kaputt',
-			sql: 'CREATE TABLE b (x INTEGER); INSERT INTO gibt_es_nicht VALUES (1);'
+			name: 'broken',
+			sql: 'CREATE TABLE b (x INTEGER); INSERT INTO does_not_exist VALUES (1);'
 		};
 		openDb(path, [good]).close();
 
-		expect(() => openDb(path, [good, bad])).toThrow(/kaputt/);
+		expect(() => openDb(path, [good, bad])).toThrow(/broken/);
 
 		const db = openDb(path, [good]);
 		expect(userVersion(db)).toBe(1);
@@ -85,14 +85,14 @@ describe('openDb', () => {
 		db.close();
 	});
 
-	it('lässt bei fehlerhafter erster Migration eine leere Datenbank zurück', () => {
+	it('leaves an empty database behind if the first migration is faulty', () => {
 		const path = join(dir, 'app.db');
 		const bad: Migration = {
 			version: 1,
-			name: 'kaputt',
+			name: 'broken',
 			sql: 'CREATE TABLE a (x INTEGER); SELEKT 1;'
 		};
-		expect(() => openDb(path, [bad])).toThrow(/kaputt/);
+		expect(() => openDb(path, [bad])).toThrow(/broken/);
 
 		const db = openDb(path, []);
 		expect(userVersion(db)).toBe(0);
@@ -100,15 +100,15 @@ describe('openDb', () => {
 		db.close();
 	});
 
-	it('liest den Stand noch einmal, wenn eine andere Instanz inzwischen migriert hat', () => {
-		// Zwei Prozesse starten gemeinsam auf einer neuen Datei: Beide lesen Stand 0, einer migriert zuerst.
+	it('reads the version again if another instance has migrated in the meantime', () => {
+		// Two processes start together on a new file: both read version 0, one migrates first.
 		const path = join(dir, 'app.db');
-		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
-		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const m1: Migration = { version: 1, name: 'one', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'two', sql: 'CREATE TABLE b (x INTEGER);' };
 		const slow = new BetterSqlite3(path);
 		const fast = new BetterSqlite3(path);
 		let overtaken = false;
-		// Unmittelbar bevor `slow` die erste Migration beginnt, ist `fast` mit allen fertig.
+		// Immediately before `slow` begins the first migration, `fast` is finished with all of them.
 		const lagging = new Proxy(slow, {
 			get(target, property) {
 				const value = Reflect.get(target, property, target);
@@ -133,15 +133,15 @@ describe('openDb', () => {
 		fast.close();
 	});
 
-	it('lässt eine Datenbank, die schon auf dem neuesten Stand ist, in Ruhe: keine Schreibsperre, keine Transaktion', () => {
-		// Der gewöhnliche Start: Nichts ist zu tun, also darf auch niemand warten, der gerade schreibt.
+	it('leaves a database that is already at the newest version alone: no write lock, no transaction', () => {
+		// The ordinary start: there is nothing to do, so nobody may wait for whoever is writing just now.
 		const path = join(dir, 'app.db');
-		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
-		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const m1: Migration = { version: 1, name: 'one', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'two', sql: 'CREATE TABLE b (x INTEGER);' };
 		openDb(path, [m1, m2]).close();
 		const writer = new BetterSqlite3(path);
 		writer.exec('BEGIN IMMEDIATE');
-		// Kurze Wartezeit: Eine Migration, die die Sperre bräuchte, scheiterte hier schnell statt nach 5 s.
+		// Short waiting time: a migration that needed the lock would fail here quickly instead of after 5 s.
 		const reader = new BetterSqlite3(path, { timeout: 50 });
 		let transactions = 0;
 		const watched = new Proxy(reader, {
@@ -163,10 +163,10 @@ describe('openDb', () => {
 		reader.close();
 	});
 
-	it('wendet eine neue Migration trotzdem an, wenn sie fehlt', () => {
+	it('still applies a new migration if it is missing', () => {
 		const path = join(dir, 'app.db');
-		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
-		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const m1: Migration = { version: 1, name: 'one', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'two', sql: 'CREATE TABLE b (x INTEGER);' };
 		openDb(path, [m1]).close();
 		const db = openDb(path, [m1, m2]);
 		expect(userVersion(db)).toBe(2);
@@ -174,13 +174,13 @@ describe('openDb', () => {
 		db.close();
 	});
 
-	it('öffnet keine Datenbank, die eine neuere Version der App schon weiter migriert hat, und lässt sie unverändert', () => {
+	it('does not open a database that a newer version of the app has already migrated further, and leaves it unchanged', () => {
 		const path = join(dir, 'app.db');
-		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
-		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const m1: Migration = { version: 1, name: 'one', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'two', sql: 'CREATE TABLE b (x INTEGER);' };
 		openDb(path, [m1, m2]).close();
 
-		expect(() => openDb(path, [m1])).toThrow(/neueren Version der App.*Datenbankstand 2.*kennt nur 1/);
+		expect(() => openDb(path, [m1])).toThrow(/newer version of the app.*database version 2.*knows only 1/);
 
 		const db = openDb(path, [m1, m2]);
 		expect(userVersion(db)).toBe(2);
@@ -188,10 +188,10 @@ describe('openDb', () => {
 		db.close();
 	});
 
-	it('bemerkt auch eine neuere Version, die erst während der eigenen Migration weiter migriert', () => {
+	it('also notices a newer version that migrates further only during one’s own migration', () => {
 		const path = join(dir, 'app.db');
-		const m1: Migration = { version: 1, name: 'eins', sql: 'CREATE TABLE a (x INTEGER);' };
-		const m2: Migration = { version: 2, name: 'zwei', sql: 'CREATE TABLE b (x INTEGER);' };
+		const m1: Migration = { version: 1, name: 'one', sql: 'CREATE TABLE a (x INTEGER);' };
+		const m2: Migration = { version: 2, name: 'two', sql: 'CREATE TABLE b (x INTEGER);' };
 		const older = new BetterSqlite3(path);
 		const newer = new BetterSqlite3(path);
 		const lagging = new Proxy(older, {
@@ -206,20 +206,20 @@ describe('openDb', () => {
 			}
 		});
 
-		expect(() => migrate(lagging, [m1])).toThrow(/^Die Datenbank stammt aus einer neueren Version der App/);
+		expect(() => migrate(lagging, [m1])).toThrow(/^The database comes from a newer version of the app/);
 
 		older.close();
 		newer.close();
 	});
 
-	it('lehnt doppelte Migrationsnummern ab', () => {
+	it('rejects duplicate migration numbers', () => {
 		const m: Migration = { version: 1, name: 'a', sql: 'SELECT 1;' };
-		expect(() => openDb(':memory:', [m, { ...m, name: 'b' }])).toThrow(/doppelt/);
+		expect(() => openDb(':memory:', [m, { ...m, name: 'b' }])).toThrow(/used twice/);
 	});
 });
 
 describe('testDb', () => {
-	it('liefert eine migrierte Datenbank im Speicher mit zwei verschiedenen Konten', () => {
+	it('returns a migrated in-memory database with two different accounts', () => {
 		const { db, a, b } = testDb();
 		expect(a).not.toBe(b);
 		expect(db.prepare('SELECT id FROM accounts ORDER BY id').pluck().all()).toEqual([a, b]);
@@ -227,12 +227,12 @@ describe('testDb', () => {
 		expect(userVersion(db)).toBeGreaterThanOrEqual(1);
 	});
 
-	it('liefert jedes Mal eine frische, unabhängige Datenbank', () => {
+	it('returns a fresh, independent database every time', () => {
 		const first = testDb();
 		first.db.prepare('INSERT INTO locations(account_id, name, name_key) VALUES (?, ?, ?)').run(
 			first.a,
-			'Regal',
-			'regal'
+			'Shelf',
+			'shelf'
 		);
 		const second = testDb();
 		expect(second.db.prepare('SELECT count(*) FROM locations').pluck().get()).toBe(0);
@@ -268,64 +268,64 @@ describe('Schema', () => {
 		return { db, a, b, location, game, play };
 	};
 
-	it('speichert Zeitpunkte als ISO-Text in UTC', () => {
+	it('stores points in time as ISO text in UTC', () => {
 		const { db, a } = setup();
 		const created = db.prepare('SELECT created_at FROM accounts WHERE id = ?').pluck().get(a);
 		expect(created).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 	});
 
-	it('hält Standort- und Mitspielernamen je Konto eindeutig, über Konten hinweg nicht', () => {
+	it('keeps location and player names unique per account, but not across accounts', () => {
 		const { db, a, b, location } = setup();
-		location(a, 'Zuhause');
-		expect(() => location(a, 'Zuhause')).toThrow(/UNIQUE/);
-		expect(() => location(b, 'Zuhause')).not.toThrow();
+		location(a, 'Home');
+		expect(() => location(a, 'Home')).toThrow(/UNIQUE/);
+		expect(() => location(b, 'Home')).not.toThrow();
 		const insertPlayer = db.prepare('INSERT INTO players(account_id, name, name_key) VALUES (?, ?, ?)');
 		insertPlayer.run(a, 'Anna', 'anna');
 		expect(() => insertPlayer.run(a, 'ANNA', 'anna')).toThrow(/UNIQUE/);
 		expect(() => insertPlayer.run(b, 'Anna', 'anna')).not.toThrow();
 	});
 
-	it('erzwingt Fremdschlüssel', () => {
+	it('enforces foreign keys', () => {
 		const { game, a } = setup();
 		expect(() => game(a, 'Catan', 999)).toThrow(/FOREIGN KEY/);
 	});
 
-	it('verlangt für ein Spiel einen Standort, außer es ist archiviert', () => {
+	it('demands a location for a game unless it is archived', () => {
 		const { db, game, location, a } = setup();
-		expect(() => game(a, 'Ohne Ort', null)).toThrow(/CHECK/);
-		expect(() => game(a, 'Archiviert', null, "archived_at='2026-12-18T10:00:00.000Z'")).not.toThrow();
-		const id = game(a, 'Catan', location(a, 'Zuhause'));
+		expect(() => game(a, 'No place', null)).toThrow(/CHECK/);
+		expect(() => game(a, 'Archived', null, "archived_at='2026-12-18T10:00:00.000Z'")).not.toThrow();
+		const id = game(a, 'Catan', location(a, 'Home'));
 		expect(() =>
 			db.prepare('UPDATE games SET location_id = NULL WHERE id = ?').run(id)
 		).toThrow(/CHECK/);
 	});
 
-	it('prüft Komplexität, Farbe, JSON-Spalten und „schon gespielt“', () => {
+	it('checks complexity, colour, JSON columns and “played before”', () => {
 		const { db, game, location, a } = setup();
-		const loc = location(a, 'Zuhause');
-		expect(() => game(a, 'X', loc, "complexity='extrem'")).toThrow(/CHECK/);
+		const loc = location(a, 'Home');
+		expect(() => game(a, 'X', loc, "complexity='extreme'")).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'color=0')).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'color=9')).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'played_before=2')).toThrow(/CHECK/);
-		expect(() => game(a, 'X', loc, "tags='kein json'")).toThrow(/CHECK/);
-		expect(() => game(a, 'X', loc, "motif='drache'")).toThrow(/CHECK/);
-		const id = game(a, 'Gültig', loc, "complexity='mittel'");
+		expect(() => game(a, 'X', loc, "tags='not json'")).toThrow(/CHECK/);
+		expect(() => game(a, 'X', loc, "motif='dragon'")).toThrow(/CHECK/);
+		const id = game(a, 'Valid', loc, "complexity='medium'");
 		const row = db.prepare('SELECT tags, estimated, color, motif, played_before FROM games WHERE id = ?').get(id);
 		expect(row).toEqual({ tags: '[]', estimated: '[]', color: null, motif: null, played_before: null });
 	});
 
-	it('verbietet das Löschen eines Standorts, an dem ein Spiel steht', () => {
+	it('forbids deleting a location that has a game', () => {
 		const { db, game, location, a } = setup();
-		const loc = location(a, 'Zuhause');
+		const loc = location(a, 'Home');
 		game(a, 'Catan', loc);
 		expect(() => db.prepare('DELETE FROM locations WHERE id = ?').run(loc)).toThrow(/FOREIGN KEY/);
 	});
 
-	it('setzt beim Löschen eines Standorts Hauptstandort und Partien auf NULL, der Name bleibt', () => {
+	it('sets main location and plays to NULL when a location is deleted, the name stays', () => {
 		const { db, game, location, play, a } = setup();
-		const home = location(a, 'Zuhause');
-		const game1 = game(a, 'Catan', location(a, 'Regal'));
-		const play1 = play(a, game1, home, 'Zuhause');
+		const home = location(a, 'Home');
+		const game1 = game(a, 'Catan', location(a, 'Shelf'));
+		const play1 = play(a, game1, home, 'Home');
 		db.prepare('UPDATE accounts SET main_location_id = ? WHERE id = ?').run(home, a);
 
 		db.prepare('DELETE FROM locations WHERE id = ?').run(home);
@@ -333,13 +333,13 @@ describe('Schema', () => {
 		expect(db.prepare('SELECT main_location_id FROM accounts WHERE id = ?').pluck().get(a)).toBeNull();
 		expect(db.prepare('SELECT location_id, location_name FROM plays WHERE id = ?').get(play1)).toEqual({
 			location_id: null,
-			location_name: 'Zuhause'
+			location_name: 'Home'
 		});
 	});
 
-	it('verbietet das Löschen von Spielen und Mitspielern mit Partien, löscht Teilnahmen mit der Partie', () => {
+	it('forbids deleting games and players with plays, deletes participations together with the play', () => {
 		const { db, game, location, play, a } = setup();
-		const g = game(a, 'Catan', location(a, 'Zuhause'));
+		const g = game(a, 'Catan', location(a, 'Home'));
 		const p = Number(
 			db.prepare("INSERT INTO players(account_id, name, name_key) VALUES (?, 'Anna', 'anna')").run(a)
 				.lastInsertRowid
@@ -356,10 +356,10 @@ describe('Schema', () => {
 		expect(() => db.prepare('DELETE FROM games WHERE id = ?').run(g)).not.toThrow();
 	});
 
-	it('hält die Anfrage-Kennung einer Partie je Konto eindeutig', () => {
+	it('keeps the request id of a play unique per account', () => {
 		const { db, game, location, a, b } = setup();
-		const ga = game(a, 'Catan', location(a, 'Zuhause'));
-		const gb = game(b, 'Catan', location(b, 'Zuhause'));
+		const ga = game(a, 'Catan', location(a, 'Home'));
+		const gb = game(b, 'Catan', location(b, 'Home'));
 		const insert = db.prepare(
 			"INSERT INTO plays(account_id, game_id, played_on, request_id) VALUES (?, ?, '2026-12-18', ?)"
 		);
@@ -370,9 +370,9 @@ describe('Schema', () => {
 		expect(() => insert.run(a, ga, null)).not.toThrow();
 	});
 
-	it('nimmt beim Löschen eines Kontos alle seine Daten mit', () => {
+	it('takes all of an account’s data along when the account is deleted', () => {
 		const { db, game, location, play, a, b } = setup();
-		const g = game(a, 'Catan', location(a, 'Zuhause'));
+		const g = game(a, 'Catan', location(a, 'Home'));
 		play(a, g, null, null);
 		db.prepare("INSERT INTO sessions(token_hash, account_id, expires_at) VALUES ('h', ?, 'x')").run(a);
 		db.prepare("INSERT INTO api_keys(account_id, name, key_hash) VALUES (?, 'k', 'kh')").run(a);

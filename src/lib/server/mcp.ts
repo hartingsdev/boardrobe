@@ -43,28 +43,27 @@ import {
 	statisticsToday
 } from '#lib/server/operations.js';
 
-// Die Werkzeuge haben deutsche Namen und Beschreibungen, ihre Eingaben dieselben (englischen)
-// Feldnamen wie der Body der REST-Schnittstelle und stammen aus denselben Schemas.
+// The inputs of the tools have the same field names as the body of the REST API and come from the same
+// schemas.
 
 /**
- * Was `minPlayers`/`maxPlayers` und die beiden Listen der empfohlenen Spielerzahl bedeuten; steht in
- * der Beschreibung von `spiel_anlegen`, die anderen Werkzeuge verweisen darauf. Das Beispiel kommt
- * nur hier vor.
+ * What `minPlayers`/`maxPlayers` and the two lists of recommended player counts mean; it is part of the
+ * description of `create_game`, and the other tools refer to it. The example appears only here.
  */
 const PLAYER_LISTS =
-	'minPlayers und maxPlayers sind die Spielerzahl, die die Schachtel erlaubt. bestPlayers und poorPlayers sagen dagegen, wie gut das Spiel funktioniert: ' +
-	'bestPlayers sind die Personenzahlen, mit denen es am besten funktioniert, poorPlayers die, mit denen es eher nicht gut funktioniert (jeweils Listen ganzer Zahlen). ' +
-	'Beispiel: ein Spiel für 2 bis 5 Personen, das zu dritt und zu viert am besten ist und zu zweit nicht überzeugt, hat minPlayers 2, maxPlayers 5, bestPlayers [3, 4], poorPlayers [2]. ' +
-	'Keine Zahl darf in beiden Listen stehen, und alle Zahlen müssen innerhalb von minPlayers bis maxPlayers liegen, soweit beide bekannt sind. ' +
-	'Fülle beide Listen nur, soweit du das Spiel kennst, und nenne sie in estimated, wenn du sie geschätzt hast. ';
+	'minPlayers and maxPlayers are the number of players the box allows. bestPlayers and poorPlayers, in contrast, say how well the game works: ' +
+	'bestPlayers are the player counts it works best with, poorPlayers those it does not work so well with (each a list of whole numbers). ' +
+	'Example: a game for 2 to 5 players that is best with three or four and not convincing with two has minPlayers 2, maxPlayers 5, bestPlayers [3, 4], poorPlayers [2]. ' +
+	'No number may be in both lists, and all numbers must lie within minPlayers to maxPlayers as far as both are known. ' +
+	'Fill in the two lists only as far as you know the game, and name them in estimated if you estimated them. ';
 
-/** Bitte um das Motiv; gilt für alle Werkzeuge, die es setzen. */
+/** Request to choose the motif; applies to all tools that set it. */
 const MOTIF =
-	'motif bestimmt die Zeichnung auf dem Plakat des Spiels: Wähle das Motiv, das am besten zum Thema des Spiels passt, und lass es weg, wenn keines passt; in estimated gehört es nicht. ';
+	'motif determines the drawing on the poster of the game: choose the motif that best fits the theme of the game, and leave it out if none fits; it does not belong in estimated. ';
 
-/** Was die Farbnummern bedeuten; gilt für dieselben Werkzeuge. */
+/** What the colour numbers mean; applies to the same tools. */
 const COLOR =
-	`color ist der Farbsatz des Plakats: ${COLOR_NAMES.map((name, index) => `${index + 1} ${name}`).join(', ')}. Ohne color wählt die App einen, der zum Motiv passt. `;
+	`color is the colour set of the poster: ${COLOR_NAMES.map((name, index) => `${index + 1} ${name}`).join(', ')}. Without color the app chooses one that suits the motif. `;
 
 interface ToolContext {
 	db: Database;
@@ -77,11 +76,11 @@ interface ToolDefinition<Schema extends z.ZodType> {
 	name: string;
 	title: string;
 	description: string;
-	/** Prüft die Argumente und beschreibt sie im JSON-Schema. */
+	/** Checks the arguments and describes them in the JSON schema. */
 	input: Schema;
-	/** Beschreibt die Argumente im JSON-Schema genauer, wo `input` bewusst lockerer prüft. */
+	/** Describes the arguments in the JSON schema more precisely where `input` deliberately checks less strictly. */
 	listing?: z.ZodType;
-	/** Ändert Daten: Nur-lesen-Zugänge sehen und benutzen das Werkzeug nicht. */
+	/** Changes data: read-only access neither sees nor can use the tool. */
 	write: boolean;
 	destructive?: boolean;
 	idempotent?: boolean;
@@ -93,30 +92,30 @@ type Tool = ToolDefinition<z.ZodType>;
 const tool = <Schema extends z.ZodType>(definition: ToolDefinition<Schema>): Tool =>
 	definition as unknown as Tool;
 
-const probelaufMessage = 'Der Probelauf muss ja oder nein sein.';
-const rowsMessage = 'Die Spiele müssen als Liste angegeben werden.';
+const dryRunMessage = 'dryRun must be true or false.';
+const rowsMessage = 'The games must be given as a list.';
 
 const TOOLS: Tool[] = [
 	tool({
-		name: 'verbindung_pruefen',
-		title: 'Verbindung prüfen',
+		name: 'check_connection',
+		title: 'Check connection',
 		description:
-			'Prüft, ob die Verbindung zur Brettspiel-App steht und ob dieser Zugang schreiben darf.',
+			'Checks whether the connection to Boardrobe, the board game app, works and whether this access may write. Answer: ok and canWrite.',
 		input: strict({}),
 		write: false,
-		run: (_args, { readOnly }) => ({ ok: true, schreiben: !readOnly })
+		run: (_args, { readOnly }) => ({ ok: true, canWrite: !readOnly })
 	}),
 
 	tool({
-		name: 'spiele_suchen',
-		title: 'Spiele suchen',
+		name: 'search_games',
+		title: 'Search games',
 		description:
-			'Sucht Spiele im Regal, mit archived: true die archivierten. Alle Filter sind optional und gelten zusammen: ' +
-			'text (Teil des Titels), locationId, players (Spiele, die zu dieser Personenzahl passen), maxMinutes (höchstens so lange), ' +
-			'complexity (leicht, mittel, schwer) und tag (ganzes Schlagwort). Wer nach players oder maxMinutes filtert, bekommt keine Spiele, ' +
-			'bei denen diese Angabe fehlt; players richtet sich nach der erlaubten Spielerzahl (minPlayers, maxPlayers), nicht nach bestPlayers und poorPlayers. ' +
-			'Die Antwort enthält kompakte Spiele (mit bestPlayers, poorPlayers und motif, ohne Notiz, Farbe und estimated) und in total die Zahl aller Treffer; ' +
-			`limit begrenzt die Liste (Standard ${LIST_LIMIT.default}, höchstens ${LIST_LIMIT.max}). Alles zu einem Spiel liefert spiel_lesen.`,
+			'Searches the games on the shelf, or the archived ones with archived: true. All filters are optional and apply together: ' +
+			'text (part of the title), locationId, players (games that suit this number of players), maxMinutes (at most this long), ' +
+			'complexity (light, medium, heavy) and tag (a whole tag). Filtering by players or maxMinutes leaves out games for which ' +
+			'that detail is missing; players goes by the allowed number of players (minPlayers, maxPlayers), not by bestPlayers and poorPlayers. ' +
+			'The answer contains compact games (with bestPlayers, poorPlayers and motif, without note, colour and estimated) and, in total, the number of all matches; ' +
+			`limit caps the list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}). get_game returns everything about a game.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
 		run: ({ limit, ...filters }, { db, accountId }) => {
@@ -129,28 +128,28 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'spiel_lesen',
-		title: 'Spiel lesen',
+		name: 'get_game',
+		title: 'Get game',
 		description:
-			'Liefert alle Angaben zu einem Spiel: Standort, Spielerzahl (minPlayers, maxPlayers), die empfohlene Spielerzahl (bestPlayers, poorPlayers), Dauer, Komplexität, Schlagwörter, Notiz, Farbe, Motiv (motif), ' +
-			'playedBefore und in estimated die Felder, die geschätzt sind und nicht von einem Menschen stammen.',
+			'Returns all details of a game: location, number of players (minPlayers, maxPlayers), the recommended player counts (bestPlayers, poorPlayers), playing time, complexity, tags, note, colour, motif, ' +
+			'playedBefore and, in estimated, the fields that are estimated and do not come from a person.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
 		run: ({ id }, { db, accountId }) => publicGame(getGame(db, accountId, id))
 	}),
 
 	tool({
-		name: 'spiel_anlegen',
-		title: 'Spiel anlegen',
+		name: 'create_game',
+		title: 'Create game',
 		description:
-			'Legt ein Spiel an einem Standort an (locationId aus standorte_auflisten oder standort_anlegen). ' +
-			'Nur title und locationId sind Pflicht. Trage nur ein, was du weißt. Hast du eine Angabe geschätzt, ' +
-			'nenne ihr Feld in estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags); ' +
-			'so bleibt sichtbar, was nicht von der Schachtel oder vom Nutzer stammt. ' +
+			'Creates a game at a location (locationId from list_locations or create_location). ' +
+			'Only title and locationId are required. Enter only what you know. If you estimated a detail, ' +
+			'name its field in estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags); ' +
+			'that way it stays visible what does not come from the box or from the user. ' +
 			PLAYER_LISTS +
 			MOTIF +
 			COLOR +
-			'playedBefore sagt, ob das Spiel schon vor der App gespielt wurde. Mehrere Spiele auf einmal legt spiele_importieren an.',
+			'playedBefore says whether the game was already played before the app came into use. import_games creates several games at once.',
 		input: gameObjectSchema,
 		write: true,
 		destructive: false,
@@ -158,21 +157,21 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'spiel_aendern',
-		title: 'Spiel ändern oder umziehen',
+		name: 'update_game',
+		title: 'Change or move game',
 		description:
-			'Ändert die genannten Angaben eines Spiels; alles andere bleibt. Mit locationId ziehst du das Spiel an einen anderen Standort um. ' +
-			'Ein Feld auf null zu setzen leert es (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, motif, playedBefore). ' +
-			'Ausnahmen: title und locationId lassen sich nicht leeren, tags, bestPlayers und poorPlayers leerst du mit [], und estimated ist eine Liste (siehe unten). ' +
-			'Die Listen bestPlayers (am besten mit) und poorPlayers (eher nicht mit) nennen, wie gut das Spiel mit welcher Personenzahl funktioniert, minPlayers und maxPlayers dagegen, was die Schachtel erlaubt; das Beispiel steht bei spiel_anlegen. ' +
-			'Trage sie nur ein, soweit du das Spiel kennst. Keine Zahl darf in beiden Listen stehen, alle müssen in der Spielerzahl liegen; ändere die Spielerzahl dann zusammen mit den Listen. ' +
+			'Changes the given details of a game; everything else stays. With locationId you move the game to another location. ' +
+			'Setting a field to null empties it (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, motif, playedBefore). ' +
+			'Exceptions: title and locationId cannot be emptied, tags, bestPlayers and poorPlayers are emptied with [], and estimated is a list (see below). ' +
+			'The lists bestPlayers (best with) and poorPlayers (not great with) say how well the game works with which number of players, whereas minPlayers and maxPlayers say what the box allows; the example is in create_game. ' +
+			'Fill them in only as far as you know the game. No number may be in both lists, and all must lie within the number of players; if necessary, change the number of players together with the lists. ' +
 			MOTIF +
 			COLOR +
-			'Zu estimated: Nenne dort die geänderten Felder, die du geschätzt hast, auch bestPlayers und poorPlayers. ' +
-			'Ändert die Anfrage schätzbare Felder (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags), gilt estimated nur für diese; ' +
-			'die Markierungen an den anderen Feldern bleiben. Ändert sie keines davon, ersetzt estimated die ganze Liste: ' +
-			'Mit estimated: [] bestätigst du alle Schätzungen, zum Beispiel wenn der Nutzer sagt, dass sie stimmen. ' +
-			'Archivierte Spiele lassen sich nicht umziehen; stelle sie mit spiel_wiederherstellen und einem Standort wieder her.',
+			'About estimated: name the changed fields there that you estimated, including bestPlayers and poorPlayers. ' +
+			'If the request changes fields that can be estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags), estimated applies only to those; ' +
+			'the marks on the other fields stay. If it changes none of them, estimated replaces the whole list: ' +
+			'with estimated: [] you confirm all estimates, for example when the user says that they are right. ' +
+			'Archived games cannot be moved; restore them with restore_game and a location.',
 		input: gameObjectSchema.partial().extend({ id: gameIdSchema }),
 		write: true,
 		destructive: true,
@@ -180,12 +179,12 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'spiel_archivieren',
-		title: 'Spiel archivieren',
+		name: 'archive_game',
+		title: 'Archive game',
 		description:
-			'Legt ein Spiel ins Archiv. Es behält seinen Standort, steht dort aber nicht mehr im Regal und zählt nicht mehr in gameCount; seine Partien bleiben. ' +
-			'Erst wenn der Standort in der App gelöscht wird, hat ein archiviertes Spiel keinen mehr. ' +
-			'Mit spiel_wiederherstellen holst du es zurück. Endgültig löschen lässt sich ein Spiel nur in der App.',
+			'Puts a game into the archive. It keeps its location but is no longer on the shelf there and no longer counts in gameCount; its plays stay. ' +
+			'Only when the location is deleted in the app does an archived game no longer have one. ' +
+			'With restore_game you bring it back. A game can be deleted for good only in the app.',
 		input: strict({ id: gameIdSchema }),
 		write: true,
 		destructive: true,
@@ -194,11 +193,11 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'spiel_wiederherstellen',
-		title: 'Spiel wiederherstellen',
+		name: 'restore_game',
+		title: 'Restore game',
 		description:
-			'Holt ein archiviertes Spiel zurück ins Regal: ohne locationId an seinen alten Standort, mit locationId an diesen. ' +
-			'Hat das Spiel keinen Standort mehr, weil er gelöscht wurde, ist locationId Pflicht. Ein Spiel im Regal bleibt, wo es ist.',
+			'Brings an archived game back to the shelf: without locationId to its old location, with locationId to that one. ' +
+			'If the game no longer has a location because it was deleted, locationId is required. A game on the shelf stays where it is.',
 		input: restoreBodySchema.extend({ id: gameIdSchema }),
 		write: true,
 		destructive: false,
@@ -207,11 +206,11 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'vorher_gespielt_setzen',
-		title: 'Schon gespielt setzen',
+		name: 'set_played_before',
+		title: 'Set played before',
 		description:
-			'Setzt für bis zu 200 Spiele auf einmal, ob sie schon vor der App gespielt wurden: value true (ja), false (nein) oder null (unbekannt). ' +
-			'Alles oder nichts: Gehört eines der Spiele nicht dazu, ändert sich keines. Antwort: updated, die Zahl der geänderten Spiele.',
+			'Sets for up to 200 games at once whether they were already played before the app came into use: value true (yes), false (no) or null (unknown). ' +
+			'All or nothing: if one of the games does not exist in this collection, none is changed. Answer: updated, the number of changed games.',
 		input: playedBeforeSchema,
 		write: true,
 		destructive: true,
@@ -222,51 +221,51 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'spiele_importieren',
-		title: 'Spiele gesammelt importieren',
+		name: 'import_games',
+		title: 'Import games in bulk',
 		description:
-			'Legt bis zu 200 Spiele auf einmal an, zum Beispiel nach einem Foto vom Regal. Ablauf: ' +
-			'1. Lies die Titel vom Foto und frage nach dem Standort, falls er nicht klar ist; der Standort muss schon existieren (standorte_auflisten, standort_anlegen). ' +
-			'2. Ergänze Spielerzahl (minPlayers, maxPlayers), empfohlene Spielerzahl (bestPlayers: am besten mit, poorPlayers: eher nicht mit, jeweils eine Liste von Personenzahlen innerhalb der Spielerzahl; ein Beispiel steht bei spiel_anlegen), Dauer, Komplexität und Schlagwörter nur, soweit du sie kennst, ' +
-			'und nenne jedes Feld, das du geschätzt hast, in estimated der Zeile. ' +
+			'Creates up to 200 games at once, for example from a photo of the shelf. Steps: ' +
+			'1. Read the titles from the photo and ask for the location if it is not clear; the location must already exist (list_locations, create_location). ' +
+			'2. Add number of players (minPlayers, maxPlayers), recommended player counts (bestPlayers: best with, poorPlayers: not great with, each a list of player counts within the number of players; an example is in create_game), playing time, complexity and tags only as far as you know them, ' +
+			'and name every field you estimated in estimated of that row. ' +
 			MOTIF +
 			COLOR +
-			'3. Rufe das Werkzeug zuerst mit dem Probelauf auf (probelauf ist standardmäßig true, es wird nichts gespeichert) und zeige dem Nutzer die Liste. ' +
-			'4. Importiere erst nach seiner Zustimmung mit probelauf: false. ' +
-			'Jede Zeile trägt location, den Namen des Standorts (nicht die Nummer), sonst dieselben Angaben wie spiel_anlegen. ' +
-			'Werte das Ergebnis Zeile für Zeile aus: Jede Zeile hat einen status. created heißt angelegt, ' +
-			'created_elsewhere angelegt, obwohl es den Titel an einem anderen Standort schon gibt, duplicate übersprungen, weil es das Spiel schon gibt, ' +
-			'error übersprungen, und message nennt den Grund. Gespeichert wird jede gültige Zeile, auch wenn andere Zeilen scheitern. ' +
-			'index ist die Stelle der Zeile in deiner Liste (ab 0), gameId die Nummer des neuen Spiels, nur beim echten Lauf. ' +
-			'Ein Aufruf darf höchstens etwa 500 KB groß sein: Halte Notizen kurz oder teile sehr große Listen auf.',
+			'3. First call the tool as a dry run (dryRun is true by default, nothing is saved) and show the user the list. ' +
+			'4. Import only after the user has agreed, with dryRun: false. ' +
+			'Every row has location, the name of the location (not its id), and otherwise the same details as create_game. ' +
+			'Go through the result row by row: every row has a status. created means created, ' +
+			'created_elsewhere created although the title already exists at another location, duplicate skipped because the game already exists, ' +
+			'error skipped, and message gives the reason. Every valid row is saved, even if other rows fail. ' +
+			'index is the position of the row in your list (starting at 0), gameId the id of the new game, only in a real run. ' +
+			'A call may be at most about 500 KB in size: keep notes short or split very large lists.',
 		input: strict({
-			probelauf: z.boolean({ error: probelaufMessage }).default(true),
+			dryRun: z.boolean({ error: dryRunMessage }).default(true),
 			rows: z.array(z.unknown(), { error: rowsMessage })
 		}),
 		listing: strict({
-			probelauf: z.boolean({ error: probelaufMessage }).default(true),
+			dryRun: z.boolean({ error: dryRunMessage }).default(true),
 			rows: z.array(importRowSchema, { error: rowsMessage }).max(200)
 		}),
 		write: true,
 		destructive: false,
-		run: ({ probelauf, rows }, { db, accountId }) => importGames(db, accountId, rows, probelauf)
+		run: ({ dryRun, rows }, { db, accountId }) => importGames(db, accountId, rows, dryRun)
 	}),
 
 	tool({
-		name: 'standorte_auflisten',
-		title: 'Standorte auflisten',
+		name: 'list_locations',
+		title: 'List locations',
 		description:
-			'Listet die Standorte (Regale, Zimmer) mit id, name, isMain (Hauptstandort) und gameCount (Spiele im Regal, ohne archivierte).',
+			'Lists the locations (shelves, rooms) with id, name, isMain (main location) and gameCount (games on the shelf, without archived ones).',
 		input: strict({}),
 		write: false,
 		run: (_args, { db, accountId }) => ({ locations: listLocations(db, accountId) })
 	}),
 
 	tool({
-		name: 'standort_anlegen',
-		title: 'Standort anlegen',
+		name: 'create_location',
+		title: 'Create location',
 		description:
-			'Legt einen Standort an. Der erste Standort wird zum Hauptstandort. Gibt es den Namen schon (ohne Beachtung von Groß- und Kleinschreibung), ist das ein Fehler.',
+			'Creates a location. The first location becomes the main location. If the name already exists (regardless of upper and lower case), that is an error.',
 		input: nameBodySchema,
 		write: true,
 		destructive: false,
@@ -274,20 +273,20 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'mitspieler_auflisten',
-		title: 'Mitspieler auflisten',
-		description: 'Listet die Mitspieler mit id und name, nach Namen sortiert.',
+		name: 'list_players',
+		title: 'List players',
+		description: 'Lists the players (people) with id and name, sorted by name.',
 		input: strict({}),
 		write: false,
 		run: (_args, { db, accountId }) => ({ players: listPlayers(db, accountId) })
 	}),
 
 	tool({
-		name: 'mitspieler_anlegen',
-		title: 'Mitspieler anlegen',
+		name: 'create_player',
+		title: 'Create player',
 		description:
-			'Legt einen Mitspieler an. Gibt es den Namen schon (ohne Beachtung von Groß- und Kleinschreibung), ist das ein Fehler. ' +
-			'Neue Mitspieler lassen sich auch gleich beim Eintragen einer Partie mit newPlayers anlegen.',
+			'Creates a player (a person). If the name already exists (regardless of upper and lower case), that is an error. ' +
+			'New players can also be created while logging a play, with newPlayers.',
 		input: nameBodySchema,
 		write: true,
 		destructive: false,
@@ -295,26 +294,26 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'partien_auflisten',
-		title: 'Partien auflisten',
+		name: 'list_plays',
+		title: 'List plays',
 		description:
-			'Listet Partien, die neuesten zuerst. Filter (alle optional): gameId, from und to (Tage JJJJ-MM-TT, eingeschlossen) und limit ' +
-			'(Standard 100, höchstens 500). Jede Partie nennt Spiel, Tag, Standort (locationId und der beim Eintragen festgehaltene locationName), Mitspieler und Notiz. ' +
-			'In total steht die Zahl aller Partien, die zu den Filtern passen; ist sie größer als die Liste, hat limit sie gekürzt.',
+			'Lists plays (games that were played on a certain day), newest first. Filters (all optional): gameId, from and to (days YYYY-MM-DD, inclusive) and limit ' +
+			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players and note. ' +
+			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',
 		input: playListSchema,
 		write: false,
 		run: (filters, { db, accountId }) => playsPage(db, accountId, filters)
 	}),
 
 	tool({
-		name: 'partie_eintragen',
-		title: 'Partie eintragen',
+		name: 'log_play',
+		title: 'Log a play',
 		description:
-			'Trägt eine Partie ein. Nur gameId ist Pflicht. playedOn (JJJJ-MM-TT, nicht in der Zukunft) ist ohne Angabe heute, ' +
-			'locationId ohne Angabe der Standort des Spiels (null: keiner). Mitspieler nennst du mit playerIds (bekannte) und newPlayers (Namen; passende ' +
-			'bekannte werden verwendet, unbekannte neu angelegt). Gib immer eine requestId mit (8 bis 100 Zeichen, zum Beispiel eine zufällige UUID): ' +
-			'Wiederholst du den Aufruf mit derselben requestId, zum Beispiel nach einem Verbindungsabbruch, liefert er dieselbe Partie, ' +
-			'statt eine zweite einzutragen.',
+			'Logs a play. Only gameId is required. playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
+			'locationId the location of the game if not given (null: none). Name the players with playerIds (known ones) and newPlayers (names; matching ' +
+			'known ones are used, unknown ones are created). Always send a requestId (8 to 100 characters, for example a random UUID): ' +
+			'if you repeat the call with the same requestId, for example after the connection broke off, it returns the same play ' +
+			'instead of logging a second one.',
 		input: playObjectSchema,
 		write: true,
 		destructive: false,
@@ -322,13 +321,13 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'partie_aendern',
-		title: 'Partie ändern',
+		name: 'update_play',
+		title: 'Change play',
 		description:
-			'Ändert die genannten Angaben einer Partie (gameId, playedOn, locationId, playerIds, newPlayers, note); alles andere bleibt. ' +
-			'Gib locationId nur an, wenn sich der Ort ändern soll, sonst lass es weg (weglassen); locationId: null leert den Ort samt dem festgehaltenen Namen. ' +
-			'Nennst du playerIds oder newPlayers, ist beides zusammen die vollständige neue Liste der Mitspieler; playerIds: [] entfernt alle. ' +
-			'note: null leert die Notiz.',
+			'Changes the given details of a play (gameId, playedOn, locationId, playerIds, newPlayers, note); everything else stays. ' +
+			'Give locationId only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
+			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. ' +
+			'note: null empties the note.',
 		input: playObjectSchema.omit({ requestId: true }).partial().extend({ id: playIdSchema }),
 		write: true,
 		destructive: true,
@@ -336,10 +335,10 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'partie_loeschen',
-		title: 'Partie löschen',
+		name: 'delete_play',
+		title: 'Delete play',
 		description:
-			'Löscht eine Partie endgültig. Das lässt sich nicht rückgängig machen; frage den Nutzer vorher, wenn er es nicht ausdrücklich verlangt hat.',
+			'Deletes a play for good. This cannot be undone; ask the user first unless they have explicitly requested it.',
 		input: strict({ id: playIdSchema }),
 		write: true,
 		destructive: true,
@@ -350,14 +349,14 @@ const TOOLS: Tool[] = [
 	}),
 
 	tool({
-		name: 'statistik',
-		title: 'Statistik',
+		name: 'get_stats',
+		title: 'Get stats',
 		description:
-			'Liefert die Statistik mit allen vier Listen: mostPlayed (Spiele mit Partien nach Anzahl, mit rank und count, auch archivierte), ' +
-			'longestAgo (Spiele im Regal, deren letzte Partie am längsten her ist, mit lastPlayed, days und rank), ' +
-			'neverPlayed (Spiele im Regal ohne Partie, die auch vorher nicht gespielt wurden) und noPlayYet (Spiele im Regal ohne Partie, ' +
-			'bei denen „vorher gespielt“ ja oder unbekannt ist). Die Spiele darin sind kurz (id, title, locationId). ' +
-			`totals nennt, wie viele Einträge jede Liste ganz hat; limit kürzt jede Liste (Standard ${LIST_LIMIT.default}, höchstens ${LIST_LIMIT.max}).`,
+			'Returns the statistics with all four lists: mostPlayed (games with plays by number, with rank and count, including archived ones), ' +
+			'longestAgo (games on the shelf whose last play is longest ago, with lastPlayed, days and rank), ' +
+			'neverPlayed (games on the shelf without a play that were not played before either) and noPlayYet (games on the shelf without a play ' +
+			'for which “played before” is yes or unknown). The games in them are brief (id, title, locationId). ' +
+			`totals says how many entries each list has in full; limit shortens every list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}).`,
 		input: strict({ limit: limitSchema.optional() }),
 		write: false,
 		run: ({ limit }, { db, accountId, now }) => {
@@ -386,7 +385,7 @@ const WRITE_TOOLS = new Set(TOOLS.filter((entry) => entry.write).map((entry) => 
 
 let protocolTools: Map<string, ProtocolTool> | undefined;
 
-/** Die Werkzeuge in der Form des Protokolls; das JSON-Schema entsteht einmal und gilt für alle. */
+/** The tools in the form of the protocol; the JSON schema is built once and applies to all. */
 function describeTools(): Map<string, ProtocolTool> {
 	protocolTools ??= new Map(
 		TOOLS.map((entry): [string, ProtocolTool] => [
@@ -421,14 +420,14 @@ const failed = (message: string): CallToolResult => ({
 	isError: true
 });
 
-/** Ruft ein Werkzeug auf. Jeder Fehler wird zum Werkzeugergebnis mit `isError`, kein Protokollfehler. */
+/** Calls a tool. Every error becomes a tool result with `isError`, not a protocol error. */
 function callTool(name: string, args: unknown, context: ToolContext): CallToolResult {
 	const entry = TOOLS.find((candidate) => candidate.name === name);
-	if (!entry) return failed(`Dieses Werkzeug gibt es nicht: ${name}.`);
+	if (!entry) return failed(`This tool doesn’t exist: ${name}.`);
 	if (entry.write && context.readOnly) {
 		console.info(`mcp ${name} read_only`);
 		return failed(
-			`Dieser Zugang darf nur lesen. Das Werkzeug ${name} ändert Daten und steht darum nicht zur Verfügung.`
+			`This key is read-only. The tool ${name} changes data and is therefore not available.`
 		);
 	}
 	try {
@@ -438,19 +437,18 @@ function callTool(name: string, args: unknown, context: ToolContext): CallToolRe
 	} catch (thrown) {
 		if (thrown instanceof DomainError) {
 			console.info(`mcp ${name} ${thrown.code}`);
-			return failed(thrown.field ? `${thrown.message} (Angabe: ${thrown.field})` : thrown.message);
+			return failed(thrown.field ? `${thrown.message} (Field: ${thrown.field})` : thrown.message);
 		}
-		// Meldungen unerwarteter Fehler können Namen und Notizen enthalten: nur der Name wird protokolliert.
-		console.error(`mcp ${name} internal ${thrown instanceof Error ? thrown.name : 'Unbekannt'}`);
-		return failed('Etwas ist schiefgegangen. Bitte versuche es später noch einmal.');
+		// Messages of unexpected errors can contain names and notes: only the name is logged.
+		console.error(`mcp ${name} internal ${thrown instanceof Error ? thrown.name : 'Unknown'}`);
+		return failed('Something went wrong. Please try again later.');
 	}
 }
 
 /**
- * Der MCP-Server für genau eine Anfrage von `caller`. Ein Nur-lesen-Zugang sieht nur die lesenden
- * Werkzeuge. Die Werkzeuge bedient der Server selbst statt über `registerTool` des SDK: So melden
- * auch ungültige Eingaben und ein verbotener Aufruf deutsch, und eine unerwartete Ausnahme verrät
- * keine Einzelheiten.
+ * The MCP server for exactly one request of `caller`. Read-only access sees only the reading tools. The
+ * server handles the tools itself instead of through the SDK's `registerTool`: that way invalid input and
+ * a forbidden call also give our own messages, and an unexpected exception reveals no details.
  */
 export function buildMcpServer(db: Database, _config: Config, caller: Caller): McpServer {
 	const server = new McpServer({ name: 'boardrobe', title: 'Boardrobe', version: '1.0.0' });

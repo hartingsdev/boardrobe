@@ -1,42 +1,42 @@
 import { z } from 'zod';
 
-/** Vergleichsschlüssel für Namen und Titel: NFKC, Leerraum zusammenfassen und kürzen, kleingeschrieben. */
+/** Comparison key for names and titles: NFKC, whitespace collapsed and trimmed, lower case. */
 export function textKey(s: string): string {
-	return s.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('de');
+	return s.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('en');
 }
 
-// Diese Datei läuft auch im Browser: nichts aus `src/lib/server` und keine Node-Module einbinden.
+// This file also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 
-export const COMPLEXITIES = ['leicht', 'mittel', 'schwer'] as const;
+export const COMPLEXITIES = ['light', 'medium', 'heavy'] as const;
 export type Complexity = (typeof COMPLEXITIES)[number];
 
-/** Die Szenen, die das Plakat eines Spiels zeigen kann. Die Datenbank lässt genau diese zu (migrations/0003). */
+/** The scenes the poster of a game can show. The database allows exactly these (migrations/0004). */
 export const MOTIFS = [
-	'berge',
-	'vogel',
+	'mountains',
+	'bird',
 	'planet',
 	'mars',
-	'fliesen',
-	'fabrik',
-	'burg',
-	'insel',
-	'agenten',
-	'pyramide',
-	'krone',
-	'baum',
-	'wuerfel',
-	'stift',
-	'figuren',
-	'globus',
-	'kessel',
-	'feld',
-	'mond',
-	'edelstein',
-	'zug'
+	'tiles',
+	'factory',
+	'castle',
+	'island',
+	'agents',
+	'pyramid',
+	'crown',
+	'tree',
+	'dice',
+	'pencil',
+	'meeples',
+	'globe',
+	'cauldron',
+	'field',
+	'moon',
+	'gem',
+	'train'
 ] as const;
 export type MotifName = (typeof MOTIFS)[number];
 
-/** Angaben, die die KI schätzen darf. Die Reihenfolge ist die, in der `estimated` gespeichert wird. */
+/** Details the AI may estimate. The order is the one in which `estimated` is stored. */
 export const ESTIMABLE = [
 	'minPlayers',
 	'maxPlayers',
@@ -52,13 +52,13 @@ export type Estimable = (typeof ESTIMABLE)[number];
 export interface GameInput {
 	title: string;
 	locationId: number;
-	/** Wie viele Personen die Schachtel erlaubt. */
+	/** How many players the box allows. */
 	minPlayers?: number | null;
 	maxPlayers?: number | null;
 	/**
-	 * Mit wie vielen Personen das Spiel am besten und mit wie vielen eher nicht gut funktioniert:
-	 * aufsteigend, ohne Doppelte, keine Zahl in beiden Listen und, wo die erlaubte Spielerzahl bekannt
-	 * ist, alle darin. Leer heißt: unbekannt.
+	 * The player counts the game works best with and those it is not great with: ascending, no
+	 * duplicates, no number in both lists and, where the allowed player count is known, all within it.
+	 * Empty means: unknown.
 	 */
 	bestPlayers?: number[];
 	poorPlayers?: number[];
@@ -67,9 +67,9 @@ export interface GameInput {
 	complexity?: Complexity | null;
 	tags?: string[];
 	note?: string | null;
-	/** Farbsatz des Plakats, 1 bis 8; leer: nach Motiv oder Nummer. */
+	/** Colour set of the poster, 1 to 8; empty: by motif or id. */
 	color?: number | null;
-	/** Szene des Plakats; leer: nach der Art. Schmuck und keine Angabe, darum nicht schätzbar. */
+	/** Scene of the poster; empty: by its kind. Decoration rather than a detail, so it cannot be estimated. */
 	motif?: MotifName | null;
 	playedBefore?: boolean | null;
 	estimated?: Estimable[];
@@ -77,36 +77,36 @@ export interface GameInput {
 
 export interface Game extends Required<Omit<GameInput, 'locationId'>> {
 	id: number;
-	/** `null` nur bei archivierten Spielen, deren Standort gelöscht wurde. */
+	/** `null` only for archived games whose location was deleted. */
 	locationId: number | null;
 	imageId: string | null;
 	archivedAt: string | null;
 }
 
-// Fehlt die Angabe oder hat sie die falsche Art, bekommt der Mensch jeweils eine passende Meldung.
+// Whether a value is missing or of the wrong kind, people get a message that fits.
 const kind = (wrong: string, missing: string) => (issue: z.core.$ZodRawIssue) =>
 	issue.input === undefined ? missing : wrong;
 
-/** Ein Titel hat höchstens so viele Zeichen (UTF-16-Einheiten, wie `String.length` zählt). */
+/** A title has at most this many characters (UTF-16 units, as `String.length` counts them). */
 export const TITLE_MAX = 200;
 
-/** Kürzt auf höchstens `max` UTF-16-Einheiten, ohne ein Zeichen aus zwei Einheiten (Emoji) zu zerreißen. */
+/** Cuts to at most `max` UTF-16 units without tearing apart a character made of two units (emoji). */
 export function cutText(value: string, max: number): string {
 	if (value.length <= max) return value;
 	const last = value.charCodeAt(max - 1);
-	// Endet der Rest in der Mitte eines Paares (hohe Einheit vorn), fällt auch sie weg.
+	// If the rest ends in the middle of a pair (high unit first), that unit goes as well.
 	return value.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
-const text = (label: string, article: 'Der' | 'Die', max: number, missing: string) =>
+const text = (label: string, max: number, missing: string) =>
 	z
-		.string({ error: kind(`${article} ${label} muss Text sein.`, missing) })
+		.string({ error: kind(`The ${label} must be text.`, missing) })
 		.trim()
 		.min(1, missing)
-		.max(max, `${article} ${label} ist zu lang (höchstens ${max} Zeichen).`);
+		.max(max, `The ${label} is too long (at most ${max} characters).`);
 
-/** Name eines Standorts oder Mitspielers: gekürzt, 1 bis 200 Zeichen. */
-export const nameSchema = text('Name', 'Der', 200, 'Gib einen Namen ein.');
+/** Name of a location or player: trimmed, 1 to 200 characters. */
+export const nameSchema = text('name', 200, 'Enter a name.');
 
 const whole = (message: string, min: number, max: number) =>
 	z
@@ -115,49 +115,49 @@ const whole = (message: string, min: number, max: number) =>
 		.min(min, message)
 		.max(max, message);
 
-/** Anzahl Personen: ganze Zahl von 1 bis 99. */
-export const playerCountSchema = whole('Die Spielerzahl muss eine ganze Zahl von 1 bis 99 sein.', 1, 99);
-/** Dauer: ganze Minuten von 1 bis 6000. */
-export const minutesSchema = whole('Die Dauer muss eine ganze Zahl von 1 bis 6000 Minuten sein.', 1, 6000);
+/** Number of players: whole number from 1 to 99. */
+export const playerCountSchema = whole('The number of players must be a whole number from 1 to 99.', 1, 99);
+/** Playing time: whole minutes from 1 to 6000. */
+export const minutesSchema = whole('The playing time must be a whole number of minutes from 1 to 6000.', 1, 6000);
 export const complexitySchema = z.enum(COMPLEXITIES, {
-	error: 'Die Komplexität muss leicht, mittel oder schwer sein.'
+	error: 'The complexity must be light, medium or heavy.'
 });
 
 const tagSchema = z
-	.string({ error: 'Ein Schlagwort muss Text sein.' })
+	.string({ error: 'A tag must be text.' })
 	.trim()
-	.min(1, 'Ein Schlagwort darf nicht leer sein.')
-	.max(40, 'Ein Schlagwort darf höchstens 40 Zeichen haben.')
-	// Das Formular zeigt Schlagwörter durch Komma getrennt; mit einem Komma darin würde ein Schlagwort beim
-	// nächsten Speichern im Formular stillschweigend zu zwei.
+	.min(1, 'A tag can’t be empty.')
+	.max(40, 'A tag can have at most 40 characters.')
+	// The form shows tags separated by commas; a tag with a comma in it would silently become two the next
+	// time the form is saved.
 	.refine(
 		(tag) => !tag.includes(','),
-		'Ein Schlagwort darf kein Komma enthalten. Gib mehrere Schlagwörter als eigene Einträge der Liste an.'
+		'A tag can’t contain a comma. Give several tags as separate entries of the list.'
 	);
 
-/** Notiz zu einem Spiel oder einer Partie: Text bis 2000 Zeichen, optional und leerbar. */
+/** Note on a game or a play: text up to 2000 characters, optional and can be emptied. */
 const noteSchema = z
-	.string({ error: 'Die Notiz muss Text sein.' })
-	.max(2000, 'Die Notiz ist zu lang (höchstens 2000 Zeichen).')
+	.string({ error: 'The note must be text.' })
+	.max(2000, 'The note is too long (at most 2000 characters).')
 	.nullable()
 	.optional();
 
-/** Liste von Personenzahlen, aufsteigend und ohne Doppelte; höchstens 20 Einträge in der Eingabe. */
+/** List of player counts, ascending and without duplicates; at most 20 entries in the input. */
 const playerListSchema = z
-	.array(playerCountSchema, { error: 'Die Personenzahlen müssen eine Liste sein.' })
-	.max(20, 'Es sind höchstens 20 Personenzahlen möglich.')
+	.array(playerCountSchema, { error: 'The player counts must be a list.' })
+	.max(20, 'You can give at most 20 player counts.')
 	.transform((counts) => [...new Set(counts)].sort((a, b) => a - b));
 
 const ESTIMATED_MESSAGE =
-	'Geschätzt sein können nur Spielerzahl, empfohlene Spielerzahl, Dauer, Komplexität und Schlagwörter (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags).';
+	'Only number of players, recommended player counts, playing time, complexity and tags can be estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags).';
 
 const gameObject = z.strictObject(
 	{
-		title: text('Titel', 'Der', TITLE_MAX, 'Gib einen Titel ein.'),
+		title: text('title', TITLE_MAX, 'Enter a title.'),
 		locationId: z
-			.number({ error: 'Wähle einen Standort.' })
-			.int('Wähle einen Standort.')
-			.positive('Wähle einen Standort.'),
+			.number({ error: 'Choose a location.' })
+			.int('Choose a location.')
+			.positive('Choose a location.'),
 		minPlayers: playerCountSchema.nullable().optional(),
 		maxPlayers: playerCountSchema.nullable().optional(),
 		bestPlayers: playerListSchema.optional(),
@@ -166,67 +166,67 @@ const gameObject = z.strictObject(
 		maxMinutes: minutesSchema.nullable().optional(),
 		complexity: complexitySchema.nullable().optional(),
 		tags: z
-			.array(tagSchema, { error: 'Die Schlagwörter müssen eine Liste sein.' })
-			.max(20, 'Es sind höchstens 20 Schlagwörter möglich.')
+			.array(tagSchema, { error: 'The tags must be a list.' })
+			.max(20, 'You can give at most 20 tags.')
 			.optional(),
 		note: noteSchema,
-		color: whole('Die Farbe muss eine Zahl von 1 bis 8 sein.', 1, 8).nullable().optional(),
+		color: whole('The colour must be a number from 1 to 8.', 1, 8).nullable().optional(),
 		motif: z
-			.enum(MOTIFS, { error: `Das Motiv muss eines von diesen sein: ${MOTIFS.join(', ')}.` })
+			.enum(MOTIFS, { error: `The motif must be one of these: ${MOTIFS.join(', ')}.` })
 			.nullable()
 			.optional(),
 		playedBefore: z
-			.boolean({ error: '„Schon gespielt“ muss ja, nein oder unbekannt sein.' })
+			.boolean({ error: '“Played before” must be yes, no or unknown.' })
 			.nullable()
 			.optional(),
-		// Die rohe Liste ist begrenzt; doppelte Einträge entfallen, danach sind es höchstens so viele
-		// wie schätzbare Felder.
+		// The raw list is limited; duplicate entries are dropped, and after that there are at most as many as
+		// there are fields that can be estimated.
 		estimated: z
 			.array(z.enum(ESTIMABLE, { error: ESTIMATED_MESSAGE }), { error: ESTIMATED_MESSAGE })
-			.max(50, 'Die Liste der geschätzten Felder ist zu lang (höchstens 50 Einträge).')
+			.max(50, 'The list of estimated fields is too long (at most 50 entries).')
 			.transform((fields) => [...new Set(fields)])
 			.optional()
 	},
 	{
 		error: (issue) =>
 			issue.code === 'unrecognized_keys'
-				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
-				: 'Das Spiel muss als Objekt angegeben werden.'
+				? `Unknown field: ${issue.keys.join(', ')}.`
+				: 'The game must be given as an object.'
 	}
 );
 
 /**
- * Form und Grenzen eines Spiels, gemeinsam für Formular, REST, MCP und Import. Unbekannte Felder
- * werden abgelehnt, Titel und Schlagwörter gekürzt. Regeln, die gespeicherte Werte oder andere
- * Datensätze brauchen (Bereiche über Patches hinweg, Standort im Konto), prüft die Domäne.
+ * Shape and limits of a game, shared by form, REST, MCP and import. Unknown fields are rejected, title
+ * and tags are trimmed. Rules that need stored values or other records (ranges across patches, location
+ * within the account) are checked by the domain.
  */
 export const gameInputSchema: z.ZodType<GameInput> = gameObject;
 
-/** Das Objektschema hinter `gameInputSchema`, damit andere Schemas es erweitern können (MCP-Werkzeuge). */
+/** The object schema behind `gameInputSchema`, so that other schemas can extend it (MCP tools). */
 export const gameObjectSchema = gameObject;
 
-/** Wie `gameInputSchema`, aber mit allen Feldern optional, für Änderungen. */
+/** Like `gameInputSchema`, but with all fields optional, for changes. */
 export const gameInputPatchSchema: z.ZodType<Partial<GameInput>> = gameObject.partial();
 
-/** Eine Zeile des Sammelimports: wie ein Spiel, aber mit dem Namen des Standorts statt seiner Nummer. */
+/** One row of the bulk import: like a game, but with the name of the location instead of its id. */
 export type ImportRow = Omit<GameInput, 'locationId'> & { location: string };
 
-/** Wie `gameInputSchema`, mit `location` (Name, über `textKey` zugeordnet) statt `locationId`. */
+/** Like `gameInputSchema`, with `location` (name, matched through `textKey`) instead of `locationId`. */
 export const importRowSchema: z.ZodType<ImportRow> = gameObject
 	.omit({ locationId: true })
-	.extend({ location: text('Standort', 'Der', 200, 'Gib den Namen des Standorts an.') });
+	.extend({ location: text('location', 200, 'Give the name of the location.') });
 
 export interface PlayInput {
 	gameId: number;
-	/** Kalendertag `JJJJ-MM-TT` in Europe/Berlin; ohne Angabe heute. */
+	/** Calendar day `YYYY-MM-DD` in Europe/Berlin; today if not given. */
 	playedOn?: string;
-	/** Ohne Angabe der Standort des Spiels, `null` für keinen. */
+	/** If not given, the location of the game; `null` for none. */
 	locationId?: number | null;
 	playerIds?: number[];
-	/** Namen, die zu bestehenden Mitspielern passen oder neu angelegt werden. */
+	/** Names that match existing players or are created. */
 	newPlayers?: string[];
 	note?: string | null;
-	/** Vom Client vergebene Kennung: dieselbe Kennung ergibt dieselbe Partie. */
+	/** Identifier chosen by the client: the same identifier yields the same play. */
 	requestId?: string;
 }
 
@@ -234,9 +234,9 @@ export interface Play {
 	id: number;
 	game: { id: number; title: string };
 	playedOn: string;
-	/** Der Standort der Partie; `null` ohne Standort oder nachdem er gelöscht wurde. */
+	/** The location of the play; `null` without a location or after it was deleted. */
 	locationId: number | null;
-	/** Name des Standorts beim Eintragen; bleibt, auch wenn der Standort umbenannt oder gelöscht wird. */
+	/** Name of the location when the play was logged; stays even if the location is renamed or deleted. */
 	locationName: string | null;
 	players: { id: number; name: string }[];
 	note: string | null;
@@ -244,7 +244,7 @@ export interface Play {
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
-/** Ist `value` ein Kalendertag der Form `JJJJ-MM-TT` (gregorianisch, mit Schaltjahren)? */
+/** Is `value` a calendar day of the form `YYYY-MM-DD` (Gregorian, with leap years)? */
 export function isCalendarDate(value: string): boolean {
 	const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
 	if (!match) return false;
@@ -254,73 +254,73 @@ export function isCalendarDate(value: string): boolean {
 	return day <= (month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]);
 }
 
-const DATE_MESSAGE = 'Das Datum muss ein gültiger Tag im Format JJJJ-MM-TT sein.';
+const DATE_MESSAGE = 'The date must be a valid day in the format YYYY-MM-DD.';
 
-/** Kalendertag `JJJJ-MM-TT`; ob er in der Zukunft liegt, prüft die Domäne. */
+/** Calendar day `YYYY-MM-DD`; the domain checks whether it is in the future. */
 export const dateSchema = z
 	.string({ error: DATE_MESSAGE })
 	.refine(isCalendarDate, { error: DATE_MESSAGE });
 
-/** So viele Mitspieler hat eine Partie höchstens. */
+/** A play has at most this many players. */
 export const MAX_PLAYERS_PER_PLAY = 50;
-const PLAYERS_MESSAGE = `Eine Partie hat höchstens ${MAX_PLAYERS_PER_PLAY} Mitspieler.`;
+const PLAYERS_MESSAGE = `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`;
 
 const playObject = z.strictObject(
 	{
 		gameId: z
-			.number({ error: 'Wähle ein Spiel.' })
-			.int('Wähle ein Spiel.')
-			.positive('Wähle ein Spiel.'),
+			.number({ error: 'Choose a game.' })
+			.int('Choose a game.')
+			.positive('Choose a game.'),
 		playedOn: dateSchema.optional(),
 		locationId: z
-			.number({ error: 'Der Standort muss eine Nummer oder leer sein.' })
-			.int('Der Standort muss eine Nummer oder leer sein.')
-			.positive('Der Standort muss eine Nummer oder leer sein.')
+			.number({ error: 'The location must be an id or empty.' })
+			.int('The location must be an id or empty.')
+			.positive('The location must be an id or empty.')
 			.nullable()
 			.optional(),
 		playerIds: z
 			.array(
 				z
-					.number({ error: 'Ein Mitspieler muss als Nummer angegeben werden.' })
-					.int('Ein Mitspieler muss als Nummer angegeben werden.')
-					.positive('Ein Mitspieler muss als Nummer angegeben werden.'),
-				{ error: 'Die Mitspieler müssen als Liste von Nummern angegeben werden.' }
+					.number({ error: 'A player must be given as an id.' })
+					.int('A player must be given as an id.')
+					.positive('A player must be given as an id.'),
+				{ error: 'The players must be given as a list of ids.' }
 			)
 			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
 			.optional(),
 		newPlayers: z
-			.array(nameSchema, { error: 'Die neuen Mitspieler müssen als Liste von Namen angegeben werden.' })
+			.array(nameSchema, { error: 'The new players must be given as a list of names.' })
 			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
 			.optional(),
 		note: noteSchema,
 		requestId: z
-			.string({ error: 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.' })
-			.min(8, 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.')
-			.max(100, 'Die Anfragekennung muss Text mit 8 bis 100 Zeichen sein.')
+			.string({ error: 'The request id must be text with 8 to 100 characters.' })
+			.min(8, 'The request id must be text with 8 to 100 characters.')
+			.max(100, 'The request id must be text with 8 to 100 characters.')
 			.optional()
 	},
 	{
 		error: (issue) =>
 			issue.code === 'unrecognized_keys'
-				? `Unbekannte Angabe: ${issue.keys.join(', ')}.`
-				: 'Die Partie muss als Objekt angegeben werden.'
+				? `Unknown field: ${issue.keys.join(', ')}.`
+				: 'The play must be given as an object.'
 	}
 );
 
 /**
- * Form und Grenzen einer Partie, gemeinsam für Formular, REST und MCP, ebenso streng wie
- * `gameInputSchema`. Ob Spiel, Standort und Mitspieler zum Konto gehören und ob das Datum nicht
- * in der Zukunft liegt, prüft die Domäne.
+ * Shape and limits of a play, shared by form, REST and MCP, just as strict as `gameInputSchema`.
+ * Whether game, location and players belong to the account and whether the date is not in the future is
+ * checked by the domain.
  */
 export const playInputSchema: z.ZodType<PlayInput> = playObject;
 
-/** Das Objektschema hinter `playInputSchema`, damit andere Schemas es erweitern können (MCP-Werkzeuge). */
+/** The object schema behind `playInputSchema`, so that other schemas can extend it (MCP tools). */
 export const playObjectSchema = playObject;
 
-/** Änderung einer Partie: alle Felder optional, ohne `requestId`, die nur zum Eintragen gehört. */
+/** Change to a play: all fields optional, without `requestId`, which belongs only to logging a play. */
 export type PlayPatch = Partial<Omit<PlayInput, 'requestId'>>;
 
-/** Wie `playInputSchema`, aber mit allen Feldern optional und ohne `requestId`. */
+/** Like `playInputSchema`, but with all fields optional and without `requestId`. */
 export const playInputPatchSchema: z.ZodType<PlayPatch> = playObject
 	.omit({ requestId: true })
 	.partial();

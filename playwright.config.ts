@@ -1,11 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// Den Browser einmalig mit `npm run test:e2e:setup` herunterladen; `npm run test:e2e` lädt nichts.
+// Download the browser once with `npm run test:e2e:setup`; `npm run test:e2e` downloads nothing.
 const port = 4173;
 const origin = `http://127.0.0.1:${port}`;
 const oidcPort = 4174;
 const oidcIssuer = `http://127.0.0.1:${oidcPort}`;
-// Testseite für die allgemeinen Bausteine, siehe tests/support/ui/. Kein Teil der App.
+// Test page for the general building blocks, see tests/support/ui/. Not part of the app.
 const uiPort = 4176;
 
 export default defineConfig({
@@ -14,8 +14,8 @@ export default defineConfig({
 	use: { baseURL: origin },
 	webServer: [
 		{
-			// Test-Anmeldedienst mit den Nutzern „anna“ und „ben“, wie bei `npm run dev:oidc`, und mit „marta“ und
-			// „jonas“ für die Abnahme (tests/e2e/abnahme.spec.ts): Deren Konten gehören nur diesem Test.
+			// Test sign-in service with the users “anna” and “ben”, as with `npm run dev:oidc`, and with “marta” and
+			// “jonas” for the acceptance test (tests/e2e/acceptance.spec.ts): their accounts belong to that test only.
 			command: 'node scripts/dev-oidc.ts',
 			url: `${oidcIssuer}/.well-known/openid-configuration`,
 			timeout: 30_000,
@@ -29,9 +29,9 @@ export default defineConfig({
 			stdout: 'ignore'
 		},
 		{
-			// Baut die App und startet den Produktionsserver mit einer frischen Datenbank. Dessen Log (Standardausgabe
-			// und Fehlerausgabe, auch die erwarteten Fehlermeldungen der Negativtests) landet in .e2e-data/server.log;
-			// die Abnahme prüft, dass nichts Vertrauliches darin steht.
+			// Builds the app and starts the production server with a fresh database. Its log (standard output
+			// and standard error, including the expected error messages of the negative tests) ends up in .e2e-data/server.log;
+			// the acceptance test checks that nothing confidential is in it.
 			command:
 				'npm run --silent build && rm -rf .e2e-data && mkdir -p .e2e-data && node build > .e2e-data/server.log 2>&1',
 			url: `${origin}/healthz`,
@@ -39,15 +39,15 @@ export default defineConfig({
 			env: {
 				HOST: '127.0.0.1',
 				PORT: String(port),
-				// Wie im Dockerfile: Bilder bis 10 MB; alles andere begrenzt die App selbst auf 512 KB.
+				// As in the Dockerfile: pictures up to 10 MB; the app limits everything else to 512 KB itself.
 				BODY_SIZE_LIMIT: '11M',
 				ORIGIN: origin,
 				DATA_DIR: '.e2e-data/data',
 				BACKUP_DIR: '.e2e-data/backup',
 				OIDC_ISSUER: oidcIssuer,
-				OIDC_CLIENT_ID: 'brettspiele-test',
-				OIDC_CLIENT_SECRET: 'test-geheimnis',
-				SESSION_SECRET: 'nur-fuer-browsertests-nicht-geheim-0123456789'
+				OIDC_CLIENT_ID: 'boardrobe-test',
+				OIDC_CLIENT_SECRET: 'test-secret',
+				SESSION_SECRET: 'only-for-browser-tests-not-secret-0123456789'
 			}
 		}
 	]

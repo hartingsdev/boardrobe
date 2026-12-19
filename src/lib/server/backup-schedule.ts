@@ -3,11 +3,11 @@ import { todayInBerlin } from '#lib/games/dates.js';
 import { checkBackupDir, errorName, listBackups, runBackup, type BackupConfig } from '#lib/server/backup.js';
 import type { Database } from '#lib/server/db.js';
 
-/** Um diese Uhrzeit in Berlin läuft die Sicherung. */
+/** The backup runs at this hour in Berlin. */
 const DUE_HOUR = 4;
-/** Nach einem Fehlschlag wird nach so langer Zeit neu versucht, spätestens zum nächsten Termin. */
+/** After a failure, a new attempt is made after this long, at the latest at the next due time. */
 export const RETRY_AFTER_MS = 60 * 60 * 1000;
-/** Timer lösen mitunter ein paar Millisekunden zu früh aus. Die Zugabe verhindert, dass derselbe Termin zweimal drankommt. */
+/** Timers sometimes fire a few milliseconds early. The extra time keeps the same due time from coming up twice. */
 const SLACK_MS = 1000;
 
 const clock = new Intl.DateTimeFormat('en-GB', {
@@ -21,39 +21,39 @@ const clock = new Intl.DateTimeFormat('en-GB', {
 	second: '2-digit'
 });
 
-/** Das Datum und die Uhrzeit in Berlin zu diesem Zeitpunkt, als wäre es UTC (in Millisekunden). */
+/** Date and time in Berlin at this moment, as if it were UTC (in milliseconds). */
 function berlinWallClock(ms: number): number {
 	const part = (type: string) => Number(clock.formatToParts(new Date(ms)).find((p) => p.type === type)!.value);
 	return Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'), part('second'));
 }
 
-/** Der Zeitpunkt, zu dem die Uhr in Berlin am Kalendertag `day` (UTC-Mitternacht) `DUE_HOUR` Uhr zeigt. */
+/** The moment at which the clock in Berlin shows `DUE_HOUR` o'clock on the calendar day `day` (UTC midnight). */
 function dueOn(day: Date): Date {
 	const wall = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), DUE_HOUR);
-	// Der Unterschied zu UTC hängt vom Zeitpunkt ab (Sommerzeit). Zweimal angenähert genügt, denn 04:00 Uhr liegt nie in einer Umstellung.
+	// The difference to UTC depends on the moment (daylight saving time). Two rounds of approximation are enough, because 04:00 never falls into a clock change.
 	const guess = wall - (berlinWallClock(wall) - wall);
 	return new Date(wall - (berlinWallClock(guess) - guess));
 }
 
-/** Mitternacht UTC am heutigen Kalendertag in Berlin, `offset` Tage verschoben. */
+/** UTC midnight of today's calendar day in Berlin, shifted by `offset` days. */
 function berlinDay(now: Date, offset = 0): Date {
 	const [year, month, day] = todayInBerlin(now).split('-').map(Number);
 	return new Date(Date.UTC(year, month - 1, day + offset));
 }
 
-/** Der letzte Termin um 04:00 Uhr in Berlin, der nicht nach `now` liegt. */
+/** The last due time at 04:00 in Berlin that is not after `now`. */
 export function lastDue(now: Date): Date {
 	const today = dueOn(berlinDay(now));
 	return today <= now ? today : dueOn(berlinDay(now, -1));
 }
 
-/** Der erste Termin um 04:00 Uhr in Berlin nach `now`. */
+/** The first due time at 04:00 in Berlin after `now`. */
 export function nextDue(now: Date): Date {
 	const today = dueOn(berlinDay(now));
 	return today > now ? today : dueOn(berlinDay(now, 1));
 }
 
-/** Ob beim Start ein Lauf nachzuholen ist: Die neueste Sicherung (`JJJJ-MM-TT`) ist älter als der letzte Termin. */
+/** Whether a run has to be caught up on at start-up: the newest backup (`YYYY-MM-DD`) is older than the last due time. */
 export function catchUpNeeded(newest: string | null, now: Date): boolean {
 	return newest === null || newest < todayInBerlin(lastDue(now));
 }
@@ -64,16 +64,15 @@ export interface BackupSchedule {
 
 interface Options {
 	run(now: Date): Promise<string>;
-	/** Der Tag der neuesten Sicherung (`JJJJ-MM-TT`), `null` ohne eine. */
+	/** The day of the newest backup (`YYYY-MM-DD`), `null` without one. */
 	newestBackup(): Promise<string | null>;
 	log: { info(line: string): void; error(line: string): void };
 }
 
 /**
- * Führt `run` täglich um 04:00 Uhr in Berlin aus und holt beim Start einen verpassten Lauf nach.
- * Nach einem Fehlschlag geht es nach einer Stunde weiter. Es läuft nie mehr als ein Lauf zugleich,
- * weil der nächste erst nach dem Ende des vorigen geplant wird. Der Timer hält einen Prozess, der
- * sich beendet, nicht am Leben.
+ * Runs `run` daily at 04:00 in Berlin and catches up on a missed run at start-up. After a failure it
+ * continues an hour later. There is never more than one run at a time, because the next one is planned
+ * only after the previous one has ended. The timer does not keep a process alive that is shutting down.
  */
 export function startBackupSchedule({ run, newestBackup, log }: Options): BackupSchedule {
 	let timer: NodeJS.Timeout | undefined;
@@ -91,12 +90,12 @@ export function startBackupSchedule({ run, newestBackup, log }: Options): Backup
 		if (stopped) return;
 		let failed = false;
 		try {
-			log.info(`Sicherung ${basename(await run(new Date()))} ist fertig.`);
+			log.info(`Backup ${basename(await run(new Date()))} is finished.`);
 		} catch (error) {
 			failed = true;
-			log.error(`Sicherung fehlgeschlagen: ${errorName(error)}. Neuer Versuch in höchstens einer Stunde.`);
+			log.error(`Backup failed: ${errorName(error)}. Next attempt within an hour.`);
 		}
-		// Erst jetzt geht es weiter: Der nächste Lauf wird nach dem Ende dieses geplant, nie währenddessen.
+		// Only now does it go on: the next run is planned after the end of this one, never during it.
 		arm(failed);
 	}
 
@@ -104,12 +103,12 @@ export function startBackupSchedule({ run, newestBackup, log }: Options): Backup
 		const newest = await newestBackup().catch(() => null);
 		if (stopped) return;
 		if (catchUpNeeded(newest, new Date())) {
-			log.info('Die letzte Sicherung ist älter als der letzte Termin um 04:00 Uhr; sie wird jetzt nachgeholt.');
+			log.info('The last backup is older than the last due time at 04:00. Catching up now.');
 			await attempt();
 		} else {
 			arm(false);
 		}
-	})().catch((error) => log.error(`Sicherung: Der Zeitplan ist gescheitert: ${errorName(error)}.`));
+	})().catch((error) => log.error(`Backup: the schedule failed: ${errorName(error)}.`));
 
 	return {
 		stop() {
@@ -122,10 +121,9 @@ export function startBackupSchedule({ run, newestBackup, log }: Options): Backup
 let current: BackupSchedule | undefined;
 
 /**
- * Startet beim Serverstart die tägliche Sicherung. Liegt `BACKUP_DIR` in den Bildern, wird es
- * gemeldet und nicht gesichert; die App läuft weiter. Ein Ordner, in den sich nichts schreiben
- * lässt, wird ebenfalls gemeldet; dort schlägt jeder Lauf fehl und wird wiederholt, falls sich das
- * ändert.
+ * Starts the daily backup when the server starts. If `BACKUP_DIR` lies inside the pictures, this is
+ * reported and nothing is backed up; the app keeps running. A folder that cannot be written to is
+ * reported as well; every run there fails and is repeated, in case that changes.
  */
 export function startBackups({ db, config }: { db: Database; config: BackupConfig }): BackupSchedule {
 	current?.stop();
@@ -141,13 +139,13 @@ export function startBackups({ db, config }: { db: Database; config: BackupConfi
 		.then((problem) => {
 			if (problem === 'inside-images') {
 				console.error(
-					'Sicherung: BACKUP_DIR liegt in DATA_DIR/images und würde die Bilder in sich selbst sichern. Es gibt keine Sicherungen, bis BACKUP_DIR geändert und die App neu gestartet ist.'
+					'Backup: BACKUP_DIR lies in DATA_DIR/images and would back up the pictures into themselves. There are no backups until BACKUP_DIR is changed and the app is restarted.'
 				);
 				return;
 			}
 			if (problem === 'not-writable') {
 				console.error(
-					'Sicherung: In BACKUP_DIR lässt sich nichts schreiben. Die Sicherung wird trotzdem versucht und stündlich wiederholt; prüfe den Ordner und seine Rechte.'
+					'Backup: BACKUP_DIR cannot be written to. The backup is attempted anyway and repeated every hour; check the folder and its permissions.'
 				);
 			}
 			if (stopped) return;
@@ -157,8 +155,8 @@ export function startBackups({ db, config }: { db: Database; config: BackupConfi
 				log: console
 			});
 		})
-		// Die App läuft auch ohne Sicherung weiter.
-		.catch((error) => console.error(`Sicherung: Der Start ist gescheitert: ${errorName(error)}.`));
+		// The app keeps running even without a backup.
+		.catch((error) => console.error(`Backup: the start failed: ${errorName(error)}.`));
 
 	current = { stop };
 	return current;

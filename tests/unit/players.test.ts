@@ -20,16 +20,16 @@ beforeEach(() => {
 
 const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 
-/** Trägt eine Partie mit dem Mitspieler ein. */
+/** Logs a play with the player. */
 function addPlay(accountId: number, playerId: number): void {
 	const { db } = fx;
-	const location = listLocations(db, accountId)[0]?.id ?? createLocation(db, accountId, 'Zuhause');
+	const location = listLocations(db, accountId)[0]?.id ?? createLocation(db, accountId, 'Home');
 	const game = createGame(db, accountId, { title: 'Azul', locationId: location });
 	createPlay(db, accountId, { gameId: game.id, playerIds: [playerId] }, new Date());
 }
 
-describe('createPlayer und listPlayers', () => {
-	it('legt Mitspieler an und listet sie nach Namen, deutsch sortiert', () => {
+describe('createPlayer and listPlayers', () => {
+	it('creates players and lists them by name, sorting umlauts with their base letter', () => {
 		const { db, a } = fx;
 		const zoe = createPlayer(db, a, 'Zoë');
 		const anna = createPlayer(db, a, 'anna');
@@ -41,13 +41,13 @@ describe('createPlayer und listPlayers', () => {
 		]);
 	});
 
-	it('kürzt den Namen', () => {
+	it('trims the name', () => {
 		const { db, a } = fx;
 		createPlayer(db, a, '  Anna ');
 		expect(names(listPlayers(db, a))).toEqual(['Anna']);
 	});
 
-	it('weist leere, zu lange und falsche Namen mit Feld name ab', () => {
+	it('rejects empty, too long and wrong names with the field name', () => {
 		const { db, a } = fx;
 		expectDomainError(() => createPlayer(db, a, ''), 'invalid', 'name');
 		expectDomainError(() => createPlayer(db, a, '  '), 'invalid', 'name');
@@ -56,16 +56,16 @@ describe('createPlayer und listPlayers', () => {
 		expect(listPlayers(db, a)).toEqual([]);
 	});
 
-	it('erkennt „Anna“ und „ ANNA“ als denselben Namen, aber nur im selben Konto', () => {
+	it('recognises “Anna” and “ ANNA” as the same name, but only in the same account', () => {
 		const { db, a, b } = fx;
 		createPlayer(db, a, 'Anna');
 		const error = expectDomainError(() => createPlayer(db, a, ' ANNA'), 'conflict', 'name');
-		expect(error.message).toBe('Es gibt schon einen Mitspieler „ANNA“.');
+		expect(error.message).toBe('There is already a player called “ANNA”.');
 		createPlayer(db, b, 'Anna');
 		expect(names(listPlayers(db, b))).toEqual(['Anna']);
 	});
 
-	it('zeigt dem anderen Konto nichts', () => {
+	it('shows the other account nothing', () => {
 		const { db, a, b } = fx;
 		createPlayer(db, a, 'Anna');
 		expect(listPlayers(db, b)).toEqual([]);
@@ -73,7 +73,7 @@ describe('createPlayer und listPlayers', () => {
 });
 
 describe('renamePlayer', () => {
-	it('benennt um, auch wenn der Mitspieler Partien hat', () => {
+	it('renames, even if the player has plays', () => {
 		const { db, a } = fx;
 		const id = createPlayer(db, a, 'Anna');
 		addPlay(a, id);
@@ -81,7 +81,7 @@ describe('renamePlayer', () => {
 		expect(names(listPlayers(db, a))).toEqual(['Anne']);
 	});
 
-	it('erlaubt, nur die Schreibweise zu ändern, und weist fremde Namen im Konto ab', () => {
+	it('allows changing only the spelling and rejects names already used in the account', () => {
 		const { db, a } = fx;
 		const anna = createPlayer(db, a, 'anna');
 		createPlayer(db, a, 'Ben');
@@ -90,19 +90,19 @@ describe('renamePlayer', () => {
 		expect(names(listPlayers(db, a))).toEqual(['Anna', 'Ben']);
 	});
 
-	it('weist ungültige Namen ab', () => {
+	it('rejects invalid names', () => {
 		const { db, a } = fx;
 		const id = createPlayer(db, a, 'Anna');
 		expectDomainError(() => renamePlayer(db, a, id, ''), 'invalid', 'name');
 	});
 
-	it('kennt unbekannte Mitspieler nicht', () => {
+	it('does not know unknown players', () => {
 		expectDomainError(() => renamePlayer(fx.db, fx.a, 9999, 'Anna'), 'not_found');
 	});
 });
 
 describe('deletePlayer', () => {
-	it('löscht einen Mitspieler ohne Partien', () => {
+	it('deletes a player without plays', () => {
 		const { db, a } = fx;
 		const id = createPlayer(db, a, 'Anna');
 		createPlayer(db, a, 'Ben');
@@ -110,22 +110,22 @@ describe('deletePlayer', () => {
 		expect(names(listPlayers(db, a))).toEqual(['Ben']);
 	});
 
-	it('ergibt conflict bei einem Mitspieler mit Partien und lässt ihn stehen', () => {
+	it('gives conflict for a player with plays and leaves the player in place', () => {
 		const { db, a } = fx;
 		const id = createPlayer(db, a, 'Anna');
 		addPlay(a, id);
 		const error = expectDomainError(() => deletePlayer(db, a, id), 'conflict');
-		expect(error.message).toBe('Dieser Mitspieler hat Partien. Du kannst ihn umbenennen, aber nicht löschen.');
+		expect(error.message).toBe('This player appears in logged plays. You can rename the player, but not delete them.');
 		expect(names(listPlayers(db, a))).toEqual(['Anna']);
 	});
 
-	it('kennt unbekannte Mitspieler nicht', () => {
+	it('does not know unknown players', () => {
 		expectDomainError(() => deletePlayer(fx.db, fx.a, 9999), 'not_found');
 	});
 });
 
 describe('requirePlayer', () => {
-	it('lässt eigene Mitspieler durch und ergibt sonst not_found', () => {
+	it('lets the account’s own players through and otherwise gives not_found', () => {
 		const { db, a, b } = fx;
 		const mine = createPlayer(db, a, 'Anna');
 		expect(() => requirePlayer(db, a, mine)).not.toThrow();
@@ -135,14 +135,14 @@ describe('requirePlayer', () => {
 	});
 });
 
-describe('fremde Mitspieler', () => {
+describe('someone else’s players', () => {
 	type Call = (db: typeof fx.db, account: number, id: number) => void;
 	const calls: [string, Call][] = [
-		['renamePlayer', (db, account, id) => renamePlayer(db, account, id, 'Neu')],
+		['renamePlayer', (db, account, id) => renamePlayer(db, account, id, 'New')],
 		['deletePlayer', (db, account, id) => deletePlayer(db, account, id)]
 	];
 
-	it.each(calls)('ergeben bei %s not_found und ändern nichts', (_name, call) => {
+	it.each(calls)('give not_found for %s and change nothing', (_name, call) => {
 		const { db, a, b } = fx;
 		const mine = createPlayer(db, a, 'Anna');
 		createPlayer(db, b, 'Anna');
@@ -153,14 +153,14 @@ describe('fremde Mitspieler', () => {
 });
 
 describe('playersByLastPlay', () => {
-	it('stellt zuletzt dabei Gewesene nach vorn, danach alle anderen nach Namen', () => {
+	it('puts those who played most recently first, then everyone else by name', () => {
 		const { db, a, b } = fx;
 		const ids = Object.fromEntries(['Anna', 'Ben', 'Cem', 'Dana', 'Änne'].map((name) => [name, createPlayer(db, a, name)]));
-		const game = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Zuhause') }).id;
+		const game = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Home') }).id;
 		const on = (playedOn: string, ...playerIds: number[]) => createPlay(db, a, { gameId: game, playedOn, playerIds }, new Date());
 		on('2026-11-01', ids.Ben, ids.Dana);
 		on('2026-10-01', ids.Cem, ids.Ben);
-		addPlay(b, createPlayer(db, b, 'Fremd'));
+		addPlay(b, createPlayer(db, b, 'Other'));
 		expect(playersByLastPlay(db, a)).toEqual(
 			['Ben', 'Dana', 'Cem', 'Anna', 'Änne'].map((name) => ({ id: ids[name], name }))
 		);

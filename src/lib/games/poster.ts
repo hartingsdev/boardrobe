@@ -1,28 +1,28 @@
-// Das gezeichnete Plakat eines Spiels. Reine Logik, läuft auch im Browser: nichts aus `src/lib/server`
-// und keine Node-Module einbinden.
+// The drawn poster of a game. Pure logic, also runs in the browser: import nothing from `src/lib/server`
+// and no Node modules.
 import { SCENES, type Random } from '#lib/games/scenes.js';
 import { MOTIFS, textKey, type Game, type MotifName } from '#lib/games/types.js';
 
-/** Ein Farbsatz: fünf Farben der Szene und die Farben für Schrift und Knopf auf einer Fläche im Himmel. */
+/** A palette: five colours of the scene and the colours for text and button on an area in the sky colour. */
 export interface Palette {
 	sky: string;
 	accent: string;
 	middle: string;
 	dark: string;
 	light: string;
-	/** Schrift auf `sky`. */
+	/** Text on `sky`. */
 	ink: string;
 	button: string;
 	onButton: string;
 }
 
-/** Was ein gezeichnetes Plakat bestimmt. */
+/** What determines a drawn poster. */
 export type PosterSource = Pick<Game, 'id' | 'title' | 'motif' | 'tags' | 'color'>;
 
-/** Was das Bild eines Spiels bestimmt: sein eigenes oder das Plakat. */
+/** What determines the picture of a game: its own or the poster. */
 export type PosterGame = PosterSource & Pick<Game, 'imageId'>;
 
-/** Nur diese Angaben, damit Listen nicht das ganze Spiel zum Browser schicken. */
+/** Only these fields, so that lists do not send the whole game to the browser. */
 export const posterOf = ({ id, title, motif, tags, color, imageId }: PosterGame): PosterGame => ({
 	id,
 	title,
@@ -32,7 +32,7 @@ export const posterOf = ({ id, title, motif, tags, color, imageId }: PosterGame)
 	imageId
 });
 
-/** Die acht Farbsätze; `color` eines Spiels zählt sie ab 1. */
+/** The eight palettes; `color` of a game counts them from 1. */
 export const PALETTES: readonly Palette[] = [
 	{ sky: '#FFCF5C', accent: '#E8503F', middle: '#1F7A8C', dark: '#10304A', light: '#FFF6DF', ink: '#10304A', button: '#10304A', onButton: '#ffffff' },
 	{ sky: '#B9E1F3', accent: '#F2545B', middle: '#2E8B6F', dark: '#15304C', light: '#FFFFFF', ink: '#15304C', button: '#15304C', onButton: '#ffffff' },
@@ -44,47 +44,60 @@ export const PALETTES: readonly Palette[] = [
 	{ sky: '#DCCBF7', accent: '#FFB020', middle: '#7A4FC9', dark: '#2C1A54', light: '#FFFFFF', ink: '#2C1A54', button: '#2C1A54', onButton: '#ffffff' }
 ];
 
-/** Zu jedem Motiv sein Farbsatz (Stelle in `PALETTES`), wenn keine Farbe gewählt ist. */
+/** For each motif its palette (position in `PALETTES`) when no colour is chosen. */
 const MOTIF_PALETTES: Record<MotifName, number> = {
-	berge: 1,
-	vogel: 0,
+	mountains: 1,
+	bird: 0,
 	planet: 3,
 	mars: 3,
-	fliesen: 1,
-	fabrik: 2,
-	burg: 4,
-	insel: 6,
-	agenten: 5,
-	pyramide: 2,
-	krone: 6,
-	baum: 5,
-	wuerfel: 0,
-	stift: 7,
-	figuren: 7,
-	globus: 3,
-	kessel: 2,
-	feld: 4,
-	mond: 3,
-	edelstein: 7,
-	zug: 1
+	tiles: 1,
+	factory: 2,
+	castle: 4,
+	island: 6,
+	agents: 5,
+	pyramid: 2,
+	crown: 6,
+	tree: 5,
+	dice: 0,
+	pencil: 7,
+	meeples: 7,
+	globe: 3,
+	cauldron: 2,
+	field: 4,
+	moon: 3,
+	gem: 7,
+	train: 1
 };
 
-/** Anfang eines Schlagworts und die Szene dazu, wenn kein Motiv gesetzt ist. */
+/** Beginning of a tag and the scene for it, when no motif is set. People write their tags in English or German. */
 const KINDS: [start: string, scene: MotifName][] = [
-	['lege', 'fliesen'],
-	['plättchen', 'fliesen'],
-	['karten', 'krone'],
-	['stich', 'mond'],
-	['koop', 'globus'],
-	['aufbau', 'insel'],
-	['wort', 'stift'],
-	['wirtschaft', 'fabrik'],
-	['würfel', 'wuerfel'],
-	['strategie', 'feld'],
-	['glück', 'kessel']
+	['tile', 'tiles'],
+	['card', 'crown'],
+	['trick', 'moon'],
+	['coop', 'globe'],
+	['co-op', 'globe'],
+	['building', 'island'],
+	['word', 'pencil'],
+	['econom', 'factory'],
+	['dice', 'dice'],
+	['strateg', 'field'], // also “Strategie”
+	['luck', 'cauldron'],
+	['push your luck', 'cauldron'],
+	['push-your-luck', 'cauldron'],
+	['game of chance', 'cauldron'],
+	['legespiel', 'tiles'],
+	['plättchen', 'tiles'],
+	['karten', 'crown'],
+	['stich', 'moon'],
+	['koop', 'globe'],
+	['aufbau', 'island'],
+	['wort', 'pencil'],
+	['wirtschaft', 'factory'],
+	['würfel', 'dice'],
+	['glück', 'cauldron']
 ];
 
-/** Die Szene eines Spiels: sein Motiv, sonst die zum ersten bekannten Schlagwort, sonst Figuren. */
+/** The scene of a game: its motif, otherwise that of the first known tag, otherwise meeples. */
 export function sceneOf(game: Pick<Game, 'motif' | 'tags'>): MotifName {
 	if (game.motif) return game.motif;
 	for (const tag of game.tags) {
@@ -92,16 +105,16 @@ export function sceneOf(game: Pick<Game, 'motif' | 'tags'>): MotifName {
 		const kind = KINDS.find(([start]) => key.startsWith(start));
 		if (kind) return kind[1];
 	}
-	return 'figuren';
+	return 'meeples';
 }
 
-/** Der Farbsatz eines Spiels: der gewählte, sonst der seines Motivs, sonst ein fester nach der Nummer. */
+/** The palette of a game: the chosen one, otherwise that of its motif, otherwise a fixed one by its number. */
 export function paletteOf(game: Pick<Game, 'id' | 'motif' | 'color'>): Palette {
 	if (game.color !== null) return PALETTES[game.color - 1];
 	return PALETTES[game.motif ? MOTIF_PALETTES[game.motif] : game.id % PALETTES.length];
 }
 
-/** Zufallszahlen, die nur vom Text abhängen: derselbe Text ergibt immer dieselbe Folge. */
+/** Random numbers that depend only on the text: the same text always gives the same sequence. */
 function seeded(text: string): Random {
 	let hash = 1779033703;
 	for (const char of text) {
@@ -118,9 +131,9 @@ function seeded(text: string): Random {
 }
 
 /**
- * Das Plakat als vollständiges SVG, für dasselbe Spiel immer dasselbe. Es darf ungeprüft ins HTML: Es
- * besteht nur aus festen Zeichnungen, Farben und Zahlen. Der Titel bestimmt allein die Zufallszahlen,
- * die Schlagwörter nur, welche der Szenen es ist; beider Text kommt nicht vor.
+ * The poster as a complete SVG, always the same for the same game. It may go into the HTML unchecked: it
+ * consists only of fixed drawings, colours and numbers. The title only determines the random numbers,
+ * the tags only which of the scenes it is; the text of neither appears.
  */
 export function posterSvg(game: PosterSource): string {
 	const palette = paletteOf(game);
@@ -133,9 +146,9 @@ export function posterSvg(game: PosterSource): string {
 }
 
 /**
- * Die Farben eines Plakats als Ersatz für die Farben des Themes: In einem Bereich mit diesen Variablen
- * erscheinen alle Bausteine in den Farben des Spiels. Rot wäre auf den meisten dieser Flächen nicht lesbar,
- * darum stehen Fehler und Gefährliches in der Schriftfarbe; was gemeint ist, sagt der Text.
+ * The colours of a poster as a replacement for those of the theme: in an area with these variables all
+ * components appear in the colours of the game. Red would not be legible on most of these areas, so
+ * errors and dangerous actions are in the text colour; the wording says what is meant.
  */
 export function posterTheme(game: Pick<Game, 'id' | 'motif' | 'color'>): Record<string, string> {
 	const { sky, ink, button, onButton } = paletteOf(game);
@@ -153,17 +166,17 @@ export function posterTheme(game: Pick<Game, 'id' | 'motif' | 'color'>): Record<
 	};
 }
 
-/** `posterTheme` als Wert für ein `style`-Attribut; enthält nur feste Werte. */
+/** `posterTheme` as the value for a `style` attribute; contains only fixed values. */
 export const posterStyle = (game: Pick<Game, 'id' | 'motif' | 'color'>): string =>
 	Object.entries(posterTheme(game))
 		.map(([name, value]) => `${name}:${value};`)
 		.join('');
 
-/** Der Kopf eines Formulars: in den Farben des Spiels, ohne eines in der Fläche der Bausteine. */
+/** The header of a form: in the colours of the game, without one in the surface of the components. */
 export const headerStyle = (game: Pick<Game, 'id' | 'motif' | 'color'> | undefined): string =>
 	game ? posterStyle(game) : '--bg:var(--surface);';
 
-/** Ein Plakat, das zu keinem Spiel gehört: als Schmuck, etwa wo noch nichts steht. */
+/** A poster that belongs to no game: as decoration, for example where there is nothing yet. */
 export const samplePoster = (motif: MotifName): PosterSource => ({
 	id: -1 - MOTIFS.indexOf(motif),
 	title: motif,
@@ -172,12 +185,12 @@ export const samplePoster = (motif: MotifName): PosterSource => ({
 	color: null
 });
 
-/** Stehen für Plakate, die eine kleine Sammlung noch nicht hat. */
-const SAMPLES = (['vogel', 'pyramide', 'kessel'] as const).map(samplePoster);
+/** Stand in for posters a small collection does not have yet. */
+const SAMPLES = (['bird', 'pyramid', 'cauldron'] as const).map(samplePoster);
 
 /**
- * Drei Plakate als Schmuck: aus der Sammlung, möglichst mit verschiedenen Szenen und Farben. Hat sie weniger
- * als drei Spiele, füllen feste Beispiele auf.
+ * Three posters as decoration: from the collection, with different scenes and colours if possible. If it
+ * has fewer than three games, fixed samples fill the gaps.
  */
 export function featuredPosters<T extends PosterSource>(games: T[]): (T | PosterSource)[] {
 	const chosen: (T | PosterSource)[] = [];

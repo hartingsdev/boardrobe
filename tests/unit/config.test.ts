@@ -2,17 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { allowsInsecureRequests, loadConfig } from '#lib/server/config.js';
 
 const valid = {
-	ORIGIN: 'https://spiele.example.org',
+	ORIGIN: 'https://games.example.org',
 	DATA_DIR: '/data',
-	OIDC_ISSUER: 'https://id.example.org/oidc/spiele/',
+	OIDC_ISSUER: 'https://id.example.org/oidc/games/',
 	OIDC_CLIENT_ID: 'client-1',
-	OIDC_CLIENT_SECRET: 'geheim',
+	OIDC_CLIENT_SECRET: 'secret',
 	SESSION_SECRET: 'x'.repeat(32),
 	BACKUP_DIR: '/backup'
 };
 
 describe('loadConfig', () => {
-	it('wirft bei leerer Umgebung und nennt alle fehlenden Namen', () => {
+	it('throws for an empty environment and names all missing variables', () => {
 		expect(() => loadConfig({})).toThrow(/ORIGIN/);
 		expect(() => loadConfig({})).toThrow(/OIDC_ISSUER/);
 		expect(() => loadConfig({})).toThrow(/SESSION_SECRET/);
@@ -21,24 +21,24 @@ describe('loadConfig', () => {
 		}
 	});
 
-	it('behandelt leere und nur aus Leerraum bestehende Werte als fehlend', () => {
+	it('treats empty values and values of nothing but whitespace as missing', () => {
 		expect(() => loadConfig({ ...valid, OIDC_CLIENT_ID: '   ', DATA_DIR: '' })).toThrow(
 			/OIDC_CLIENT_ID.*DATA_DIR|DATA_DIR.*OIDC_CLIENT_ID/
 		);
 	});
 
-	it('liefert Standardwerte für die optionalen Variablen', () => {
+	it('provides default values for the optional variables', () => {
 		const config = loadConfig(valid);
-		expect(config.origin).toEqual(new URL('https://spiele.example.org'));
-		expect(config.oidcIssuer).toEqual(new URL('https://id.example.org/oidc/spiele/'));
+		expect(config.origin).toEqual(new URL('https://games.example.org'));
+		expect(config.oidcIssuer).toEqual(new URL('https://id.example.org/oidc/games/'));
 		expect(config.oidcClientId).toBe('client-1');
-		expect(config.oidcClientSecret).toBe('geheim');
+		expect(config.oidcClientSecret).toBe('secret');
 		expect(config.dataDir).toBe('/data');
 		expect(config.backupDir).toBe('/backup');
-		expect(config.mcpAudiences).toEqual(['client-1', 'https://spiele.example.org/mcp']);
+		expect(config.mcpAudiences).toEqual(['client-1', 'https://games.example.org/mcp']);
 	});
 
-	it('kennt nur diese Einstellungen', () => {
+	it('knows only these settings', () => {
 		expect(Object.keys(loadConfig(valid)).sort()).toEqual(
 			[
 				'backupDir',
@@ -54,19 +54,19 @@ describe('loadConfig', () => {
 		);
 	});
 
-	it('liest MCP_AUDIENCES kommagetrennt und ohne Leerraum', () => {
+	it('reads MCP_AUDIENCES separated by commas and without whitespace', () => {
 		const config = loadConfig({ ...valid, MCP_AUDIENCES: ' a , b,,c ' });
 		expect(config.mcpAudiences).toEqual(['a', 'b', 'c']);
 	});
 
-	it('nimmt Client-ID und Adresse des MCP-Zugangs als Empfänger, wenn MCP_AUDIENCES leer ist', () => {
-		const expected = ['client-1', 'https://spiele.example.org/mcp'];
+	it('takes the client id and the address of the MCP access as audiences if MCP_AUDIENCES is empty', () => {
+		const expected = ['client-1', 'https://games.example.org/mcp'];
 		expect(loadConfig({ ...valid, MCP_AUDIENCES: ' , ' }).mcpAudiences).toEqual(expected);
 		expect(loadConfig({ ...valid, MCP_AUDIENCES: undefined }).mcpAudiences).toEqual(expected);
 	});
 
-	it('bildet die Adresse des MCP-Zugangs wie die geschützte Ressource aus ORIGIN', () => {
-		for (const origin of ['https://spiele.example.org/', 'https://spiele.example.org:8443/pfad?x=1']) {
+	it('builds the address of the MCP access from ORIGIN, like the protected resource', () => {
+		for (const origin of ['https://games.example.org/', 'https://games.example.org:8443/path?x=1']) {
 			const config = loadConfig({ ...valid, ORIGIN: origin });
 			expect(config.mcpAudiences).toEqual(['client-1', new URL('/mcp', origin).href]);
 		}
@@ -75,21 +75,21 @@ describe('loadConfig', () => {
 		);
 	});
 
-	it('ersetzt die Standardempfänger vollständig, sobald MCP_AUDIENCES gesetzt ist', () => {
-		expect(loadConfig({ ...valid, MCP_AUDIENCES: 'nur-dieser' }).mcpAudiences).toEqual([
-			'nur-dieser'
+	it('replaces the default audiences completely as soon as MCP_AUDIENCES is set', () => {
+		expect(loadConfig({ ...valid, MCP_AUDIENCES: 'only-this-one' }).mcpAudiences).toEqual([
+			'only-this-one'
 		]);
 	});
 
-	it('behält den Aussteller so, wie er in OIDC_ISSUER steht', () => {
+	it('keeps the issuer the way it is written in OIDC_ISSUER', () => {
 		const config = loadConfig({ ...valid, OIDC_ISSUER: ' https://id.example.org ' });
 		expect(config.oidcIssuer.href).toBe('https://id.example.org/');
 		expect(config.oidcIssuerText).toBe('https://id.example.org');
-		expect(loadConfig(valid).oidcIssuerText).toBe('https://id.example.org/oidc/spiele/');
+		expect(loadConfig(valid).oidcIssuerText).toBe('https://id.example.org/oidc/games/');
 	});
 
-	it('verlangt ein Sitzungsgeheimnis mit mindestens 32 Zeichen und verrät es nicht', () => {
-		const short = 'kurz-und-geheim';
+	it('demands a session secret with at least 32 characters and does not reveal it', () => {
+		const short = 'short-and-secret';
 		let message = '';
 		try {
 			loadConfig({ ...valid, SESSION_SECRET: short });
@@ -102,25 +102,25 @@ describe('loadConfig', () => {
 		expect(() => loadConfig({ ...valid, SESSION_SECRET: 'x'.repeat(31) })).toThrow(/SESSION_SECRET/);
 	});
 
-	it('lehnt den Platzhalter aus der Anleitung als Sitzungsgeheimnis ab, auch wenn er lang genug ist', () => {
-		const placeholder = '<Ausgabe von: openssl rand -base64 48>';
+	it('rejects the placeholder from the instructions as a session secret, even if it is long enough', () => {
+		const placeholder = '<output of: openssl rand -base64 48>';
 		expect(placeholder.length).toBeGreaterThanOrEqual(32);
 		for (const SESSION_SECRET of [placeholder, ` ${placeholder}`]) {
-			expect(() => loadConfig({ ...valid, SESSION_SECRET })).toThrow(/SESSION_SECRET.*Platzhalter/);
+			expect(() => loadConfig({ ...valid, SESSION_SECRET })).toThrow(/SESSION_SECRET.*placeholder/);
 			expect(() => loadConfig({ ...valid, SESSION_SECRET })).not.toThrow(/openssl/);
 		}
-		// Nur am Anfang: Base64 enthält das Zeichen nie, ein selbst gewähltes Geheimnis vielleicht.
+		// Only at the beginning: Base64 never contains the character, a secret of one’s own choice might.
 		expect(loadConfig({ ...valid, SESSION_SECRET: `${'x'.repeat(32)}<` }).sessionSecret).toHaveLength(33);
 	});
 
-	it('lehnt Adressen ab, die keine http(s)-Adressen sind', () => {
-		expect(() => loadConfig({ ...valid, ORIGIN: 'spiele.example.org' })).toThrow(/ORIGIN/);
+	it('rejects addresses that are not http(s) addresses', () => {
+		expect(() => loadConfig({ ...valid, ORIGIN: 'games.example.org' })).toThrow(/ORIGIN/);
 		expect(() => loadConfig({ ...valid, OIDC_ISSUER: 'ftp://id.example.org' })).toThrow(
 			/OIDC_ISSUER/
 		);
 	});
 
-	it('erlaubt einen http-Aussteller nur auf localhost und 127.0.0.1', () => {
+	it('allows an http issuer only on localhost and 127.0.0.1', () => {
 		for (const issuer of ['http://localhost:4174', 'http://127.0.0.1:4174', 'https://id.example.org']) {
 			expect(loadConfig({ ...valid, OIDC_ISSUER: issuer }).oidcIssuer.href).toBe(
 				new URL(issuer).href
@@ -128,7 +128,7 @@ describe('loadConfig', () => {
 		}
 		for (const issuer of [
 			'http://id.example.org',
-			'http://id.example.org:8080/oidc/spiele/',
+			'http://id.example.org:8080/oidc/games/',
 			'http://localhost.example.org',
 			'http://127.0.0.1.example.org',
 			'http://10.0.0.5',
@@ -138,21 +138,21 @@ describe('loadConfig', () => {
 		}
 	});
 
-	it('nennt beim abgelehnten http-Aussteller die Adresse nicht', () => {
-		const issuer = 'http://geheimer-host.example.org/pfad';
+	it('does not give the address of the rejected http issuer', () => {
+		const issuer = 'http://secret-host.example.org/path';
 		expect(() => loadConfig({ ...valid, OIDC_ISSUER: issuer })).toThrow(/OIDC_ISSUER/);
-		expect(() => loadConfig({ ...valid, OIDC_ISSUER: issuer })).not.toThrow(/geheimer-host/);
+		expect(() => loadConfig({ ...valid, OIDC_ISSUER: issuer })).not.toThrow(/secret-host/);
 	});
 
-	it('lässt für ORIGIN auch http zu', () => {
-		expect(loadConfig({ ...valid, ORIGIN: 'http://spiele.example.org' }).origin.protocol).toBe(
+	it('allows http for ORIGIN, too', () => {
+		expect(loadConfig({ ...valid, ORIGIN: 'http://games.example.org' }).origin.protocol).toBe(
 			'http:'
 		);
 	});
 });
 
 describe('allowsInsecureRequests', () => {
-	it('erlaubt http nur für localhost und 127.0.0.1', () => {
+	it('allows http only for localhost and 127.0.0.1', () => {
 		expect(allowsInsecureRequests(new URL('http://localhost:4174'))).toBe(true);
 		expect(allowsInsecureRequests(new URL('http://127.0.0.1:4174'))).toBe(true);
 		expect(allowsInsecureRequests(new URL('http://id.example.org'))).toBe(false);
@@ -161,7 +161,7 @@ describe('allowsInsecureRequests', () => {
 		expect(allowsInsecureRequests(new URL('http://10.0.0.5'))).toBe(false);
 	});
 
-	it('braucht für https nichts', () => {
+	it('needs nothing for https', () => {
 		expect(allowsInsecureRequests(new URL('https://id.example.org'))).toBe(false);
 		expect(allowsInsecureRequests(new URL('https://localhost'))).toBe(false);
 	});

@@ -14,57 +14,78 @@ const game = (over: Partial<Poster> = {}): Poster => ({
 });
 
 describe('sceneOf', () => {
-	it('nimmt das gesetzte Motiv, auch wenn ein Schlagwort etwas anderes sagt', () => {
-		expect(sceneOf({ motif: 'mars', tags: ['Kartenspiel'] })).toBe('mars');
+	it('takes the motif that is set, even if a tag says something else', () => {
+		expect(sceneOf({ motif: 'mars', tags: ['Card game'] })).toBe('mars');
 	});
 
 	it.each([
-		['Legespiel', 'fliesen'],
-		['Plättchen legen', 'fliesen'],
-		['Kartenspiel', 'krone'],
-		['Stichspiel', 'mond'],
-		['Kooperativ', 'globus'],
-		['Koop', 'globus'],
-		['Aufbauspiel', 'insel'],
-		['Wortspiel', 'stift'],
-		['Wirtschaftsspiel', 'fabrik'],
-		['Würfelspiel', 'wuerfel'],
-		['Strategiespiel', 'feld'],
-		['Glücksspiel', 'kessel']
-	])('zeigt ohne Motiv für %s die Szene %s', (tag, scene) => {
+		['Tile-laying', 'tiles'],
+		['Tiles', 'tiles'],
+		['Card game', 'crown'],
+		['Trick-taking', 'moon'],
+		['Cooperative', 'globe'],
+		['Co-op', 'globe'],
+		['Building game', 'island'],
+		['Word game', 'pencil'],
+		['Economic game', 'factory'],
+		['Dice game', 'dice'],
+		['Strategy game', 'field'],
+		['Luck', 'cauldron'],
+		['Push your luck', 'cauldron'],
+		['Push-your-luck', 'cauldron'],
+		['Game of chance', 'cauldron']
+	])('without a motif shows for %s the scene %s', (tag, scene) => {
 		expect(sceneOf({ motif: null, tags: [tag] })).toBe(scene);
 	});
 
-	it('richtet sich nach dem ersten bekannten Schlagwort, am Wortanfang und ohne Groß- und Kleinschreibung', () => {
-		expect(sceneOf({ motif: null, tags: ['Familie', '  WÜRFELN ', 'Kartenspiel'] })).toBe('wuerfel');
-		expect(sceneOf({ motif: null, tags: ['Sammelkarten'] })).toBe('figuren');
+	it.each([
+		['Legespiel', 'tiles'],
+		['Plättchen legen', 'tiles'],
+		['Kartenspiel', 'crown'],
+		['Stichspiel', 'moon'],
+		['Kooperativ', 'globe'],
+		['Koop', 'globe'],
+		['Aufbauspiel', 'island'],
+		['Wortspiel', 'pencil'],
+		['Wirtschaftsspiel', 'factory'],
+		['Würfelspiel', 'dice'],
+		['Strategiespiel', 'field'],
+		['Glücksspiel', 'cauldron']
+	])('also knows the German tag %s and shows the scene %s', (tag, scene) => {
+		expect(sceneOf({ motif: null, tags: [tag] })).toBe(scene);
 	});
 
-	it('zeigt sonst Figuren', () => {
-		expect(sceneOf({ motif: null, tags: [] })).toBe('figuren');
-		expect(sceneOf({ motif: null, tags: ['Familie'] })).toBe('figuren');
+	it('follows the first known tag, at the beginning of the word and regardless of case', () => {
+		expect(sceneOf({ motif: null, tags: ['Family', '  DICE ', 'Card game'] })).toBe('dice');
+		expect(sceneOf({ motif: null, tags: ['Familie', '  WÜRFELN ', 'Card game'] })).toBe('dice');
+		expect(sceneOf({ motif: null, tags: ['Trading cards'] })).toBe('meeples');
+	});
+
+	it('otherwise shows meeples', () => {
+		expect(sceneOf({ motif: null, tags: [] })).toBe('meeples');
+		expect(sceneOf({ motif: null, tags: ['Family'] })).toBe('meeples');
 	});
 });
 
 describe('paletteOf', () => {
-	it('nimmt zuerst die gewählte Farbe', () => {
+	it('takes the chosen colour first', () => {
 		for (let color = 1; color <= 8; color++) {
-			expect(paletteOf({ id: 3, motif: 'zug', color })).toBe(PALETTES[color - 1]);
+			expect(paletteOf({ id: 3, motif: 'train', color })).toBe(PALETTES[color - 1]);
 		}
 	});
 
-	it('nimmt sonst die Farbe des gesetzten Motivs', () => {
+	it('otherwise takes the colour of the motif that is set', () => {
 		const expected: Record<MotifName, number> = {
-			berge: 1, vogel: 0, planet: 3, mars: 3, fliesen: 1, fabrik: 2, burg: 4,
-			insel: 6, agenten: 5, pyramide: 2, krone: 6, baum: 5, wuerfel: 0, stift: 7,
-			figuren: 7, globus: 3, kessel: 2, feld: 4, mond: 3, edelstein: 7, zug: 1
+			mountains: 1, bird: 0, planet: 3, mars: 3, tiles: 1, factory: 2, castle: 4,
+			island: 6, agents: 5, pyramid: 2, crown: 6, tree: 5, dice: 0, pencil: 7,
+			meeples: 7, globe: 3, cauldron: 2, field: 4, moon: 3, gem: 7, train: 1
 		};
 		for (const motif of MOTIFS) {
 			expect(paletteOf({ id: 5, motif, color: null }), motif).toBe(PALETTES[expected[motif]]);
 		}
 	});
 
-	it('richtet sich sonst fest nach der Nummer', () => {
+	it('otherwise goes by the number, always the same', () => {
 		const palettes = Array.from({ length: 8 }, (_, id) => paletteOf({ id, motif: null, color: null }));
 		expect(new Set(palettes).size).toBe(8);
 		expect(paletteOf({ id: 12, motif: null, color: null })).toBe(palettes[4]);
@@ -72,30 +93,30 @@ describe('paletteOf', () => {
 });
 
 describe('posterSvg', () => {
-	it('zeichnet dasselbe Spiel immer gleich und einen anderen Titel anders', () => {
+	it('always draws the same game the same way and a different title differently', () => {
 		const planet = game({ motif: 'planet' });
 		expect(posterSvg(planet)).toBe(posterSvg({ ...planet }));
 		expect(posterSvg(planet)).not.toBe(posterSvg({ ...planet, title: 'Catan' }));
 	});
 
-	it('liefert ein vollständiges, für Vorleseprogramme verborgenes SVG im Himmel des Farbsatzes', () => {
+	it('returns a complete SVG, hidden from screen readers, in the sky colour of the palette', () => {
 		const svg = posterSvg(game({ color: 2 }));
 		expect(svg).toMatch(/^<svg viewBox="0 0 300 400" [^>]*aria-hidden="true">/);
 		expect(svg).toMatch(/<\/svg>$/);
 		expect(svg).toContain(`fill="${PALETTES[1].sky}"`);
 	});
 
-	it('hat für jedes Motiv eine eigene Szene', () => {
+	it('has a scene of its own for every motif', () => {
 		expect(Object.keys(SCENES).sort()).toEqual([...MOTIFS].sort());
 		expect(new Set(MOTIFS.map((motif) => posterSvg(game({ motif, color: 1 })))).size).toBe(MOTIFS.length);
 	});
 
-	it.each(MOTIFS)('Szene %s enthält in allen acht Farbsätzen nur gültige Werte und nur Formen', (motif) => {
+	it.each(MOTIFS)('scene %s contains only valid values and only shapes in all eight palettes', (motif) => {
 		for (let color = 1; color <= 8; color++) {
 			for (const title of ['Azul', 'Catan', '', '🎲 Würfel']) {
 				const svg = posterSvg(game({ motif, color, title }));
 				expect(svg).not.toMatch(/NaN|undefined|null|Infinity|\[object/);
-				// Nur diese Elemente; jedes ist geschlossen. Keine Kennungen, die sich auf einer Seite doppeln könnten.
+				// Only these elements; each one is closed. No ids that could occur twice on a page.
 				const open: string[] = [];
 				for (const [, slash, name, self] of svg.matchAll(/<(\/?)([a-z]+)[^<>]*?(\/?)>/g)) {
 					expect(['svg', 'g', 'path', 'circle', 'ellipse', 'rect']).toContain(name);
@@ -108,10 +129,10 @@ describe('posterSvg', () => {
 		}
 	});
 
-	it('übernimmt weder Titel noch Schlagwörter', () => {
+	it('takes over neither title nor tags', () => {
 		const evil = '"><script>alert(1)</script>';
 		for (const motif of [...MOTIFS, null]) {
-			const svg = posterSvg(game({ motif, title: evil, tags: [evil, `Legespiel${evil}`] }));
+			const svg = posterSvg(game({ motif, title: evil, tags: [evil, `Tile${evil}`] }));
 			expect(svg).not.toMatch(/script|alert/);
 		}
 	});
@@ -129,7 +150,7 @@ function contrast(a: string, b: string): number {
 	return (hi! + 0.05) / (lo! + 0.05);
 }
 
-test('es gibt acht Farbsätze, und ihre Schrift ist lesbar', () => {
+test('there are eight palettes, and their text is legible', () => {
 	expect(PALETTES).toHaveLength(8);
 	for (const { sky, ink, button, onButton } of PALETTES) {
 		expect(contrast(ink, sky), sky).toBeGreaterThanOrEqual(4.5);
@@ -137,8 +158,8 @@ test('es gibt acht Farbsätze, und ihre Schrift ist lesbar', () => {
 	}
 });
 
-test('posterStyle setzt die Farben des Plakats als Variablen für einen Bereich der Seite', () => {
-	const style = posterStyle({ id: 1, motif: 'kessel', color: null });
+test('posterStyle sets the colours of the poster as variables for an area of the page', () => {
+	const style = posterStyle({ id: 1, motif: 'cauldron', color: null });
 	expect(style).toContain(`--bg:${PALETTES[2].sky};`);
 	expect(style).toContain(`--ink:${PALETTES[2].ink};`);
 	expect(style).not.toMatch(/undefined|["<>]/);
@@ -147,42 +168,42 @@ test('posterStyle setzt die Farben des Plakats als Variablen für einen Bereich 
 describe('featuredPosters', () => {
 	const scenes = (games: Poster[]) => featuredPosters(games).map(sceneOf);
 
-	it('nimmt drei Spiele mit verschiedenen Szenen und Farben, in ihrer Reihenfolge', () => {
+	it('takes three games with different scenes and colours, in their order', () => {
 		const games = [
 			game({ id: 1, motif: 'planet' }),
 			game({ id: 2, motif: 'planet' }),
-			// Gleicher Farbsatz wie der Planet
+			// Same palette as the planet
 			game({ id: 3, motif: 'mars' }),
-			game({ id: 4, motif: 'burg' }),
-			game({ id: 5, motif: 'kessel' }),
-			game({ id: 6, motif: 'krone' })
+			game({ id: 4, motif: 'castle' }),
+			game({ id: 5, motif: 'cauldron' }),
+			game({ id: 6, motif: 'crown' })
 		];
 		expect(featuredPosters(games)).toEqual([games[0], games[3], games[4]]);
 	});
 
-	it('nimmt gleiche Szenen, wenn die Sammlung nichts anderes hat', () => {
-		const games = [1, 2, 3, 4].map((id) => game({ id, motif: 'zug' }));
+	it('takes the same scenes if the collection has nothing else', () => {
+		const games = [1, 2, 3, 4].map((id) => game({ id, motif: 'train' }));
 		expect(featuredPosters(games)).toEqual(games.slice(0, 3));
 	});
 
-	it('füllt kleine Sammlungen mit festen Beispielszenen auf, ohne eine Szene zu wiederholen', () => {
-		expect(scenes([])).toEqual(['vogel', 'pyramide', 'kessel']);
-		expect(scenes([game({ motif: 'kessel' })])).toEqual(['kessel', 'vogel', 'pyramide']);
-		const two = scenes([game({ motif: 'vogel' }), game({ id: 2, motif: 'burg' })]);
-		expect(two).toEqual(['vogel', 'burg', 'pyramide']);
+	it('fills small collections with fixed sample scenes without repeating a scene', () => {
+		expect(scenes([])).toEqual(['bird', 'pyramid', 'cauldron']);
+		expect(scenes([game({ motif: 'cauldron' })])).toEqual(['cauldron', 'bird', 'pyramid']);
+		const two = scenes([game({ motif: 'bird' }), game({ id: 2, motif: 'castle' })]);
+		expect(two).toEqual(['bird', 'castle', 'pyramid']);
 	});
 });
 
 describe('posterOf', () => {
-	it('nimmt nur, was das Bild eines Spiels bestimmt', () => {
-		const look = { ...game({ motif: 'zug', color: 3 }), imageId: 'abc' };
-		expect(posterOf({ ...look, note: 'geheim', playedBefore: true } as unknown as Game)).toEqual(look);
+	it('takes only what determines the picture of a game', () => {
+		const look = { ...game({ motif: 'train', color: 3 }), imageId: 'abc' };
+		expect(posterOf({ ...look, note: 'secret', playedBefore: true } as unknown as Game)).toEqual(look);
 	});
 });
 
-test('Beispielplakate zeigen ihr Motiv in dessen Farben und gehören zu keinem Spiel', () => {
-	const sample = samplePoster('agenten');
-	expect(sceneOf(sample)).toBe('agenten');
+test('sample posters show their motif in its colours and belong to no game', () => {
+	const sample = samplePoster('agents');
+	expect(sceneOf(sample)).toBe('agents');
 	expect(sample.id).toBeLessThan(0);
 	expect(paletteOf(sample)).toBe(PALETTES[5]);
 });

@@ -3,36 +3,36 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { openDb, type Database } from '#lib/server/db.js';
 
-/** Dieser Hash gehört zu einer Sitzung und darf in keiner Sicherung stehen. */
-export const SESSION_HASH = 'sitzung-hash-0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
-/** Dieser Hash gehört zu einem Schlüssel und bleibt in der Sicherung, damit Schlüssel weiter gelten. */
-export const KEY_HASH = 'schluessel-hash-0123456789abcdef0123456789abcdef0123456789abcdef01234567';
+/** This hash belongs to a session and must not be in any backup. */
+export const SESSION_HASH = 'session-hash-0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab';
+/** This hash belongs to a key and stays in the backup, so that keys remain valid. */
+export const KEY_HASH = 'key-hash-0123456789abcdef0123456789abcdef0123456789abcdef01234567';
 
-/** Ein Arbeitsordner mit `data/` (Datenbank `app.db`) und dem Ziel `backup/` für Sicherungen. */
+/** A work folder with `data/` (database `app.db`) and the target `backup/` for backups. */
 export function workspace() {
-	const root = mkdtempSync(join(tmpdir(), 'brettspiele-sicherung-'));
+	const root = mkdtempSync(join(tmpdir(), 'boardrobe-backup-'));
 	const dataDir = join(root, 'data');
 	mkdirSync(dataDir, { recursive: true });
 	const db = openDb(join(dataDir, 'app.db'));
 	return { root, dataDir, backupDir: join(root, 'backup'), config: { dataDir, backupDir: join(root, 'backup') }, db };
 }
 
-/** Legt ein Konto mit Spielen, Partien, einer Sitzung und einem Schlüssel an. */
+/** Creates an account with games, plays, a session and a key. */
 export function seed(db: Database, { games = 3, plays = 2 } = {}): void {
 	const account = Number(
-		db.prepare("INSERT INTO accounts (issuer, sub) VALUES ('https://id.test', 'konto') RETURNING id").pluck().get()
+		db.prepare("INSERT INTO accounts (issuer, sub) VALUES ('https://id.test', 'account') RETURNING id").pluck().get()
 	);
 	const location = Number(
 		db
-			.prepare("INSERT INTO locations (account_id, name, name_key) VALUES (?, 'Zuhause', 'zuhause') RETURNING id")
+			.prepare("INSERT INTO locations (account_id, name, name_key) VALUES (?, 'Home', 'home') RETURNING id")
 			.pluck()
 			.get(account)
 	);
 	for (let index = 1; index <= games; index += 1) {
 		db.prepare('INSERT INTO games (account_id, title, title_key, location_id) VALUES (?, ?, ?, ?)').run(
 			account,
-			`Spiel ${index}`,
-			`spiel ${index}`,
+			`Game ${index}`,
+			`game ${index}`,
 			location
 		);
 	}
@@ -45,10 +45,10 @@ export function seed(db: Database, { games = 3, plays = 2 } = {}): void {
 		account,
 		'2999-01-01T00:00:00.000Z'
 	);
-	db.prepare('INSERT INTO api_keys (account_id, name, key_hash) VALUES (?, ?, ?)').run(account, 'Skript', KEY_HASH);
+	db.prepare('INSERT INTO api_keys (account_id, name, key_hash) VALUES (?, ?, ?)').run(account, 'Script', KEY_HASH);
 }
 
-/** Schreibt Bilddateien unter `<dataDir>/images`; Namen mit „/“ ergeben Unterordner. */
+/** Writes picture files under `<dataDir>/images`; names with “/” give subfolders. */
 export function writeImages(dataDir: string, files: Record<string, string>): void {
 	for (const [name, content] of Object.entries(files)) {
 		const path = join(dataDir, 'images', name);

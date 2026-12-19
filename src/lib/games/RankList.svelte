@@ -1,4 +1,4 @@
-<!-- Spiele mit Platz, Wert und Balken; ein Tipp öffnet das Spiel. Mit `winner` steht das erste groß in seinen Farben. -->
+<!-- Games with rank, value and bar; a tap opens the game. With `winner` the first one is large in its own colours. -->
 <script lang="ts">
 	import GameRow from '#lib/games/GameRow.svelte';
 	import Poster from '#lib/games/Poster.svelte';
@@ -13,22 +13,22 @@
 	{#each rows as { game, rank, value, share }, index (game.id)}
 		{#if winner && index === 0}
 			<li class="first">
-				<a class="winner" href="/spiele/{game.id}" style={posterStyle(game)}>
-					<Poster {game} size="gross" />
+				<a class="winner" href="/games/{game.id}" style={posterStyle(game)}>
+					<Poster {game} size="large" />
 					<span class="text">
-						<span>Platz {rank}</span>
-						<b><Words text={game.title} /></b>
-						<span>{value} gespielt</span>
+						<span>Rank {rank}</span>
+						<b><Words text={game.title} names /></b>
+						<span>{value}</span>
 					</span>
 				</a>
 			</li>
 		{:else}
 			<li>
 				{#if rank !== null}<span class="rank">{rank}.</span>{/if}
-				<GameRow {game} href="/spiele/{game.id}">
+				<GameRow {game} href="/games/{game.id}">
 					{#if value}
 						<span class="value">{value}</span>
-						<span class="bar" data-testid="balken"><span style:width="{share}%"></span></span>
+						<span class="bar" data-testid="bar"><span style:width="{share}%"></span></span>
 					{/if}
 				</GameRow>
 			</li>
@@ -51,7 +51,7 @@
 	.first {
 		display: block;
 		margin-bottom: var(--s2);
-		/* Die Schrift richtet sich nach der Fläche, nicht nach dem Bildschirm: Ab 720 px stehen zwei nebeneinander. */
+		/* The type size follows the area, not the screen: from 720 px two stand side by side. */
 		container-type: inline-size;
 	}
 	.first + li {
@@ -103,7 +103,7 @@
 	}
 	b {
 		display: block;
-		/* Für `Words`. */
+		/* For `Words`. */
 		container-type: inline-size;
 		margin: var(--s1) 0 var(--s2);
 		font-family: var(--font-display);

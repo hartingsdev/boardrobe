@@ -1,21 +1,21 @@
 <!--
-	Kurze Meldung: `showToast('Gespeichert')`. Ein offener Dialog macht alles außerhalb stumm und
-	verdeckt es, darum haben der Rahmen und jedes offene Sheet je eine Ausgabe. Es zeigt immer nur
-	die des obersten Dialogs, ohne Dialog die des Rahmens. Über einem Blatt steht die Meldung oben im
-	Fenster (`top`), damit sie dessen Knöpfe unten nie verdeckt, sonst unten.
+	Short message: `showToast('Saved')`. An open dialog mutes and covers everything outside it, so the
+	frame and every open sheet each have an outlet. Only that of the topmost dialog is shown, without a
+	dialog that of the frame. Above a sheet the message is at the top of the window (`top`), so that it
+	never covers the buttons at its bottom, otherwise at the bottom.
 -->
 <script module lang="ts">
 	const DURATION = 5000;
 
 	let message = $state.raw<{ id: number; text: string } | null>(null);
 	let outlets = $state.raw<object[]>([]);
-	/** Welche Ausgabe welche Meldung zuerst gezeigt hat und damit vorlesen ließ. */
+	/** Which outlet first showed which message and thereby had it read out. */
 	let spoken = $state.raw<{ id: number; outlet: object } | null>(null);
 	let lastId = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	export function showToast(text: string): void {
-		// Auf dem Server teilten sich alle Anfragen diese Meldung.
+		// On the server all requests would share this message.
 		if (typeof document === 'undefined') return;
 		message = { id: ++lastId, text };
 		clearTimeout(timer);
@@ -31,13 +31,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 
-	/** `bottom` liegt über der unteren Leiste, `edge` am unteren Rand eines Fensters ohne Leiste. */
+	/** `bottom` sits above the bottom bar, `edge` at the bottom edge of a window without a bar. */
 	let { at = 'bottom' }: { at?: 'bottom' | 'edge' | 'top' } = $props();
 
 	let place: HTMLElement;
 	const self = {};
 	const shown = $derived(outlets.at(-1) === self ? message : null);
-	/** Beim Schließen eines Blatts wandert die Meldung weiter und soll nicht noch einmal kommen. */
+	/** When a sheet closes, the message moves on and should not be announced again. */
 	const repeated = $derived(
 		shown !== null && spoken !== null && spoken.id === shown.id && spoken.outlet !== self
 	);
@@ -47,7 +47,7 @@
 	});
 
 	onMount(() => {
-		// Beim Laden einer Seite mit offenem Dialog meldet sich dessen Ausgabe vor der des Rahmens.
+		// When a page with an open dialog loads, the dialog's outlet reports before that of the frame.
 		outlets = place.closest('dialog') ? [...outlets, self] : [self, ...outlets];
 		return () => {
 			outlets = outlets.filter((outlet) => outlet !== self);
@@ -64,7 +64,7 @@
 		</div>
 		{#if shown}
 			{#if repeated}<p>{shown.text}</p>{/if}
-			<button type="button" aria-label="Meldung schließen" onclick={dismiss}>
+			<button type="button" aria-label="Dismiss message" onclick={dismiss}>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 					<path d="M6 6l12 12M18 6L6 18" />
 				</svg>

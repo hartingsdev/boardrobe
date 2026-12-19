@@ -1,20 +1,20 @@
 <!--
-	Rahmen der App: Navigation bis 719 px unten mit Symbol und Text, ab 720 px oben mit dem Namen der App links
-	und den Bereichen rechts.
+	Frame of the app: navigation at the bottom with icon and text up to 719 px, from 720 px at the top with the name
+	of the app on the left and the sections on the right.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import Toast from './Toast.svelte';
 
 	interface Props {
-		/** Name der App, steht ab 720 px links oben. */
+		/** Name of the app, shown at the top left from 720 px. */
 		title: string;
-		/** Bereiche; `icon` ist der Pfad eines Liniensymbols auf 24 x 24. */
+		/** Sections; `icon` is the path of a line icon on 24 x 24. */
 		nav: { href: string; label: string; icon: string }[];
-		/** Pfad der aktuellen Seite; markiert den Eintrag, unter dem sie liegt. */
+		/** Path of the current page; marks the entry it belongs to. */
 		current: string;
 		children: Snippet;
-		/** Eine ganze Seite liegt über allem, und noch macht kein Dialog den Rahmen unbedienbar. */
+		/** A full page covers everything, and no dialog makes the frame inert yet. */
 		covered?: boolean;
 	}
 
@@ -23,8 +23,8 @@
 	const isActive = (href: string) => current === href || current.startsWith(`${href}/`);
 </script>
 
-<a class="skip" href="#inhalt" inert={covered}>Zum Inhalt springen</a>
-<nav aria-label="Bereiche" inert={covered}>
+<a class="skip" href="#content" inert={covered}>Skip to content</a>
+<nav aria-label="Sections" inert={covered}>
 	<div class="brand">{title}</div>
 	{#each nav as { href, label, icon } (href)}
 		<a {href} aria-current={isActive(href) ? 'page' : undefined}>
@@ -33,7 +33,7 @@
 		</a>
 	{/each}
 </nav>
-<main id="inhalt" tabindex="-1">{@render children()}</main>
+<main id="content" tabindex="-1">{@render children()}</main>
 <Toast />
 
 <style>
@@ -114,7 +114,7 @@
 	}
 
 	@media (max-width: 719px) {
-		/* Was per Tastatur erreicht wird, soll nicht hinter der Leiste liegen. */
+		/* Whatever is reached by keyboard should not end up behind the bar. */
 		:global(html) {
 			scroll-padding-bottom: calc(var(--nav-height) + var(--s5) + env(safe-area-inset-bottom));
 		}

@@ -14,7 +14,7 @@ const config = loadConfig({
 	BACKUP_DIR: '/tmp/unused',
 	OIDC_ISSUER: 'https://id.example.org/',
 	OIDC_CLIENT_ID: 'client',
-	OIDC_CLIENT_SECRET: 'geheim',
+	OIDC_CLIENT_SECRET: 'secret',
 	SESSION_SECRET: 'x'.repeat(32)
 });
 
@@ -26,7 +26,7 @@ beforeEach(() => {
 
 function logout(token: string | undefined) {
 	const cookies = {
-		get: vi.fn((name: string) => (name === 'bs_session' ? token : undefined)),
+		get: vi.fn((name: string) => (name === 'brb_session' ? token : undefined)),
 		set: vi.fn(),
 		delete: vi.fn()
 	};
@@ -34,21 +34,21 @@ function logout(token: string | undefined) {
 	return { cookies, result };
 }
 
-describe('Abmelden', () => {
-	it('beendet die Sitzung, löscht das Cookie und leitet zur Startseite', () => {
+describe('Signing out', () => {
+	it('ends the session, deletes the cookie and redirects to the start page', () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
 		const { cookies, result } = logout(token);
 		expect(result.status).toBe(303);
 		expect(result.headers.get('location')).toBe('/');
 		expect(accountForSession(fixture.db, token, new Date())).toBeNull();
-		expect(cookies.delete).toHaveBeenCalledWith('bs_session', expect.objectContaining({ path: '/' }));
-		expect(cookies.set).toHaveBeenCalledWith('bs_relogin', '1', expect.objectContaining({ path: '/auth' }));
+		expect(cookies.delete).toHaveBeenCalledWith('brb_session', expect.objectContaining({ path: '/' }));
+		expect(cookies.set).toHaveBeenCalledWith('brb_relogin', '1', expect.objectContaining({ path: '/auth' }));
 	});
 
-	it('weist den Browser an, seinen Zwischenspeicher zu leeren: Eigene Bilder sollen auf einem geteilten Gerät nicht bleiben', () => {
+	it('tells the browser to empty its cache: people’s own pictures should not stay behind on a shared device', () => {
 		const { result } = logout(createSession(fixture.db, fixture.a, new Date()));
 		expect(result.headers.get('clear-site-data')).toBe('"cache"');
-		// Auch ohne Sitzung (etwa ein zweiter Tab): Der Zwischenspeicher wird geleert.
+		// Even without a session (a second tab, for example): the cache is emptied.
 		expect(logout(undefined).result.headers.get('clear-site-data')).toBe('"cache"');
 	});
 });

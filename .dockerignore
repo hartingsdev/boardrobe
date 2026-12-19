@@ -1,12 +1,12 @@
-# Nur was der Bau braucht, kommt in den Build-Kontext: package.json, package-lock.json, .npmrc,
-# vite.config.ts, tsconfig.json, src/, static/ und migrations/. Dazu scripts/restore.ts, das das
-# Image für `npm run restore` mitnimmt.
+# Only what the build needs goes into the build context: package.json, package-lock.json, .npmrc,
+# vite.config.ts, tsconfig.json, src/, static/ and migrations/. Plus scripts/restore.ts, which the
+# image takes along for `npm run restore`.
 **/node_modules
 .git
 .gitignore
 .github
 
-# Ergebnisse und lokale Daten
+# Results and local data
 build
 .svelte-kit
 .output
@@ -14,11 +14,11 @@ data
 .e2e-data
 test-results
 
-# Geheimnisse
+# Secrets
 .env
 .env.*
 
-# Entwicklung, Tests und Dokumentation
+# Development, tests and documentation
 .superpowers
 docs
 tests
@@ -27,6 +27,6 @@ scripts/*
 playwright.config.ts
 *.md
 
-# Das Dockerfile selbst muss nicht ins Image
+# The Dockerfile itself does not need to go into the image
 Dockerfile
 .dockerignore

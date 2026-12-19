@@ -1,11 +1,11 @@
-<!-- Formular zum Eintragen und Ändern einer Partie; prüft nichts selbst, das tut die Fachlogik. -->
+<!-- Form for logging and changing a play; checks nothing itself, the domain logic does that. -->
 <script module lang="ts">
 	import type { PlayFormValues } from '#lib/games/play-form.js';
 
-	/** Eingaben samt der Angabe, ob der Standort selbst gewählt ist. */
+	/** The inputs along with whether the location was chosen by hand. */
 	export type PlayDraft = PlayFormValues & { placeChosen: boolean };
-	/** Name des Entwurfs beim Ändern einer Partie. */
-	export const EDIT_DRAFT = 'partie-aendern';
+	/** Name of the draft when changing a play. */
+	export const EDIT_DRAFT = 'edit-play';
 </script>
 
 <script lang="ts">
@@ -21,24 +21,24 @@
 	import Toggle from '#lib/ui/Toggle.svelte';
 
 	interface Props {
-		/** Das schon gewählte Spiel beim Eintragen. */
+		/** The game already chosen when logging. */
 		gameId?: number;
-		/** Nummer des Spiels, das gerade gewählt ist. */
+		/** Number of the game currently chosen. */
 		chosen?: number;
-		/** Die Partie, die geändert wird. */
+		/** The play being changed. */
 		play?: Play;
 		games: { id: number; title: string; locationId: number | null }[];
 		locations: { id: number; name: string }[];
-		/** In der Reihenfolge, in der sie zur Wahl stehen. */
+		/** In the order in which they are offered. */
 		players: { id: number; name: string }[];
-		/** Heute als `JJJJ-MM-TT`: Vorgabe und spätester Tag. */
+		/** Today as `YYYY-MM-DD`: default and latest day. */
 		today: string;
 		action?: string;
-		/** Hinweis über dem Formular; `restored`, ob darin ein Entwurf steht. */
+		/** Notice above the form; `restored` says whether a draft is in it. */
 		notice?: (restored: boolean) => string;
-		/** Nach Erfolg, mit den Eingaben. */
+		/** After success, with the inputs. */
 		done: (result: ActionResult, draft: PlayDraft) => Promise<void>;
-		/** Ob etwas eingegeben ist, das beim Schließen verloren ginge. */
+		/** Whether something has been entered that closing would lose. */
 		changed?: boolean;
 		cancel: () => void;
 	}
@@ -78,14 +78,14 @@
 	};
 
 	let current = $state(untrack(initial));
-	/** Bis zur eigenen Wahl folgt der Standort dem Spiel. */
+	/** Until it is chosen by hand, the location follows the game. */
 	let placeChosen = $state(untrack(() => play !== undefined));
 	let restored = $state(false);
 	let announcement = $state('');
 
 	const sender = new Sender();
 	const snapshot = (): PlayDraft => $state.snapshot({ ...current, placeChosen });
-	/** Die Auswahl, die zu diesem Standort gehört; einen inzwischen gelöschten gibt es nicht mehr. */
+	/** The option that belongs to this location; one deleted in the meantime no longer exists. */
 	const placeOption = (id: string) => {
 		if (id === '' || id === KEEP) return id;
 		if (play?.locationId != null && id === String(play.locationId)) return KEEP;
@@ -93,7 +93,7 @@
 		return play ? initial().locationId : '';
 	};
 	const draft = keepDraft(
-		untrack(() => (play ? EDIT_DRAFT : 'partie')),
+		untrack(() => (play ? EDIT_DRAFT : 'play')),
 		snapshot,
 		({ placeChosen: own, ...values }: PlayDraft) => {
 			current = { ...values, ...adoptNames(values, [], players), locationId: placeOption(values.locationId) };
@@ -102,7 +102,7 @@
 		}
 	);
 	onMount(() => {
-		// Nach `keepDraft`: Ein Entwurf bringt seine Kennung mit. `randomUUID` gibt es nur über https.
+		// After `keepDraft`: a draft brings its own id. `randomUUID` only exists over https.
 		if (play || current.requestId) return;
 		const bytes = crypto.getRandomValues(new Uint8Array(16));
 		current.requestId = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -124,7 +124,7 @@
 		if (!name) return;
 		Object.assign(current, adoptNames(current, [name], players));
 		current.pending = '';
-		announcement = `${name} ist dabei.`;
+		announcement = `${name} added.`;
 	}
 	const choose = (id: number, on: boolean) =>
 		(current.playerIds = on ? [...current.playerIds, id] : current.playerIds.filter((other) => other !== id));
@@ -142,7 +142,7 @@
 	{#if notice}<p role="status">{notice(restored)}</p>{:else if restored}<p role="status">{KEPT}</p>{/if}
 	{#if !play}<input type="hidden" name="requestId" value={current.requestId} />{/if}
 
-	<Field label="Spiel" error={sender.at('gameId')}>
+	<Field label="Game" error={sender.at('gameId')}>
 		{#snippet children(control)}
 			<select
 				name="gameId"
@@ -152,20 +152,20 @@
 				}}
 				{...control}
 			>
-				{#if !current.gameId}<option value="">Spiel wählen</option>{/if}
+				{#if !current.gameId}<option value="">Choose a game</option>{/if}
 				{#each games as { id, title } (id)}<option value={String(id)}>{title}</option>{/each}
 			</select>
 		{/snippet}
 	</Field>
 
 	<div class="pair">
-		<Field label="Datum" error={sender.at('playedOn')}>
+		<Field label="Date" error={sender.at('playedOn')}>
 			{#snippet children(control)}
 				<input type="date" name="playedOn" max={today} required bind:value={current.playedOn} {...control} />
 			{/snippet}
 		</Field>
 
-		<Field label="Standort" error={sender.at('locationId')}>
+		<Field label="Location" error={sender.at('locationId')}>
 			{#snippet children(control)}
 				<select
 					name="locationId"
@@ -179,14 +179,14 @@
 					{#each locations as { id, name } (id)}
 						<option value={play && id === play.locationId ? KEEP : String(id)}>{name}</option>
 					{/each}
-					<option value="">Ohne Standort</option>
+					<option value="">No location</option>
 				</select>
 			{/snippet}
 		</Field>
 	</div>
 
 	<fieldset>
-		<legend>Wer war dabei? <span>(optional)</span></legend>
+		<legend>Who played? <span>(optional)</span></legend>
 		{#if players.length || current.newPlayers.length}
 			<div class="chips">
 				{#each players as { id, name } (id)}
@@ -204,8 +204,8 @@
 		{/if}
 		<p class="visually-hidden" aria-live="polite">{announcement}</p>
 		<div class="add">
-			<!-- Auch ein Name, der noch im Feld steht, geht mit. -->
-			<Field label="Neuer Mitspieler" error={sender.at('playerIds', 'newPlayers')}>
+			<!-- A name still in the field goes along too. -->
+			<Field label="New player" error={sender.at('playerIds', 'newPlayers')}>
 				{#snippet children(control)}
 					<input
 						name="newPlayers"
@@ -221,11 +221,11 @@
 					/>
 				{/snippet}
 			</Field>
-			<Button onclick={addPlayer}>Hinzufügen</Button>
+			<Button onclick={addPlayer}>Add</Button>
 		</div>
 	</fieldset>
 
-	<Field label="Notiz (optional)" error={sender.at('note')}>
+	<Field label="Note (optional)" error={sender.at('note')}>
 		{#snippet children(control)}
 			<textarea name="note" rows="2" bind:value={current.note} {...control}></textarea>
 		{/snippet}
@@ -233,9 +233,9 @@
 
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={sender.busy}>
-			{play ? 'Speichern' : 'Partie eintragen'}
+			{play ? 'Save' : 'Log a play'}
 		</Button>
-		<Button onclick={cancel}>Abbrechen</Button>
+		<Button onclick={cancel}>Cancel</Button>
 	</div>
 </form>
 
@@ -274,16 +274,16 @@
 		flex-wrap: wrap;
 		gap: var(--s2);
 	}
-	/* Bleibt im Blatt sichtbar: Eintragen soll ohne Rollen gehen. */
+	/* Stays visible in the sheet: logging should work without scrolling. */
 	.buttons {
 		position: sticky;
 		bottom: 0;
 		padding-block: var(--s3) 0;
 		background: var(--bg);
-		/* Verdeckt auch den unteren Rand des Blatts, unter dem sonst Felder durchliefen. */
+		/* Also covers the bottom padding of the sheet, below which fields would otherwise show through. */
 		box-shadow: 0 calc(var(--s5) + env(safe-area-inset-bottom)) var(--bg);
 	}
-	/* Beide passen auch bei 320 px in eine Zeile. */
+	/* Both fit in one row even at 320 px. */
 	.buttons > :global(.button) {
 		padding-inline: var(--s4);
 	}

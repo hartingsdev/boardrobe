@@ -1,9 +1,9 @@
 <!--
-	Knopf, der vor dem Ausführen an Ort und Stelle nachfragt. `children` ist die Bestätigung, meist ein
-	Formular mit seinem Knopf:
+	A button that asks for confirmation on the spot before acting. `children` is the confirmation, usually a
+	form with its button:
 
-	<Confirm label="Löschen" question="Wirklich löschen?">
-		<form method="POST"><Button type="submit" variant="danger">Ja, löschen</Button></form>
+	<Confirm label="Delete" question="Really delete?">
+		<form method="POST"><Button type="submit" variant="danger">Yes, delete</Button></form>
 	</Confirm>
 -->
 <script lang="ts">
@@ -12,7 +12,7 @@
 
 	interface Props {
 		label: string;
-		/** Genauer Name des Knopfs für Vorleseprogramme, wenn mehrere gleich heißen. */
+		/** More precise name of the button for screen readers, when several share the same label. */
 		description?: string;
 		question: string;
 		children: Snippet;
@@ -34,7 +34,7 @@
 	{#if asking}
 		<p>{question}</p>
 		<div class="choice">
-			<Button onclick={() => ask(false)}>Abbrechen</Button>
+			<Button onclick={() => ask(false)}>Cancel</Button>
 			{@render children()}
 		</div>
 	{:else}

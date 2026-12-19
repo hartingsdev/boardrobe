@@ -6,11 +6,11 @@ export interface LocationSummary {
 	id: number;
 	name: string;
 	isMain: boolean;
-	/** Spiele im Regal, ohne archivierte. */
+	/** Games on the shelf, without archived ones. */
 	gameCount: number;
 }
 
-/** Liefert den Namen des Standorts; wirft `not_found`, wenn er nicht zum Konto gehört oder fehlt. */
+/** Returns the name of the location; throws `not_found` if it does not belong to the account or is missing. */
 export function requireLocation(
 	db: Database,
 	accountId: number,
@@ -22,7 +22,7 @@ export function requireLocation(
 				| { name: string }
 				| undefined)
 		: undefined;
-	if (!row) throw new DomainError('not_found', 'Diesen Standort gibt es nicht.', field);
+	if (!row) throw new DomainError('not_found', 'This location doesn’t exist.', field);
 	return row.name;
 }
 
@@ -30,10 +30,10 @@ function assertNameFree(db: Database, accountId: number, name: string, exceptId:
 	const taken = db
 		.prepare('SELECT 1 FROM locations WHERE account_id = ? AND name_key = ? AND id <> ?')
 		.get(accountId, textKey(name), exceptId);
-	if (taken) throw new DomainError('conflict', `Es gibt schon einen Standort „${name}“.`, 'name');
+	if (taken) throw new DomainError('conflict', `There is already a location called “${name}”.`, 'name');
 }
 
-/** Die Standorte des Kontos in der Reihenfolge des Anlegens. */
+/** The locations of the account in the order in which they were created. */
 export function listLocations(db: Database, accountId: number): LocationSummary[] {
 	const rows = db
 		.prepare(
@@ -48,7 +48,7 @@ export function listLocations(db: Database, accountId: number): LocationSummary[
 	return rows.map((row) => ({ ...row, isMain: row.isMain === 1 }));
 }
 
-/** Legt einen Standort an. Der erste des Kontos wird zum Hauptstandort. */
+/** Creates a location. The first one of the account becomes the main location. */
 export function createLocation(db: Database, accountId: number, name: string): number {
 	const clean = parseInput(nameSchema, name, 'name');
 	return db
@@ -90,8 +90,8 @@ export function setMainLocation(db: Database, accountId: number, id: number): vo
 }
 
 /**
- * Löscht einen Standort ohne Spiele im Regal. Archivierte Spiele verlieren dabei ihren Standort;
- * war er der Hauptstandort, wird der älteste übrige einer. Partien behalten den Namen.
+ * Deletes a location without games on the shelf. Archived games lose their location in the process; if it
+ * was the main location, the oldest remaining one takes over. Plays keep the name.
  */
 export function deleteLocation(db: Database, accountId: number, id: number): void {
 	db.transaction(() => {
@@ -102,7 +102,7 @@ export function deleteLocation(db: Database, accountId: number, id: number): voi
 			)
 			.get(accountId, id);
 		if (shelved) {
-			throw new DomainError('conflict', 'An diesem Standort stehen noch Spiele. Ziehe sie zuerst um.');
+			throw new DomainError('conflict', 'There are still games at this location. Move them first.');
 		}
 		db.prepare('UPDATE games SET location_id = NULL WHERE account_id = ? AND location_id = ?').run(
 			accountId,

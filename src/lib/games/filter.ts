@@ -1,11 +1,11 @@
-// Reine Logik, läuft auch im Browser: nichts aus `src/lib/server` und keine Node-Module einbinden.
+// Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 
-/** Die Filter der Spieleansicht. 0 heißt jeweils „egal“. */
+/** The filters of the games view. 0 means “any” in each case. */
 export interface GameFilter {
 	text: string;
 	players: number;
 	minutes: number;
-	/** Nur Spiele am Hauptstandort. */
+	/** Only games at the main location. */
 	main: boolean;
 }
 
@@ -14,25 +14,25 @@ export const NO_FILTER: GameFilter = { text: '', players: 0, minutes: 0, main: f
 export const PLAYER_CHOICES = [0, 1, 2, 3, 4, 5, 6, 7];
 export const MINUTE_CHOICES = [0, 30, 60, 120];
 
-/** Liest die Filter aus der Adresse; was es nicht zur Auswahl gibt, zählt nicht. */
+/** Reads the filters from the address; anything that is not on offer does not count. */
 export function parseFilter(params: Pick<URLSearchParams, 'get'>): GameFilter {
 	const choice = (name: string, choices: number[]) =>
 		choices.find((value) => String(value) === params.get(name)) ?? 0;
 	return {
 		text: params.get('q') ?? '',
-		players: choice('personen', PLAYER_CHOICES),
-		minutes: choice('zeit', MINUTE_CHOICES),
-		main: params.get('ort') === 'haupt'
+		players: choice('players', PLAYER_CHOICES),
+		minutes: choice('minutes', MINUTE_CHOICES),
+		main: params.get('location') === 'main'
 	};
 }
 
-/** Die Filter als Anhang für Adressen, mit `?`, oder leer. */
+/** The filters as a suffix for addresses, with `?`, or empty. */
 export function filterQuery(filter: GameFilter): string {
 	const params = new URLSearchParams();
 	if (filter.text) params.set('q', filter.text);
-	if (filter.players) params.set('personen', String(filter.players));
-	if (filter.minutes) params.set('zeit', String(filter.minutes));
-	if (filter.main) params.set('ort', 'haupt');
+	if (filter.players) params.set('players', String(filter.players));
+	if (filter.minutes) params.set('minutes', String(filter.minutes));
+	if (filter.main) params.set('location', 'main');
 	const query = params.toString();
 	return query && `?${query}`;
 }

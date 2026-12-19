@@ -1,6 +1,6 @@
 <!--
-	Blatt, das zu einer Adresse gehört: Es ist offen, solange die Komponente da ist, und sein Schließen
-	führt zu `back`. Mit `unsaved` fragt es vorher nach.
+	Sheet that belongs to an address: it is open as long as the component is there, and closing it leads
+	to `back`. With `unsaved` it asks first.
 -->
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
@@ -10,22 +10,22 @@
 
 	interface Props {
 		title: string;
-		/** Pfad und Suche der Seite darunter oder der, von der man kam. */
+		/** Path and search of the page below or of the one you came from. */
 		back: string;
-		/** Farben des Kopfs, siehe `Sheet`. */
+		/** Colours of the header, see `Sheet`. */
 		theme?: string;
-		/** Es stehen Eingaben im Blatt, die beim Schließen verloren gingen. */
+		/** The sheet holds inputs that closing would lose. */
 		unsaved?: boolean;
-		/** Bekommt die Funktion zum Schließen. */
+		/** Gets the function for closing. */
 		children: Snippet<[() => void]>;
 	}
 
 	let { title, back, theme, unsaved = false, children }: Props = $props();
 
-	/** Das Blatt schließt sofort; die Adresse folgt. */
+	/** The sheet closes immediately; the address follows. */
 	let closed = $state(false);
 	let asking = $state(false);
-	/** Liegt das Ziel im Verlauf direkt davor, schließt auch der Knopf mit „Zurück“. */
+	/** If the target is directly before it in the history, the button closes with “Back” too. */
 	let cameFromThere = false;
 
 	afterNavigate(({ type, from }) => {
@@ -39,7 +39,7 @@
 	}
 
 	async function ask() {
-		// Neu öffnen, falls die Frage schon offen ist: Das Blatt kann inzwischen über ihr liegen.
+		// Open anew in case the question is already open: the sheet may lie on top of it by now.
 		asking = false;
 		await tick();
 		asking = true;
@@ -63,10 +63,10 @@
 	{@render children(close)}
 </Sheet>
 
-<Sheet bind:open={asking} title="Eingaben verwerfen?">
+<Sheet bind:open={asking} title="Discard your entries?">
 	<div class="choice">
-		<Button autofocus onclick={() => (asking = false)}>Weiter bearbeiten</Button>
-		<Button variant="danger" onclick={leave}>Verwerfen</Button>
+		<Button autofocus onclick={() => (asking = false)}>Keep editing</Button>
+		<Button variant="danger" onclick={leave}>Discard</Button>
 	</div>
 </Sheet>
 

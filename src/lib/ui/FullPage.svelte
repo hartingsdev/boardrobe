@@ -1,9 +1,9 @@
 <!--
-	Eine ganze Seite über der Seite darunter, die ihre Stelle behält. Wie beim Sheet fängt sie den Fokus, Escape
-	und der Schließen-Knopf melden `onclose`; wer sie benutzt, setzt dann `open`. Der Server liefert sie schon
-	offen mit, und der Schließen-Knopf ist ein Link zu `back`: So geht beides auch ohne JavaScript.
+	A full page on top of the page below, which keeps its position. Like the sheet it traps the focus; Escape and
+	the close button report `onclose`, and whoever uses it then sets `open`. The server already delivers it open,
+	and the close button is a link to `back`: that way both work without JavaScript too.
 
-	`theme` überschreibt Variablen des Themes für alles darin, als Wert eines `style`-Attributs.
+	`theme` overrides variables of the theme for everything inside, as the value of a `style` attribute.
 -->
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
@@ -11,9 +11,9 @@
 
 	interface Props {
 		open: boolean;
-		/** Kennung der Überschrift im Inhalt, die der Seite den Namen gibt. */
+		/** Id of the heading in the content that gives the page its name. */
 		labelledby: string;
-		/** Adresse der Seite darunter. */
+		/** Address of the page below. */
 		back: string;
 		onclose: () => void;
 		theme?: string;
@@ -24,7 +24,7 @@
 
 	const id = $props.id();
 	const server = typeof document === 'undefined';
-	/** Vom Server geliefert und schon zu sehen: Dann soll nichts mehr hereinfahren. */
+	/** Delivered by the server and already visible: then nothing should slide in any more. */
 	const served = server || document.getElementById(id) !== null;
 	let dialog: HTMLDialogElement;
 	let closer = $state<HTMLElement>();
@@ -36,17 +36,17 @@
 		const element = dialog;
 		const root = document.documentElement;
 		const opener = document.activeElement;
-		// Offen vom Server heißt nur: zu sehen. Erst so macht der Dialog den Rest der Seite unbedienbar.
+		// Open from the server only means: visible. Only this way does the dialog make the rest of the page inert.
 		element.removeAttribute('open');
 		element.showModal();
-		// Sonst bekäme ihn der Bereich, der rollt.
+		// Otherwise the scrolling area would get it.
 		untrack(() => closer)?.focus();
-		// Der Streifen, den die Seite für ihre Bildlaufleiste freihält, gehört jetzt optisch hierher.
+		// The strip the page keeps free for its scrollbar now visually belongs here.
 		root.style.background = getComputedStyle(element).backgroundColor;
 		return () => {
 			root.style.background = '';
 			element.close();
-			// Der Browser gibt den Fokus selbst zurück, außer die Seite wurde offen entfernt.
+			// The browser returns the focus itself, unless the page was removed while open.
 			if (document.activeElement === document.body && opener instanceof HTMLElement) {
 				opener.focus({ preventScroll: true });
 			}
@@ -54,9 +54,9 @@
 	});
 
 	/**
-	 * Bei wiederholtem Escape schließt der Browser den Dialog, ohne zu fragen. Das Ereignis kommt auch nach dem
-	 * Entfernen noch an. Dann hat niemand geschlossen: Die Seite darunter ist schon eine andere, und `onclose` darf
-	 * dort nicht weiterblättern.
+	 * On repeated Escape the browser closes the dialog without asking. The event still arrives after removal too.
+	 * Then nobody closed it: the page below is already a different one, and `onclose` must not navigate on from
+	 * there.
 	 */
 	async function closedByBrowser(event: Event & { currentTarget: HTMLDialogElement }) {
 		if (removed || event.currentTarget.open || !open) return;
@@ -81,7 +81,7 @@
 	aria-labelledby={labelledby}
 	style={theme}
 	oncancel={(event) => {
-		// Auch ein abgebrochener Dateidialog im Inhalt meldet `cancel`.
+		// A cancelled file dialog in the content reports `cancel` too.
 		if (event.target !== dialog) return;
 		event.preventDefault();
 		onclose();
@@ -90,7 +90,7 @@
 >
 	{#if open}
 		<div class="scroll">
-			<a class="close" href={back} aria-label="Schließen" bind:this={closer} onclick={follow}>
+			<a class="close" href={back} aria-label="Close" bind:this={closer} onclick={follow}>
 				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
 					<path d="M6 6l12 12M18 6L6 18" />
 				</svg>
@@ -146,7 +146,7 @@
 		border-radius: 50%;
 		background: var(--action);
 		color: var(--on-action);
-		/* Hebt ihn von allem ab, worüber er beim Rollen liegt, auch von Knöpfen in derselben Farbe. */
+		/* Sets it apart from everything it covers while scrolling, including buttons of the same colour. */
 		box-shadow: 0 0 0 3px var(--bg);
 	}
 	path {

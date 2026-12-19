@@ -3,14 +3,14 @@ export interface Config {
 	dataDir: string;
 	oidcIssuer: URL;
 	/**
-	 * `OIDC_ISSUER` genau so, wie er dort steht (ohne Leerraum am Rand). `oidcIssuer.href` hängt
-	 * bei Adressen ohne Pfad einen Schrägstrich an, den der Anbieter vielleicht nicht schreibt; der
-	 * Aussteller wird aber buchstäblich verglichen.
+	 * `OIDC_ISSUER` exactly as written (without surrounding whitespace). For addresses without a path
+	 * `oidcIssuer.href` appends a slash that the provider may not write; the issuer, however, is compared
+	 * literally.
 	 */
 	oidcIssuerText: string;
 	oidcClientId: string;
 	oidcClientSecret: string;
-	/** Erlaubte Empfänger (`aud`) von Zugriffstokens; Standard: Client-ID und `<ORIGIN>/mcp`. */
+	/** Allowed audiences (`aud`) of access tokens; default: client id and `<ORIGIN>/mcp`. */
 	mcpAudiences: string[];
 	sessionSecret: string;
 	backupDir: string;
@@ -18,7 +18,7 @@ export interface Config {
 
 const MIN_SESSION_SECRET_LENGTH = 32;
 
-/** http ist nur für einen Anbieter auf dem eigenen Rechner erlaubt (Entwicklung und Tests). */
+/** http is allowed only for a provider on the same machine (development and tests). */
 export function allowsInsecureRequests(issuer: URL): boolean {
 	return (
 		issuer.protocol === 'http:' && (issuer.hostname === 'localhost' || issuer.hostname === '127.0.0.1')
@@ -26,8 +26,8 @@ export function allowsInsecureRequests(issuer: URL): boolean {
 }
 
 /**
- * Liest die Konfiguration aus Umgebungsvariablen. Bei Fehlern wirft sie einen Error, der alle
- * fehlerhaften Variablen nennt, aber keine Werte.
+ * Reads the configuration from environment variables. If something is wrong, it throws an Error that
+ * names all faulty variables but no values.
  */
 export function loadConfig(env: Record<string, string | undefined>): Config {
 	const problems: string[] = [];
@@ -36,7 +36,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 
 	const required = (name: string): string | undefined => {
 		const value = text(name);
-		if (value === undefined) problems.push(`${name} fehlt`);
+		if (value === undefined) problems.push(`${name} is missing`);
 		return value;
 	};
 
@@ -47,9 +47,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 			const url = new URL(value);
 			if (url.protocol === 'http:' || url.protocol === 'https:') return url;
 		} catch {
-			// fällt auf die Meldung unten durch
+			// falls through to the message below
 		}
-		problems.push(`${name} muss eine http- oder https-Adresse sein`);
+		problems.push(`${name} must be an http or https address`);
 		return undefined;
 	};
 
@@ -62,18 +62,18 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 	const backupDir = required('BACKUP_DIR');
 
 	if (oidcIssuer?.protocol === 'http:' && !allowsInsecureRequests(oidcIssuer)) {
-		problems.push('OIDC_ISSUER muss https verwenden (http nur für localhost und 127.0.0.1)');
+		problems.push('OIDC_ISSUER must use https (http only for localhost and 127.0.0.1)');
 	}
 
-	// Der Platzhalter `<…>` aus docs/betrieb.md ist lang genug, aber öffentlich bekannt.
+	// The placeholder `<…>` from docs/operations.md is long enough, but publicly known.
 	if (sessionSecret?.startsWith('<')) {
-		problems.push('SESSION_SECRET ist noch der Platzhalter aus der Anleitung');
+		problems.push('SESSION_SECRET is still the placeholder from the instructions');
 	} else if (sessionSecret !== undefined && sessionSecret.length < MIN_SESSION_SECRET_LENGTH) {
-		problems.push(`SESSION_SECRET muss mindestens ${MIN_SESSION_SECRET_LENGTH} Zeichen lang sein`);
+		problems.push(`SESSION_SECRET must be at least ${MIN_SESSION_SECRET_LENGTH} characters long`);
 	}
 
 	if (problems.length > 0) {
-		throw new Error(`Konfiguration fehlerhaft: ${problems.join('; ')}`);
+		throw new Error(`Invalid configuration: ${problems.join('; ')}`);
 	}
 
 	const audiences = (text('MCP_AUDIENCES') ?? '')
@@ -88,8 +88,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		oidcIssuerText: text('OIDC_ISSUER')!,
 		oidcClientId: oidcClientId!,
 		oidcClientSecret: oidcClientSecret!,
-		// Ein Anbieter, der Resource Indicators (RFC 8707) kennt, setzt die Adresse der geschützten
-		// Ressource als Empfänger; sonst ist es meist die Client-ID.
+		// A provider that knows resource indicators (RFC 8707) sets the address of the protected resource as
+		// the audience; otherwise it is usually the client id.
 		mcpAudiences:
 			audiences.length > 0 ? audiences : [oidcClientId!, new URL('/mcp', origin!).href],
 		sessionSecret: sessionSecret!,

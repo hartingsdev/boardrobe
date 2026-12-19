@@ -14,14 +14,14 @@ describe('GET /healthz', () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 	});
 
-	it('antwortet mit 200 und {"ok":true}, wenn die Datenbank antwortet', async () => {
+	it('answers with 200 and {"ok":true} if the database answers', async () => {
 		vi.mocked(getRuntime).mockReturnValue({ db: testDb().db } as ReturnType<typeof getRuntime>);
 		const response = await call();
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({ ok: true });
 	});
 
-	it('antwortet mit 503 und {"ok":false}, wenn die Datenbank geschlossen ist', async () => {
+	it('answers with 503 and {"ok":false} if the database is closed', async () => {
 		const { db } = testDb();
 		db.close();
 		vi.mocked(getRuntime).mockReturnValue({ db } as ReturnType<typeof getRuntime>);
@@ -30,9 +30,9 @@ describe('GET /healthz', () => {
 		expect(await response.json()).toEqual({ ok: false });
 	});
 
-	it('antwortet mit 503, wenn die Konfiguration fehlt', async () => {
+	it('answers with 503 if the configuration is missing', async () => {
 		vi.mocked(getRuntime).mockImplementation(() => {
-			throw new Error('Konfiguration unvollständig: ORIGIN');
+			throw new Error('Invalid configuration: ORIGIN is missing');
 		});
 		const response = await call();
 		expect(response.status).toBe(503);

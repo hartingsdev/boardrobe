@@ -7,19 +7,19 @@ import { openDb } from '#lib/server/db.js';
 import { restore } from '../../scripts/restore';
 import { count, seed, workspace, writeImages } from '../support/backup';
 
-// Wie sich die Wiederherstellung verhält, wenn das Dateisystem etwas nicht kann, das ein gewöhnliches
-// kann: Links, fsync auf Ordnern. Dafür tauschen diese Tests einzelne Funktionen von `node:fs` aus; alles
-// andere läuft echt, auf echten Ordnern.
+// How the restore behaves when the file system cannot do something that an ordinary one can: links,
+// fsync on folders. For this these tests replace individual functions of `node:fs`; everything else runs
+// for real, on real folders.
 vi.mock('node:fs', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:fs')>();
 	return { ...actual, linkSync: vi.fn(actual.linkSync), fsyncSync: vi.fn(actual.fsyncSync) };
 });
 
 const noon = new Date('2026-12-19T12:00:00Z');
-const failure = (code: string) => Object.assign(new Error(`Pfad und Namen: ${code}`), { code });
+const failure = (code: string) => Object.assign(new Error(`path and names: ${code}`), { code });
 const real = await vi.importActual<typeof import('node:fs')>('node:fs');
 
-describe('restore auf Dateisystemen mit Einschränkungen', () => {
+describe('restore on file systems with limitations', () => {
 	let w: ReturnType<typeof workspace>;
 	let folder: string;
 	let target: string;
@@ -27,9 +27,9 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		vi.mocked(fs.linkSync).mockReset().mockImplementation(real.linkSync);
 		vi.mocked(fs.fsyncSync).mockReset().mockImplementation(real.fsyncSync);
 		w = workspace();
-		target = join(w.root, 'neu');
+		target = join(w.root, 'new');
 		seed(w.db, { games: 3, plays: 2 });
-		writeImages(w.dataDir, { '1/a-gross.webp': 'bild-a', '1/a-klein.webp': 'bild-k' });
+		writeImages(w.dataDir, { '1/a-large.webp': 'picture-a', '1/a-small.webp': 'picture-k' });
 		folder = await runBackup(w.db, w.config, noon);
 	});
 	afterEach(() => {
@@ -45,17 +45,17 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		} finally {
 			db.close();
 		}
-		expect(readFileSync(join(target, 'images/1/a-gross.webp'), 'utf8')).toBe('bild-a');
+		expect(readFileSync(join(target, 'images/1/a-large.webp'), 'utf8')).toBe('picture-a');
 		expect(readdirSync(target).sort()).toEqual(['app.db', 'images']);
 	};
-	/** Ordner lassen sich nicht auf den Datenträger schreiben (Netzlaufwerk), Dateien schon. */
+	/** Folders cannot be flushed to disk (network drive), files can. */
 	const foldersRefuseFsync = () =>
 		vi.mocked(fs.fsyncSync).mockImplementation((fd) => {
 			if (real.fstatSync(fd).isDirectory()) throw failure('EINVAL');
 			real.fsyncSync(fd);
 		});
 
-	it('stellt auch her, wenn sich ein Ordner nicht auf den Datenträger schreiben lässt, und lässt nichts halb liegen', () => {
+	it('also restores if a folder cannot be flushed to disk, and leaves nothing half done', () => {
 		foldersRefuseFsync();
 
 		const restored = restore(folder, target);
@@ -64,7 +64,7 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		check();
 	});
 
-	it('besteht darauf, dass sich Dateien auf den Datenträger schreiben lassen', () => {
+	it('insists that files can be flushed to disk', () => {
 		vi.mocked(fs.fsyncSync).mockImplementation((fd) => {
 			if (real.fstatSync(fd).isFile()) throw failure('EIO');
 			real.fsyncSync(fd);
@@ -75,7 +75,7 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('legt die Datenbank als Kopie an ihren Platz, wo das Dateisystem keine Links kennt', () => {
+	it('puts the database in place as a copy where the file system has no links', () => {
 		vi.mocked(fs.linkSync).mockImplementation(() => {
 			throw failure('EPERM');
 		});
@@ -85,28 +85,28 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		expect(restored).toEqual({ games: 3, plays: 2, images: 1 });
 		expect(fs.linkSync).toHaveBeenCalledTimes(1);
 		check();
-		// Eine eigene Datei, kein Rest des Arbeitsordners.
+		// A file of its own, not a remnant of the work folder.
 		expect(statSync(join(target, 'app.db')).nlink).toBe(1);
 	});
 
-	it('überschreibt auch bei der Kopie nichts, was dort inzwischen angelegt wurde', () => {
+	it('does not overwrite anything created there in the meantime with the copy either', () => {
 		vi.mocked(fs.linkSync).mockImplementation(() => {
 			throw failure('ENOTSUP');
 		});
-		const late = () => writeFileSync(join(target, 'app.db'), 'ganz spät angelegt');
+		const late = () => writeFileSync(join(target, 'app.db'), 'created very late');
 
-		expect(() => restore(folder, target, { afterCheck: late })).toThrow(/enthält schon Daten/);
+		expect(() => restore(folder, target, { afterCheck: late })).toThrow(/already contains data/);
 
-		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('ganz spät angelegt');
-		// Die Bilder, die schon an ihrem Platz waren, sind wieder weg: Das Ziel bleibt, wie es war.
+		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('created very late');
+		// The pictures that were already in place are gone again: the target stays as it was.
 		expect(readdirSync(target)).toEqual(['app.db']);
 	});
 
-	it('hinterlässt keine halbe Datenbank, wenn auch die Kopie scheitert, und nimmt die Bilder wieder weg', () => {
+	it('leaves no half database behind if the copy fails as well, and takes the pictures away again', () => {
 		vi.mocked(fs.linkSync).mockImplementation(() => {
 			throw failure('EPERM');
 		});
-		// Die Kopie der Datenbank liegt schon im Ziel, lässt sich aber nicht auf den Datenträger schreiben.
+		// The copy of the database is already in the target, but cannot be flushed to disk.
 		vi.mocked(fs.fsyncSync).mockImplementation((fd) => {
 			const placed = join(target, 'app.db');
 			if (existsSync(placed) && real.fstatSync(fd).ino === real.statSync(placed).ino) throw failure('ENOSPC');
@@ -118,7 +118,7 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('versucht keine Kopie, wenn der Link aus einem anderen Grund scheitert, und nimmt die Bilder wieder weg', () => {
+	it('tries no copy if the link fails for another reason, and takes the pictures away again', () => {
 		vi.mocked(fs.linkSync).mockImplementation(() => {
 			throw failure('EIO');
 		});
@@ -128,7 +128,7 @@ describe('restore auf Dateisystemen mit Einschränkungen', () => {
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('lässt Datenbank und Bilder stehen, wenn danach noch etwas scheitert', () => {
+	it('leaves database and pictures in place if something still fails afterwards', () => {
 		const after = () => {
 			throw failure('EIO');
 		};

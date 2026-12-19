@@ -9,7 +9,7 @@ const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 const themeCss = withoutComments(read('src/lib/ui/theme.css'));
 
-/** Liest die Variablen aus allen Blöcken in `css`. */
+/** Reads the variables from all blocks in `css`. */
 function variables(css: string): Record<string, string> {
 	return Object.fromEntries(
 		[...css.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value!.trim()])
@@ -21,7 +21,7 @@ const light = variables(themeCss.slice(0, darkStart));
 const dark = { ...light, ...variables(themeCss.slice(darkStart)) };
 
 function luminance(hex: string | undefined): number {
-	if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`keine Farbe: ${hex}`);
+	if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) throw new Error(`not a colour: ${hex}`);
 	const [r, g, b] = [1, 3, 5]
 		.map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 		.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -40,11 +40,11 @@ const pairs: [string, string][] = [
 	]),
 	['--on-action', '--action'],
 	['--on-brand', '--brand'],
-	// Meldungen stehen umgekehrt: Schrift in der Farbe der Seite auf der Schriftfarbe.
+	// Messages are the other way round: text in the colour of the page on the text colour.
 	['--bg', '--ink']
 ];
 
-test('die Farben sind die des Entwurfs (docs/design/plakat.html)', () => {
+test('the colours are those of the design (docs/design/poster.html)', () => {
 	expect(light).toMatchObject({
 		'--bg': '#ffffff',
 		'--surface': '#f0eff8',
@@ -72,38 +72,38 @@ test('die Farben sind die des Entwurfs (docs/design/plakat.html)', () => {
 });
 
 describe.each([
-	['hell', light],
-	['dunkel', dark]
-])('Theme %s', (_name, theme) => {
-	test.each(pairs)('%s auf %s erreicht 4,5:1', (text, background) => {
+	['light', light],
+	['dark', dark]
+])('theme %s', (_name, theme) => {
+	test.each(pairs)('%s on %s reaches 4.5:1', (text, background) => {
 		expect(contrast(theme[text], theme[background])).toBeGreaterThanOrEqual(4.5);
 	});
 });
 
 test.each([
-	['hell', light],
-	['dunkel', dark]
-])('Ränder von Feldern und Knöpfen erreichen 3:1 (%s)', (_name, theme) => {
+	['light', light],
+	['dark', dark]
+])('borders of fields and buttons reach 3:1 (%s)', (_name, theme) => {
 	for (const background of ['--bg', '--surface']) {
 		expect(contrast(theme['--line-control'], theme[background])).toBeGreaterThanOrEqual(3);
 	}
 });
 
-describe.each(PALETTES.map((palette, index) => [index + 1, palette] as const))('Spielseite im Farbsatz %i', (number) => {
+describe.each(PALETTES.map((palette, index) => [index + 1, palette] as const))('game page in palette %i', (number) => {
 	const scope = posterTheme({ id: 1, motif: null, color: number });
 
-	test('ersetzt nur Variablen, die es im Theme gibt', () => {
+	test('only replaces variables that exist in the theme', () => {
 		expect(Object.keys(scope).filter((name) => !(name in light))).toEqual([]);
 	});
 
 	test.each([...pairs.filter(([, background]) => background !== '--surface' && background !== '--brand')])(
-		'%s auf %s erreicht 4,5:1, auch Fehler und Gefahr',
+		'%s on %s reaches 4.5:1, including errors and danger',
 		(text, background) => {
 			expect(contrast(scope[text], scope[background])).toBeGreaterThanOrEqual(4.5);
 		}
 	);
 
-	test('Flächen von Knöpfen sind durchsichtig, ihr Rand hebt sich mit 3:1 ab', () => {
+	test('surfaces of buttons are transparent, their border stands out with 3:1', () => {
 		expect(scope['--surface']).toBe('transparent');
 		for (const line of ['--line-control', '--line-button']) {
 			expect(contrast(scope[line], scope['--bg'])).toBeGreaterThanOrEqual(3);
@@ -111,7 +111,7 @@ describe.each(PALETTES.map((palette, index) => [index + 1, palette] as const))('
 	});
 });
 
-test('die Maße des Rahmens stehen im Theme', () => {
+test('the dimensions of the frame are in the theme', () => {
 	expect(light).toMatchObject({
 		'--nav-height': '62px',
 		'--page-width': '1320px',
@@ -125,7 +125,7 @@ test('die Maße des Rahmens stehen im Theme', () => {
 	});
 });
 
-test('die Schriften sind Caprasimo für Überschriften und Instrument Sans für alles andere', () => {
+test('the typefaces are Caprasimo for headings and Instrument Sans for everything else', () => {
 	expect(light['--font']).toMatch(/^'Instrument Sans Variable'/);
 	expect(light['--font-display']).toMatch(/^'?Caprasimo'?/);
 	for (const name of ['caprasimo-latin-400', 'caprasimo-latin-ext-400', 'instrument-sans-latin-wght', 'instrument-sans-latin-ext-wght']) {
@@ -133,7 +133,7 @@ test('die Schriften sind Caprasimo für Überschriften und Instrument Sans für 
 	}
 });
 
-test('das Theme folgt der Systemeinstellung', () => {
+test('the theme follows the system setting', () => {
 	expect(darkStart).toBeGreaterThan(0);
 	expect(dark['--bg']).not.toBe(light['--bg']);
 	expect(themeCss).toMatch(/color-scheme:\s*light dark/);
@@ -143,7 +143,7 @@ const uiFiles = readdirSync(`${project}src/lib/ui`, { recursive: true, encoding:
 	(name) => /\.(css|svelte|ts)$/.test(name) && name !== 'theme.css'
 );
 
-test('die Bausteine sind vollständig', () => {
+test('the components are complete', () => {
 	expect(uiFiles).toEqual(
 		expect.arrayContaining([
 			'base.css',
@@ -157,16 +157,16 @@ test('die Bausteine sind vollständig', () => {
 describe.each(uiFiles)('src/lib/ui/%s', (name) => {
 	const source = read(`src/lib/ui/${name}`);
 
-	test('nennt keine Farben', () => {
+	test('names no colours', () => {
 		expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i);
 	});
 
-	test('weiß nichts von der App', () => {
-		expect(source).not.toMatch(/spiel|partie|standort/i);
+	test('knows nothing about the app', () => {
+		expect(source).not.toMatch(/\b(?:games?|plays?|locations?)\b/i);
 		expect(source).not.toMatch(/#lib\/(?:games|server)|\$app\//);
 	});
 
-	test('benutzt nur Variablen, die es im Theme gibt', () => {
+	test('only uses variables that exist in the theme', () => {
 		const own = Object.keys(variables(source));
 		const used = [...source.matchAll(/var\((--[\w-]+)/g)].map(([, variable]) => variable!);
 		const unknown = used.filter((v) => !(v in light) && !own.includes(v) && !source.includes(`style:${v}`));
@@ -180,14 +180,14 @@ const pageFiles = ['src/lib/games', 'src/routes'].flatMap((folder) =>
 		.map((name) => `${folder}/${name}`)
 );
 
-test.each(pageFiles)('%s nimmt Farben nur aus dem Theme', (name) => {
+test.each(pageFiles)('%s takes colours only from the theme', (name) => {
 	const source = read(name);
 	expect(source).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(/i);
 	const used = [...source.matchAll(/var\((--[\w-]+)/g)].map(([, variable]) => variable!);
 	expect(used.filter((v) => !(v in light) && !source.includes(`style:${v}`))).toEqual([]);
 });
 
-test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
+test('start screen and browser bar have the colours of the theme', () => {
 	const manifest = JSON.parse(read('static/manifest.webmanifest'));
 	expect(manifest).toMatchObject({
 		name: 'Boardrobe',
@@ -200,15 +200,15 @@ test('Startbildschirm und Browserleiste tragen die Farben des Themes', () => {
 	expect(html).toContain(`content="${dark['--bg']}" media="(prefers-color-scheme: dark)"`);
 });
 
-test('die Fehlerseite ohne App trägt Farben, Schrift und ein Plakat der App', () => {
+test('the error page outside the app has the colours, typeface and a poster of the app', () => {
 	const html = read('src/error.html');
 	const [lightCss, darkCss] = html.split('@media (prefers-color-scheme: dark)');
 	for (const name of ['--bg', '--ink', '--action', '--on-action']) {
 		expect(variables(lightCss!)[name], name).toBe(light[name]);
-		expect(variables(darkCss!)[name], `${name} dunkel`).toBe(dark[name]);
+		expect(variables(darkCss!)[name], `${name} dark`).toBe(dark[name]);
 	}
-	expect(html).toContain(posterSvg(samplePoster('globus')));
-	// Beides liegt in static: Den Namen der gebauten Datei kennt diese Seite nicht.
+	expect(html).toContain(posterSvg(samplePoster('globe')));
+	// Both are in static: this page does not know the name of the built file.
 	expect(html).toContain("url('/fonts/caprasimo.woff2')");
 	const font = (path: string) => readFileSync(project + path).toString('base64');
 	expect(font('static/fonts/caprasimo.woff2')).toBe(
@@ -216,11 +216,11 @@ test('die Fehlerseite ohne App trägt Farben, Schrift und ein Plakat der App', (
 	);
 });
 
-test('der Rahmen kennt keine Symbole: Die App übergibt sie', () => {
+test('the frame knows no icons: the app passes them in', () => {
 	expect(read('src/lib/ui/AppShell.svelte')).not.toMatch(/\bd="/);
 });
 
-test('von den Schachteln, ihren Farben und der alten Schrift ist nichts übrig', () => {
+test('nothing is left of the boxes, their colours and the old typeface', () => {
 	const files = readdirSync(`${project}src`, { recursive: true, encoding: 'utf8' });
 	expect(files.filter((name) => /(?:Box|Shelf|Motif|DetailColumn)\.svelte$|motifs\.ts$|detail\.svelte\.ts$/.test(name))).toEqual([]);
 	const old = files
@@ -232,6 +232,6 @@ test('von den Schachteln, ihren Farben und der alten Schrift ist nichts übrig',
 test.each([
 	['caprasimo', '@fontsource/caprasimo'],
 	['instrument-sans', '@fontsource-variable/instrument-sans']
-])('die Lizenz der Schrift %s wird unverändert ausgeliefert', (name, folder) => {
+])('the licence of the typeface %s is served unchanged', (name, folder) => {
 	expect(read(`static/licenses/${name}.txt`)).toBe(read(`node_modules/${folder}/LICENSE`));
 });

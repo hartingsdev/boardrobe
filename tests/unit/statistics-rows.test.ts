@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { keepListed, statisticsRows } from '#lib/games/statistics-rows.js';
 import type { Game } from '#lib/games/types.js';
 
-const look = (id: number) => ({ id, title: `Spiel ${id}`, motif: null, tags: ['Koop'], color: 1, imageId: 'bild' });
-const game = (id: number, extra: Partial<Game> = {}) => ({ ...look(id), note: 'geheim', playedBefore: null, ...extra }) as Game;
+const look = (id: number) => ({ id, title: `Game ${id}`, motif: null, tags: ['Co-op'], color: 1, imageId: 'picture' });
+const game = (id: number, extra: Partial<Game> = {}) => ({ ...look(id), note: 'secret', playedBefore: null, ...extra }) as Game;
 
 describe('statisticsRows', () => {
-	it('rechnet Balken im Verhältnis zum größten Wert', () => {
+	it('calculates bars relative to the largest value', () => {
 		const rows = statisticsRows({
 			mostPlayed: [
 				{ game: game(1), count: 9, rank: 1 },
-				{ game: game(2), count: 3, rank: 2 }
+				{ game: game(2), count: 1, rank: 2 }
 			],
 			longestAgo: [
 				{ game: game(2), days: 10, rank: 1 },
@@ -20,37 +20,37 @@ describe('statisticsRows', () => {
 			neverPlayed: [game(4)],
 			noPlayYet: [game(5, { playedBefore: true })]
 		});
-		expect(rows.oft).toEqual([
-			{ game: look(1), rank: 1, value: '9-mal', share: 100 },
-			{ game: look(2), rank: 2, value: '3-mal', share: 100 / 3 }
+		expect(rows.most).toEqual([
+			{ game: look(1), rank: 1, value: '9 plays', share: 100 },
+			{ game: look(2), rank: 2, value: '1 play', share: 100 / 9 }
 		]);
-		expect(rows.lange.map(({ rank, value, share }) => [rank, value, share])).toEqual([
-			[1, 'vor 10 Tagen', 100],
-			[2, 'gestern', 10],
-			[3, 'heute', 0]
+		expect(rows.longest.map(({ rank, value, share }) => [rank, value, share])).toEqual([
+			[1, '10 days ago', 100],
+			[2, 'yesterday', 10],
+			[3, 'today', 0]
 		]);
-		expect(rows.nie).toEqual([{ game: look(4), rank: null, value: '', share: 0 }]);
-		expect(rows.offen).toEqual([{ game: look(5), playedBefore: true }]);
+		expect(rows.never).toEqual([{ game: look(4), rank: null, value: '', share: 0 }]);
+		expect(rows.open).toEqual([{ game: look(5), playedBefore: true }]);
 	});
 
-	it('kommt ohne Partien und mit lauter Partien von heute aus', () => {
+	it('copes without plays and with nothing but plays from today', () => {
 		const empty = { mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [] };
-		expect(statisticsRows(empty)).toEqual({ oft: [], lange: [], nie: [], offen: [] });
+		expect(statisticsRows(empty)).toEqual({ most: [], longest: [], never: [], open: [] });
 		const today = { game: game(1), days: 0, rank: 1 };
-		expect(statisticsRows({ ...empty, longestAgo: [today] }).lange[0].share).toBe(0);
+		expect(statisticsRows({ ...empty, longestAgo: [today] }).longest[0].share).toBe(0);
 	});
 });
 
 describe('keepListed', () => {
 	const rows = [1, 2, 3].map((id) => ({ game: look(id) }));
 
-	it('lässt eine Auswahl, die noch in der Liste steht, unverändert (dasselbe Feld, kein neuer Zustand)', () => {
+	it('leaves a selection that is still in the list unchanged (the same array, no new state)', () => {
 		const selected = [3, 1];
 		expect(keepListed(selected, rows)).toBe(selected);
 		expect(keepListed([], rows)).toEqual([]);
 	});
 
-	it('wirft Nummern heraus, die nicht mehr in der Liste stehen, und behält die Reihenfolge der übrigen', () => {
+	it('throws out numbers that are no longer in the list and keeps the order of the others', () => {
 		expect(keepListed([3, 9, 1, 7], rows)).toEqual([3, 1]);
 		expect(keepListed([9], rows)).toEqual([]);
 		expect(keepListed([1, 2], [])).toEqual([]);

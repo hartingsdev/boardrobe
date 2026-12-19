@@ -11,14 +11,14 @@ const configFor = (origin: string) =>
 		BACKUP_DIR: '/tmp/unused',
 		OIDC_ISSUER: 'https://id.example.org/',
 		OIDC_CLIENT_ID: 'client',
-		OIDC_CLIENT_SECRET: 'geheim',
+		OIDC_CLIENT_SECRET: 'secret',
 		SESSION_SECRET: 'x'.repeat(32)
 	});
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 vi.mock('#lib/server/backup-schedule.js', () => ({ startBackups: vi.fn() }));
 vi.mock('#lib/server/images.js', () => ({ cleanUpImages: vi.fn() }));
-// `building` ist beim Bauen wahr, `dev` im Entwicklungsserver; hier lassen sie sich je Test umschalten.
+// `building` is true during the build, `dev` in the development server; here each test can switch them.
 const environment = vi.hoisted(() => ({ building: false, dev: false }));
 vi.mock('$app/env', () => ({
 	get building() {
@@ -38,16 +38,16 @@ function call(options: {
 	routeId: string | null;
 	url?: string;
 	method?: string;
-	/** Wert des Sitzungscookies */
+	/** Value of the session cookie */
 	cookie?: string;
-	/** Name, unter dem das Cookie kommt; Standard bs_session */
+	/** Name under which the cookie arrives; default brb_session */
 	cookieName?: string;
 	headers?: Record<string, string>;
 	body?: string | Uint8Array;
-	/** Was `resolve` tut; Standard: „ok“ antworten. */
+	/** What `resolve` does; default: answer “ok”. */
 	resolve?: (event: RequestEvent) => Promise<Response>;
 }) {
-	const url = new URL(options.url ?? 'http://127.0.0.1:4173/spiele');
+	const url = new URL(options.url ?? 'http://127.0.0.1:4173/games');
 	const locals: { accountId?: number | null } = {};
 	const event = {
 		url,
@@ -59,7 +59,7 @@ function call(options: {
 			body: options.body as BodyInit | undefined
 		}),
 		cookies: {
-			get: (name: string) => (name === (options.cookieName ?? 'bs_session') ? options.cookie : undefined)
+			get: (name: string) => (name === (options.cookieName ?? 'brb_session') ? options.cookie : undefined)
 		}
 	} as unknown as RequestEvent;
 	const resolve = vi.fn(options.resolve ?? (async () => new Response('ok')));
@@ -77,37 +77,37 @@ describe('handle', () => {
 		} as ReturnType<typeof getRuntime>);
 	});
 
-	it('leitet Seiten unter (app) ohne Sitzung zur Anmeldung und merkt sich das Ziel', async () => {
+	it('redirects pages under (app) without a session to the sign-in and remembers the destination', async () => {
 		const { response, resolve } = call({
-			routeId: '/(app)/spiele',
-			url: 'http://127.0.0.1:4173/spiele?ansicht=regal'
+			routeId: '/(app)/games',
+			url: 'http://127.0.0.1:4173/games?view=shelf'
 		});
 		const result = await response;
 		expect(result.status).toBe(303);
 		expect(result.headers.get('location')).toBe(
-			'/auth/login?next=' + encodeURIComponent('/spiele?ansicht=regal')
+			'/auth/login?next=' + encodeURIComponent('/games?view=shelf')
 		);
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
-	it('leitet bei unbekanntem oder abgelaufenem Token ebenfalls zur Anmeldung', async () => {
+	it('also redirects to the sign-in for an unknown or expired token', async () => {
 		const stale = createSession(fixture.db, fixture.a, new Date('2020-01-01T00:00:00Z'));
-		for (const cookie of ['gibt-es-nicht', stale]) {
-			const { response, resolve, locals } = call({ routeId: '/(app)/spiele', cookie });
+		for (const cookie of ['does-not-exist', stale]) {
+			const { response, resolve, locals } = call({ routeId: '/(app)/games', cookie });
 			expect((await response).status).toBe(303);
 			expect(locals.accountId).toBeNull();
 			expect(resolve).not.toHaveBeenCalled();
 		}
 	});
 
-	it('merkt sich bei Anfragen mit Schreibzugriff kein Ziel', async () => {
-		const { response } = call({ routeId: '/(app)/spiele', method: 'POST' });
+	it('remembers no destination for requests that write', async () => {
+		const { response } = call({ routeId: '/(app)/games', method: 'POST' });
 		expect((await response).headers.get('location')).toBe('/auth/login');
 	});
 
-	it('sagt einem Formular, das im Hintergrund sendet, dass niemand angemeldet ist', async () => {
+	it('tells a form that submits in the background that nobody is signed in', async () => {
 		const { response, resolve } = call({
-			routeId: '/(app)/spiele',
+			routeId: '/(app)/games',
 			method: 'POST',
 			headers: { 'x-sveltekit-action': 'true' }
 		});
@@ -116,90 +116,90 @@ describe('handle', () => {
 		expect(await result.json()).toEqual({
 			type: 'error',
 			status: 401,
-			error: { status: 401, message: 'Bitte melde dich an.' }
+			error: { status: 401, message: 'Please sign in.' }
 		});
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
-	it('lässt Seiten unter (app) mit gültiger Sitzung durch und setzt locals.accountId', async () => {
+	it('lets pages under (app) through with a valid session and sets locals.accountId', async () => {
 		const token = createSession(fixture.db, fixture.b, new Date());
-		const { response, resolve, locals } = call({ routeId: '/(app)/spiele', cookie: token });
+		const { response, resolve, locals } = call({ routeId: '/(app)/games', cookie: token });
 		expect((await response).status).toBe(200);
 		expect(locals.accountId).toBe(fixture.b);
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 
-	it('lässt nichts unter (app) zwischenspeichern, auch keine Weiterleitung', async () => {
+	it('lets nothing under (app) be cached, not even a redirect', async () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
 		const header = { 'x-sveltekit-action': 'true' };
 		for (const options of [{ cookie: token }, {}, { method: 'POST', headers: header }]) {
-			const result = await call({ routeId: '/(app)/mehr/zugaenge', ...options }).response;
+			const result = await call({ routeId: '/(app)/more/access', ...options }).response;
 			expect(result.headers.get('cache-control')).toBe('private, no-store');
 		}
 		const outside = await call({ routeId: '/healthz', cookie: token }).response;
 		expect(outside.headers.get('cache-control')).toBeNull();
 	});
 
-	it('lässt dem Bild eines Spiels seinen eigenen Zwischenspeicher, sonst nichts unter (app)', async () => {
+	it('leaves the picture of a game its own cache, and nothing else under (app)', async () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
 		const immutable = 'private, max-age=31536000, immutable';
-		const own = async () => new Response('bild', { headers: { 'cache-control': immutable } });
+		const own = async () => new Response('picture', { headers: { 'cache-control': immutable } });
 
-		const image = await call({ routeId: '/(app)/spiele/[id]/bild', cookie: token, resolve: own }).response;
+		const image = await call({ routeId: '/(app)/games/[id]/image', cookie: token, resolve: own }).response;
 		expect(image.headers.get('cache-control')).toBe(immutable);
 
-		// Jede andere Seite behält nichts von dem, was sie selbst setzt.
-		const page = await call({ routeId: '/(app)/spiele/[id]', cookie: token, resolve: own }).response;
+		// Every other page keeps nothing of what it sets itself.
+		const page = await call({ routeId: '/(app)/games/[id]', cookie: token, resolve: own }).response;
 		expect(page.headers.get('cache-control')).toBe('private, no-store');
 
-		// Auch das Bild: ohne eigene Angabe, bei einer Fehlerseite und ohne Sitzung gilt no-store.
-		const plain = await call({ routeId: '/(app)/spiele/[id]/bild', cookie: token }).response;
+		// The picture, too: without a setting of its own, for an error page and without a session, no-store applies.
+		const plain = await call({ routeId: '/(app)/games/[id]/image', cookie: token }).response;
 		expect(plain.headers.get('cache-control')).toBe('private, no-store');
-		const signedOut = await call({ routeId: '/(app)/spiele/[id]/bild', resolve: own }).response;
+		const signedOut = await call({ routeId: '/(app)/games/[id]/image', resolve: own }).response;
 		expect(signedOut.status).toBe(303);
 		expect(signedOut.headers.get('cache-control')).toBe('private, no-store');
 	});
 
-	it('sagt auch einem Upload im Hintergrund, dass niemand angemeldet ist, statt ihn umzuleiten', async () => {
+	it('also tells an upload in the background that nobody is signed in, instead of redirecting it', async () => {
 		const { response, resolve } = call({
-			routeId: '/(app)/spiele/[id]/bild',
+			routeId: '/(app)/games/[id]/image',
 			method: 'POST',
 			headers: { accept: 'application/json', 'content-type': 'application/octet-stream' },
-			body: 'bild'
+			body: 'picture'
 		});
 		const result = await response;
 		expect(result.status).toBe(401);
 		expect(await result.json()).toMatchObject({ status: 401 });
 		expect(resolve).not.toHaveBeenCalled();
-		// Lesen wird weiter umgeleitet und merkt sich das Ziel.
-		const read = await call({ routeId: '/(app)/spiele/[id]/bild', headers: { accept: 'application/json' } }).response;
+		// Reading is still redirected and remembers the destination.
+		const read = await call({ routeId: '/(app)/games/[id]/image', headers: { accept: 'application/json' } }).response;
 		expect(read.status).toBe(303);
 	});
 
-	describe('Größe des Bodys', () => {
+	describe('Size of the body', () => {
 		const big = new Uint8Array(600 * 1024).fill(97);
 		const reading = async (event: RequestEvent) => new Response((await event.request.arrayBuffer()).byteLength.toString());
 		const signedIn = () => createSession(fixture.db, fixture.a, new Date());
 		const post = (routeId: string | null, body: Uint8Array, headers: Record<string, string> = {}) =>
 			call({ routeId, method: 'POST', body, headers, cookie: signedIn(), resolve: reading }).response;
 
-		it('lässt außer beim Bild nur 512 KB zu', async () => {
-			for (const routeId of ['/api/v1/games', '/mcp', '/(app)/spiele/neu', '/auth/login', null]) {
+		it('allows only 512 KB except for the picture', async () => {
+			for (const routeId of ['/api/v1/games', '/mcp', '/(app)/games/new', '/auth/login', null]) {
 				const small = await post(routeId, big.subarray(0, 512 * 1024));
 				expect(await small.text(), String(routeId)).toBe(String(512 * 1024));
 				await expect(post(routeId, big), String(routeId)).rejects.toMatchObject({ status: 413 });
 			}
 		});
 
-		it('lehnt auch ein angekündigtes zu großes Body ab, ohne es zu lesen', async () => {
+		it('also rejects a body announced as too large without reading it', async () => {
 			await expect(
 				post('/api/v1/games', big, { 'content-length': String(big.length) })
 			).rejects.toMatchObject({ status: 413 });
 		});
 
-		it('lässt das Bild bis zur Grenze des Servers durch; das Bild selbst prüft die Route', async () => {
+		it('lets the picture through up to the limit of the server; the route checks the picture itself', async () => {
 			const eleven = new Uint8Array(11 * 1024 * 1024).fill(1);
-			const response = await post('/(app)/spiele/[id]/bild', eleven, { 'content-type': 'application/octet-stream' });
+			const response = await post('/(app)/games/[id]/image', eleven, { 'content-type': 'application/octet-stream' });
 			expect(await response.text()).toBe(String(eleven.length));
 		});
 	});
@@ -209,53 +209,53 @@ describe('handle', () => {
 		['/auth/callback'],
 		['/auth/logout'],
 		['/healthz'],
-		['/api/v1/spiele'],
+		['/api/v1/games'],
 		['/mcp'],
 		['/.well-known/oauth-protected-resource/[...path]'],
 		['/'],
 		[null]
-	])('schützt %s nicht selbst, setzt aber locals.accountId = null ohne Sitzung', async (routeId) => {
+	])('does not protect %s itself, but sets locals.accountId = null without a session', async (routeId) => {
 		const { response, resolve, locals } = call({ routeId });
 		expect((await response).status).toBe(200);
 		expect(locals.accountId).toBeNull();
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 
-	it('setzt locals.accountId auch auf Seiten außerhalb von (app)', async () => {
+	it('sets locals.accountId on pages outside (app), too', async () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
-		const { response, locals } = call({ routeId: '/api/v1/spiele', cookie: token });
+		const { response, locals } = call({ routeId: '/api/v1/games', cookie: token });
 		await response;
 		expect(locals.accountId).toBe(fixture.a);
 	});
 
-	it('liest bei https das Cookie __Host-bs_session und nimmt bs_session nicht an', async () => {
+	it('reads the cookie __Host-brb_session with https and does not accept brb_session', async () => {
 		vi.mocked(getRuntime).mockReturnValue({
 			db: fixture.db,
-			config: configFor('https://spiele.example.org')
+			config: configFor('https://games.example.org')
 		} as ReturnType<typeof getRuntime>);
 		const token = createSession(fixture.db, fixture.a, new Date());
 
-		const secure = call({ routeId: '/(app)/spiele', cookie: token, cookieName: '__Host-bs_session' });
+		const secure = call({ routeId: '/(app)/games', cookie: token, cookieName: '__Host-brb_session' });
 		expect((await secure.response).status).toBe(200);
 		expect(secure.locals.accountId).toBe(fixture.a);
 
-		const plain = call({ routeId: '/(app)/spiele', cookie: token, cookieName: 'bs_session' });
+		const plain = call({ routeId: '/(app)/games', cookie: token, cookieName: 'brb_session' });
 		expect((await plain.response).status).toBe(303);
 		expect(plain.locals.accountId).toBeNull();
 	});
 
-	it('leitet bei fehlerhafter Konfiguration zur Anmeldung, statt selbst abzustürzen', async () => {
+	it('redirects to the sign-in with a faulty configuration instead of crashing itself', async () => {
 		vi.mocked(getRuntime).mockImplementation(() => {
-			throw new Error('Konfiguration fehlerhaft');
+			throw new Error('Invalid configuration');
 		});
-		const { response, locals } = call({ routeId: '/(app)/spiele' });
+		const { response, locals } = call({ routeId: '/(app)/games' });
 		expect((await response).status).toBe(303);
 		expect(locals.accountId).toBeNull();
 	});
 
-	it('fragt die Datenbank nicht, wenn kein Cookie da ist', async () => {
+	it('does not ask the database if there is no cookie', async () => {
 		vi.mocked(getRuntime).mockImplementation(() => {
-			throw new Error('Konfiguration fehlerhaft');
+			throw new Error('Invalid configuration');
 		});
 		const { response, locals } = call({ routeId: '/healthz' });
 		expect((await response).status).toBe(200);
@@ -265,35 +265,35 @@ describe('handle', () => {
 
 describe('handleError', () => {
 	const event = {
-		request: new Request('http://127.0.0.1:4173/spiele/1?geheim=ja'),
-		route: { id: '/(app)/spiele/[id]' }
+		request: new Request('http://127.0.0.1:4173/games/1?secret=yes'),
+		route: { id: '/(app)/games/[id]' }
 	} as unknown as RequestEvent;
 
-	it('übersetzt die Meldungen von SvelteKit', async () => {
+	it('replaces the messages of SvelteKit', async () => {
 		const report = (status: number) =>
 			handleError({ kind: 'framework', error: { status, message: 'Not Found' }, event });
 		expect(await report(404)).toEqual({
-			message: 'Vielleicht wurde sie gelöscht, oder in der Adresse steckt ein Tippfehler.'
+			message: 'Perhaps it was deleted, or there is a typo in the address.'
 		});
-		expect(await report(405)).toEqual({ message: 'Diese Anfrage versteht die App nicht.' });
+		expect(await report(405)).toEqual({ message: 'The app doesn’t understand this request.' });
 	});
 
-	it('lässt eigene Meldungen stehen', async () => {
-		const error = { status: 404, message: 'Dieses Spiel gibt es nicht.' };
+	it('leaves our own messages as they are', async () => {
+		const error = { status: 404, message: 'This game doesn’t exist.' };
 		expect(await handleError({ kind: 'app', error, event })).toBeUndefined();
 	});
 
-	it('protokolliert unerwartete Fehler mit Route und Fundstelle, aber ohne Inhalte', async () => {
+	it('logs unexpected errors with route and place in the code, but without contents', async () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
-			const error = new TypeError('Notiz: Annas Geburtstag\nzweite Zeile');
+			const error = new TypeError('Note: Anna’s birthday\nsecond line');
 			expect(await handleError({ kind: 'unknown', error, event })).toEqual({
-				message: 'Versuch es in ein paar Minuten noch einmal.'
+				message: 'Try again in a few minutes.'
 			});
 			const text = log.mock.calls.flat().join(' ');
-			expect(text).toContain('GET /(app)/spiele/[id] 500 TypeError');
+			expect(text).toContain('GET /(app)/games/[id] 500 TypeError');
 			expect(text).toContain('hooks.test.ts');
-			expect(text).not.toMatch(/Annas|zweite|geheim/);
+			expect(text).not.toMatch(/Anna|second|secret/);
 		} finally {
 			log.mockRestore();
 		}
@@ -311,14 +311,14 @@ describe('init', () => {
 		vi.mocked(cleanUpImages).mockReset();
 	});
 
-	it('startet beim Start die tägliche Sicherung mit Konfiguration und Datenbank', async () => {
+	it('starts the daily backup at start-up with configuration and database', async () => {
 		const runtime = {} as ReturnType<typeof getRuntime>;
 		vi.mocked(getRuntime).mockReturnValue(runtime);
 		await init();
 		expect(startBackups).toHaveBeenCalledExactlyOnceWith(runtime);
 	});
 
-	it('räumt beim Start verwaiste Bilder auf, nicht im Entwicklungsserver und nicht beim Bauen', async () => {
+	it('clears away orphaned pictures at start-up, not in the development server and not during the build', async () => {
 		const runtime = {} as ReturnType<typeof getRuntime>;
 		vi.mocked(getRuntime).mockReturnValue(runtime);
 		await init();
@@ -333,7 +333,7 @@ describe('init', () => {
 		expect(cleanUpImages).not.toHaveBeenCalled();
 	});
 
-	it('meldet beim Start, wenn BODY_SIZE_LIMIT fehlt oder für Bilder zu klein ist, und schweigt sonst', async () => {
+	it('reports at start-up if BODY_SIZE_LIMIT is missing or too small for pictures, and otherwise stays silent', async () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
@@ -342,14 +342,14 @@ describe('init', () => {
 
 			vi.stubEnv('BODY_SIZE_LIMIT', '');
 			await init();
-			expect(log.mock.calls.flat().join(' ')).toContain('BODY_SIZE_LIMIT fehlt');
+			expect(log.mock.calls.flat().join(' ')).toContain('BODY_SIZE_LIMIT is missing');
 
 			log.mockClear();
 			vi.stubEnv('BODY_SIZE_LIMIT', '512K');
 			await init();
-			expect(log.mock.calls.flat().join(' ')).toContain('BODY_SIZE_LIMIT ist zu klein');
+			expect(log.mock.calls.flat().join(' ')).toContain('BODY_SIZE_LIMIT is too small');
 
-			// Der Entwicklungsserver kennt das Limit des Adapters nicht.
+			// The development server does not know the adapter’s limit.
 			log.mockClear();
 			environment.dev = true;
 			await init();
@@ -359,35 +359,35 @@ describe('init', () => {
 		}
 	});
 
-	it('sichert nicht im Entwicklungsserver, der seine Module bei jeder Änderung neu lädt', async () => {
+	it('does not back up in the development server, which reloads its modules on every change', async () => {
 		environment.dev = true;
 		vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
 		await init();
 		expect(startBackups).not.toHaveBeenCalled();
 	});
 
-	it('öffnet beim Start Konfiguration und Datenbank', async () => {
+	it('opens configuration and database at start-up', async () => {
 		vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
 		await init();
 		expect(getRuntime).toHaveBeenCalledOnce();
 	});
 
-	it('lässt den Start scheitern, wenn die Konfiguration fehlerhaft ist', async () => {
+	it('makes the start fail if the configuration is faulty', async () => {
 		vi.mocked(getRuntime).mockImplementation(() => {
-			throw new Error('Konfiguration fehlerhaft: SESSION_SECRET fehlt');
+			throw new Error('Invalid configuration: SESSION_SECRET is missing');
 		});
-		await expect(init()).rejects.toThrow('Konfiguration fehlerhaft: SESSION_SECRET fehlt');
+		await expect(init()).rejects.toThrow('Invalid configuration: SESSION_SECRET is missing');
 		expect(startBackups).not.toHaveBeenCalled();
 	});
 
-	it('lässt den Start scheitern, wenn eine Migration fehlschlägt', async () => {
+	it('makes the start fail if a migration fails', async () => {
 		vi.mocked(getRuntime).mockImplementation(() => {
 			throw new Error('Migration 0002_x: no such table');
 		});
 		await expect(init()).rejects.toThrow(/Migration 0002_x/);
 	});
 
-	it('rührt beim Bauen weder Konfiguration noch Datenbank an', async () => {
+	it('touches neither configuration nor database during the build', async () => {
 		environment.building = true;
 		await init();
 		expect(getRuntime).not.toHaveBeenCalled();

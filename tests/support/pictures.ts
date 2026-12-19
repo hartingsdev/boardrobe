@@ -1,12 +1,12 @@
-// Testbilder, im Test erzeugt (nichts wird geladen): Fotos mit Metadaten, Bilder in anderen Formaten
-// und Dateien, die nur so tun, als wären sie welche.
+// Test pictures, made in the test (nothing is loaded): photos with metadata, pictures in other formats and
+// files that only pretend to be pictures.
 import { crc32, deflateSync } from 'node:zlib';
 import sharp from 'sharp';
 
 export const RED = [221, 21, 20];
 export const BLUE = [21, 20, 221];
 
-/** Links rot, rechts blau; so erkennt man, ob und wie ein Bild gedreht wurde. */
+/** Left red, right blue; this shows whether and how a picture was rotated. */
 function halves(width: number, height: number): { data: Buffer; raw: { width: number; height: number; channels: 3 } } {
 	const data = Buffer.alloc(width * height * 3);
 	for (let y = 0; y < height; y += 1) {
@@ -17,12 +17,12 @@ function halves(width: number, height: number): { data: Buffer; raw: { width: nu
 	return { data, raw: { width, height, channels: 3 } };
 }
 
-/** Marke und Ort, die nach der Verarbeitung nirgends mehr stehen dürfen. */
-export const CAMERA = 'GeheimKamera-4711';
+/** Make and place, which must not appear anywhere after processing. */
+export const CAMERA = 'SecretCamera-4711';
 
 /**
- * Ein JPEG mit EXIF: Kamera, Aufnahmeort (GPS) und Drehung (`orientation`). Gespeichert ist es
- * `width` × `height`; angezeigt wird es je nach Drehung gedreht. Links rot, rechts blau.
+ * A JPEG with EXIF: camera, place (GPS) and rotation (`orientation`). It is stored as `width` × `height`
+ * and shown rotated depending on the orientation. Left red, right blue.
  */
 export async function photo(width = 300, height = 200, orientation = 1): Promise<Buffer> {
 	const { data, raw } = halves(width, height);
@@ -41,20 +41,20 @@ export async function photo(width = 300, height = 200, orientation = 1): Promise
 		.toBuffer();
 }
 
-/** Ein Bild in diesem Format, links rot, rechts blau. */
+/** A picture in this format, left red, right blue. */
 export async function picture(format: 'jpeg' | 'png' | 'webp' | 'gif' | 'tiff' | 'avif', width = 300, height = 200): Promise<Buffer> {
 	const { data, raw } = halves(width, height);
 	return sharp(data, { raw })[format]().toBuffer();
 }
 
-/** Ein PNG mit durchscheinenden Bereichen. */
+/** A PNG with translucent areas. */
 export async function transparent(width = 300, height = 200): Promise<Buffer> {
 	return sharp({ create: { width, height, channels: 4, background: { r: 20, g: 120, b: 20, alpha: 0.5 } } })
 		.png()
 		.toBuffer();
 }
 
-/** Ein animiertes WebP: erst rot, dann blau, dann grün. */
+/** An animated WebP: first red, then blue, then green. */
 export async function animated(): Promise<Buffer> {
 	const frame = (background: string) =>
 		sharp({ create: { width: 60, height: 40, channels: 3, background } }).png().toBuffer();
@@ -63,8 +63,8 @@ export async function animated(): Promise<Buffer> {
 }
 
 /**
- * Ein PNG mit diesen Maßen, aber fast ohne Bilddaten: genug zum Lesen der Größe, aber kein Bild.
- * Optional mit Interlace (Adam7) und mit 16 Bit je Farbe.
+ * A PNG with these dimensions but almost without image data: enough to read the size, but not a picture.
+ * Optionally interlaced (Adam7) and with 16 bits per colour.
  */
 export function pngHeader(
 	width: number,
@@ -86,20 +86,20 @@ export function pngHeader(
 	return Buffer.concat([
 		Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
 		chunk('IHDR', ihdr),
-		// Ein einziges Byte Bilddaten: Das Lesen des Kopfes gelingt, das Dekodieren nicht.
+		// A single byte of image data: reading the header works, decoding does not.
 		chunk('IDAT', deflateSync(Buffer.from([0]))),
 		chunk('IEND', Buffer.alloc(0))
 	]);
 }
 
-/** Ein einfarbiges JPEG, das schrittweise aufgebaut wird (progressiv); beim Dekodieren braucht es das ganze Bild im Speicher. */
+/** A single-colour JPEG that is built up step by step (progressive); decoding needs the whole picture in memory. */
 export async function progressiveJpeg(width: number, height: number): Promise<Buffer> {
 	return sharp({ create: { width, height, channels: 3, background: '#3a7' } })
 		.jpeg({ progressive: true })
 		.toBuffer();
 }
 
-/** Der Anfang einer HEIC-Datei (iPhone-Foto); mehr braucht die Erkennung nicht. */
+/** The beginning of a HEIC file (iPhone photo); recognising it takes no more than that. */
 export const heic = Buffer.concat([
 	Buffer.from([0, 0, 0, 24]),
 	Buffer.from('ftypheic', 'latin1'),
@@ -110,16 +110,16 @@ export const svg = Buffer.from(
 	'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'
 );
 
-/** Eine Textdatei, die auf .jpg endet; die Endung zählt nicht, der Inhalt schon. */
-export const renamedText = Buffer.from('Das ist kein Bild, nur eine umbenannte Textdatei.\n');
+/** A text file ending in .jpg; the extension does not count, the content does. */
+export const renamedText = Buffer.from('This is not a picture, just a renamed text file.\n');
 
-/** Ein JPEG, das nach dem Anfang nur noch Rauschen enthält. */
+/** A JPEG that contains only noise after its beginning. */
 export const brokenJpeg = Buffer.concat([
 	Buffer.from([0xff, 0xd8, 0xff, 0xe0]),
-	Buffer.from('das ist kein JPEG, nur sein Anfang', 'latin1')
+	Buffer.from('this is not a JPEG, only its beginning', 'latin1')
 ]);
 
-/** Liest Format, Maße und Metadaten eines Bildes. */
+/** Reads format, dimensions and metadata of a picture. */
 export async function inspect(bytes: Uint8Array) {
 	const meta = await sharp(bytes).metadata();
 	return {
@@ -134,13 +134,13 @@ export async function inspect(bytes: Uint8Array) {
 	};
 }
 
-/** Farbe (R, G, B) des Pixels bei x, y. */
+/** Colour (R, G, B) of the pixel at x, y. */
 export async function pixel(bytes: Uint8Array, x: number, y: number): Promise<number[]> {
 	const { data, info } = await sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
 	const at = (y * info.width + x) * info.channels;
 	return [...data.subarray(at, at + 3)];
 }
 
-/** Ist die Farbe nahe an der erwarteten (verlustbehaftete Kodierung ändert Werte etwas)? */
+/** Is the colour close to the expected one (lossy encoding changes values a little)? */
 export const near = (actual: number[], expected: number[], tolerance = 25): boolean =>
 	actual.every((value, index) => Math.abs(value - expected[index]) <= tolerance);

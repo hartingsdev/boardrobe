@@ -22,7 +22,7 @@ import { count, seed, workspace, writeImages } from '../support/backup';
 const script = fileURLToPath(new URL('../../scripts/restore.ts', import.meta.url));
 const noon = new Date('2026-12-19T12:00:00Z');
 
-/** Ruft das Skript wie `npm run restore` auf, ohne npm: ein Prozess, ein Ordner, DATA_DIR. */
+/** Calls the script like `npm run restore`, without npm: one process, one folder, DATA_DIR. */
 function restore(args: string[], dataDir: string | undefined) {
 	const env: Record<string, string | undefined> = { ...process.env, DATA_DIR: dataDir };
 	if (dataDir === undefined) delete env.DATA_DIR;
@@ -35,21 +35,21 @@ describe('npm run restore', () => {
 	let target: string;
 	beforeEach(() => {
 		w = workspace();
-		target = join(w.root, 'neu');
+		target = join(w.root, 'new');
 	});
 	afterEach(() => {
 		if (w.db.open) w.db.close();
 		rmSync(w.root, { recursive: true, force: true });
 	});
 
-	/** Eine Sicherung des Arbeitsordners mit Spielen, Partien und Bildern. */
-	async function backup(games = 3, plays = 2, images: Record<string, string> = { 'a.webp': 'bild-a', 'x/b.webp': 'bild-b' }) {
+	/** A backup of the work folder with games, plays and pictures. */
+	async function backup(games = 3, plays = 2, images: Record<string, string> = { 'a.webp': 'picture-a', 'x/b.webp': 'picture-b' }) {
 		seed(w.db, { games, plays });
 		writeImages(w.dataDir, images);
 		return runBackup(w.db, w.config, noon);
 	}
 
-	it('stellt in ein leeres Verzeichnis her und nennt die Zahlen für Spiele, Partien und Bilder', async () => {
+	it('restores into an empty folder and gives the numbers of games, plays and pictures', async () => {
 		const folder = await backup(3, 2);
 		mkdirSync(target);
 
@@ -57,87 +57,87 @@ describe('npm run restore', () => {
 
 		expect(result.err).toBe('');
 		expect(result.status).toBe(0);
-		expect(result.out).toContain('3 Spiele, 2 Partien, 2 Bilder');
+		expect(result.out).toContain('3 games, 2 plays, 2 pictures');
 		const db = openDb(join(target, 'app.db'));
 		expect([count(db, 'games'), count(db, 'plays')]).toEqual([3, 2]);
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
 		expect(db.pragma('user_version', { simple: true })).toBe(w.db.pragma('user_version', { simple: true }));
 		db.close();
-		expect(readFileSync(join(target, 'images/a.webp'), 'utf8')).toBe('bild-a');
-		expect(readFileSync(join(target, 'images/x/b.webp'), 'utf8')).toBe('bild-b');
+		expect(readFileSync(join(target, 'images/a.webp'), 'utf8')).toBe('picture-a');
+		expect(readFileSync(join(target, 'images/x/b.webp'), 'utf8')).toBe('picture-b');
 		expect(readdirSync(target).sort()).toEqual(['app.db', 'images']);
 	});
 
-	it('legt das Zielverzeichnis an, wenn es fehlt, und spricht im Singular von einem Spiel', async () => {
-		const folder = await backup(1, 1, { 'a.webp': 'bild' });
-		const result = restore([folder], join(target, 'tief', 'data'));
+	it('creates the target folder if it is missing, and speaks of one game in the singular', async () => {
+		const folder = await backup(1, 1, { 'a.webp': 'picture' });
+		const result = restore([folder], join(target, 'deep', 'data'));
 		expect(result.status).toBe(0);
-		expect(result.out).toContain('1 Spiel, 1 Partie, 1 Bild');
+		expect(result.out).toContain('1 game, 1 play, 1 picture');
 	});
 
-	it('zählt ein Bild einmal, nicht seine zwei Dateien (groß und klein)', async () => {
+	it('counts a picture once, not its two files (large and small)', async () => {
 		const id = 'a'.repeat(32);
 		const other = 'b'.repeat(32);
 		const folder = await backup(1, 1, {
-			[`1/${id}-gross.webp`]: 'groß',
-			[`1/${id}-klein.webp`]: 'klein',
-			[`2/${other}-gross.webp`]: 'groß',
-			[`2/${other}-klein.webp`]: 'klein'
+			[`1/${id}-large.webp`]: 'large',
+			[`1/${id}-small.webp`]: 'small',
+			[`2/${other}-large.webp`]: 'large',
+			[`2/${other}-small.webp`]: 'small'
 		});
 		const result = restore([folder], target);
 		expect(result.status).toBe(0);
-		expect(result.out).toContain('1 Spiel, 1 Partie, 2 Bilder');
-		// Alle vier Dateien sind trotzdem da.
-		expect(readdirSync(join(target, 'images/1')).sort()).toEqual([`${id}-gross.webp`, `${id}-klein.webp`]);
+		expect(result.out).toContain('1 game, 1 play, 2 pictures');
+		// All four files are there all the same.
+		expect(readdirSync(join(target, 'images/1')).sort()).toEqual([`${id}-large.webp`, `${id}-small.webp`]);
 		expect(readdirSync(join(target, 'images/2'))).toHaveLength(2);
 	});
 
-	it('stellt auch eine Sicherung ohne Bilder wieder her', async () => {
+	it('also restores a backup without pictures', async () => {
 		seed(w.db);
 		const folder = await runBackup(w.db, w.config, noon);
 		rmSync(join(folder, 'images'), { recursive: true });
 		const result = restore([folder], target);
 		expect(result.status).toBe(0);
-		expect(result.out).toContain('0 Bilder');
+		expect(result.out).toContain('0 pictures');
 	});
 
-	it('bricht ab, wenn das Ziel schon eine Datenbank enthält, und ändert nichts', async () => {
+	it('stops if the target already contains a database, and changes nothing', async () => {
 		const folder = await backup();
 		mkdirSync(target);
-		writeFileSync(join(target, 'app.db'), 'vorhandene Daten');
+		writeFileSync(join(target, 'app.db'), 'existing data');
 
 		const result = restore([folder], target);
 
 		expect(result.status).not.toBe(0);
-		expect(result.err).toMatch(/enthält schon Daten/);
-		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('vorhandene Daten');
+		expect(result.err).toMatch(/already contains data/);
+		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('existing data');
 		expect(readdirSync(target)).toEqual(['app.db']);
 	});
 
-	it('bricht ab, wenn das Ziel schon Bilder enthält, und ändert nichts', async () => {
+	it('stops if the target already contains pictures, and changes nothing', async () => {
 		const folder = await backup();
 		mkdirSync(join(target, 'images'), { recursive: true });
-		writeFileSync(join(target, 'images', 'alt.webp'), 'vorhanden');
+		writeFileSync(join(target, 'images', 'old.webp'), 'existing');
 
 		const result = restore([folder], target);
 
 		expect(result.status).not.toBe(0);
-		expect(result.err).toMatch(/enthält schon Daten/);
+		expect(result.err).toMatch(/already contains data/);
 		expect(readdirSync(target)).toEqual(['images']);
-		expect(readdirSync(join(target, 'images'))).toEqual(['alt.webp']);
+		expect(readdirSync(join(target, 'images'))).toEqual(['old.webp']);
 	});
 
-	it('bricht ab, wenn die Datenbank des Ziels nur noch als WAL-Datei vorhanden ist', async () => {
+	it('stops if the database of the target exists only as a WAL file', async () => {
 		const folder = await backup();
 		mkdirSync(target);
-		writeFileSync(join(target, 'app.db-wal'), 'noch nicht übernommene Änderungen');
+		writeFileSync(join(target, 'app.db-wal'), 'changes not yet taken over');
 		expect(restore([folder], target).status).not.toBe(0);
 		expect(readdirSync(target)).toEqual(['app.db-wal']);
 	});
 
-	it('akzeptiert ein Ziel mit leerem images/ und mit dem Sicherungsordner darin', async () => {
+	it('accepts a target with an empty images/ and with the backup folder inside it', async () => {
 		const folder = await backup();
-		// Der Standard für BACKUP_DIR liegt in DATA_DIR; das allein sind keine Daten.
+		// The default for BACKUP_DIR lies in DATA_DIR; that alone is not data.
 		const inside = join(target, 'backup', '2026-12-19');
 		cpSync(folder, inside, { recursive: true });
 		mkdirSync(join(target, 'images'), { recursive: true });
@@ -151,7 +151,7 @@ describe('npm run restore', () => {
 		expect(existsSync(join(inside, 'app.db'))).toBe(true);
 	});
 
-	it('lehnt eine Sicherung aus einer neueren Version der App ab', async () => {
+	it('rejects a backup from a newer version of the app', async () => {
 		const folder = await backup();
 		const raw = new BetterSqlite3(join(folder, 'app.db'));
 		raw.pragma('user_version = 9999');
@@ -160,14 +160,14 @@ describe('npm run restore', () => {
 		const result = restore([folder], target);
 
 		expect(result.status).not.toBe(0);
-		expect(result.err).toMatch(/neueren Version/);
+		expect(result.err).toMatch(/newer version/);
 		expect(existsSync(join(target, 'app.db'))).toBe(false);
 		expect(existsSync(target) ? readdirSync(target) : []).toEqual([]);
 	});
 
-	it('lehnt eine beschädigte Datenbank ab und hinterlässt nichts im Ziel', async () => {
+	it('rejects a damaged database and leaves nothing behind in the target', async () => {
 		const folder = await backup();
-		// Seiten mitten in der Datei überschreiben: Die Datei öffnet sich noch, die Prüfung schlägt an.
+		// Overwrite pages in the middle of the file: the file still opens, the check raises the alarm.
 		const bytes = readFileSync(join(folder, 'app.db'));
 		const damaged = Buffer.from(bytes);
 		damaged.fill(0xff, 4096 * 2, 4096 * 4);
@@ -177,25 +177,25 @@ describe('npm run restore', () => {
 		const result = restore([folder], target);
 
 		expect(result.status).not.toBe(0);
-		expect(result.err).toMatch(/beschädigt/);
+		expect(result.err).toMatch(/damaged/);
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('lehnt eine Datei ab, die keine Datenbank ist', async () => {
+	it('rejects a file that is not a database', async () => {
 		const folder = await backup();
-		writeFileSync(join(folder, 'app.db'), 'das ist keine Datenbank');
+		writeFileSync(join(folder, 'app.db'), 'this is not a database');
 		mkdirSync(target);
 		const result = restore([folder], target);
 		expect(result.status).not.toBe(0);
-		expect(result.err).toMatch(/beschädigt|keine Datenbank/);
+		expect(result.err).toMatch(/damaged|not a database/);
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('lehnt eine Datenbank ab, die nicht zu dieser App gehört', async () => {
+	it('rejects a database that does not belong to this app', async () => {
 		const folder = await backup();
 		rmSync(join(folder, 'app.db'));
 		const other = new BetterSqlite3(join(folder, 'app.db'));
-		other.exec('CREATE TABLE etwas (x INTEGER)');
+		other.exec('CREATE TABLE something (x INTEGER)');
 		other.close();
 		mkdirSync(target);
 		const result = restore([folder], target);
@@ -203,39 +203,39 @@ describe('npm run restore', () => {
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('nennt fehlende Angaben auf Deutsch und beendet sich mit Fehlercode', async () => {
+	it('names missing arguments clearly and exits with an error code', async () => {
 		const folder = await backup();
 		mkdirSync(target);
 		const none = restore([], target);
 		expect(none.status).not.toBe(0);
-		expect(none.err).toMatch(/npm run restore -- <Ordner>/);
-		expect(restore([join(w.root, 'gibt-es-nicht')], target).err).toMatch(/gibt es nicht/);
+		expect(none.err).toMatch(/npm run restore -- <folder>/);
+		expect(restore([join(w.root, 'does-not-exist')], target).err).toMatch(/does not exist/);
 		expect(restore([w.root], target).err).toMatch(/app\.db/);
-		expect(restore([folder, 'zwei'], target).status).not.toBe(0);
+		expect(restore([folder, 'two'], target).status).not.toBe(0);
 		const noTarget = restore([folder], undefined);
 		expect(noTarget.status).not.toBe(0);
 		expect(noTarget.err).toMatch(/DATA_DIR/);
 		expect(readdirSync(target)).toEqual([]);
 		expect(statSync(folder).isDirectory()).toBe(true);
 	});
-	it('lehnt eine Sicherung mit nicht übernommenen Änderungen in app.db-wal ab und sagt, was zu tun ist', async () => {
+	it('rejects a backup with changes in app.db-wal that were not taken over, and says what to do', async () => {
 		const folder = await backup();
 		mkdirSync(target);
-		writeFileSync(join(folder, 'app.db-wal'), 'Änderungen, die nicht in app.db stehen');
+		writeFileSync(join(folder, 'app.db-wal'), 'changes that are not in app.db');
 
 		const result = restore([folder], target);
 
 		expect(result.status).not.toBe(0);
 		expect(result.err).toMatch(/app\.db-wal/);
 		expect(result.err).toMatch(/sqlite3/);
-		expect(result.err).toMatch(/lösche/);
+		expect(result.err).toMatch(/delete/);
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('lehnt ebenso ein nicht leeres app.db-journal ab, nimmt aber leere Hilfsdateien hin', async () => {
+	it('likewise rejects a non-empty app.db-journal, but tolerates empty auxiliary files', async () => {
 		const folder = await backup();
 		mkdirSync(target);
-		writeFileSync(join(folder, 'app.db-journal'), 'halbe Änderung');
+		writeFileSync(join(folder, 'app.db-journal'), 'half a change');
 		const refused = restore([folder], target);
 		expect(refused.status).not.toBe(0);
 		expect(refused.err).toMatch(/app\.db-journal/);
@@ -248,62 +248,62 @@ describe('npm run restore', () => {
 		expect(accepted.status).toBe(0);
 	});
 
-	it('lässt die Wiederherstellung scheitern, wenn in images/ ein Verweis oder eine Sonderdatei liegt, ohne Namen zu nennen', async () => {
-		const folder = await backup(1, 1, { '1/a-gross.webp': 'bild' });
-		symlinkSync('/etc/hostname', join(folder, 'images/1/GeheimVerweis.webp'));
+	it('makes the restore fail if images/ contains a link or a special file, without giving a name', async () => {
+		const folder = await backup(1, 1, { '1/a-large.webp': 'picture' });
+		symlinkSync('/etc/hostname', join(folder, 'images/1/SecretLink.webp'));
 		mkdirSync(target);
 		const first = restore([folder], target);
 		expect(first.status).not.toBe(0);
-		expect(first.err).toMatch(/Verweis|Sonderdatei/);
-		expect(first.err).not.toContain('GeheimVerweis');
+		expect(first.err).toMatch(/link|special file/);
+		expect(first.err).not.toContain('SecretLink');
 		expect(readdirSync(target)).toEqual([]);
 
-		rmSync(join(folder, 'images/1/GeheimVerweis.webp'));
-		execFileSync('mkfifo', [join(folder, 'images/1/GeheimRohr')]);
+		rmSync(join(folder, 'images/1/SecretLink.webp'));
+		execFileSync('mkfifo', [join(folder, 'images/1/SecretPipe')]);
 		const second = restore([folder], target);
 		expect(second.status).not.toBe(0);
-		expect(second.err).not.toContain('GeheimRohr');
+		expect(second.err).not.toContain('SecretPipe');
 		expect(readdirSync(target)).toEqual([]);
 	});
 
-	it('übernimmt vorläufige Dateien eines Uploads nicht und zählt sie nicht', async () => {
+	it('does not take over temporary files of an upload and does not count them', async () => {
 		const id = 'a'.repeat(32);
 		const folder = await backup(1, 1, {
-			[`1/${id}-gross.webp`]: 'fertig',
-			[`1/${id}-klein.webp`]: 'fertig'
+			[`1/${id}-large.webp`]: 'finished',
+			[`1/${id}-small.webp`]: 'finished'
 		});
-		writeFileSync(join(folder, 'images/1', `.tmp-${'b'.repeat(32)}-gross.webp`), 'halb');
+		writeFileSync(join(folder, 'images/1', `.tmp-${'b'.repeat(32)}-large.webp`), 'half');
 		const result = restore([folder], target);
 		expect(result.status).toBe(0);
-		expect(result.out).toContain('1 Bild.');
-		expect(readdirSync(join(target, 'images/1')).sort()).toEqual([`${id}-gross.webp`, `${id}-klein.webp`]);
+		expect(result.out).toContain('1 picture.');
+		expect(readdirSync(join(target, 'images/1')).sort()).toEqual([`${id}-large.webp`, `${id}-small.webp`]);
 	});
 
-	it('prüft das Ziel direkt vor dem Umbenennen noch einmal', async () => {
+	it('checks the target once more directly before renaming', async () => {
 		const folder = await backup();
 		mkdirSync(target);
-		const created = () => writeFileSync(join(target, 'app.db'), 'inzwischen angelegt');
-		expect(() => restoreHere(folder, target, { beforePlace: created })).toThrow(/enthält schon Daten/);
-		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('inzwischen angelegt');
+		const created = () => writeFileSync(join(target, 'app.db'), 'created in the meantime');
+		expect(() => restoreHere(folder, target, { beforePlace: created })).toThrow(/already contains data/);
+		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('created in the meantime');
 		expect(readdirSync(target)).toEqual(['app.db']);
 
 		rmSync(join(target, 'app.db'));
 		const images = () => {
 			mkdirSync(join(target, 'images'));
-			writeFileSync(join(target, 'images', 'neu.webp'), 'inzwischen angelegt');
+			writeFileSync(join(target, 'images', 'new.webp'), 'created in the meantime');
 		};
-		expect(() => restoreHere(folder, target, { beforePlace: images })).toThrow(/enthält schon Daten/);
+		expect(() => restoreHere(folder, target, { beforePlace: images })).toThrow(/already contains data/);
 		expect(readdirSync(target)).toEqual(['images']);
-		expect(readdirSync(join(target, 'images'))).toEqual(['neu.webp']);
+		expect(readdirSync(join(target, 'images'))).toEqual(['new.webp']);
 	});
 
-	it('überschreibt eine Datenbank auch dann nicht, wenn sie erst nach der zweiten Prüfung entsteht', async () => {
+	it('does not overwrite a database even if it appears only after the second check', async () => {
 		const folder = await backup();
 		mkdirSync(target);
-		const late = () => writeFileSync(join(target, 'app.db'), 'ganz spät angelegt');
+		const late = () => writeFileSync(join(target, 'app.db'), 'created very late');
 		expect(() => restoreHere(folder, target, { afterCheck: late })).toThrow();
-		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('ganz spät angelegt');
-		// Auch die Bilder, die schon an ihrem Platz waren, sind wieder weg: Das Ziel bleibt, wie es war.
+		expect(readFileSync(join(target, 'app.db'), 'utf8')).toBe('created very late');
+		// The pictures that were already in place are gone again, too: the target stays as it was.
 		expect(readdirSync(target)).toEqual(['app.db']);
 	});
 });

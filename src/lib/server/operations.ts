@@ -1,6 +1,6 @@
-// Was REST und MCP gemeinsam brauchen: Eingabeschemata, Kurzformen und kleine Hilfen um die Fachlogik.
-// Die Fachlogik selbst prüft jede Eingabe noch einmal; hier steht nur, was beide Schnittstellen
-// gleich beschreiben.
+// What REST and MCP both need: input schemas, short forms and small helpers around the domain logic.
+// The domain logic itself checks every input once more; here is only what both interfaces describe in the
+// same way.
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/games/dates.js';
 import { nameSchema, type Game } from '#lib/games/types.js';
@@ -14,37 +14,38 @@ import { statistics, type Statistics } from '#lib/server/domain/stats.js';
 
 const recordId = (message: string) => z.number({ error: message }).int(message).positive(message);
 
-export const gameIdSchema = recordId('Wähle ein Spiel.');
-export const playIdSchema = recordId('Wähle eine Partie.');
-export const locationIdSchema = recordId('Wähle einen Standort.');
+export const gameIdSchema = recordId('Choose a game.');
+export const playIdSchema = recordId('Choose a play.');
+export const locationIdSchema = recordId('Choose a location.');
 
-/** Body von `POST /locations` und `POST /players`. */
+/** Body of `POST /locations` and `POST /players`. */
 export const nameBodySchema = strict({ name: nameSchema });
 
-/** Body von `POST /games/:id/restore`: ein Standort, falls das Spiel keinen mehr hat. */
+/** Body of `POST /games/:id/restore`: a location, if the game no longer has one. */
 export const restoreBodySchema = strict({ locationId: locationIdSchema.optional() });
 
 /**
- * Body von `POST /games/import`: nur die Form des Objekts. Die Fachlogik prüft `dryRun` und `rows`
- * selbst, auch ob sie fehlen, und meldet fehlerhafte Zeilen einzeln, statt den ganzen Import abzulehnen.
+ * Body of `POST /games/import`: only the shape of the object. The domain logic checks `dryRun` and `rows`
+ * itself, also whether they are missing, and reports faulty rows one by one instead of rejecting the
+ * whole import.
  */
 export const importBodySchema = strict({ dryRun: z.unknown().optional(), rows: z.unknown().optional() });
 
-/** Was die Fachlogik für eine Nummer meldet, die es im Konto nicht gibt. */
-export const NO_GAME = 'Dieses Spiel gibt es nicht.';
-export const NO_PLAY = 'Diese Partie gibt es nicht.';
+/** What the domain logic reports for an id that does not exist in the account. */
+export const NO_GAME = 'This game doesn’t exist.';
+export const NO_PLAY = 'This play doesn’t exist.';
 
-/** So viele Spiele liefern Listen, die es nicht anders begrenzen: Standard und Obergrenze. */
+/** Lists that set no other limit return this many games: default and maximum. */
 export const LIST_LIMIT = { default: 200, max: 500 } as const;
 
-const LIMIT_MESSAGE = `Das Limit muss eine ganze Zahl von 1 bis ${LIST_LIMIT.max} sein.`;
+const LIMIT_MESSAGE = `The limit must be a whole number from 1 to ${LIST_LIMIT.max}.`;
 export const limitSchema = z
 	.number({ error: LIMIT_MESSAGE })
 	.int(LIMIT_MESSAGE)
 	.min(1, LIMIT_MESSAGE)
 	.max(LIST_LIMIT.max, LIMIT_MESSAGE);
 
-/** Ein Spiel in Listen: genug zum Auswählen, Filtern und Ergänzen von Kennungen, ohne Notiz, Farbe, Bild und Markierungen. */
+/** A game in lists: enough to choose, filter and look up ids, without note, colour, picture and marks. */
 export interface CompactGame {
 	id: number;
 	title: string;
@@ -79,7 +80,7 @@ export function compactGame(game: Game): CompactGame {
 	};
 }
 
-/** Ein Spiel in der Statistik: nur Nummer, Titel und Standort. */
+/** A game in the statistics: only id, title and location. */
 export interface BriefGame {
 	id: number;
 	title: string;
@@ -92,25 +93,26 @@ export const briefGame = (game: Game): BriefGame => ({
 	locationId: game.locationId
 });
 
-/** Der Standort, den `createLocation` angelegt hat, in der Form der Liste. */
+/** The location that `createLocation` created, in the form of the list. */
 export function addLocation(db: Database, accountId: number, name: string): LocationSummary {
 	const id = createLocation(db, accountId, name);
 	const created = listLocations(db, accountId).find((location) => location.id === id);
-	if (!created) throw new DomainError('not_found', 'Diesen Standort gibt es nicht.');
+	if (!created) throw new DomainError('not_found', 'This location doesn’t exist.');
 	return created;
 }
 
-/** Der Mitspieler, den `createPlayer` angelegt hat, in der Form der Liste. */
+/** The player that `createPlayer` created, in the form of the list. */
 export function addPlayer(db: Database, accountId: number, name: string): Player {
 	const id = createPlayer(db, accountId, name);
 	const created = listPlayers(db, accountId).find((player) => player.id === id);
-	if (!created) throw new DomainError('not_found', 'Diesen Mitspieler gibt es nicht.');
+	if (!created) throw new DomainError('not_found', 'This player doesn’t exist.');
 	return created;
 }
 
 /**
- * Die Statistik, wie REST sie liefert: Jedes Spiel in der Form der Spielelisten (`publicGame`), also mit `hasImage`
- * statt der Kennung des Bildes. Die Kennung nützt nur mit der Sitzung der Oberfläche und gehört nicht in die Schnittstelle.
+ * The statistics as REST returns them: every game in the form of the game lists (`publicGame`), so with
+ * `hasImage` instead of the identifier of the picture. That identifier is only of use with the session of
+ * the web interface and does not belong in the API.
  */
 export function publicStatistics({ mostPlayed, longestAgo, neverPlayed, noPlayYet }: Statistics) {
 	return {
@@ -121,7 +123,7 @@ export function publicStatistics({ mostPlayed, longestAgo, neverPlayed, noPlayYe
 	};
 }
 
-/** Die Statistik für den heutigen Tag (Berlin), mit dem Tag. */
+/** The statistics for today (Berlin), including the day. */
 export function statisticsToday(
 	db: Database,
 	accountId: number,
@@ -131,13 +133,13 @@ export function statisticsToday(
 	return { today, ...statistics(db, accountId, today) };
 }
 
-/** Die Partien zu den Filtern und in `total` die Zahl aller passenden, auch wenn `limit` die Liste kürzt. */
+/** The plays matching the filters and, in `total`, the number of all matches even if `limit` shortens the list. */
 export function playsPage(
 	db: Database,
 	accountId: number,
 	filters: PlayQuery
 ): { plays: Play[]; total: number } {
-	// Eine Transaktion, damit Liste und Zahl denselben Stand sehen.
+	// One transaction, so that list and number see the same state.
 	return db.transaction(() => ({
 		plays: listPlays(db, accountId, filters),
 		total: countPlays(db, accountId, filters)

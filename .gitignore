@@ -27,6 +27,6 @@ vite.config.ts.timestamp-*
 # Playwright
 test-results
 
-# Lokale Daten (Entwicklung und Browsertests)
+# Local data (development and browser tests)
 /data
 /.e2e-data

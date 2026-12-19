@@ -1,5 +1,5 @@
-// Testseite für die Bausteine aus src/lib/ui. Sie läuft mit einfachem Vite neben der App, gehört
-// also nie zu deren Build, und zeigt nebenbei, dass die Bausteine ohne die App auskommen.
+// Test page for the components from src/lib/ui. It runs with plain Vite beside the app, so it is
+// never part of its build, and incidentally shows that the components manage without the app.
 import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';

@@ -6,27 +6,27 @@ import { parseInput } from '#lib/server/domain/errors.js';
 export interface PlayedGame {
 	game: Game;
 	count: number;
-	/** Platz nach Anzahl der Partien; gleiche Anzahl teilt sich einen Platz (1, 2, 2, 4). */
+	/** Rank by number of plays; the same number shares a rank (1, 2, 2, 4). */
 	rank: number;
 }
 
 export interface LongestAgo {
 	game: Game;
 	lastPlayed: string;
-	/** Tage von der letzten Partie bis heute. */
+	/** Days from the last play until today. */
 	days: number;
-	/** Platz nach dem Tag der letzten Partie; derselbe Tag teilt sich einen Platz. */
+	/** Rank by the day of the last play; the same day shares a rank. */
 	rank: number;
 }
 
 export interface Statistics {
-	/** Alle Spiele mit Partien, auch archivierte. */
+	/** All games with plays, including archived ones. */
 	mostPlayed: PlayedGame[];
-	/** Spiele im Regal mit Partien, die letzte Partie am längsten her zuerst. */
+	/** Games on the shelf with plays, the one whose last play is longest ago first. */
 	longestAgo: LongestAgo[];
-	/** Spiele im Regal ohne Partie, die vorher nicht gespielt wurden. */
+	/** Games on the shelf without a play that were not played before either. */
 	neverPlayed: Game[];
-	/** Spiele im Regal ohne Partie, bei denen „vorher gespielt“ ja oder unbekannt ist. */
+	/** Games on the shelf without a play for which “played before” is yes or unknown. */
 	noPlayYet: Game[];
 }
 
@@ -35,7 +35,7 @@ interface Totals {
 	lastPlayed: string;
 }
 
-/** Partien je Spiel des Kontos: Anzahl und Tag der letzten. */
+/** Plays per game of the account: number and day of the last one. */
 function totals(db: Database, accountId: number): Map<number, Totals> {
 	const rows = db
 		.prepare(
@@ -46,7 +46,7 @@ function totals(db: Database, accountId: number): Map<number, Totals> {
 	return new Map(rows.map(({ gameId, ...rest }) => [gameId, rest]));
 }
 
-/** Plätze für eine bereits sortierte Liste: gleicher Wert, gleicher Platz, danach wird übersprungen. */
+/** Ranks for a list that is already sorted: same value, same rank, then ranks are skipped. */
 function ranks<T>(sorted: T[], value: (item: T) => string | number): number[] {
 	const result: number[] = [];
 	sorted.forEach((item, index) => {
@@ -59,13 +59,13 @@ const DAY_MS = 86_400_000;
 const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 
 /**
- * Die Listen der Statistik. Innerhalb gleicher Werte stehen die Spiele deutsch nach Titel sortiert.
- * Archivierte Spiele zählen nur bei `mostPlayed`.
+ * The lists of the statistics. Among equal values the games are sorted by title. Archived games count only
+ * in `mostPlayed`.
  */
 export function statistics(db: Database, accountId: number, today: string): Statistics {
 	parseInput(dateSchema, today, 'today');
 	const byGame = totals(db, accountId);
-	const collator = new Intl.Collator('de');
+	const collator = new Intl.Collator('en');
 	const shelf = searchGames(db, accountId, {});
 	const archived = searchGames(db, accountId, { archived: true });
 
@@ -103,9 +103,9 @@ export function statistics(db: Database, accountId: number, today: string): Stat
 }
 
 /**
- * Platz eines Spiels nach Partien, wie in `statistics().mostPlayed`: `of` zählt die Spiele mit
- * mindestens einer Partie, auch archivierte. Ohne Partie `null`; ein fremdes oder unbekanntes
- * Spiel ist `not_found`.
+ * Rank of a game by plays, as in `statistics().mostPlayed`: `of` counts the games with at least one play,
+ * including archived ones. `null` without a play; a game that is unknown or belongs to someone else is
+ * `not_found`.
  */
 export function gameRank(
 	db: Database,

@@ -17,43 +17,43 @@ const start = new Date('2026-12-18T12:00:00.000Z');
 const after = (ms: number) => new Date(start.getTime() + ms);
 
 describe('accountFor', () => {
-	it('liefert für gleiches (issuer, sub) dieselbe ID', () => {
+	it('returns the same id for the same (issuer, sub)', () => {
 		const { db } = testDb();
-		const first = accountFor(db, 'https://id.example.org', 'nutzer-1');
-		expect(accountFor(db, 'https://id.example.org', 'nutzer-1')).toBe(first);
+		const first = accountFor(db, 'https://id.example.org', 'user-1');
+		expect(accountFor(db, 'https://id.example.org', 'user-1')).toBe(first);
 	});
 
-	it('liefert für gleichen sub bei anderem Issuer eine andere ID', () => {
+	it('returns a different id for the same sub with another issuer', () => {
 		const { db } = testDb();
-		const first = accountFor(db, 'https://id.example.org', 'nutzer-1');
-		const second = accountFor(db, 'https://anderer-anbieter.example.org', 'nutzer-1');
+		const first = accountFor(db, 'https://id.example.org', 'user-1');
+		const second = accountFor(db, 'https://other-provider.example.org', 'user-1');
 		expect(second).not.toBe(first);
 	});
 
-	it('liefert für anderen sub beim selben Issuer eine andere ID', () => {
+	it('returns a different id for another sub with the same issuer', () => {
 		const { db } = testDb();
-		expect(accountFor(db, 'https://id.example.org', 'nutzer-1')).not.toBe(
-			accountFor(db, 'https://id.example.org', 'nutzer-2')
+		expect(accountFor(db, 'https://id.example.org', 'user-1')).not.toBe(
+			accountFor(db, 'https://id.example.org', 'user-2')
 		);
 	});
 
-	it('legt das Konto genau einmal an', () => {
+	it('creates the account exactly once', () => {
 		const { db } = testDb();
 		const before = db.prepare('SELECT count(*) AS n FROM accounts').get() as { n: number };
-		accountFor(db, 'https://id.example.org', 'nutzer-1');
-		accountFor(db, 'https://id.example.org', 'nutzer-1');
+		accountFor(db, 'https://id.example.org', 'user-1');
+		accountFor(db, 'https://id.example.org', 'user-1');
 		const after = db.prepare('SELECT count(*) AS n FROM accounts').get() as { n: number };
 		expect(after.n).toBe(before.n + 1);
 	});
 
-	it('liefert die ID eines vorhandenen Kontos', () => {
+	it('returns the id of an existing account', () => {
 		const { db, a } = testDb();
-		expect(accountFor(db, 'https://id.test', 'konto-a')).toBe(a);
+		expect(accountFor(db, 'https://id.test', 'account-a')).toBe(a);
 	});
 });
 
-describe('Sitzungen', () => {
-	it('liefert 32 Zufallsbytes als base64url und bei jedem Aufruf ein neues Token', () => {
+describe('Sessions', () => {
+	it('returns 32 random bytes as base64url and a new token on every call', () => {
 		const { db, a } = testDb();
 		const first = createSession(db, a, start);
 		const second = createSession(db, a, start);
@@ -62,7 +62,7 @@ describe('Sitzungen', () => {
 		expect(second).not.toBe(first);
 	});
 
-	it('löscht beim Anlegen einer Sitzung abgelaufene Sitzungen aller Konten', () => {
+	it('deletes expired sessions of all accounts when creating a session', () => {
 		const { db, a, b } = testDb();
 		const hashes = () =>
 			(db.prepare('SELECT token_hash FROM sessions').all() as { token_hash: string }[])
@@ -70,19 +70,19 @@ describe('Sitzungen', () => {
 				.sort();
 		const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
-		const first = createSession(db, a, start); // läuft nach 30 Tagen ab
-		const second = createSession(db, b, after(10 * DAY)); // läuft nach 40 Tagen ab
+		const first = createSession(db, a, start); // expires after 30 days
+		const second = createSession(db, b, after(10 * DAY)); // expires after 40 days
 		expect(hashes()).toEqual([hash(first), hash(second)].sort());
 
 		const third = createSession(db, b, after(35 * DAY));
 		expect(hashes()).toEqual([hash(second), hash(third)].sort());
 
-		// Genau zum Ablaufzeitpunkt gilt eine Sitzung schon als abgelaufen.
+		// Exactly at its expiry time a session already counts as expired.
 		const fourth = createSession(db, a, after(40 * DAY));
 		expect(hashes()).toEqual([hash(third), hash(fourth)].sort());
 	});
 
-	it('ordnet das Token dem Konto zu', () => {
+	it('maps the token to the account', () => {
 		const { db, a, b } = testDb();
 		const tokenA = createSession(db, a, start);
 		const tokenB = createSession(db, b, start);
@@ -90,7 +90,7 @@ describe('Sitzungen', () => {
 		expect(accountForSession(db, tokenB, start)).toBe(b);
 	});
 
-	it('gilt nach 29 Tagen noch und nach 30 Tagen nicht mehr', () => {
+	it('is still valid after 29 days and no longer after 30 days', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
 		expect(accountForSession(db, token, after(29 * DAY))).toBe(a);
@@ -99,11 +99,11 @@ describe('Sitzungen', () => {
 		expect(accountForSession(db, token, after(31 * DAY))).toBeNull();
 	});
 
-	it('hat eine Lebensdauer von 30 Tagen', () => {
+	it('has a lifetime of 30 days', () => {
 		expect(SESSION_LIFETIME_MS).toBe(30 * DAY);
 	});
 
-	it('gilt nach deleteSession nicht mehr, andere Sitzungen bleiben', () => {
+	it('is no longer valid after deleteSession, other sessions remain', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
 		const other = createSession(db, a, start);
@@ -112,21 +112,21 @@ describe('Sitzungen', () => {
 		expect(accountForSession(db, other, start)).toBe(a);
 	});
 
-	it('deleteSession ignoriert unbekannte Token', () => {
+	it('deleteSession ignores unknown tokens', () => {
 		const { db } = testDb();
-		expect(() => deleteSession(db, 'gibt-es-nicht')).not.toThrow();
+		expect(() => deleteSession(db, 'does-not-exist')).not.toThrow();
 	});
 
-	it('kennt unbekannte, leere und veränderte Token nicht', () => {
+	it('does not know unknown, empty and altered tokens', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
-		expect(accountForSession(db, 'gibt-es-nicht', start)).toBeNull();
+		expect(accountForSession(db, 'does-not-exist', start)).toBeNull();
 		expect(accountForSession(db, '', start)).toBeNull();
 		expect(accountForSession(db, token + 'A', start)).toBeNull();
 		expect(accountForSession(db, token.slice(0, -1), start)).toBeNull();
 	});
 
-	it('speichert nur den SHA-256 des Tokens, nie den Klartext', () => {
+	it('stores only the SHA-256 of the token, never the plain text', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
 		const rows = db.prepare('SELECT * FROM sessions').all() as Record<string, unknown>[];
@@ -137,7 +137,7 @@ describe('Sitzungen', () => {
 		expect(JSON.stringify(rows)).not.toContain(token);
 	});
 
-	it('verschwindet mit dem Konto', () => {
+	it('disappears together with the account', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
 		db.prepare('DELETE FROM accounts WHERE id = ?').run(a);
@@ -151,28 +151,28 @@ describe('sessionCookieOptions', () => {
 		BACKUP_DIR: '/backup',
 		OIDC_ISSUER: 'https://id.example.org/',
 		OIDC_CLIENT_ID: 'client',
-		OIDC_CLIENT_SECRET: 'geheim',
+		OIDC_CLIENT_SECRET: 'secret',
 		SESSION_SECRET: 'x'.repeat(32)
 	};
 
-	it('nennt das Cookie bei https __Host-bs_session, sonst bs_session', () => {
-		expect(sessionCookieName(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' }))).toBe(
-			'__Host-bs_session'
+	it('names the cookie __Host-brb_session with https, otherwise brb_session', () => {
+		expect(sessionCookieName(loadConfig({ ...env, ORIGIN: 'https://games.example.org' }))).toBe(
+			'__Host-brb_session'
 		);
 		expect(sessionCookieName(loadConfig({ ...env, ORIGIN: 'http://localhost:5173' }))).toBe(
-			'bs_session'
+			'brb_session'
 		);
 	});
 
-	it('erfüllt für __Host- Secure, Pfad / und kein Domain-Attribut', () => {
-		const options = sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' }));
+	it('meets the rules for __Host-: Secure, path / and no Domain attribute', () => {
+		const options = sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://games.example.org' }));
 		expect(options.secure).toBe(true);
 		expect(options.path).toBe('/');
 		expect(options).not.toHaveProperty('domain');
 	});
 
-	it('setzt HttpOnly, SameSite=Lax, Pfad / und 30 Tage', () => {
-		const options = sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' }));
+	it('sets HttpOnly, SameSite=Lax, path / and 30 days', () => {
+		const options = sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://games.example.org' }));
 		expect(options).toMatchObject({
 			path: '/',
 			httpOnly: true,
@@ -181,8 +181,8 @@ describe('sessionCookieOptions', () => {
 		});
 	});
 
-	it('setzt Secure bei https und sonst nicht', () => {
-		expect(sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://spiele.example.org' })).secure).toBe(
+	it('sets Secure with https and otherwise not', () => {
+		expect(sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'https://games.example.org' })).secure).toBe(
 			true
 		);
 		expect(sessionCookieOptions(loadConfig({ ...env, ORIGIN: 'http://localhost:5173' })).secure).toBe(

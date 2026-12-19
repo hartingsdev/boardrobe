@@ -25,7 +25,7 @@ beforeAll(async () => {
 });
 afterAll(() => oidc.stop());
 
-/** Die Cookies eines Browsers, den alle Tabs teilen. */
+/** The cookies of a browser that all tabs share. */
 let jar: Map<string, string>;
 beforeEach(() => {
 	jar = new Map();
@@ -48,45 +48,45 @@ const cookies = {
 	delete: (name: string) => void jar.delete(name)
 };
 
-const loginCookies = () => [...jar.keys()].filter((name) => name.startsWith('bs_login'));
+const loginCookies = () => [...jar.keys()].filter((name) => name.startsWith('brb_login'));
 
-/** Ruft eine der beiden Routen auf; Weiterleitungen und Fehler wirft SvelteKit. */
+/** Calls one of the two routes; SvelteKit throws redirects and errors. */
 async function visit(route: typeof login | typeof callback, url: URL): Promise<{ status: number; location?: string }> {
 	try {
 		await (route as (event: unknown) => unknown)({ url, cookies });
 	} catch (thrown) {
 		return thrown as { status: number; location?: string };
 	}
-	throw new Error('Die Route leitet immer weiter oder meldet einen Fehler.');
+	throw new Error('The route always redirects or reports an error.');
 }
 
-/** Öffnet die Anmeldung in einem Tab und liefert die Adresse beim Anbieter. */
+/** Opens the sign-in in a tab and returns the address at the provider. */
 async function openTab(next: string): Promise<URL> {
 	const result = await visit(login, new URL(`/auth/login?next=${encodeURIComponent(next)}`, config.origin));
 	expect(result.status).toBe(303);
 	return new URL(result.location!);
 }
 
-describe('Anmeldung in mehreren Tabs', () => {
+describe('Signing in in several tabs', () => {
 	it.each([
-		['der erste Tab zuerst', [0, 1]],
-		['der zweite Tab zuerst', [1, 0]]
-	])('beide gelingen, %s', async (_, order) => {
-		const tabs = [await openTab('/spiele'), await openTab('/tagebuch')];
+		['the first tab first', [0, 1]],
+		['the second tab first', [1, 0]]
+	])('both succeed, %s', async (_, order) => {
+		const tabs = [await openTab('/games'), await openTab('/diary')];
 		const returns = [await loginAtProvider(tabs[0], 'anna'), await loginAtProvider(tabs[1], 'anna')];
 		for (const tab of order) {
 			expect(await visit(callback, returns[tab])).toMatchObject({
 				status: 303,
-				location: ['/spiele', '/tagebuch'][tab]
+				location: ['/games', '/diary'][tab]
 			});
-			expect(jar.has('bs_session')).toBe(true);
+			expect(jar.has('brb_session')).toBe(true);
 		}
 		expect(loginCookies()).toEqual([]);
 	});
 
-	it('eine Rückkehr gilt nur einmal und verbraucht nur ihren eigenen Versuch', async () => {
-		const first = await loginAtProvider(await openTab('/spiele'), 'anna');
-		const second = await loginAtProvider(await openTab('/tagebuch'), 'anna');
+	it('a return is valid only once and uses up only its own attempt', async () => {
+		const first = await loginAtProvider(await openTab('/games'), 'anna');
+		const second = await loginAtProvider(await openTab('/diary'), 'anna');
 		expect(loginCookies()).toHaveLength(2);
 		expect((await visit(callback, first)).status).toBe(303);
 		expect(loginCookies()).toHaveLength(1);
@@ -95,70 +95,70 @@ describe('Anmeldung in mehreren Tabs', () => {
 		expect((await visit(callback, second)).status).toBe(303);
 	});
 
-	it('ein gescheiterter Versuch ist verbraucht, die anderen bleiben', async () => {
-		const tab = await openTab('/spiele');
-		await openTab('/tagebuch');
+	it('a failed attempt is used up, the others remain', async () => {
+		const tab = await openTab('/games');
+		await openTab('/diary');
 		const denied = new URL('/auth/callback?error=access_denied', config.origin);
 		denied.searchParams.set('state', tab.searchParams.get('state')!);
 		expect((await visit(callback, denied)).status).toBe(400);
 		expect(loginCookies()).toHaveLength(1);
 	});
 
-	it('ohne passendes Cookie ergibt die Rückkehr 400 und keine Sitzung', async () => {
-		const back = await loginAtProvider(await openTab('/spiele'), 'anna');
+	it('without a matching cookie the return gives 400 and no session', async () => {
+		const back = await loginAtProvider(await openTab('/games'), 'anna');
 		const kept = [...jar];
 		jar.clear();
 		expect((await visit(callback, back)).status).toBe(400);
-		// Nur ein Cookie eines anderen Versuchs, fremde und unbrauchbare Werte für `state`.
-		await openTab('/spiele');
+		// Only a cookie of another attempt, foreign and unusable values for `state`.
+		await openTab('/games');
 		expect((await visit(callback, back)).status).toBe(400);
-		for (const state of [null, '', 'falsch', 'a b;c=d', 'ü', '__proto__']) {
+		for (const state of [null, '', 'wrong', 'a b;c=d', 'ü', '__proto__']) {
 			const odd = new URL('/auth/callback?code=x', config.origin);
 			if (state !== null) odd.searchParams.set('state', state);
 			expect((await visit(callback, odd)).status, String(state)).toBe(400);
 		}
-		expect(jar.has('bs_session')).toBe(false);
+		expect(jar.has('brb_session')).toBe(false);
 		expect(loginCookies()).toHaveLength(1);
 		expect(kept).toHaveLength(1);
 	});
 });
 
-describe('Cookies laufender Anmeldungen', () => {
-	it('gelten 10 Minuten, jeder Versuch hat sein eigenes', async () => {
-		await openTab('/spiele');
-		await openTab('/spiele');
+describe('Cookies of sign-ins in progress', () => {
+	it('are valid for 10 minutes, every attempt has its own', async () => {
+		await openTab('/games');
+		await openTab('/games');
 		expect(loginCookies()).toHaveLength(2);
 		for (const name of loginCookies()) expect(lifetimes.get(name)).toBe(600);
 	});
 
-	it('höchstens zehn bleiben; die ältesten weichen, der jüngste Versuch gelingt', async () => {
+	it('at most ten remain; the oldest give way, the latest attempt succeeds', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
 		const tabs: URL[] = [];
 		for (let i = 0; i < 14; i++) {
 			vi.setSystemTime(Date.now() + 1000);
-			tabs.push(await openTab(`/spiele?n=${i}`));
+			tabs.push(await openTab(`/games?n=${i}`));
 		}
 		const states = tabs.map((tab) => tab.searchParams.get('state'));
 		expect(loginCookies().map((name) => states.findIndex((state) => name.endsWith(state!))).sort((a, b) => a - b)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
-		expect((await visit(callback, await loginAtProvider(tabs[13], 'anna'))).location).toBe('/spiele?n=13');
+		expect((await visit(callback, await loginAtProvider(tabs[13], 'anna'))).location).toBe('/games?n=13');
 	});
 
-	it('zusammen bleiben sie klein genug für die Kopfzeile, auch mit langen Zielen', async () => {
-		for (let i = 0; i < 10; i++) await openTab(`/spiele?q=${'x'.repeat(1500)}`);
+	it('together they stay small enough for the header, even with long destinations', async () => {
+		for (let i = 0; i < 10; i++) await openTab(`/games?q=${'x'.repeat(1500)}`);
 		const header = loginCookies().map((name) => `${name}=${jar.get(name)}`).join('; ');
 		expect(header.length).toBeLessThan(7000);
 		expect(loginCookies().length).toBeGreaterThanOrEqual(1);
 	});
 
-	it('abgelaufene, unlesbare und das frühere gemeinsame Cookie räumt die nächste Anmeldung weg, sonst nichts', async () => {
+	it('the next sign-in clears away expired and unreadable cookies and one without a state, and nothing else', async () => {
 		vi.useFakeTimers({ toFake: ['Date'] });
-		await openTab('/spiele');
+		await openTab('/games');
 		vi.setSystemTime(Date.now() + 11 * 60_000);
-		jar.set('bs_login', 'alt');
-		jar.set('bs_login_kaputt', 'x');
-		jar.set('anderes', 'bleibt');
-		await openTab('/spiele');
+		jar.set('brb_login', 'old');
+		jar.set('brb_login_broken', 'x');
+		jar.set('other', 'stays');
+		await openTab('/games');
 		expect(loginCookies()).toHaveLength(1);
-		expect(jar.get('anderes')).toBe('bleibt');
+		expect(jar.get('other')).toBe('stays');
 	});
 });

@@ -4,11 +4,11 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
-			/** Das Konto der Sitzung oder `null`, wenn niemand angemeldet ist. */
+			/** The account of the session, or `null` when nobody is signed in. */
 			accountId: number | null;
 		}
 		interface PageData {
-			/** Das angemeldete Konto, auf allen Seiten unter `(app)`. Entwürfe gehören dazu. */
+			/** The signed-in account, on all pages under `(app)`. Drafts belong to it. */
 			account?: number;
 		}
 		// interface PageState {}
@@ -18,9 +18,9 @@ declare global {
 
 declare global {
 	interface Window {
-		/** Formulare, die vor der Bereitschaft der Seite abgeschickt wurden; `undefined`, sobald sie bereit ist. */
+		/** Forms submitted before the page was ready; `undefined` as soon as it is ready. */
 		earlySubmits?: import('#lib/ui/early-submit.js').EarlySubmit[];
-		/** Was vor der Bereitschaft der Seite gewählt wurde (src/app.html). */
+		/** What was chosen before the page was ready (src/app.html). */
 		earlyChoices?: import('#lib/ui/early-submit.js').EarlyChoice[];
 	}
 }

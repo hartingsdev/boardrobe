@@ -1,30 +1,30 @@
-// Übersetzt zwischen dem Formular für Partien und `PlayInput`. Läuft auch im Browser.
+// Translates between the form for plays and `PlayInput`. Also runs in the browser.
 import { textKey, type Play, type PlayInput } from '#lib/games/types.js';
 
-/** Auswahl „Standort bleibt, wie er gespeichert ist“, auch wenn es ihn nicht mehr gibt. */
-export const KEEP = 'bleibt';
+/** The option “location stays as it is saved”, even if it no longer exists. */
+export const KEEP = 'keep';
 
 export interface NewPlayer {
 	name: string;
 	on: boolean;
 }
 
-/** Was im Formular steht. */
+/** What is in the form. */
 export interface PlayFormValues {
 	gameId: string;
 	playedOn: string;
-	/** Nummer, leer für keinen oder `KEEP`. */
+	/** Number, empty for none, or `KEEP`. */
 	locationId: string;
 	playerIds: number[];
 	newPlayers: NewPlayer[];
-	/** Name im Feld für neue Mitspieler, noch nicht hinzugefügt. */
+	/** Name in the field for new players, not added yet. */
 	pending: string;
 	note: string;
-	/** Nur beim Eintragen. */
+	/** Only when logging. */
 	requestId: string;
 }
 
-/** Die Werte einer gespeicherten Partie für das Formular. */
+/** The values of a saved play for the form. */
 export function playValues(play: Play): PlayFormValues {
 	return {
 		gameId: String(play.game.id),
@@ -38,7 +38,7 @@ export function playValues(play: Play): PlayFormValues {
 	};
 }
 
-/** Die Eingaben für die Domäne, die sie prüft; ein unveränderter Standort fehlt darin. */
+/** The inputs for the domain, which checks them; an unchanged location is left out. */
 export function playFromForm(data: FormData): PlayInput {
 	const text = (name: string) => String(data.get(name) ?? '');
 	const number = (value: unknown) => (/^\d+$/.test(String(value)) ? Number(value) : NaN);
@@ -53,15 +53,15 @@ export function playFromForm(data: FormData): PlayInput {
 			.getAll('newPlayers')
 			.map((name) => String(name).trim())
 			.filter(Boolean),
-		// Formulare senden Zeilenumbrüche als CRLF.
+		// Forms send line breaks as CRLF.
 		note: text('note').replace(/\r\n/g, '\n').trim() || null,
 		...(requestId && { requestId })
 	};
 }
 
 /**
- * Entspricht die gespeicherte Partie dieser Eingabe? Nach einer verlorenen Antwort liefert dieselbe
- * `requestId` die alte Partie; wurde vor dem Wiederholen etwas geändert, fehlt es dort.
+ * Does the saved play match this input? After a lost response the same `requestId` returns the old
+ * play; if something was changed before retrying, it is missing there.
  */
 export function isStoredAs(play: Play, input: PlayInput): boolean {
 	const ids = new Set(input.playerIds);
@@ -80,8 +80,8 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 }
 
 /**
- * Nimmt Namen in die Auswahl auf: bekannte Mitspieler werden ausgewählt, andere als neu geführt, jeder
- * Name einmal. Neue, die es inzwischen gibt, werden ebenfalls zu bekannten.
+ * Takes names into the selection: known players are selected, others are kept as new, each name
+ * once. New ones that exist by now become known ones too.
  */
 export function adoptNames(
 	values: Pick<PlayFormValues, 'playerIds' | 'newPlayers'>,
@@ -101,7 +101,7 @@ export function adoptNames(
 	return { playerIds: [...ids], newPlayers: [...added.values()] };
 }
 
-/** Steht im Formular noch dasselbe? Die Kennung und abgewählte neue Namen zählen nicht. */
+/** Is the form still the same? The request id and deselected new names do not count. */
 export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): boolean {
 	const essence = (form: PlayFormValues) =>
 		JSON.stringify([

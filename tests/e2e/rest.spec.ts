@@ -12,7 +12,7 @@ import {
 	type Reply
 } from '../support/api';
 
-// Die Konten dieser Datei heißen rest-*; andere Dateien laufen parallel auf derselben Datenbank.
+// The accounts of this file are called rest-*; other files run in parallel on the same database.
 const GAME_FIELDS = [
 	'archivedAt',
 	'bestPlayers',
@@ -46,7 +46,7 @@ interface Fixture {
 let fx: Fixture;
 let snapshot: unknown;
 
-/** Alles, was das Konto a sieht, in einer Form zum Vergleichen. */
+/** Everything account a sees, in a form for comparing. */
 async function seen(token: string) {
 	return {
 		games: (await restOk(token, 'GET', '/games')).games,
@@ -60,15 +60,15 @@ async function seen(token: string) {
 test.beforeAll(async () => {
 	const user = freshUser('rest-a');
 	const a = keyFor(user);
-	const location = await newLocation(a, 'Wohnzimmer');
+	const location = await newLocation(a, 'Living room');
 	const game = await newGame(a, location, {
 		title: 'Azul',
 		minPlayers: 2,
 		maxPlayers: 4,
 		minMinutes: 30,
 		maxMinutes: 45,
-		complexity: 'mittel',
-		tags: ['Legespiel']
+		complexity: 'medium',
+		tags: ['tile-laying']
 	});
 	const player = await restOk(a, 'POST', '/players', { name: 'Ben' }, 201);
 	const play = await restOk(
@@ -95,7 +95,7 @@ interface Row {
 	path: (f: Fixture) => string;
 	body?: (f: Fixture) => unknown;
 	write: boolean;
-	/** Was das Konto b mit Nummern von a erlebt. */
+	/** What account b experiences with ids of a. */
 	foreign: (reply: Reply) => void;
 }
 
@@ -115,7 +115,7 @@ const ROWS: Row[] = [
 		name: 'POST /games',
 		method: 'POST',
 		path: () => '/games',
-		body: (f) => ({ title: 'Fremd', locationId: f.location }),
+		body: (f) => ({ title: 'Foreign', locationId: f.location }),
 		write: true,
 		foreign: notFound
 	},
@@ -123,7 +123,7 @@ const ROWS: Row[] = [
 		name: 'PATCH /games/:id',
 		method: 'PATCH',
 		path: (f) => `/games/${f.game}`,
-		body: () => ({ note: 'fremd' }),
+		body: () => ({ note: 'foreign' }),
 		write: true,
 		foreign: notFound
 	},
@@ -152,11 +152,11 @@ const ROWS: Row[] = [
 		foreign: notFound
 	},
 	{
-		// Der Standort von a ist für b kein Standort: die Zeile scheitert, nichts wird angelegt.
+		// The location of a is not a location for b: the row fails, nothing is created.
 		name: 'POST /games/import',
 		method: 'POST',
 		path: () => '/games/import',
-		body: () => ({ dryRun: false, rows: [{ title: 'Fremd', location: 'Wohnzimmer' }] }),
+		body: () => ({ dryRun: false, rows: [{ title: 'Foreign', location: 'Living room' }] }),
 		write: true,
 		foreign: (reply) => {
 			expect(reply.status).toBe(200);
@@ -165,11 +165,11 @@ const ROWS: Row[] = [
 	},
 	{ name: 'GET /locations', method: 'GET', path: () => '/locations', write: false, foreign: emptyList('locations') },
 	{
-		// Ein eigener Standort in b ist erlaubt; a bekommt ihn nicht (siehe unten).
+		// A location of its own in b is allowed; a does not get it (see below).
 		name: 'POST /locations',
 		method: 'POST',
 		path: () => '/locations',
-		body: () => ({ name: 'Nur bei b' }),
+		body: () => ({ name: 'Only in b' }),
 		write: true,
 		foreign: (reply) => expect(reply.status).toBe(201)
 	},
@@ -178,7 +178,7 @@ const ROWS: Row[] = [
 		name: 'POST /players',
 		method: 'POST',
 		path: () => '/players',
-		body: () => ({ name: 'Nur bei b' }),
+		body: () => ({ name: 'Only in b' }),
 		write: true,
 		foreign: (reply) => expect(reply.status).toBe(201)
 	},
@@ -204,7 +204,7 @@ const ROWS: Row[] = [
 		name: 'PATCH /plays/:id',
 		method: 'PATCH',
 		path: (f) => `/plays/${f.play}`,
-		body: () => ({ note: 'fremd' }),
+		body: () => ({ note: 'foreign' }),
 		write: true,
 		foreign: notFound
 	},
@@ -229,21 +229,21 @@ const ROWS: Row[] = [
 	}
 ];
 
-test.describe('Zugang je Route', () => {
+test.describe('access per route', () => {
 	for (const row of ROWS) {
 		test.describe(row.name, () => {
-			test('ohne Token ergibt 401', async () => {
+			test('without a token gives 401', async () => {
 				const reply = await rest(null, row.method, row.path(fx), row.body?.(fx));
 				expect(reply.status).toBe(401);
 				expect(reply.body.error.code).toBe('unauthorized');
 				expect(reply.headers.get('www-authenticate')).toBe('Bearer');
 			});
 
-			test('mit dem Token von b sind die Daten von a nicht zu sehen', async () => {
+			test('with the token of b the data of a cannot be seen', async () => {
 				row.foreign(await rest(fx.b, row.method, row.path(fx), row.body?.(fx)));
 			});
 
-			test(row.write ? 'ein Nur-lesen-Schlüssel bekommt 403' : 'ein Nur-lesen-Schlüssel darf lesen', async () => {
+			test(row.write ? 'a read-only key gets 403' : 'a read-only key may read', async () => {
 				const reply = await rest(fx.aReadOnly, row.method, row.path(fx), row.body?.(fx));
 				if (row.write) {
 					expect(reply.status).toBe(403);
@@ -255,49 +255,49 @@ test.describe('Zugang je Route', () => {
 		});
 	}
 
-	test('nach allem ist an den Daten von a nichts verändert, und b hat nur Eigenes angelegt', async () => {
+	test('after all that nothing in the data of a has changed, and b has only created its own', async () => {
 		expect(await seen(fx.a)).toEqual(snapshot);
 		const locations = (await restOk(fx.b, 'GET', '/locations')).locations;
-		expect(locations.map((l: { name: string }) => l.name)).toEqual(['Nur bei b']);
+		expect(locations.map((l: { name: string }) => l.name)).toEqual(['Only in b']);
 	});
 });
 
-test.describe('Fehlerformat', () => {
-	test('400 invalid nennt Code, deutsche Meldung und Feld', async () => {
+test.describe('error format', () => {
+	test('400 invalid names code, English message and field', async () => {
 		const reply = await rest(fx.a, 'POST', '/games', { title: '', locationId: fx.location });
 		expect(reply.status).toBe(400);
 		expect(reply.body).toEqual({
-			error: { code: 'invalid', message: 'Gib einen Titel ein.', field: 'title' }
+			error: { code: 'invalid', message: 'Enter a title.', field: 'title' }
 		});
 	});
 
-	test('400 invalid auch für ungültiges JSON und fehlenden Body', async () => {
+	test('400 invalid also for invalid JSON and a missing body', async () => {
 		const broken = await rest(fx.a, 'POST', '/games', '{"title":');
 		expect(broken.status).toBe(400);
-		expect(broken.body.error).toEqual({ code: 'invalid', message: 'Der Body ist kein gültiges JSON.' });
+		expect(broken.body.error).toEqual({ code: 'invalid', message: 'The body isn’t valid JSON.' });
 		const missing = await rest(fx.a, 'POST', '/games');
 		expect(missing.status).toBe(400);
 		expect(missing.body.error.code).toBe('invalid');
 	});
 
-	test('404 not_found, auch für eine Nummer, die keine ist', async () => {
+	test('404 not_found, also for an id that is not one', async () => {
 		for (const path of ['/games/999999', '/games/abc', '/games/0', '/games/-1']) {
 			const reply = await rest(fx.a, 'GET', path);
 			expect(reply.status, path).toBe(404);
 			expect(reply.body).toEqual({
-				error: { code: 'not_found', message: 'Dieses Spiel gibt es nicht.' }
+				error: { code: 'not_found', message: 'This game doesn’t exist.' }
 			});
 		}
 	});
 
-	test('409 conflict nennt das Feld', async () => {
-		const reply = await rest(fx.a, 'POST', '/locations', { name: 'wohnzimmer' });
+	test('409 conflict names the field', async () => {
+		const reply = await rest(fx.a, 'POST', '/locations', { name: 'living room' });
 		expect(reply.status).toBe(409);
 		expect(reply.body.error).toMatchObject({ code: 'conflict', field: 'name' });
-		expect(reply.body.error.message).toMatch(/Wohnzimmer|wohnzimmer/);
+		expect(reply.body.error.message).toMatch(/Living room|living room/);
 	});
 
-	test('jede Antwort darf nicht zwischengespeichert werden und trägt keine CORS-Köpfe', async () => {
+	test('no response may be cached, and none carries CORS headers', async () => {
 		for (const reply of [
 			await rest(fx.a, 'GET', '/games'),
 			await rest(fx.a, 'GET', '/games/999999'),
@@ -309,10 +309,10 @@ test.describe('Fehlerformat', () => {
 	});
 });
 
-test.describe('Methoden', () => {
+test.describe('methods', () => {
 	for (const path of ['/games/1', '/locations/1']) {
-		test(`DELETE ${path} ergibt 405 im Fehlerformat`, async () => {
-			// Auch mit gültigem Schlüssel und für Daten von a: gelöscht wird nur in der Oberfläche.
+		test(`DELETE ${path} gives 405 in the error format`, async () => {
+			// Even with a valid key and for data of a: deleting is only possible in the web interface.
 			const id = path.startsWith('/games') ? fx.game : fx.location;
 			const reply = await rest(fx.a, 'DELETE', path.replace('1', String(id)));
 			expect(reply.status).toBe(405);
@@ -320,13 +320,13 @@ test.describe('Methoden', () => {
 		});
 	}
 
-	test('DELETE /games/:id lässt das Spiel unberührt, und Allow nennt die erlaubten Methoden', async () => {
+	test('DELETE /games/:id leaves the game untouched, and Allow names the allowed methods', async () => {
 		const reply = await rest(fx.a, 'DELETE', `/games/${fx.game}`);
 		expect(reply.headers.get('allow')).toBe('GET, HEAD, PATCH');
 		expect((await restOk(fx.a, 'GET', `/games/${fx.game}`)).title).toBe('Azul');
 	});
 
-	test('eine Vorabfrage des Browsers (OPTIONS) bekommt keine Erlaubnis', async () => {
+	test('a preflight request of the browser (OPTIONS) gets no permission', async () => {
 		const reply = await rest(fx.a, 'OPTIONS', '/games', undefined, {
 			origin: 'https://evil.example',
 			'access-control-request-method': 'POST',
@@ -336,18 +336,18 @@ test.describe('Methoden', () => {
 		expect([...reply.headers.keys()].filter((name) => name.startsWith('access-control-'))).toEqual([]);
 	});
 
-	test('eine fremde Herkunft wird auch mit gültigem Schlüssel abgewiesen', async () => {
+	test('a foreign origin is rejected even with a valid key', async () => {
 		const reply = await rest(fx.a, 'GET', '/games', undefined, { origin: 'https://evil.example' });
 		expect(reply.status).toBe(403);
 		expect(reply.body.error.code).toBe('cross_origin');
 	});
 
-	test('die eigene Herkunft ist erlaubt', async () => {
+	test('the app’s own origin is allowed', async () => {
 		expect((await rest(fx.a, 'GET', '/games', undefined, { origin: app })).status).toBe(200);
 	});
 
-	test('ein Body über der Größengrenze des Servers (512 KB) ergibt 413 im Fehlerformat', async () => {
-		const rows = Array.from({ length: 250 }, () => ({ title: 'x'.repeat(100), location: 'Regal', note: 'n'.repeat(2000) }));
+	test('a body above the size limit of the server (512 KB) gives 413 in the error format', async () => {
+		const rows = Array.from({ length: 250 }, () => ({ title: 'x'.repeat(100), location: 'Shelf', note: 'n'.repeat(2000) }));
 		const body = JSON.stringify({ dryRun: true, rows });
 		expect(Buffer.byteLength(body)).toBeGreaterThan(512 * 1024);
 		const reply = await rest(fx.a, 'POST', '/games/import', body);
@@ -355,8 +355,8 @@ test.describe('Methoden', () => {
 		expect(reply.body.error.code).toBe('too_large');
 	});
 
-	test('Anfragen mit Body oder POST brauchen content-type: application/json, sonst lehnt SvelteKit sie ab', async () => {
-		// SvelteKit hält Anfragen ohne Inhaltstyp und mit Formular-Inhaltstyp für Formulare fremder Seiten.
+	test('requests with a body or POST need content-type: application/json, otherwise SvelteKit rejects them', async () => {
+		// SvelteKit takes requests without a content type or with a form content type for forms of other sites.
 		for (const contentType of [undefined, 'application/x-www-form-urlencoded']) {
 			const headers: Record<string, string> = { authorization: `Bearer ${fx.a}` };
 			if (contentType) headers['content-type'] = contentType;
@@ -369,7 +369,7 @@ test.describe('Methoden', () => {
 		expect((await restOk(fx.a, 'GET', `/games/${fx.game}`)).archivedAt).toBeNull();
 	});
 
-	test('GET /games/played-before und /games/import gibt es nicht (nur POST)', async () => {
+	test('GET /games/played-before and /games/import do not exist (only POST)', async () => {
 		for (const path of ['/games/played-before', '/games/import']) {
 			const reply = await rest(fx.a, 'GET', path);
 			expect(reply.status).toBe(405);
@@ -378,24 +378,24 @@ test.describe('Methoden', () => {
 	});
 });
 
-test('ein Sitzungscookie allein genügt für /api/v1 nicht', async ({ page }) => {
-	await page.goto('/spiele');
+test('a session cookie alone is not enough for /api/v1', async ({ page }) => {
+	await page.goto('/games');
 	await page.getByRole('button', { name: 'anna' }).click();
-	await expect(page).toHaveURL('/spiele');
+	await expect(page).toHaveURL('/games');
 
 	const read = await page.request.get('/api/v1/games');
 	expect(read.status()).toBe(401);
 	const write = await page.request.post('/api/v1/locations', {
 		headers: { 'content-type': 'application/json' },
-		data: { name: 'Per Cookie' }
+		data: { name: 'By cookie' }
 	});
 	expect(write.status()).toBe(401);
 });
 
-test('beide Listen der empfohlenen Spielerzahl gehen über REST an, ändern und kommen zurück', async () => {
+test('both lists of recommended player counts go in over REST, can be changed and come back', async () => {
 	const location = await newLocation(fx.a);
 	const game = await newGame(fx.a, location, {
-		title: 'Mit Empfehlung',
+		title: 'With recommendation',
 		minPlayers: 2,
 		maxPlayers: 5,
 		bestPlayers: [4, 3, 4],
@@ -405,26 +405,26 @@ test('beide Listen der empfohlenen Spielerzahl gehen über REST an, ändern und 
 	expect(Object.keys(game).sort()).toEqual(GAME_FIELDS);
 	expect(game).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers', 'poorPlayers'] });
 
-	// Auch die Liste der Treffer trägt beide Listen, ohne dass es dafür einen Filter gibt.
-	const list = await rest(fx.a, 'GET', '/games?text=Mit%20Empfehlung');
+	// The list of matches carries both lists too, without there being a filter for them.
+	const list = await rest(fx.a, 'GET', '/games?text=With%20recommendation');
 	expect(list.body.games).toMatchObject([{ bestPlayers: [3, 4], poorPlayers: [2] }]);
 	expect((await rest(fx.a, 'GET', '/games?bestPlayers=3')).status).toBe(400);
 
-	// Ändern, leeren und bestätigen („estimated: []“ gilt für beide Listen).
+	// Change, empty and confirm (“estimated: []” applies to both lists).
 	const changed = await restOk(fx.a, 'PATCH', `/games/${game.id}`, { poorPlayers: [] });
 	expect(changed).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [], estimated: ['bestPlayers'] });
 	expect(await restOk(fx.a, 'PATCH', `/games/${game.id}`, { estimated: [] })).toMatchObject({ estimated: [] });
 
-	// Widersprüche nennen das Feld, das die Anfrage ändert.
+	// Contradictions name the field the request changes.
 	const both = await rest(fx.a, 'PATCH', `/games/${game.id}`, { poorPlayers: [3] });
 	expect([both.status, both.body.error.field]).toEqual([400, 'poorPlayers']);
 	const outside = await rest(fx.a, 'PATCH', `/games/${game.id}`, { maxPlayers: 3 });
 	expect([outside.status, outside.body.error.field]).toEqual([400, 'maxPlayers']);
-	expect(outside.body.error.message).toContain('die 4');
+	expect(outside.body.error.message).toContain('includes 4');
 });
 
-test.describe('Spiele', () => {
-	test('anlegen, suchen, ändern, umziehen, archivieren, wiederherstellen', async () => {
+test.describe('games', () => {
+	test('create, search, change, move, archive, restore', async () => {
 		const token = keyFor('rest-flow');
 		const first = await newLocation(token);
 		const second = await newLocation(token);
@@ -441,9 +441,9 @@ test.describe('Spiele', () => {
 				maxPlayers: 4,
 				minMinutes: 20,
 				maxMinutes: 40,
-				complexity: 'leicht',
-				tags: ['Karten', 'karten', 'Familie'],
-				motif: 'kessel',
+				complexity: 'light',
+				tags: ['Cards', 'cards', 'Family'],
+				motif: 'cauldron',
 				estimated: ['complexity', 'tags', 'maxPlayers']
 			},
 			201
@@ -451,9 +451,9 @@ test.describe('Spiele', () => {
 		expect(created).toMatchObject({
 			title,
 			locationId: first,
-			complexity: 'leicht',
-			tags: ['Karten', 'Familie'],
-			motif: 'kessel',
+			complexity: 'light',
+			tags: ['Cards', 'Family'],
+			motif: 'cauldron',
 			estimated: ['maxPlayers', 'complexity', 'tags'],
 			archivedAt: null
 		});
@@ -463,52 +463,52 @@ test.describe('Spiele', () => {
 			(await restOk(token, 'GET', `/games${query}`)).games.map((g: { id: number }) => g.id);
 		const id = created.id;
 		expect(await find(`?text=${encodeURIComponent(title.toUpperCase())}`)).toEqual([id]);
-		expect(await find(`?locationId=${first}&players=3&maxMinutes=40&complexity=leicht&tag=familie`)).toEqual([id]);
+		expect(await find(`?locationId=${first}&players=3&maxMinutes=40&complexity=light&tag=family`)).toEqual([id]);
 		expect(await find(`?locationId=${second}`)).toEqual([]);
 		expect(await find(`?locationId=${first}&players=5`)).toEqual([]);
 		expect(await find(`?locationId=${first}&maxMinutes=30`)).toEqual([]);
-		expect(await find(`?locationId=${first}&complexity=schwer`)).toEqual([]);
+		expect(await find(`?locationId=${first}&complexity=heavy`)).toEqual([]);
 		expect(await find(`?locationId=${first}&archived=true`)).toEqual([]);
 
-		// Umziehen und Schätzung bestätigen: ändert der Patch kein schätzbares Feld, ersetzt estimated die Liste.
+		// Move and confirm the estimate: if the patch changes no field that can be estimated, estimated replaces the list.
 		const moved = await restOk(token, 'PATCH', `/games/${id}`, { locationId: second, estimated: ['tags'] });
 		expect(moved).toMatchObject({ locationId: second, estimated: ['tags'] });
 		expect(await find(`?locationId=${second}`)).toEqual([id]);
-		expect((await restOk(token, 'GET', `/games?locationId=${second}`)).games[0].motif).toBe('kessel');
+		expect((await restOk(token, 'GET', `/games?locationId=${second}`)).games[0].motif).toBe('cauldron');
 		expect((await restOk(token, 'PATCH', `/games/${id}`, { motif: null })).motif).toBeNull();
 		expect((await restOk(token, 'GET', `/games/${id}`)).locationId).toBe(second);
 
-		// Archivieren behält den Standort; das Spiel steht dort nur nicht mehr im Regal.
+		// Archiving keeps the location; the game is just no longer on the shelf there.
 		const archived = await restOk(token, 'POST', `/games/${id}/archive`, {});
 		expect(archived.locationId).toBe(second);
 		expect(archived.archivedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
 		expect(await find(`?locationId=${second}`)).toEqual([]);
 		expect(await find(`?archived=true&locationId=${second}&text=${encodeURIComponent(title)}`)).toEqual([id]);
 
-		// Ohne Angabe kehrt es an seinen alten Standort zurück, mit Standort zieht es um.
+		// Without a location it returns to its old one, with a location it moves.
 		const back = await restOk(token, 'POST', `/games/${id}/restore`, {});
 		expect(back).toMatchObject({ locationId: second, archivedAt: null });
-		// Ohne Body ist das Archivieren genauso gültig.
+		// Archiving is just as valid without a body.
 		const again = await rest(token, 'POST', `/games/${id}/archive`);
 		expect(again.status).toBe(200);
 		const restored = await restOk(token, 'POST', `/games/${id}/restore`, { locationId: first });
 		expect(restored).toMatchObject({ locationId: first, archivedAt: null });
 		expect(await find(`?locationId=${first}`)).toEqual([id]);
 
-		const wrong = await rest(token, 'POST', `/games/${id}/restore`, { locationId: 'eins' });
+		const wrong = await rest(token, 'POST', `/games/${id}/restore`, { locationId: 'one' });
 		expect(wrong.status).toBe(400);
 		expect(wrong.body.error.field).toBe('locationId');
 	});
 
-	test('Änderungen werden geprüft', async () => {
+	test('changes are checked', async () => {
 		const token = keyFor('rest-flow');
 		const location = await newLocation(token);
 		const game = await newGame(token, location, { minPlayers: 3 });
 		for (const [patch, field] of [
 			[{ maxPlayers: 2 }, 'maxPlayers'],
 			[{ locationId: 999999 }, 'locationId'],
-			[{ unbekannt: 1 }, 'unbekannt'],
-			[{ motif: 'drache' }, 'motif'],
+			[{ unknown: 1 }, 'unknown'],
+			[{ motif: 'dragon' }, 'motif'],
 			[{ estimated: ['title'] }, 'estimated']
 		] as const) {
 			const reply = await rest(token, 'PATCH', `/games/${game.id}`, patch);
@@ -517,7 +517,7 @@ test.describe('Spiele', () => {
 		}
 	});
 
-	test('„schon gespielt“ für mehrere Spiele, alles oder nichts', async () => {
+	test('“played before” for several games, all or nothing', async () => {
 		const token = keyFor('rest-flow');
 		const location = await newLocation(token);
 		const one = await newGame(token, location);
@@ -529,30 +529,30 @@ test.describe('Spiele', () => {
 		const partly = await rest(token, 'POST', '/games/played-before', { ids: [one.id, 999999], value: false });
 		expect(partly.status).toBe(404);
 		expect((await restOk(token, 'GET', `/games/${one.id}`)).playedBefore).toBe(true);
-		const bad = await rest(token, 'POST', '/games/played-before', { ids: [one.id], value: 'ja' });
+		const bad = await rest(token, 'POST', '/games/played-before', { ids: [one.id], value: 'yes' });
 		expect(bad.status).toBe(400);
 		expect(bad.body.error.field).toBe('value');
 		const notNumbers = await rest(token, 'POST', '/games/played-before', { ids: [one.id, 'a'], value: true });
 		expect(notNumbers.status).toBe(400);
 		expect(notNumbers.body.error).toEqual({
 			code: 'invalid',
-			message: 'Die Spiele müssen als Liste von Nummern angegeben werden.',
+			message: 'The games must be given as a list of ids.',
 			field: 'ids'
 		});
-		const extra = await rest(token, 'POST', '/games/played-before', { ids: [], value: null, mehr: 1 });
+		const extra = await rest(token, 'POST', '/games/played-before', { ids: [], value: null, extra: 1 });
 		expect(extra.status).toBe(400);
-		expect(extra.body.error.field).toBe('mehr');
+		expect(extra.body.error.field).toBe('extra');
 	});
 
-	test('Suchfilter: unbekannte und falsche Angaben ergeben 400 mit dem Feld', async () => {
+	test('search filters: unknown and wrong values give 400 with the field', async () => {
 		const token = keyFor('rest-flow');
 		for (const [query, field] of [
 			['?bogus=1', 'bogus'],
 			['?players=abc', 'players'],
 			['?players=0', 'players'],
 			['?maxMinutes=1.5', 'maxMinutes'],
-			['?complexity=riesig', 'complexity'],
-			['?archived=ja', 'archived'],
+			['?complexity=huge', 'complexity'],
+			['?archived=yes', 'archived'],
 			['?players=2&players=3', 'players'],
 			['?locationId=999999', 'locationId']
 		]) {
@@ -565,18 +565,18 @@ test.describe('Spiele', () => {
 	});
 });
 
-test.describe('Sammelimport', () => {
-	test('Probelauf zeigt das Ergebnis und legt nichts an, der echte Lauf legt an', async () => {
+test.describe('bulk import', () => {
+	test('the dry run shows the result and creates nothing, the real run creates', async () => {
 		const token = keyFor('rest-flow');
-		const name = unique('Importort');
+		const name = unique('Import place');
 		await newLocation(token, name);
 		const other = await newLocation(token);
 		const title = unique('Import');
 		const rows = [
 			{ title, location: name, minPlayers: 2, estimated: ['minPlayers'] },
-			{ title: `${title} Zwei`, location: name.toUpperCase() },
+			{ title: `${title} Two`, location: name.toUpperCase() },
 			{ title: '', location: name },
-			{ title: 'Nirgends', location: 'Gibt es nicht' }
+			{ title: 'Nowhere', location: 'Does not exist' }
 		];
 
 		const dry = await restOk(token, 'POST', '/games/import', { dryRun: true, rows });
@@ -598,12 +598,12 @@ test.describe('Sammelimport', () => {
 		expect(again.rows.map((row: { status: string }) => row.status)).toEqual(['duplicate', 'created_elsewhere']);
 	});
 
-	test('der Probelauf ist ein Pflichtfeld, Form und Anzahl werden geprüft', async () => {
+	test('dryRun is a required field, shape and number are checked', async () => {
 		const token = keyFor('rest-flow');
 		const missing = await rest(token, 'POST', '/games/import', { rows: [] });
 		expect(missing.status).toBe(400);
 		expect(missing.body.error.field).toBe('dryRun');
-		expect(missing.body.error.message).toBe('Der Probelauf muss ja oder nein sein.');
+		expect(missing.body.error.message).toBe('dryRun must be true or false.');
 		expect((await rest(token, 'POST', '/games/import', { dryRun: true })).body.error.field).toBe('rows');
 		expect((await rest(token, 'POST', '/games/import', { dryRun: true, rows: [], x: 1 })).body.error.field).toBe('x');
 		const tooMany = await rest(token, 'POST', '/games/import', {
@@ -614,33 +614,33 @@ test.describe('Sammelimport', () => {
 		expect(tooMany.body.error.field).toBe('rows');
 	});
 
-	test('200 realistische Zeilen mit allen Angaben passen in die Größengrenze des Servers (512 KB)', async () => {
+	test('200 realistic rows with all details fit into the size limit of the server (512 KB)', async () => {
 		const token = keyFor('rest-import');
-		const place = unique('Großes Regal im Wohnzimmer');
+		const place = unique('Large shelf in the living room');
 		await newLocation(token, place);
 		const note =
-			'Gekauft auf der Spiel in Essen, Erweiterung fehlt noch. Die Schachtel ist an einer Ecke eingedrückt, ' +
-			'die Regeln liegen auf Deutsch und Englisch bei. Gut zu zweit, mit mehr Leuten dauert es länger.';
+			'Bought at the Spiel fair in Essen, the expansion is still missing. The box is dented at one corner, ' +
+			'the rules are included in German and English. Good with two, with more people it takes longer.';
 		const rows = Array.from({ length: 200 }, (_, index) => ({
-			title: `Die Siedler von Catan: Städte und Ritter, Ausgabe ${index + 1}`,
+			title: `Catan: Cities and Knights, anniversary edition ${index + 1}`,
 			location: place,
 			minPlayers: 2,
 			maxPlayers: 5,
 			minMinutes: 45,
 			maxMinutes: 90,
-			complexity: 'mittel',
-			tags: ['Familie', 'Handel', 'Aufbau', 'Würfeln', 'Verhandeln', 'Klassiker'],
+			complexity: 'medium',
+			tags: ['Family', 'Trading', 'Building', 'Dice', 'Negotiation', 'Classic'],
 			note,
 			color: 8,
-			motif: 'insel',
+			motif: 'island',
 			playedBefore: true,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
 			estimated: ['bestPlayers', 'poorPlayers', 'minMinutes', 'maxMinutes', 'complexity', 'tags']
 		}));
 		const bytes = Buffer.byteLength(JSON.stringify({ dryRun: true, rows }));
-		// Der Adapter lehnt Bodys über 512 KB ab. Realistische Zeilen bleiben weit darunter, sind aber
-		// nicht winzig.
+		// The adapter rejects bodies above 512 KB. Realistic rows stay far below that but are
+		// not tiny.
 		expect(bytes).toBeGreaterThan(100 * 1024);
 		expect(bytes).toBeLessThan(256 * 1024);
 
@@ -655,12 +655,12 @@ test.describe('Sammelimport', () => {
 	});
 });
 
-test.describe('Standorte, Mitspieler und Partien', () => {
-	test('Standorte und Mitspieler anlegen und auflisten', async () => {
+test.describe('locations, players and plays', () => {
+	test('create and list locations and players', async () => {
 		const token = keyFor('rest-people');
-		const first = await restOk(token, 'POST', '/locations', { name: ' Regal ' }, 201);
-		expect(first).toEqual({ id: expect.any(Number), name: 'Regal', isMain: true, gameCount: 0 });
-		const second = await restOk(token, 'POST', '/locations', { name: 'Keller' }, 201);
+		const first = await restOk(token, 'POST', '/locations', { name: ' Shelf ' }, 201);
+		expect(first).toEqual({ id: expect.any(Number), name: 'Shelf', isMain: true, gameCount: 0 });
+		const second = await restOk(token, 'POST', '/locations', { name: 'Basement' }, 201);
 		expect(second.isMain).toBe(false);
 		await newGame(token, second.id);
 		expect((await restOk(token, 'GET', '/locations')).locations).toEqual([first, { ...second, gameCount: 1 }]);
@@ -676,25 +676,25 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		}
 	});
 
-	test('Partien eintragen (wiederholbar), auflisten, ändern, löschen', async () => {
+	test('log plays (repeatable), list, change, delete', async () => {
 		const token = keyFor('rest-plays');
 		const location = await newLocation(token);
 		const game = await newGame(token, location);
 		const other = await newGame(token, location);
-		const requestId = unique('anfrage-xxxxxxxx');
+		const requestId = unique('request-xxxxxxxx');
 
 		const created = await restOk(
 			token,
 			'POST',
 			'/plays',
-			{ gameId: game.id, playedOn: '2026-03-01', newPlayers: ['Mia', 'Tom'], note: 'Knapp', requestId },
+			{ gameId: game.id, playedOn: '2026-03-01', newPlayers: ['Mia', 'Tom'], note: 'Close', requestId },
 			201
 		);
 		expect(created).toMatchObject({
 			game: { id: game.id, title: game.title },
 			playedOn: '2026-03-01',
 			locationId: location,
-			note: 'Knapp'
+			note: 'Close'
 		});
 		expect(created.players.map((p: { name: string }) => p.name)).toEqual(['Mia', 'Tom']);
 		expect(created.locationName).toEqual(expect.any(String));
@@ -711,14 +711,14 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		expect(await ids('?to=2026-02-15')).toEqual(['2026-02-01']);
 		expect(await ids('?limit=1')).toEqual(['2026-03-01']);
 		expect(await ids(`?gameId=${other.id}`)).toEqual(['2026-02-01']);
-		// total zählt alle passenden Partien, auch wenn limit die Liste kürzt.
+		// total counts all matching plays, even if limit shortens the list.
 		const total = async (query: string) => (await restOk(token, 'GET', `/plays${query}`)).total;
 		expect(await total('')).toBe(2);
 		expect(await total('?limit=1')).toBe(2);
 		expect(await total('?from=2026-02-15&limit=1')).toBe(1);
 		expect(await total(`?gameId=${game.id}`)).toBe(1);
 
-		// Ohne locationId bleibt der Ort, mit null verschwindet er samt Namen.
+		// Without locationId the place stays, with null it disappears along with its name.
 		const edited = await restOk(token, 'PATCH', `/plays/${created.id}`, { note: null, playerIds: [] });
 		expect(edited).toMatchObject({ note: null, players: [], locationId: location, locationName: created.locationName });
 		const cleared = await restOk(token, 'PATCH', `/plays/${created.id}`, { locationId: null });
@@ -732,7 +732,7 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		expect(await total('')).toBe(1);
 	});
 
-	test('GET /plays kürzt bei 100 und nennt in total alle Partien', async () => {
+	test('GET /plays stops at 100 and gives all plays in total', async () => {
 		const token = keyFor('rest-many-plays');
 		const game = await newGame(token, await newLocation(token));
 		for (let i = 0; i < 101; i++) await restOk(token, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-01' }, 201);
@@ -742,7 +742,7 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		expect([all.plays.length, all.total]).toEqual([101, 101]);
 	});
 
-	test('Partien werden geprüft', async () => {
+	test('plays are checked', async () => {
 		const token = keyFor('rest-plays');
 		const game = await newGame(token, await newLocation(token));
 		for (const [method, path, body, status, field] of [
@@ -753,7 +753,7 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 			['POST', '/plays', { gameId: game.id, extra: 1 }, 400, 'extra'],
 			['POST', '/plays', { gameId: game.id, playerIds: [999999] }, 404, 'playerIds'],
 			['GET', '/plays?limit=501', undefined, 400, 'limit'],
-			['GET', '/plays?from=gestern', undefined, 400, 'from'],
+			['GET', '/plays?from=yesterday', undefined, 400, 'from'],
 			['GET', '/plays?gameId=999999', undefined, 404, 'gameId'],
 			['GET', '/plays?bogus=1', undefined, 400, 'bogus'],
 			['PATCH', '/plays/999999', { note: 'x' }, 404, undefined]
@@ -764,13 +764,13 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		}
 	});
 
-	test('die Statistik nennt wie alle Spiele der Schnittstelle nur, ob es ein Bild gibt, nie dessen Kennung', async () => {
-		const token = keyFor('rest-stats-bild');
+	test('the statistics, like all games of the API, only say whether there is a picture, never its identifier', async () => {
+		const token = keyFor('rest-stats-picture');
 		const location = await newLocation(token);
-		const withPicture = await newGame(token, location, { title: 'Mit Bild' });
-		const withoutPicture = await newGame(token, location, { title: 'Ohne Bild' });
-		const unplayed = await newGame(token, location, { title: 'Ungespielt', playedBefore: false });
-		const unmarked = await newGame(token, location, { title: 'Unmarkiert' });
+		const withPicture = await newGame(token, location, { title: 'With picture' });
+		const withoutPicture = await newGame(token, location, { title: 'Without picture' });
+		const unplayed = await newGame(token, location, { title: 'Unplayed', playedBefore: false });
+		const unmarked = await newGame(token, location, { title: 'Unmarked' });
 		const imageId = 'a1b2c3d4'.repeat(4);
 		withDb((db) => db.prepare('UPDATE games SET image_id = ? WHERE id IN (?, ?, ?)').run(imageId, withPicture.id, unplayed.id, unmarked.id));
 		for (const game of [withPicture, withoutPicture]) {
@@ -785,17 +785,17 @@ test.describe('Standorte, Mitspieler und Partien', () => {
 		expect(hasImage(stats.longestAgo.map((entry: { game: any }) => entry.game))).toEqual({ [withPicture.id]: true, [withoutPicture.id]: false });
 		expect(hasImage(stats.neverPlayed)).toEqual({ [unplayed.id]: true });
 		expect(hasImage(stats.noPlayYet)).toEqual({ [unmarked.id]: true });
-		// Jedes Spiel der Statistik hat dieselben Felder wie in den Listen der Spiele.
+		// Every game in the statistics has the same fields as in the lists of games.
 		const listed = (await restOk(token, 'GET', '/games')).games.find((game: { id: number }) => game.id === withPicture.id);
 		expect(stats.mostPlayed.find((entry: { game: { id: number } }) => entry.game.id === withPicture.id).game).toEqual(listed);
 	});
 
-	test('die Statistik liefert alle vier Listen', async () => {
+	test('the statistics return all four lists', async () => {
 		const token = keyFor('rest-stats');
 		const location = await newLocation(token);
-		const played = await newGame(token, location, { title: 'Gespielt' });
-		const never = await newGame(token, location, { title: 'Nie', playedBefore: false });
-		const unknown = await newGame(token, location, { title: 'Unbekannt' });
+		const played = await newGame(token, location, { title: 'Played' });
+		const never = await newGame(token, location, { title: 'Never', playedBefore: false });
+		const unknown = await newGame(token, location, { title: 'Unknown' });
 		await restOk(token, 'POST', '/plays', { gameId: played.id, playedOn: '2026-01-01' }, 201);
 		await restOk(token, 'POST', '/plays', { gameId: played.id, playedOn: '2026-01-02' }, 201);
 

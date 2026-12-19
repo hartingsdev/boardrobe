@@ -16,7 +16,7 @@ function data(...values: [string, string][]) {
 }
 
 describe('playFromForm', () => {
-	it('liest alle Felder', () => {
+	it('reads all fields', () => {
 		expect(
 			playFromForm(
 				data(
@@ -27,7 +27,7 @@ describe('playFromForm', () => {
 					['playerIds', '2'],
 					['newPlayers', ' Eva '],
 					['newPlayers', ''],
-					['note', ' Zeile 1\r\nZeile 2 '],
+					['note', ' Line 1\r\nLine 2 '],
 					['requestId', 'abcdefgh']
 				)
 			)
@@ -37,29 +37,29 @@ describe('playFromForm', () => {
 			locationId: 3,
 			playerIds: [1, 2],
 			newPlayers: ['Eva'],
-			note: 'Zeile 1\nZeile 2',
+			note: 'Line 1\nLine 2',
 			requestId: 'abcdefgh'
 		});
 	});
 
-	it('nennt einen unveränderten Standort nicht und leert auf Wunsch', () => {
+	it('leaves out an unchanged location and clears it on request', () => {
 		expect(playFromForm(data(['locationId', KEEP]))).not.toHaveProperty('locationId');
 		expect(playFromForm(data(['locationId', '']))).toMatchObject({ locationId: null, note: null });
 		expect(playFromForm(data(['requestId', '']))).not.toHaveProperty('requestId');
 	});
 });
 
-describe('mit der Fachlogik', () => {
+describe('with the domain logic', () => {
 	let fx: ReturnType<typeof testDb>;
 	let home: number;
 	let game: number;
 	beforeEach(() => {
 		fx = testDb();
-		home = createLocation(fx.db, fx.a, 'Zuhause');
+		home = createLocation(fx.db, fx.a, 'Home');
 		game = createGame(fx.db, fx.a, { title: 'Azul', locationId: home }).id;
 	});
 
-	it('meldet ein fehlendes Spiel am Feld', () => {
+	it('reports a missing game at the field', () => {
 		expectDomainError(
 			() => createPlay(fx.db, fx.a, playFromForm(data(['gameId', ''], ['playedOn', '2026-12-18'])), NOW),
 			'invalid',
@@ -67,15 +67,15 @@ describe('mit der Fachlogik', () => {
 		);
 	});
 
-	it('behält den Namen eines gelöschten Standorts', () => {
-		const away = createLocation(fx.db, fx.a, 'Ferienhaus');
+	it('keeps the name of a deleted location', () => {
+		const away = createLocation(fx.db, fx.a, 'Cabin');
 		const play = createPlay(fx.db, fx.a, { gameId: game, locationId: away }, NOW);
 		deleteLocation(fx.db, fx.a, away);
 		const { requestId: _, ...patch } = playFromForm(data(['gameId', String(game)], ['playedOn', '2026-12-17'], ['locationId', KEEP]));
-		expect(updatePlay(fx.db, fx.a, play.id, patch, NOW)).toMatchObject({ playedOn: '2026-12-17', locationName: 'Ferienhaus' });
+		expect(updatePlay(fx.db, fx.a, play.id, patch, NOW)).toMatchObject({ playedOn: '2026-12-17', locationName: 'Cabin' });
 	});
 
-	it('erkennt, ob die gespeicherte Partie der Eingabe entspricht', () => {
+	it('recognises whether the saved play matches the input', () => {
 		const input: PlayInput = {
 			gameId: game,
 			playedOn: '2026-12-18',
@@ -89,13 +89,13 @@ describe('mit der Fachlogik', () => {
 		expect(isStoredAs(play, input)).toBe(true);
 		const [anna, ben] = play.players;
 		expect(isStoredAs(play, { ...input, playerIds: [anna.id], newPlayers: ['BEN'] })).toBe(true);
-		renameLocation(fx.db, fx.a, home, 'Daheim');
+		renameLocation(fx.db, fx.a, home, 'House');
 		expect(isStoredAs(play, input)).toBe(true);
 		const changes: Partial<PlayInput>[] = [
 			{ gameId: game + 1 },
 			{ playedOn: '2026-12-17' },
 			{ locationId: null },
-			{ note: 'Revanche' },
+			{ note: 'Rematch' },
 			{ newPlayers: ['Anna'] },
 			{ newPlayers: ['Anna', 'Ben', 'Cem'] },
 			{ playerIds: [anna.id, ben.id, 999], newPlayers: [] }
@@ -105,8 +105,8 @@ describe('mit der Fachlogik', () => {
 		}
 	});
 
-	it('füllt das Formular aus einer Partie', () => {
-		const play = createPlay(fx.db, fx.a, { gameId: game, newPlayers: ['Anna'], note: 'Knapp' }, NOW);
+	it('fills the form from a play', () => {
+		const play = createPlay(fx.db, fx.a, { gameId: game, newPlayers: ['Anna'], note: 'Close' }, NOW);
 		const values = playValues(play);
 		expect(values).toEqual({
 			gameId: String(game),
@@ -115,7 +115,7 @@ describe('mit der Fachlogik', () => {
 			playerIds: [play.players[0].id],
 			newPlayers: [],
 			pending: '',
-			note: 'Knapp',
+			note: 'Close',
 			requestId: ''
 		});
 		expect(playValues({ ...play, locationId: null, locationName: null }).locationId).toBe('');
@@ -129,20 +129,20 @@ describe('adoptNames', () => {
 	];
 	const base = { playerIds: [2], newPlayers: [] as { name: string; on: boolean }[] };
 
-	it('wählt bekannte Namen aus und legt unbekannte einmal an', () => {
+	it('selects known names and adds unknown ones once', () => {
 		expect(adoptNames(base, [' anna ', 'Eva', 'eva', ' '], players)).toEqual({
 			playerIds: [2, 1],
 			newPlayers: [{ name: 'Eva', on: true }]
 		});
 	});
 
-	it('schaltet einen abgewählten neuen Namen wieder ein', () => {
+	it('switches a deselected new name on again', () => {
 		expect(adoptNames({ ...base, newPlayers: [{ name: 'Eva', on: false }] }, ['eva'], players).newPlayers).toEqual([
 			{ name: 'Eva', on: true }
 		]);
 	});
 
-	it('übernimmt neue Namen, die es inzwischen gibt', () => {
+	it('takes over new names that exist by now', () => {
 		const values = { playerIds: [], newPlayers: [{ name: 'Anna', on: true }, { name: 'Ben', on: false }] };
 		expect(adoptNames(values, [], players)).toEqual({ playerIds: [1], newPlayers: [] });
 	});
@@ -152,14 +152,14 @@ describe('isUnchanged', () => {
 	const base = {
 		gameId: '1', playedOn: '2026-12-18', locationId: '2', playerIds: [1, 2], newPlayers: [], pending: '', note: '', requestId: ''
 	};
-	it('übersieht Kennung, Reihenfolge, Abgewähltes und Leerraum', () => {
+	it('overlooks request id, order, deselected names and whitespace', () => {
 		const same = { ...base, requestId: 'abcdefgh', playerIds: [2, 1], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
 		expect(isUnchanged(same, base)).toBe(true);
 	});
 	it.each([
 		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ playerIds: [1] }],
-		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Knapp' }]
-	])('erkennt %o', (change) => {
+		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }]
+	])('recognises %o', (change) => {
 		expect(isUnchanged({ ...base, ...change }, base)).toBe(false);
 	});
 });

@@ -1,0 +1,319 @@
+import { expect, test, type Page } from '../support/test';
+import { keyFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
+
+// A form submitted before the page is ready (slow network, cold start) must neither lose its inputs
+// nor lead nowhere. For that the tests hold back the JavaScript, tap and type, and then release it.
+
+async function account(page: Page) {
+	const user = unique('early').replace(' ', '-');
+	await signInAs(page.context(), user);
+	return { key: keyFor(user), user };
+}
+
+/** Opens the page without its JavaScript running; `release` releases it and waits until the page is ready. */
+async function openWithoutScripts(page: Page, path: string) {
+	let open!: () => void;
+	const gate = new Promise<void>((resolve) => (open = resolve));
+	await page.route('**/_app/**/*.js', async (route) => {
+		await gate;
+		await route.continue();
+	});
+	await page.goto(path, { waitUntil: 'commit' });
+	// Marker: it would be gone after a reload of the page.
+	await page.waitForLoadState('domcontentloaded');
+	await page.evaluate(() => ((window as unknown as { sameDocument: boolean }).sameDocument = true));
+	return {
+		release: async () => {
+			open();
+			// A form that leads straight to another page (signing out) already destroys the context here.
+			await expect.poll(() => page.evaluate(() => !(window as any).earlySubmits).catch(() => true)).toBe(true);
+		}
+	};
+}
+
+const sameDocument = (page: Page) =>
+	page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument === true);
+const locationCount = (name: string) =>
+	withDb((db) => (db.prepare('SELECT COUNT(*) AS n FROM locations WHERE name = ?').get(name) as { n: number }).n);
+
+test('an early tap on “Add location” without a name shows the message as soon as the page is ready', async ({ page }) => {
+	await account(page);
+	const { release } = await openWithoutScripts(page, '/games');
+	const button = page.getByRole('button', { name: 'Add location' });
+	await button.click();
+	// It is already visible now that the tap has registered.
+	await expect(button).toBeDisabled();
+	await release();
+	await expect(page.getByText('Enter a name.')).toBeVisible();
+	await expect(button).toBeEnabled();
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('an early tap on “Add location” adds the name entered', async ({ page }) => {
+	await account(page);
+	const name = `${unique('Home')} ${process.pid}`;
+	const { release } = await openWithoutScripts(page, '/games');
+	await page.getByLabel('Name of the location').fill(name);
+	await page.getByRole('button', { name: 'Add location' }).click();
+	expect(locationCount(name)).toBe(0);
+	await release();
+	await expect(page.getByRole('link', { name: 'Add game' })).toBeVisible();
+	expect(locationCount(name)).toBe(1);
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('an early Enter in the name field is not lost either', async ({ page }) => {
+	await account(page);
+	const name = `${unique('Basement')} ${process.pid}`;
+	const { release } = await openWithoutScripts(page, '/games');
+	await page.getByLabel('Name of the location').fill(name);
+	await page.getByLabel('Name of the location').press('Enter');
+	await release();
+	await expect(page.getByRole('link', { name: 'Add game' })).toBeVisible();
+	expect(locationCount(name)).toBe(1);
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('an early tap on “Add game” adds the game', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'Home');
+	const { release } = await openWithoutScripts(page, '/games/new');
+	await page.getByLabel('Title').fill('Azul');
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await release();
+	await expect(page).toHaveURL(/\/games\/\d+$/);
+	await expect(page.getByRole('status').filter({ hasText: '“Azul” is now on the shelf.' })).toBeVisible();
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('an early tap on “Sign out” signs out as soon as the page is ready', async ({ page }) => {
+	await account(page);
+	const { release } = await openWithoutScripts(page, '/more');
+	await page.evaluate(() => sessionStorage.setItem('draft:play', JSON.stringify({ account: 1, url: '/x', values: 'Note' })));
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await release();
+	await expect(page).toHaveURL(new RegExp(`^${provider}/interaction/`));
+	await page.goto('/healthz');
+	expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage }))).not.toContain('Note');
+});
+
+// Whoever chooses something before the page is ready chooses it for the form, not for Svelte: while
+// hydrating, Svelte resets a select list to its initial value. The chosen values have to be back
+// afterwards, even if nobody has submitted anything yet.
+const gameRow = (title: string) =>
+	withDb(
+		(db) =>
+			db.prepare('SELECT location_id AS locationId, color, played_before AS playedBefore FROM games WHERE title = ?').get(title) as
+				| { locationId: number; color: number | null; playedBefore: number | null }
+				| undefined
+	);
+
+test('a location chosen early in the game form stays chosen, even without a tap', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'AAA');
+	const basement = await newLocation(key, 'Basement');
+	const { release } = await openWithoutScripts(page, '/games/new');
+	const place = page.getByLabel('Location');
+	await place.selectOption('Basement');
+	await release();
+	await expect(place).toHaveValue(String(basement));
+	// The initial value can be chosen again afterwards too.
+	await place.selectOption('AAA');
+	await expect(place).not.toHaveValue(String(basement));
+});
+
+test('a location, colour and “Played before” chosen early are saved with the early tap', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'AAA');
+	const basement = await newLocation(key, 'Basement');
+	const title = unique('Early');
+	const { release } = await openWithoutScripts(page, '/games/new');
+	await page.getByLabel('Title').fill(title);
+	await page.getByLabel('Location').selectOption('Basement');
+	await page.getByRole('radio', { name: 'Yes', exact: true }).check();
+	await page.getByRole('group', { name: 'Poster colour' }).getByRole('radio').nth(3).check();
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await release();
+	await expect(page).toHaveURL(/\/games\/\d+$/);
+	expect(gameRow(title)).toEqual({ locationId: basement, color: 3, playedBefore: 1 });
+});
+
+test('an early press on a number button counts, even with two presses on the same one', async ({ page }) => {
+	const { key } = await account(page);
+	await newLocation(key, 'Home');
+	const title = unique('Numbers');
+	const { release } = await openWithoutScripts(page, '/games/new');
+	await page.getByLabel('Title').fill(title);
+	const best = page.getByRole('group', { name: 'Best with' });
+	const three = best.getByRole('button', { name: '3', exact: true });
+	await three.click();
+	// The button already looks pressed now.
+	await expect(three).toHaveAttribute('aria-pressed', 'true');
+	const four = best.getByRole('button', { name: '4', exact: true });
+	await four.click();
+	await four.click();
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await release();
+	await expect(page).toHaveURL(/\/games\/\d+$/);
+	expect(withDb((db) => db.prepare('SELECT best_players AS best FROM games WHERE title = ?').pluck().get(title))).toBe('[3]');
+});
+
+test('the form for plays cannot be used before the page is ready', async ({ page }) => {
+	// It is in the sheet, which only opens with JavaScript. That is why there is no early choice there that
+	// could be lost; the choices of the form (game, location, players) go through the same restoring
+	// as the game form (tests/unit/early-submit.test.ts).
+	const { key } = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	const { release } = await openWithoutScripts(page, '/diary/new');
+	await expect(page.getByLabel('Game', { exact: true })).toBeHidden();
+	await release();
+	await expect(page.getByRole('dialog', { name: 'Log a play' }).getByLabel('Game', { exact: true })).toBeVisible();
+});
+
+test('a checkbox ticked early stays ticked', async ({ page }) => {
+	await account(page);
+	const { release } = await openWithoutScripts(page, '/more/access');
+	const box = page.getByLabel('Read only');
+	await box.check();
+	await release();
+	await expect(box).toBeChecked();
+	await page.getByLabel('What is the key for?').fill('Reading key');
+	await page.getByRole('button', { name: 'Create key' }).click();
+	await expect(page.getByText(/^brb_/)).toBeVisible();
+	await expect(page.getByText('Reading key', { exact: true }).first()).toBeVisible();
+	await page.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByRole('main')).toContainText('Reading key');
+	await expect(page.getByRole('main')).toContainText('Read only, created on');
+});
+
+test('a location chosen early when restoring an archived game counts', async ({ page }) => {
+	const { key } = await account(page);
+	const home = await newLocation(key, 'AAA');
+	const basement = await newLocation(key, 'Basement');
+	const game = await newGame(key, home, { title: 'Shelved early' });
+	await restOk(key, 'POST', `/games/${game.id}/archive`);
+	// Only if the location was deleted does a new one have to be chosen when restoring.
+	withDb((db) => db.prepare('UPDATE games SET location_id = NULL WHERE id = ?').run(game.id));
+	const { release } = await openWithoutScripts(page, '/more/archive');
+	await page.getByLabel('Location').selectOption('Basement');
+	await page.getByRole('button', { name: 'Restore: Shelved early' }).click();
+	await release();
+	await expect.poll(() => gameRow('Shelved early')?.locationId).toBe(basement);
+});
+
+// If the page's JavaScript never loads (connection gone, file missing), forms are not dead: after a
+// loading error or a few seconds they are sent the way they would be without JavaScript.
+test.describe('when the JavaScript never becomes ready', () => {
+	// The tests abort the loading themselves.
+	test.use({ expectedErrors: /Failed to fetch dynamically imported module/ });
+
+	test('a loading error sends the early tap immediately without JavaScript', async ({ page }) => {
+		await account(page);
+		const name = `${unique('Without')} ${process.pid}`;
+		await page.route('**/_app/**/*.js', (route) => route.abort());
+		await page.goto('/games');
+		await page.getByLabel('Name of the location').fill(name);
+		await page.getByRole('button', { name: 'Add location' }).click();
+		await expect.poll(() => locationCount(name)).toBe(1);
+		await expect(page.getByRole('link', { name: 'Add game' })).toBeVisible();
+	});
+
+	test('signing out works then too', async ({ page }) => {
+		await account(page);
+		await page.route('**/_app/**/*.js', (route) => route.abort());
+		await page.goto('/more');
+		await page.getByRole('button', { name: 'Sign out' }).click();
+		await expect(page).toHaveURL(new RegExp(`^${provider}/interaction/`));
+	});
+
+	test('a form submitted after the loading error is sent right away', async ({ page }) => {
+		await account(page);
+		const name = `${unique('Late')} ${process.pid}`;
+		await page.route('**/_app/**/*.js', (route) => route.abort());
+		await page.goto('/games');
+		// The loading error is there before anybody taps.
+		await expect.poll(() => page.evaluate(() => !(window as any).earlySubmits)).toBe(true);
+		await page.getByLabel('Name of the location').fill(name);
+		await page.getByRole('button', { name: 'Add location' }).click();
+		await expect.poll(() => locationCount(name)).toBe(1);
+	});
+
+	test('if the JavaScript hangs, the tap is sent after a few seconds', async ({ page }) => {
+		await account(page);
+		const name = `${unique('Hanging')} ${process.pid}`;
+		await page.clock.install();
+		let hold!: () => void;
+		const forever = new Promise<void>((resolve) => (hold = resolve));
+		await page.route('**/_app/**/*.js', async (route) => {
+			await forever;
+			await route.abort();
+		});
+		await page.goto('/games', { waitUntil: 'commit' });
+		await page.getByLabel('Name of the location').fill(name);
+		await page.getByRole('button', { name: 'Add location' }).click();
+		await expect(page.getByRole('button', { name: 'Add location' })).toBeDisabled();
+		expect(locationCount(name)).toBe(0);
+		await page.clock.fastForward(4_000);
+		expect(locationCount(name)).toBe(0);
+		await page.clock.fastForward(10_000);
+		await expect.poll(() => locationCount(name)).toBe(1);
+		hold();
+	});
+
+	test('a loading error after which the page becomes ready after all keeps early choices and makes buttons honest again', async ({ page }) => {
+		const { key } = await account(page);
+		await newLocation(key, 'AAA');
+		const basement = await newLocation(key, 'Basement');
+		const { release } = await openWithoutScripts(page, '/games/new');
+		const place = page.getByLabel('Location');
+		await place.selectOption('Basement');
+		const three = page.getByRole('group', { name: 'Best with' }).getByRole('button', { name: '3', exact: true });
+		await three.click();
+		// The button already looks pressed now, although it does nothing yet.
+		await expect(three).toHaveAttribute('aria-pressed', 'true');
+
+		// Another file of the page cannot be loaded: the page gives up but is not dead yet.
+		await page.evaluate(() => {
+			const script = document.createElement('script');
+			script.src = '/does-not-exist.js';
+			document.head.append(script);
+		});
+		await expect.poll(() => page.evaluate(() => !(window as any).earlySubmits)).toBe(true);
+
+		// The button shows again what counts: nothing pressed. The choice in the list stays remembered, the button does not.
+		await expect(three).toHaveAttribute('aria-pressed', 'false');
+		expect(await page.evaluate(() => (window as any).earlyChoices.map((choice: { kind: string }) => choice.kind))).toEqual(['select']);
+		// Another press changes nothing as long as nothing listens to it.
+		await three.click();
+		await expect(three).toHaveAttribute('aria-pressed', 'false');
+
+		// If the page does become ready now, the choice returns, and the page matches what is visible.
+		await release();
+		await expect.poll(() => page.evaluate(() => (window as any).earlyChoices === undefined)).toBe(true);
+		await expect(place).toHaveValue(String(basement));
+		await expect(three).toHaveAttribute('aria-pressed', 'false');
+		await three.click();
+		await expect(three).toHaveAttribute('aria-pressed', 'true');
+		await page.getByLabel('Title').fill('After the loading error');
+		await page.getByRole('button', { name: 'Add game' }).click();
+		await expect(page).toHaveURL(/\/games\/\d+$/);
+		expect(gameRow('After the loading error')?.locationId).toBe(basement);
+		expect(withDb((db) => db.prepare("SELECT best_players FROM games WHERE title = 'After the loading error'").pluck().get())).toBe('[3]');
+	});
+
+	test('the form for keys stays locked', async ({ page }) => {
+		await account(page);
+		await page.route('**/_app/**/*.js', (route) => route.abort());
+		await page.goto('/more/access');
+		const button = page.getByRole('button', { name: 'Create key' });
+		await expect(button).toBeDisabled();
+		const name = page.getByLabel('What is the key for?');
+		await name.fill('Lost');
+		await name.press('Enter');
+		await page.waitForTimeout(500);
+		await expect(button).toBeDisabled();
+		expect(
+			withDb((db) => (db.prepare("SELECT COUNT(*) AS n FROM api_keys WHERE name = 'Lost'").get() as { n: number }).n)
+		).toBe(0);
+	});
+});

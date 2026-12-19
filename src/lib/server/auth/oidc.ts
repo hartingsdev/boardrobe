@@ -3,22 +3,22 @@ import * as client from 'openid-client';
 import { allowsInsecureRequests, type Config } from '#lib/server/config.js';
 
 /**
- * Anfang der Cookies mit dem signierten Zwischenzustand. Jede laufende Anmeldung hat ihr eigenes, benannt
- * nach ihrem `state`: Meldet man sich in zwei Tabs zugleich an, nimmt keiner dem anderen seines weg.
+ * Start of the names of the cookies with the signed login state. Every sign-in in progress has its own,
+ * named after its `state`: when someone signs in in two tabs at once, neither takes the other's away.
  */
-const LOGIN_COOKIE = 'bs_login';
-/** Cookie, das nach dem Abmelden die nächste Anmeldung beim Anbieter erzwingt. */
-export const RELOGIN_COOKIE = 'bs_relogin';
+const LOGIN_COOKIE = 'brb_login';
+/** Cookie that, after signing out, forces a fresh login at the provider for the next sign-in. */
+export const RELOGIN_COOKIE = 'brb_relogin';
 export const LOGIN_ATTEMPT_LIFETIME_S = 10 * 60;
-/** So viele laufende Anmeldungen behält ein Browser, und so viele Zeichen dürfen ihre Cookies zusammen haben. */
+/** A browser keeps this many sign-ins in progress, and their cookies may have this many characters in total. */
 const MAX_LOGIN_ATTEMPTS = 10;
 const MAX_LOGIN_COOKIES_LENGTH = 6000;
 
-const DEFAULT_NEXT = '/spiele';
+const DEFAULT_NEXT = '/games';
 const DISCOVERY_LIFETIME_MS = 60 * 60 * 1000;
 const REQUEST_TIMEOUT_S = 10;
 
-/** Die Anmeldung ist gescheitert oder abgelaufen; die Meldung ist für Logs gedacht, nicht für Nutzer. */
+/** The sign-in failed or expired; the message is meant for logs, not for users. */
 export class LoginError extends Error {
 	constructor(reason: string) {
 		super(reason);
@@ -26,7 +26,7 @@ export class LoginError extends Error {
 	}
 }
 
-/** Der Anbieter ist nicht erreichbar oder liefert kein passendes Discovery-Dokument. */
+/** The provider cannot be reached or does not deliver a suitable discovery document. */
 export class ProviderError extends Error {
 	constructor(reason: string) {
 		super(reason);
@@ -34,20 +34,20 @@ export class ProviderError extends Error {
 	}
 }
 
-/** Die Redirect-Adresse, die beim Anbieter eingetragen sein muss. */
+/** The redirect address that has to be registered with the provider. */
 export function redirectUri(config: Config): URL {
 	return new URL('/auth/callback', config.origin);
 }
 
 /**
- * Das Ziel nach der Anmeldung. Nur Pfade der eigenen App sind erlaubt: genau ein führender
- * Schrägstrich, keine Adresse eines anderen Hosts. Alles andere ergibt die Startseite der App.
- * Pfade unter `/auth` sind ausgeschlossen, weil sie sofort wieder eine Anmeldung beginnen würden.
+ * Where to go after the sign-in. Only paths of this app are allowed: exactly one leading slash, no
+ * address of another host. Anything else gives the start page of the app. Paths under `/auth` are
+ * excluded because they would immediately begin another sign-in.
  */
 export function safeNext(next: string | null): string {
 	if (next === null || !next.startsWith('/') || next.startsWith('//')) return DEFAULT_NEXT;
-	// Der URL-Parser liest `\` wie `/` und entfernt Tabulatoren und Zeilenumbrüche, genau wie ein
-	// Browser. So fällt auch `/\evil.example` oder `/<Tab>/evil.example` als fremder Host auf.
+	// The URL parser reads `\` like `/` and removes tabs and line breaks, just like a browser. That way
+	// `/\evil.example` or `/<tab>/evil.example` is also recognised as another host.
 	const base = 'http://app.invalid';
 	let url: URL;
 	try {
@@ -57,13 +57,13 @@ export function safeNext(next: string | null): string {
 	}
 	if (url.origin !== base) return DEFAULT_NEXT;
 	if (url.pathname === '/auth' || url.pathname.startsWith('/auth/')) return DEFAULT_NEXT;
-	// `/.//evil.example` und Verwandte werden beim Normalisieren zu `//evil.example`, und das ist
-	// für den Browser eine Adresse auf einem anderen Host.
+	// `/.//evil.example` and its relatives become `//evil.example` when normalised, and to the browser
+	// that is an address on another host.
 	if (url.pathname.startsWith('//')) return DEFAULT_NEXT;
 	return url.pathname + url.search;
 }
 
-// --- Zwischenzustand im signierten Cookie ---------------------------------------------------
+// --- Login state in the signed cookie -------------------------------------------------------
 
 export interface LoginAttempt {
 	state: string;
@@ -71,7 +71,7 @@ export interface LoginAttempt {
 	/** PKCE code_verifier */
 	verifier: string;
 	next: string;
-	/** Ablaufzeit in Millisekunden seit 1970 */
+	/** Expiry time in milliseconds since 1970 */
 	expires: number;
 }
 
@@ -87,7 +87,7 @@ export function sealLoginAttempt(config: Config, attempt: LoginAttempt): string 
 	return `${payload}.${sign(config, payload).toString('base64url')}`;
 }
 
-/** Der Zwischenzustand aus dem Cookie, oder `null`, wenn er fehlt, verändert oder abgelaufen ist. */
+/** The login state from the cookie, or `null` if it is missing, altered or expired. */
 export function openLoginAttempt(
 	config: Config,
 	cookie: string | undefined,
@@ -108,15 +108,15 @@ export function openLoginAttempt(
 	}
 }
 
-/** Name des Cookies zu einem `state`, oder `null`, wenn die App diesen Wert nie vergeben haben kann. */
+/** Name of the cookie for a `state`, or `null` if the app can never have issued this value. */
 export function loginCookieName(state: string | null): string | null {
 	return state !== null && /^[\w-]{1,128}$/.test(state) ? `${LOGIN_COOKIE}_${state}` : null;
 }
 
 /**
- * Die Namen der Cookies, die weichen, wenn `added` hinzukommt: abgelaufene und unlesbare immer, von den
- * übrigen die ältesten, bis Anzahl und Länge passen. Abgebrochene Anmeldungen räumt sonst erst der Ablauf
- * weg, und eine zu lange Kopfzeile lehnen Server und Proxy ab.
+ * The names of the cookies that give way when `added` joins them: expired and unreadable ones always, of
+ * the rest the oldest, until number and length fit. Otherwise only their expiry would clear away
+ * abandoned sign-ins, and server and proxy reject a header that is too long.
  */
 export function surplusLoginCookies(
 	config: Config,
@@ -126,7 +126,7 @@ export function surplusLoginCookies(
 ): string[] {
 	const length = ({ name, value }: { name: string; value: string }) => name.length + value.length + 3;
 	const attempts = cookies
-		.filter(({ name }) => name !== added.name && /^bs_login(_[\w-]+)?$/.test(name))
+		.filter(({ name }) => name !== added.name && /^brb_login(_[\w-]+)?$/.test(name))
 		.map((cookie) => ({ cookie, attempt: openLoginAttempt(config, cookie.value, now) }))
 		.sort((a, b) => (b.attempt?.expires ?? 0) - (a.attempt?.expires ?? 0));
 	let count = 1;
@@ -141,14 +141,14 @@ export function surplusLoginCookies(
 		.map(({ cookie }) => cookie.name);
 }
 
-// --- Anbieter ------------------------------------------------------------------------------
+// --- Provider ------------------------------------------------------------------------------
 
 const discovered = new WeakMap<Config, { at: number; configuration: Promise<client.Configuration> }>();
 
 /**
- * Die Einstellungen des Anbieters aus dessen Discovery-Dokument. `OIDC_ISSUER` bestimmt, wo es
- * liegt, und das Dokument muss denselben Aussteller nennen, sonst wird es abgelehnt. Das Ergebnis
- * wird eine Stunde zwischengespeichert; Fehlschläge nicht.
+ * The provider's settings from its discovery document. `OIDC_ISSUER` determines where it is, and the
+ * document has to name the same issuer, otherwise it is rejected. The result is cached for an hour;
+ * failures are not.
  */
 export function getOidcConfiguration(config: Config, now = Date.now()): Promise<client.Configuration> {
 	const cached = discovered.get(config);
@@ -159,29 +159,29 @@ export function getOidcConfiguration(config: Config, now = Date.now()): Promise<
 			config.oidcIssuer,
 			config.oidcClientId,
 			config.oidcClientSecret,
-			// Jeder Anbieter muss client_secret_basic unterstützen (RFC 6749, 2.3.1).
+			// Every provider has to support client_secret_basic (RFC 6749, 2.3.1).
 			client.ClientSecretBasic(config.oidcClientSecret),
 			{
 				timeout: REQUEST_TIMEOUT_S,
 				execute: [
 					...(allowsInsecureRequests(config.oidcIssuer) ? [client.allowInsecureRequests] : []),
-					// Die Signatur des ID-Tokens gegen das JWKS des Anbieters prüfen. Ohne das genügt der
-					// TLS-Kanal zum Token-Endpunkt (OIDC Core 3.1.3.7); wir wollen beides.
+					// Check the signature of the ID token against the provider's JWKS. Without this the TLS
+					// channel to the token endpoint is enough (OIDC Core 3.1.3.7); we want both.
 					client.enableNonRepudiationChecks
 				]
 			}
 		)
 		.catch((error: unknown) => {
 			if (discovered.get(config)?.configuration === configuration) discovered.delete(config);
-			throw new ProviderError(`Discovery fehlgeschlagen: ${describe(error)}`);
+			throw new ProviderError(`Discovery failed: ${describe(error)}`);
 		});
 	discovered.set(config, { at: now, configuration });
 	return configuration;
 }
 
-// Antworten des Token-Endpunkts und Fehlercodes der Bibliothek, bei denen nicht die Person etwas
-// falsch gemacht hat, sondern der Anbieter nicht antwortet, zu langsam oder kaputt ist oder die App
-// bei ihm falsch eingerichtet ist (etwa ein falscher Client-Schlüssel: invalid_client).
+// Answers of the token endpoint and error codes of the library where it is not the person who did
+// something wrong, but the provider does not answer, is too slow or broken, or the app is set up wrongly
+// there (a wrong client secret, for example: invalid_client).
 const PROVIDER_ERRORS = new Set([
 	'invalid_client',
 	'unauthorized_client',
@@ -199,7 +199,7 @@ const PROVIDER_CODES = new Set([
 	'OAUTH_PARSE_ERROR'
 ]);
 
-/** Ist ein Fehler aus `authorizationCodeGrant` Sache des Anbieters, nicht der Person? */
+/** Is an error from `authorizationCodeGrant` the provider's fault, not the person's? */
 function isProviderProblem(error: unknown): boolean {
 	if (error instanceof client.ResponseBodyError) {
 		return error.status >= 500 || PROVIDER_ERRORS.has(error.error);
@@ -208,26 +208,26 @@ function isProviderProblem(error: unknown): boolean {
 	if (error instanceof client.ClientError) {
 		return error.code === undefined || PROVIDER_CODES.has(error.code);
 	}
-	// TypeError „fetch failed“ (keine Verbindung) und alles Unerwartete.
+	// TypeError “fetch failed” (no connection) and everything unexpected.
 	return true;
 }
 
-/** Fehler der Bibliothek ohne ihre Details: die können Antworten des Anbieters enthalten. */
+/** Errors of the library without their details: those can contain answers of the provider. */
 function describe(error: unknown): string {
 	if (error instanceof Error) {
 		const code = (error as { code?: unknown }).code;
 		return typeof code === 'string' ? `${error.name} (${code})` : error.name;
 	}
-	return 'unbekannter Fehler';
+	return 'unknown error';
 }
 
-// --- Ablauf --------------------------------------------------------------------------------
+// --- Flow ----------------------------------------------------------------------------------
 
 /**
- * Beginnt eine Anmeldung: Authorization Code mit PKCE (S256), `state` und `nonce`, Scope `openid`.
- * `url` ist die Adresse beim Anbieter, `cookie` der signierte Zwischenzustand, der 10 Minuten gilt,
- * `cookieName` der Name dafür.
- * Mit `forceLogin` verlangt der Anbieter eine neue Anmeldung, auch wenn er die Person noch kennt.
+ * Begins a sign-in: authorization code with PKCE (S256), `state` and `nonce`, scope `openid`.
+ * `url` is the address at the provider, `cookie` the signed login state, which is valid for 10 minutes,
+ * `cookieName` the name for it.
+ * With `forceLogin` the provider demands a fresh login even if it still knows the person.
  */
 export async function startLogin(
 	config: Config,
@@ -260,11 +260,11 @@ export async function startLogin(
 }
 
 /**
- * Schließt eine Anmeldung ab. `callback` ist die Adresse, mit der der Anbieter zurückleitet,
- * `cookie` der Zwischenzustand aus `startLogin`. Geprüft werden `state`, `nonce`, PKCE, Aussteller
- * und Signatur des ID-Tokens. Das Ergebnis nennt Aussteller und `sub` aus dem ID-Token.
- * Wirft `LoginError` für alles, was die Person durch eine neue Anmeldung beheben kann, und
- * `ProviderError`, wenn der Anbieter nicht erreichbar ist.
+ * Completes a sign-in. `callback` is the address with which the provider redirects back, `cookie` the
+ * login state from `startLogin`. Checked are `state`, `nonce`, PKCE, issuer and signature of the ID
+ * token. The result names issuer and `sub` from the ID token.
+ * Throws `LoginError` for everything the person can fix by signing in again, and `ProviderError` if the
+ * provider cannot be reached.
  */
 export async function finishLogin(
 	config: Config,
@@ -273,19 +273,19 @@ export async function finishLogin(
 	now: Date
 ): Promise<{ issuer: string; sub: string; next: string }> {
 	const attempt = openLoginAttempt(config, cookie, now);
-	if (!attempt) throw new LoginError('Zwischenzustand fehlt, ist ungültig oder abgelaufen');
+	if (!attempt) throw new LoginError('Login state is missing, invalid or expired');
 
 	const params = callback.searchParams;
 	const state = params.get('state');
 	if (state === null || !sameBytes(Buffer.from(state), Buffer.from(attempt.state))) {
-		throw new LoginError('state passt nicht');
+		throw new LoginError('state does not match');
 	}
-	if (params.has('error')) throw new LoginError('Anbieter meldet einen Fehler');
-	if (!params.has('code')) throw new LoginError('code fehlt');
+	if (params.has('error')) throw new LoginError('Provider reports an error');
+	if (!params.has('code')) throw new LoginError('code is missing');
 
 	const oidc = await getOidcConfiguration(config);
-	// Die Bibliothek braucht die Redirect-Adresse; Host und Pfad stammen aus der Konfiguration,
-	// nicht aus der Anfrage.
+	// The library needs the redirect address; host and path come from the configuration, not from the
+	// request.
 	const current = redirectUri(config);
 	current.search = callback.search;
 
@@ -300,12 +300,12 @@ export async function finishLogin(
 		claims = tokens.claims();
 	} catch (error) {
 		if (isProviderProblem(error)) {
-			throw new ProviderError(`Anbieter antwortet nicht brauchbar: ${describe(error)}`);
+			throw new ProviderError(`Provider gives no usable answer: ${describe(error)}`);
 		}
-		throw new LoginError(`Anbieter hat die Anmeldung nicht bestätigt: ${describe(error)}`);
+		throw new LoginError(`Provider did not confirm the sign-in: ${describe(error)}`);
 	}
 	if (!claims || typeof claims.sub !== 'string' || claims.sub === '' || typeof claims.iss !== 'string') {
-		throw new LoginError('ID-Token ohne Aussteller oder sub');
+		throw new LoginError('ID token without issuer or sub');
 	}
 	return { issuer: claims.iss, sub: claims.sub, next: safeNext(attempt.next) };
 }
