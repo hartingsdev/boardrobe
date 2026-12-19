@@ -58,7 +58,7 @@ Die App prüft alle Variablen beim Start. Ist eine fehlerhaft, startet sie nicht
 |---|---|---|---|
 | `ORIGIN` | ja | – | Öffentliche Adresse der App, zum Beispiel `https://spiele.example.org`. Nur Schema, Host und gegebenenfalls Port, kein Pfad. Daraus bilden sich die Redirect-Adresse der Anmeldung, die Cookies, der Schutz vor fremden Formularen und die Adresse `<ORIGIN>/mcp`. |
 | `DATA_DIR` | ja | `/data` (Image) | Ordner für die Datenbank `app.db` und die Bilder. |
-| `BACKUP_DIR` | ja | `/data/backup` (Image) | Ordner für die täglichen Sicherungen, siehe unten. |
+| `BACKUP_DIR` | ja | `/data/backup` (Image) | Ordner für die täglichen Sicherungen, siehe „Volume und Sicherung“. Die App legt ihn an, wenn er fehlt. Er darf nicht in `DATA_DIR/images` liegen. |
 | `OIDC_ISSUER` | ja | – | Aussteller des Anmeldedienstes. Er muss dieselbe Adresse sein wie der Eintrag `issuer` im Discovery-Dokument. Hat die Adresse einen Pfad, zählt jedes Zeichen, auch der Schrägstrich am Ende (`…/brettspiele/` ist nicht `…/brettspiele`); bei einer Adresse ohne Pfad ist er gleichgültig. Die Tokens tragen den `issuer` des Dokuments unverändert in `iss`. Alles Weitere liest die App unter `<OIDC_ISSUER>/.well-known/openid-configuration`. `https` ist Pflicht; `http` gilt nur für `localhost` und `127.0.0.1`. |
 | `OIDC_CLIENT_ID` | ja | – | Kennung des OIDC-Clients. |
 | `OIDC_CLIENT_SECRET` | ja | – | Geheimnis des OIDC-Clients. |
@@ -83,11 +83,64 @@ Setze nicht `PROTOCOL_HEADER`, `HOST_HEADER` und `PORT_HEADER`. Solange `ORIGIN`
 
 Der Prozess läuft als uid 1000. Ein benanntes Docker-Volume übernimmt die Rechte aus dem Image. Bei einem eingehängten Ordner (Bind-Mount) setzt du sie selbst: `chown 1000:1000 /pfad/zum/ordner`.
 
-`BACKUP_DIR` ist der Ordner für die tägliche, konsistente Sicherung der Datenbank. Diese Sicherung ist noch nicht gebaut; sie entsteht in einem späteren Schritt, die Variable ist schon vorgesehen. Bis dahin legt nichts den Ordner an: Die App erzeugt nur `DATA_DIR`, das Image nur `/data` und `/backup`. Der Standard `/data/backup` existiert also noch nicht, und `/backup` ist leer.
+`BACKUP_DIR` ist der Ordner für die täglichen Sicherungen. Der Standard `/data/backup` liegt auf demselben Volume wie die Daten. Das schützt vor Fehlern in der App, aber nicht vor dem Verlust des Volumes. Hänge deshalb ein zweites Volume ein (`-v brettspiele-backup:/backup`, `BACKUP_DIR=/backup`), am besten auf einem anderen Datenträger. Das Image legt `/backup` mit den richtigen Rechten an.
 
-Der Standard läge außerdem auf demselben Volume wie die Daten. Das schützt vor Fehlern in der App, aber nicht vor dem Verlust des Volumes. Hänge deshalb ein zweites Volume ein (`-v brettspiele-backup:/backup`, `BACKUP_DIR=/backup`), am besten auf einem anderen Datenträger. Das Image legt `/backup` mit den richtigen Rechten an. Den Abtransport der Sicherungen auf einen anderen Rechner übernimmst du mit deiner Server-Infrastruktur; die App erledigt ihn nicht.
+Kopiere die Datei `app.db` nicht im laufenden Betrieb, denn Teile der Daten stehen dann noch in `app.db-wal`. Die Sicherung der App berücksichtigt das.
 
-Kopiere die Datei `app.db` nicht im laufenden Betrieb, denn Teile der Daten stehen dann noch in `app.db-wal`.
+### Tägliche Sicherung
+
+Die App sichert jeden Tag um 04:00 Uhr Berlin, auch nach dem Wechsel zwischen Sommer- und Winterzeit. Wurde der Termin verpasst, etwa weil der Container stand, holt sie die Sicherung beim nächsten Start nach. Jede Sicherung ist ein Ordner mit dem Datum als Namen:
+
+```
+/backup/2026-12-19/
+├── app.db      die Datenbank, eine einzige Datei
+└── images/     die Bilder (leer, solange es noch keine gibt)
+```
+
+- **Sie ist beim Lesen vollständig und stimmig.** Die Datenbank wird mit der Sicherungsfunktion von SQLite kopiert, auch während die App schreibt, und danach geprüft (`integrity_check`). Die Bilder werden danach kopiert, sodass jedes Bild, auf das die Datenbank zeigt und das noch existiert, dabei ist.
+- **Eine halbe Sicherung gibt es nicht.** Sie entsteht im Arbeitsordner `.in-arbeit` und bekommt ihren Namen erst, wenn sie fertig ist. Läuft an einem Tag eine zweite, ersetzt sie die erste erst, wenn sie selbst gelungen ist.
+- **Es bleiben die letzten 14.** Danach löscht die App die ältesten. Sie löscht nur Ordner, deren Name ein Kalendertag ist (`JJJJ-MM-TT`), und nach einem Fehlschlag nichts. Was du sonst in `BACKUP_DIR` ablegst, rührt sie nicht an.
+- **Fehlschläge stehen im Protokoll**, mit dem Namen des Fehlers und ohne Pfade oder Inhalte, zum Beispiel `Sicherung fehlgeschlagen: Error ENOSPC. Neuer Versuch in höchstens einer Stunde.` Sie wird jede Stunde wiederholt, bis sie gelingt. Erfolge melden `Sicherung 2026-12-19 ist fertig.`
+- **Beim Start prüft die App `BACKUP_DIR`** und schreibt es ins Protokoll, wenn etwas nicht stimmt; die App läuft trotzdem weiter. Liegt der Ordner in `DATA_DIR/images`, würde die Sicherung die Bilder in sich selbst kopieren, und es gibt keine Sicherungen, bis du `BACKUP_DIR` änderst und neu startest. Ist er nicht beschreibbar (meist Rechte: der Prozess läuft als uid 1000), wird es stündlich neu versucht.
+
+**Schütze die Sicherungen wie die Datenbank selbst.** Sie enthalten alle Daten: Spiele, Notizen, Mitspielernamen, Partien und die Hashes der Schlüssel für KI und API (nicht die Schlüssel selbst). Wer eine Sicherung lesen kann, kennt den ganzen Haushalt. Die App legt ihre Ordner nur für den eigenen Nutzer lesbar an (Rechte `700`); gib sie nicht weiter, und verschlüssele sie, wenn sie den Server verlassen. Die Anmeldungen (Sitzungen) stehen nicht darin: Nach dem Wiederherstellen müssen sich alle neu anmelden.
+
+### Wiederherstellen
+
+Das geht mit dem Skript `npm run restore -- <Ordner>`. Es läuft auch im Image. Du brauchst dafür keine laufende App, sie muss sogar gestoppt sein. Das Skript
+
+- prüft die Datenbank der Sicherung (`integrity_check`) und lehnt eine ab, die von einer neueren Version der App stammt;
+- **bricht ab, wenn das Ziel schon Daten enthält** (`app.db`, `app.db-wal`, `app.db-shm` oder Dateien in `images/`) und überschreibt nie etwas;
+- kopiert zuerst in einen Arbeitsordner im Ziel und rückt erst dann alles an seinen Platz, damit nie eine halbe Wiederherstellung dort liegt;
+- nennt am Ende die Zahl der Spiele, Partien und Bilder, die du mit deinen Erwartungen vergleichst, und beendet sich bei jedem Fehler mit einem Fehlercode.
+
+Das Ziel ist `DATA_DIR`. Im Image ist das `/data`. So stellst du die Sicherung vom 19.12.2026 her:
+
+```sh
+docker stop brettspiele
+docker run --rm \
+  -v brettspiele-data:/data \
+  -v brettspiele-backup:/backup \
+  brettspiele npm run restore -- /backup/2026-12-19
+docker start brettspiele
+```
+
+Mit Compose: `docker compose stop`, dann `docker compose run --rm brettspiele npm run restore -- /backup/2026-12-19`, dann `docker compose up -d`. Der Container für die Wiederherstellung ist neu und leer, nur die Volumes sind dieselben; es braucht kein zweites Image.
+
+Liegt in `/data` noch eine (defekte) Datenbank, weigert sich das Skript. Lösche sie nicht, sondern lege sie beiseite:
+
+```sh
+docker run --rm -v brettspiele-data:/data brettspiele sh -c \
+  'mkdir /data/defekt && for f in app.db app.db-wal app.db-shm images; do [ -e /data/$f ] && mv /data/$f /data/defekt/; done; ls /data'
+```
+
+Der Ordner `defekt` zählt nicht als Daten; lösche ihn erst, wenn die wiederhergestellte App läuft. Liegt `BACKUP_DIR` im Standard `/data/backup` in `DATA_DIR`, zählt auch der Ordner `backup` nicht als Daten, und das Skript liest die Sicherung von dort.
+
+Ohne Docker (Entwicklung) setzt du `DATA_DIR` selbst: `DATA_DIR=./data npm run restore -- ./data/backup/2026-12-19`.
+
+Prüfe danach, dass `GET /healthz` `200` meldet und die Anmeldung funktioniert; die Spiele und Partien müssen den Zahlen entsprechen, die das Skript genannt hat. Die App wendet fehlende Migrationen beim Start an, auch auf einer älteren Sicherung.
+
+Den Abtransport der Sicherungen auf einen anderen Rechner übernimmst du mit deiner Server-Infrastruktur; die App erledigt ihn nicht.
 
 ## Zustandsprüfung
 
@@ -177,7 +230,7 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 
 ## Aktualisieren
 
-1. Sichere das Volume `/data`.
+1. Prüfe, dass es eine Sicherung von heute oder gestern gibt (`ls /backup`, oder im Protokoll `Sicherung … ist fertig.`). Die neue Version wendet beim Start Migrationen an; zurück zur alten Version geht es danach nur mit dieser Sicherung (`npm run restore` nimmt keine Sicherung aus einer neueren Version an).
 2. Baue das neue Image und starte den Container neu (`docker compose up -d --build`).
 3. Die App wendet fehlende Datenbank-Migrationen beim Start an. Jede läuft in einer eigenen Transaktion; schlägt eine fehl, startet die App nicht (der Prozess endet mit einem Fehlercode) und der Fehler steht im Protokoll.
 
@@ -187,6 +240,10 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 |---|---|
 | Der Container startet immer wieder neu (`Restarting`) | Der Server bricht beim Start ab: Variable fehlt oder ist fehlerhaft, `/data` ist nicht beschreibbar (Rechte für uid 1000), die Datenbank ist beschädigt, eine Migration schlägt fehl oder `better-sqlite3` lässt sich nicht laden. `docker logs brettspiele` nennt den Grund. |
 | `/healthz` antwortet mit 503 | Die Datenbank antwortet im laufenden Betrieb nicht mehr, zum Beispiel weil das Volume nicht mehr da ist. Das Protokoll nennt den Grund. |
+| Im Protokoll steht `Sicherung: BACKUP_DIR liegt in DATA_DIR/images …` | `BACKUP_DIR` zeigt in den Ordner der Bilder. Wähle einen anderen Ordner (zum Beispiel `/backup` oder `/data/backup`) und starte neu; bis dahin gibt es keine Sicherungen. |
+| Im Protokoll steht `Sicherung: In BACKUP_DIR lässt sich nichts schreiben …` oder `Sicherung fehlgeschlagen: Error EACCES` | Rechte: Der Prozess läuft als uid 1000 und muss in `BACKUP_DIR` schreiben dürfen. Bei einem Bind-Mount hilft `chown 1000:1000 /pfad/zum/ordner`. Die App versucht es stündlich neu. |
+| Im Protokoll steht `Sicherung fehlgeschlagen: Error ENOSPC` | Der Datenträger von `BACKUP_DIR` ist voll. Schaffe Platz; die App versucht es stündlich neu. |
+| `npm run restore` meldet, das Ziel enthalte schon Daten | Das Skript überschreibt nichts. Lege `app.db*` und `images/` im Ziel beiseite, siehe „Wiederherstellen“. |
 | Anmeldung meldet, der Anmeldedienst sei nicht erreichbar | `OIDC_ISSUER` falsch, Discovery-Dokument nennt einen anderen `issuer` (bei einem Pfad auch der Schrägstrich am Ende), oder der Container erreicht den Anbieter nicht. Auch ein falsches Client-Geheimnis zeigt sich so. |
 | Anmeldung bleibt im Kreis oder bricht nach dem Anbieter ab | `ORIGIN` stimmt nicht mit der Adresse im Browser überein, die Redirect-Adresse ist beim Anbieter nicht eingetragen, oder der Browser bekommt die Seite ohne HTTPS. |
 | Claude meldet 401 mit `invalid_token` | Zugriffstoken ist kein JWT, mit HS256 signiert oder hat einen anderen Empfänger als in `MCP_AUDIENCES`. |
@@ -195,4 +252,5 @@ authentik stellt Zugriffstokens als JWT aus und nennt als Empfänger die Client-
 ## Stand der Verbindungsprobe
 
 - **Image-Bau:** Auf dem Entwicklungsrechner gibt es kein Docker. Das `Dockerfile` ist noch nicht gebaut worden. Ersatzweise ist geprüft, dass die Stufen sich auf dem Rechner nachbilden lassen: eine frische Installation nur der Laufzeitpakete, `npm run build` ohne gesetzte Variablen und `node build` mit allen Variablen. Dabei antwortete `/healthz` mit `200`. Ohne die Binärdatei von `better-sqlite3` startet der Server nicht (Fehlercode beim Start).
+- **Sicherung und Wiederherstellung:** In den automatischen Tests geprüft (Sicherung während Schreibvorgängen, Auswahl der letzten 14, Sommerzeit, Wiederherstellen in ein leeres Verzeichnis mit gleichen Zahlen für Spiele, Partien und Bilder). Der Server (`node build`) holt die Sicherung beim Start nach und beendet sich auf SIGTERM sofort, auch mit wartendem Timer. Das Wiederherstellungsskript lief in einer Nachbildung der Laufzeitstufe (nur Laufzeitpakete, `migrations/` und `scripts/restore.ts`, Aufruf über `npm run restore`). Offen: im gebauten Image (kein Docker auf dem Entwicklungsrechner) und das Zurückspielen einer Sicherung vom echten Server; beides gehört zur Auslieferung.
 - **Claude und authentik:** offen. Die Angaben zu authentik oben sind noch an keiner echten Instanz bestätigt. Dafür braucht es die öffentliche Adresse der App, einen aus dem Internet erreichbaren Anmeldedienst und deine Zustimmung zur Auslieferung. Danach folgen der Connector `<ORIGIN>/mcp` in Claude (Web und Handy-App) und der Aufruf von `verbindung_pruefen`. Das Ergebnis trägst du hier ein.

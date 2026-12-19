@@ -21,7 +21,8 @@
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright test",
 		"test:e2e:setup": "playwright install chromium",
-		"dev:oidc": "node scripts/dev-oidc.ts"
+		"dev:oidc": "node scripts/dev-oidc.ts",
+		"restore": "node scripts/restore.ts"
 	},
 	"dependencies": {
 		"@modelcontextprotocol/sdk": "^1.32.3",

@@ -16,14 +16,19 @@ const configFor = (origin: string) =>
 	});
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
-// `building` ist beim Bauen wahr; hier lässt es sich je Test umschalten.
-const environment = vi.hoisted(() => ({ building: false }));
+vi.mock('#lib/server/backup-schedule.js', () => ({ startBackups: vi.fn() }));
+// `building` ist beim Bauen wahr, `dev` im Entwicklungsserver; hier lassen sie sich je Test umschalten.
+const environment = vi.hoisted(() => ({ building: false, dev: false }));
 vi.mock('$app/env', () => ({
 	get building() {
 		return environment.building;
+	},
+	get dev() {
+		return environment.dev;
 	}
 }));
 
+import { startBackups } from '#lib/server/backup-schedule.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import { handle, handleError, init } from '../../src/hooks.server';
 
@@ -225,7 +230,23 @@ describe('handleError', () => {
 describe('init', () => {
 	beforeEach(() => {
 		environment.building = false;
+		environment.dev = false;
 		vi.mocked(getRuntime).mockReset();
+		vi.mocked(startBackups).mockReset();
+	});
+
+	it('startet beim Start die tägliche Sicherung mit Konfiguration und Datenbank', async () => {
+		const runtime = {} as ReturnType<typeof getRuntime>;
+		vi.mocked(getRuntime).mockReturnValue(runtime);
+		await init();
+		expect(startBackups).toHaveBeenCalledExactlyOnceWith(runtime);
+	});
+
+	it('sichert nicht im Entwicklungsserver, der seine Module bei jeder Änderung neu lädt', async () => {
+		environment.dev = true;
+		vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
+		await init();
+		expect(startBackups).not.toHaveBeenCalled();
 	});
 
 	it('öffnet beim Start Konfiguration und Datenbank', async () => {
@@ -239,6 +260,7 @@ describe('init', () => {
 			throw new Error('Konfiguration fehlerhaft: SESSION_SECRET fehlt');
 		});
 		await expect(init()).rejects.toThrow('Konfiguration fehlerhaft: SESSION_SECRET fehlt');
+		expect(startBackups).not.toHaveBeenCalled();
 	});
 
 	it('lässt den Start scheitern, wenn eine Migration fehlschlägt', async () => {
@@ -252,5 +274,6 @@ describe('init', () => {
 		environment.building = true;
 		await init();
 		expect(getRuntime).not.toHaveBeenCalled();
+		expect(startBackups).not.toHaveBeenCalled();
 	});
 });

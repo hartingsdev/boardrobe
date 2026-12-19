@@ -1,7 +1,8 @@
-import { building } from '$app/env';
+import { building, dev } from '$app/env';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
+import { startBackups } from '#lib/server/backup-schedule.js';
 import { getRuntime } from '#lib/server/runtime.js';
 
 /**
@@ -10,10 +11,14 @@ import { getRuntime } from '#lib/server/runtime.js';
  * Prozess endet mit Fehlercode, und die Meldung nennt die fehlerhaften Variablen (nie Werte). Beim
  * Bauen gibt es weder Konfiguration noch Datenbank. Im Entwicklungsserver meldet SvelteKit den
  * Fehler bei jeder Anfrage, statt zu beenden.
+ *
+ * Danach beginnt die tägliche Sicherung. Der Entwicklungsserver sichert nicht: Er lädt dieses Modul
+ * bei jeder Änderung neu und bekäme dann mehrere Zeitpläne.
  */
 export const init: ServerInit = async () => {
 	if (building) return;
-	getRuntime();
+	const runtime = getRuntime();
+	if (!dev) startBackups(runtime);
 };
 
 /**

@@ -1,5 +1,6 @@
 # Nur was der Bau braucht, kommt in den Build-Kontext: package.json, package-lock.json, .npmrc,
-# vite.config.ts, tsconfig.json, src/, static/ und migrations/.
+# vite.config.ts, tsconfig.json, src/, static/ und migrations/. Dazu scripts/restore.ts, das das
+# Image für `npm run restore` mitnimmt.
 **/node_modules
 .git
 .gitignore
@@ -20,7 +21,8 @@ test-results
 .superpowers
 docs
 tests
-scripts
+scripts/*
+!scripts/restore.ts
 playwright.config.ts
 *.md
 

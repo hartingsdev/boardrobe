@@ -37,6 +37,11 @@ COPY package.json ./
 # Die Anwendung gehört root und ist für den Laufzeitnutzer nur lesbar.
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
+# Für `npm run restore` (docs/betrieb.md): das Skript und die Migrationen, an deren Nummern es die
+# Version der App erkennt. Es braucht sonst nur node_modules, und die Migrationen sind im Bau ohnehin
+# eingebunden. Das Skript wird nur von Hand gestartet, nie vom Server.
+COPY migrations ./migrations
+COPY scripts/restore.ts ./scripts/restore.ts
 
 # Bricht den Bau ab, wenn die Binärdatei von better-sqlite3 fehlt oder nicht zu dieser libc passt.
 RUN node -e "const Database = require('better-sqlite3'); const db = new Database(':memory:'); db.prepare('SELECT 1').get(); db.close()"
