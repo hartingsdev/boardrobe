@@ -72,6 +72,7 @@
 	);
 	const found = $derived(shelves.reduce((sum, shelf) => sum + shelf.games.length, 0));
 	const query = $derived(filterQuery(filter));
+	const searched = $derived(filter.text.trim());
 </script>
 
 <div inert={!ready && page.params.id !== undefined}>
@@ -134,7 +135,17 @@
 				</PosterWall>
 			{:else}
 				<EmptyState title="No game fits" text="Change the players, time or search.">
-					{#snippet action()}<Button onclick={reset}>Reset filters</Button>{/snippet}
+					{#snippet action()}
+						<div class="actions">
+							<!-- Whoever searches for a game that is not there often wants to add it next. -->
+							{#if searched}
+								<Button variant="primary" href="/games/new?title={encodeURIComponent(searched)}">
+									Add “{searched}”
+								</Button>
+							{/if}
+							<Button onclick={reset}>Reset filters</Button>
+						</div>
+					{/snippet}
 				</EmptyState>
 			{/each}
 		</div>
@@ -191,6 +202,14 @@
 		stroke: currentColor;
 		stroke-width: 2;
 		stroke-linecap: round;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+		/* A long title wraps instead of widening the page. */
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 	.walls {
 		display: grid;
