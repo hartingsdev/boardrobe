@@ -42,6 +42,19 @@ test('empty collection: first a location, then the first game', async ({ page })
 	await expect(detail(page)).not.toContainText(/\bnull\b|\b0\b/);
 });
 
+test('with games on the shelf, the games view still offers Add game', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	for (const size of [phone, desktop]) {
+		await page.setViewportSize(size);
+		await page.goto('/games');
+		await expect(titles(page, 'Missing details')).toHaveText(['Azul']);
+		await page.getByRole('link', { name: 'Add game' }).click();
+		await expect(page).toHaveURL('/games/new');
+		await expect(page.getByRole('heading', { level: 1, name: 'Add game' })).toBeVisible();
+	}
+});
+
 test('5 players and 1 hr show exactly the matching games, ordered by recommendation', async ({
 	page
 }) => {

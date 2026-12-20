@@ -76,7 +76,10 @@
 
 <div inert={!ready && page.params.id !== undefined}>
 	{#if data.games.length}
-		<h1 class="visually-hidden" tabindex="-1" bind:this={heading}>Games</h1>
+		<div class="page-head">
+			<h1 tabindex="-1" bind:this={heading}>Games</h1>
+			<Button variant="primary" href="/games/new">Add game</Button>
+		</div>
 		<div class="start">
 			<AskCard games={data.games} onclick={() => (asking = true)} />
 			<search>
