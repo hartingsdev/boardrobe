@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authenticateBearer } from '#lib/server/auth/bearer.js';
-import { createKey, listKeys, revokeKey } from '#lib/server/auth/keys.js';
+import { createKey, KeyExpiredError, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
 import { finishLogin, ProviderError, startLogin } from '#lib/server/auth/oidc.js';
 import { accountFor } from '#lib/server/auth/session.js';
 import { loadConfig, type Config } from '#lib/server/config.js';
@@ -63,7 +63,16 @@ describe('Keys', () => {
 		const { id } = createKey(db, a, 'Script', true);
 		createKey(db, b, 'Other', false);
 		expect(listKeys(db, a)).toEqual([
-			{ id, name: 'Script', readOnly: true, createdAt: expect.any(String), lastUsedAt: null }
+			{
+				id,
+				name: 'Script',
+				readOnly: true,
+				createdAt: expect.any(String),
+				lastUsedAt: null,
+				expiresOn: null,
+				rotatedAt: null,
+				previousUntil: null
+			}
 		]);
 	});
 
@@ -130,6 +139,86 @@ describe('Keys', () => {
 		const prepare = vi.spyOn(fixture.db, 'prepare');
 		expect(await authenticateBearer(fixture.db, offline, header)).toBeNull();
 		expect(prepare).not.toHaveBeenCalled();
+	});
+});
+
+describe('Keys that expire and are rotated', () => {
+	/** What a request with this secret gets at this point in time. */
+	const at = async (time: string, secret: string) => {
+		vi.useFakeTimers({ now: new Date(time), toFake: ['Date'] });
+		return authenticateBearer(fixture.db, offline, `Bearer ${secret}`).catch((problem: unknown) => problem);
+	};
+	const expired = expect.any(KeyExpiredError);
+
+	it.each([
+		['winter', '2026-12-20', '2026-12-20T22:59:59.999Z', '2026-12-20T23:00:00.000Z'],
+		['summer', '2026-07-01', '2026-07-01T21:59:59.999Z', '2026-07-01T22:00:00.000Z'],
+		['the day the clocks go back', '2026-10-25', '2026-10-25T22:59:59.999Z', '2026-10-25T23:00:00.000Z']
+	])('works through the whole last day in Berlin: %s', async (_name, lastDay, before, after) => {
+		const { db, a } = fixture;
+		const { secret } = createKey(db, a, 'Script', true, lastDay);
+		expect(await at(before, secret)).toEqual({ accountId: a, readOnly: true });
+		expect(await at(after, secret)).toEqual(expired);
+		expect(listKeys(db, a)).toMatchObject([{ expiresOn: lastDay, lastUsedAt: before }]);
+	});
+
+	it('rotating keeps name and rights, and the old secret works for another 24 hours', async () => {
+		const { db, a } = fixture;
+		const { id, secret } = createKey(db, a, 'Script', true);
+		const now = new Date('2026-12-20T12:00:00.000Z');
+		const fresh = rotateKey(db, a, id, { expiresOn: '2027-03-20', overlap: true }, now);
+		expect(fresh).toEqual({
+			name: 'Script',
+			secret: expect.stringMatching(/^brb_[A-Za-z0-9_-]{43}$/),
+			previousUntil: '2026-12-21T12:00:00.000Z'
+		});
+		expect(fresh.secret).not.toBe(secret);
+		const caller = { accountId: a, readOnly: true };
+		for (const each of [secret, fresh.secret]) expect(await at('2026-12-21T11:59:59.999Z', each)).toEqual(caller);
+		expect(await at('2026-12-21T12:00:00.000Z', secret)).toEqual(expired);
+		expect(await at('2026-12-21T12:00:00.000Z', fresh.secret)).toEqual(caller);
+		expect(listKeys(db, a)).toMatchObject([
+			{ id, name: 'Script', readOnly: true, expiresOn: '2027-03-20', rotatedAt: now.toISOString() }
+		]);
+		expect(JSON.stringify(db.prepare('SELECT * FROM api_keys').all())).not.toMatch(
+			new RegExp(`${secret.slice(4)}|${fresh.secret.slice(4)}`)
+		);
+	});
+
+	it('without an overlap, and for an expired key, the old secret stops at once', async () => {
+		const { db, a } = fixture;
+		const now = new Date('2026-12-20T12:00:00.000Z');
+		const valid = createKey(db, a, 'Valid', false);
+		rotateKey(db, a, valid.id, { expiresOn: null, overlap: false }, now);
+		expect(await at(now.toISOString(), valid.secret)).toEqual(expired);
+		const over = createKey(db, a, 'Over', false, '2026-12-19');
+		const fresh = rotateKey(db, a, over.id, { expiresOn: null, overlap: true }, now);
+		expect(await at(now.toISOString(), over.secret)).toEqual(expired);
+		expect(await at(now.toISOString(), fresh.secret)).toEqual({ accountId: a, readOnly: false });
+	});
+
+	it('rotating again ends the oldest secret at once, revoking ends all of them', async () => {
+		const { db, a } = fixture;
+		const now = new Date('2026-12-20T12:00:00.000Z');
+		const { id, secret: first } = createKey(db, a, 'Script', false);
+		const choice = { expiresOn: null, overlap: true };
+		const { secret: second } = rotateKey(db, a, id, choice, now);
+		const { secret: third } = rotateKey(db, a, id, choice, now);
+		expect(await at(now.toISOString(), first)).toBeNull();
+		for (const secret of [second, third]) expect(await at(now.toISOString(), secret)).toMatchObject({ accountId: a });
+		revokeKey(db, a, id);
+		for (const secret of [second, third]) expect(await at(now.toISOString(), secret)).toBeNull();
+	});
+
+	it('keys of other accounts cannot be rotated', async () => {
+		const { db, a, b } = fixture;
+		const { id, secret } = createKey(db, a, 'Script', false);
+		for (const target of [id, 9999]) {
+			expect(() => rotateKey(db, b, target, { expiresOn: null, overlap: false }, new Date())).toThrow(
+				expect.objectContaining({ name: 'DomainError', code: 'not_found' })
+			);
+		}
+		expect(await authenticateBearer(db, offline, `Bearer ${secret}`)).not.toBeNull();
 	});
 });
 

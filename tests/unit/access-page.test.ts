@@ -5,9 +5,13 @@ import { testDb } from '../support/db';
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 
 import { getRuntime } from '#lib/server/runtime.js';
-import { load } from '../../src/routes/(app)/more/access/+page.server';
+import { createKey, listKeys } from '#lib/server/auth/keys.js';
+import { actions, load } from '../../src/routes/(app)/more/access/+page.server';
 
-afterEach(() => void vi.restoreAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.useRealTimers();
+});
 
 /** What the page “Connect agent” gets with these additional variables. */
 function page(env: Record<string, string> = {}) {
@@ -36,5 +40,63 @@ describe('the page “Connect agent”', () => {
 		const data = await page();
 		expect(data).toMatchObject({ clientId: null });
 		expect(JSON.stringify(data)).not.toMatch(/app-client|very-secret/);
+	});
+});
+
+describe('creating and rotating keys', () => {
+	const NOW = '2026-12-20T12:00:00.000Z';
+
+	function setUp() {
+		vi.useFakeTimers({ now: new Date(NOW), toFake: ['Date'] });
+		const { db, a, b } = testDb();
+		vi.mocked(getRuntime).mockReturnValue({ db } as ReturnType<typeof getRuntime>);
+		const send = (action: 'create' | 'rotate', fields: Record<string, string>, accountId = a, background = true) =>
+			actions[action]({
+				locals: { accountId },
+				request: new Request('https://games.example.org/more/access', {
+					method: 'POST',
+					headers: background ? { 'x-sveltekit-action': 'true' } : {},
+					body: new URLSearchParams(fields)
+				})
+			} as unknown as Parameters<(typeof actions)['create']>[0]);
+		return { db, a, b, send };
+	}
+
+	it.each([
+		[{ lifetime: '30' }, '2027-01-19'],
+		[{ lifetime: '90' }, '2027-03-20'],
+		[{ lifetime: '365' }, '2027-12-20'],
+		[{ lifetime: 'none' }, null],
+		[{ lifetime: 'custom', until: '2026-12-20' }, '2026-12-20'],
+		[{ lifetime: 'custom', until: '2028-02-29' }, '2028-02-29']
+	])('%j ends on %s', async (choice, expiresOn) => {
+		const { db, a, send } = setUp();
+		await send('create', { name: 'Script', ...choice });
+		const { id } = createKey(db, a, 'Other', false);
+		await send('rotate', { id: String(id), old: 'now', ...choice });
+		expect(listKeys(db, a).map((key) => key.expiresOn)).toEqual([expiresOn, expiresOn]);
+	});
+
+	it.each([
+		[{}, 'lifetime'],
+		[{ lifetime: '7' }, 'lifetime'],
+		[{ lifetime: 'custom' }, 'until'],
+		[{ lifetime: 'custom', until: '2027-02-30' }, 'until'],
+		[{ lifetime: 'custom', until: '2026-12-19' }, 'until']
+	])('rejects %j at the field %s', async (choice, field) => {
+		const { db, a, send } = setUp();
+		const { id } = createKey(db, a, 'Script', false);
+		expect(await send('create', { name: 'New', ...choice })).toMatchObject({ status: 400, data: { field } });
+		expect(await send('rotate', { id: String(id), ...choice })).toMatchObject({ status: 400, data: { field } });
+		expect(listKeys(db, a)).toMatchObject([{ name: 'Script', rotatedAt: null }]);
+	});
+
+	it('rotates neither without the request in the background nor for another account', async () => {
+		const { db, a, b, send } = setUp();
+		const { id } = createKey(db, a, 'Script', false);
+		const fields = { id: String(id), lifetime: '90' };
+		expect(() => send('rotate', fields, a, false)).toThrow(expect.objectContaining({ status: 400 }));
+		await expect(send('rotate', fields, b)).rejects.toMatchObject({ status: 404 });
+		expect(listKeys(db, a)).toMatchObject([{ rotatedAt: null }]);
 	});
 });

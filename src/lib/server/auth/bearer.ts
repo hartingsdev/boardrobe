@@ -36,7 +36,7 @@ const CLOCK_TOLERANCE_S = 30;
 /**
  * The account for an `Authorization` header with a personal key or an access token (JWT) of the OIDC
  * provider. `null` means: no token or no valid one. Throws `ProviderError` if a JWT cannot be checked
- * because the provider cannot be reached; keys do not need it.
+ * because the provider cannot be reached; keys do not need it. Throws `KeyExpiredError` for a key that was valid once.
  */
 export async function authenticateBearer(
 	db: Database,

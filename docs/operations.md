@@ -309,6 +309,8 @@ MCP_OIDC_CLIENT_ID=<Client ID of the second provider>
 
 Under “My stuff” → “Connect agent” → “Your keys”, each person creates keys (`brb_…`); they are shown once, can be revoked, and can be created read-only if you like. With a key, scripts reach the REST interface at `<ORIGIN>/api/v1/…` and AI programs the MCP access `<ORIGIN>/mcp`, both with the header `Authorization: Bearer brb_…`. The session cookie of the web interface never suffices there.
 
+A key works for 30 days, 90 days (the suggestion), a year, until a day of your choice or without an end. The last day counts in full, in the time zone Europe/Berlin. Keys from versions before 1.0 have no end until they are rotated. “Rotate” gives a key a new secret and a new end, and name and rights stay; the old secret works for another 24 hours or stops at once, as you choose. An expired key and a replaced secret get `401` with the message that the key has expired or been replaced. Keys can only be created, rotated and revoked in the web interface, not over REST or MCP.
+
 **REST requests that write need `Content-Type: application/json`, even without a body.** For POST, PUT, PATCH and DELETE without this header (or with a form type such as `application/x-www-form-urlencoded`), SvelteKit answers `403` with the text `Cross-site POST form submissions are forbidden`, before the app checks the key: that is its protection against forms from other sites, and a request without a content type looks like a form to it. It is not the key's fault. Example:
 
 ```sh
@@ -321,7 +323,7 @@ Read requests (GET) do not need the header. The same goes for the reverse proxy:
 
 ## Ending a person's access
 
-The identity provider decides who may use the app. If you take someone's access away there, they cannot sign in again. **That does not end what already exists:** their session in the browser is valid for up to 30 days after the last sign-in, and their keys for AI and API are valid until someone revokes them. You do that by hand, without stopping the app:
+The identity provider decides who may use the app. If you take someone's access away there, they cannot sign in again. **That does not end what already exists:** their session in the browser is valid for up to 30 days after the last sign-in, and their keys for AI and API are valid until they expire or someone revokes them. You do that by hand, without stopping the app:
 
 1. First block the person at the identity provider and end their sessions and refresh tokens there too, otherwise they (or Claude on their behalf) sign in again right away. An access token that Claude already has stays valid until it expires; the identity provider determines the lifetime. Only carry on after that.
 2. Find the number of their account. The app knows no names, only the identifier at the identity provider (`sub`); the date and the number of games help you match it up:

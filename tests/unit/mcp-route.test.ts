@@ -76,6 +76,14 @@ describe('/mcp', () => {
 		expect((await call({ authorization: `Bearer ${token}` })).status).toBe(401);
 	});
 
+	it('says so if a key has expired', async () => {
+		const { secret } = createKey(fixture.db, fixture.a, 'Old', false, '2026-01-01');
+		const response = await call({ authorization: `Bearer ${secret}` });
+		expect(response.status).toBe(401);
+		expect(response.headers.get('www-authenticate')).toBe(`${challenge}, error="invalid_token"`);
+		expect((await response.json()).message).toContain('has expired or been replaced');
+	});
+
 	it('gives the reason for an invalid token', async () => {
 		const response = await call({ authorization: 'Bearer wrong' });
 		expect(response.status).toBe(401);
