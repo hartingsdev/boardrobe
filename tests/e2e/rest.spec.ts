@@ -92,7 +92,7 @@ test.beforeAll(async () => {
 		a,
 		'POST',
 		'/plays',
-		{ gameId: game.id, playedOn: '2026-01-15', playerIds: [player.id], requestId: 'rest-fixture-1' },
+		{ gameId: game.id, playedOn: '2026-01-15', playerIds: [player.id], outcome: 'okay', requestId: 'rest-fixture-1' },
 		201
 	);
 	fx = {
@@ -246,7 +246,7 @@ const ROWS: Row[] = [
 		name: 'PATCH /plays/:id',
 		method: 'PATCH',
 		path: (f) => `/plays/${f.play}`,
-		body: () => ({ note: 'foreign' }),
+		body: () => ({ note: 'foreign', outcome: 'great' }),
 		write: true,
 		foreign: notFound
 	},
@@ -320,6 +320,25 @@ test.describe('error format', () => {
 		const missing = await rest(fx.a, 'POST', '/games');
 		expect(missing.status).toBe(400);
 		expect(missing.body.error.code).toBe('invalid');
+	});
+
+	test('plays: how it went can be added, changed and removed, and wrong values name the field', async () => {
+		const token = keyFor(freshUser('rest-outcome'));
+		const game = await newGame(token, await newLocation(token, 'Home'), { title: 'Azul' });
+		const { id } = await restOk(token, 'POST', '/plays', { gameId: game.id }, 201);
+		const change = (body: object) => restOk(token, 'PATCH', `/plays/${id}`, body);
+		expect(await change({ outcome: 'didnt_fit', outcomeReasons: ['too_long'] })).toMatchObject({ outcome: 'didnt_fit', outcomeReasons: ['too_long'] });
+		expect(await change({ outcome: 'great' })).toMatchObject({ outcome: 'great', outcomeReasons: [] });
+		for (const [body, field] of [
+			[{ outcome: 'bad' }, 'outcome'],
+			[{ outcomeReasons: ['too_long'] }, 'outcomeReasons'],
+			[{ outcome: 'didnt_fit', outcomeReasons: ['boring'] }, 'outcomeReasons']
+		] as const) {
+			const reply = await rest(token, 'PATCH', `/plays/${id}`, body);
+			expect(reply.status).toBe(400);
+			expect(reply.body.error).toMatchObject({ code: 'invalid', field });
+		}
+		expect(await change({ outcome: null })).toMatchObject({ outcome: null, outcomeReasons: [] });
 	});
 
 	test('404 not_found, also for an id that is not one', async () => {

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../support/test';
+import { OUTCOME_REASONS } from '../../src/lib/games/types';
 import { freshUser, keyFor, restOk, signInAs, withDb } from '../support/api';
 
 // Quality of the layout, independent of the current look: it applies to every design of the app. The check
@@ -99,7 +100,8 @@ async function seed() {
 					gameId: game.id,
 					playedOn: `2026-1${index % 2}-${String(1 + ((index + count) % 28)).padStart(2, '0')}`,
 					newPlayers: ['Anna', 'Ben', 'Clara'].slice(0, 1 + (index % 3)),
-					note: index % 2 ? 'Close, but fun.' : null
+					note: index % 2 ? 'Close, but fun.' : null,
+					...[{}, { outcome: 'great' }, { outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS] }][(index + count) % 3]
 				},
 				201
 			);
@@ -148,6 +150,8 @@ async function seed() {
 		added.push(await restOk(key, 'POST', `/games/${full}/expansions`, body, 201));
 	}
 	await restOk(key, 'POST', '/plays', { gameId: full, expansionIds: added.map(({ id }) => id) }, 201);
+	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS] };
+	await restOk(key, 'POST', '/plays', unfit, 201);
 	fx = { full, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
@@ -198,6 +202,16 @@ const AREAS: Area[] = [
 		ready: (page) => page.getByLabel('Title')
 	},
 	{ name: 'Form: log a play', path: () => '/diary/new', ready: (page) => page.getByRole('dialog', { name: 'Log a play' }), sheet: () => true },
+	{
+		name: 'Form: log a play that didn’t fit',
+		path: () => '/diary/new',
+		prepare: async (page) => {
+			await page.getByRole('button', { name: 'Didn’t fit' }).click();
+			await page.getByRole('button', { name: 'Too complicated' }).click();
+		},
+		ready: (page) => page.getByRole('group', { name: 'What was it?' }),
+		sheet: () => true
+	},
 	{ name: 'Locations', path: () => '/more/locations', ready: heading('Locations') },
 	{ name: 'Edit location', path: () => `/more/locations?edit=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Categories', path: () => '/more/categories', ready: heading('Categories') },

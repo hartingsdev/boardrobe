@@ -6,6 +6,8 @@ import {
 	playInputPatchSchema,
 	playInputSchema,
 	textKey,
+	type Outcome,
+	type OutcomeReason,
 	type Play,
 	type PlayInput,
 	type PlayPatch
@@ -25,10 +27,14 @@ interface PlayRow {
 	locationId: number | null;
 	locationName: string | null;
 	note: string | null;
+	outcome: Outcome | null;
+	/** JSON */
+	outcomeReasons: string;
 }
 
 const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS playedOn,
-	p.location_id AS locationId, p.location_name AS locationName, p.note
+	p.location_id AS locationId, p.location_name AS locationName, p.note,
+	p.outcome, p.outcome_reasons AS outcomeReasons
 	FROM plays p JOIN games g ON g.id = p.game_id AND g.account_id = p.account_id`;
 
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
@@ -81,7 +87,9 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 			(a, b) => collator.compare(a.name, b.name) || a.id - b.id
 		),
 		expansions: (expansions.get(row.id) ?? []).sort((a, b) => collator.compare(a.name, b.name)),
-		note: row.note
+		note: row.note,
+		outcome: row.outcome,
+		outcomeReasons: JSON.parse(row.outcomeReasons)
 	}));
 }
 
@@ -198,6 +206,17 @@ function setExpansions(
 	for (const { id, name } of used) insert.run(playId, id, name);
 }
 
+/** Reasons explain only why a play didn’t fit. */
+function assertReasonsFit(outcome: Outcome | null, reasons: OutcomeReason[] = []): void {
+	if (reasons.length > 0 && outcome !== 'didnt_fit') {
+		throw new DomainError(
+			'invalid',
+			'Reasons only go with the answer “didn’t fit” (didnt_fit).',
+			'outcomeReasons'
+		);
+	}
+}
+
 /**
  * Logs a play. Without a date it is today (Berlin), without a location it is the game's; `null` leaves the
  * location empty. The name of the location is recorded and no longer changes when the location is renamed
@@ -222,14 +241,15 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 				accountId,
 				data.locationId === undefined ? game.locationId : data.locationId
 			);
+			assertReasonsFit(data.outcome ?? null, data.outcomeReasons);
 			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers);
 
 			const id = Number(
 				db
 					.prepare(
 						`INSERT INTO plays (account_id, game_id, played_on, location_id, location_name, note,
-						   request_id, created_at)
-						 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+						   outcome, outcome_reasons, request_id, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 					)
 					.run(
 						accountId,
@@ -238,6 +258,8 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 						location.id,
 						location.name,
 						data.note ?? null,
+						data.outcome ?? null,
+						JSON.stringify(data.outcomeReasons ?? []),
 						data.requestId ?? null,
 						now.toISOString()
 					).lastInsertRowid
@@ -362,7 +384,9 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
  * are the complete new list of players. Without `locationId`, location and name stay. With
  * `locationId: null` both are emptied, even if the location has already been deleted and only the name was
  * left. A different id records the current name of the new location; the same id leaves the old name as it
- * is. `expansionIds` is the complete new list; a different game without it starts with none. The `requestId` belongs only to logging a play and cannot be changed.
+ * is. `expansionIds` is the complete new list; a different game without it starts with none.
+ * The reasons go away as soon as the outcome is no longer `didnt_fit`; otherwise outcome and reasons stay unless
+ * they are given. The `requestId` belongs only to logging a play and cannot be changed.
  */
 export function updatePlay(
 	db: Database,
@@ -374,8 +398,8 @@ export function updatePlay(
 	return db
 		.transaction(() => {
 			const current = db
-				.prepare('SELECT location_id AS locationId, game_id AS gameId FROM plays WHERE id = ? AND account_id = ?')
-				.get(id, accountId) as { locationId: number | null; gameId: number } | undefined;
+				.prepare('SELECT location_id AS locationId, game_id AS gameId, outcome FROM plays WHERE id = ? AND account_id = ?')
+				.get(id, accountId) as Pick<PlayRow, 'locationId' | 'gameId' | 'outcome'> | undefined;
 			if (!current) throw new DomainError('not_found', 'This play doesn’t exist.');
 			const data = parseInput(playInputPatchSchema, patch);
 
@@ -400,6 +424,17 @@ export function updatePlay(
 			if (data.note !== undefined) {
 				set.push('note = ?');
 				params.push(data.note);
+			}
+			const outcome = data.outcome === undefined ? current.outcome : data.outcome;
+			assertReasonsFit(outcome, data.outcomeReasons);
+			if (data.outcome !== undefined) {
+				set.push('outcome = ?');
+				params.push(data.outcome);
+			}
+			const reasons = outcome === 'didnt_fit' ? data.outcomeReasons : [];
+			if (reasons !== undefined) {
+				set.push('outcome_reasons = ?');
+				params.push(JSON.stringify(reasons));
 			}
 			const replacePlayers = data.playerIds !== undefined || data.newPlayers !== undefined;
 			const playerIds = replacePlayers
