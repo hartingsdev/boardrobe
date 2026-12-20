@@ -24,12 +24,20 @@ interface Source {
 	longestAgo: { game: Game; days: number; rank: number }[];
 	neverPlayed: Game[];
 	noPlayYet: Game[];
+	wins: { player: { id: number; name: string }; won: number; plays: number }[];
+}
+
+/** How often somebody has won: “7 of 12”. */
+export interface WinRow {
+	id: number;
+	name: string;
+	value: string;
 }
 
 const daysText = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);
 
 /** The statistics as rows for display; `never` and `open` have no rank and no value. */
-export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet }: Source) {
+export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet, wins }: Source) {
 	const most = Math.max(1, ...mostPlayed.map(({ count }) => count));
 	const longest = Math.max(1, ...longestAgo.map(({ days }) => days));
 	return {
@@ -50,7 +58,8 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet 
 			})
 		),
 		never: neverPlayed.map((game): RankRow => ({ game: posterOf(game), rank: null, value: '', share: 0 })),
-		open: noPlayYet.map((game): OpenRow => ({ game: posterOf(game), playedBefore: game.playedBefore }))
+		open: noPlayYet.map((game): OpenRow => ({ game: posterOf(game), playedBefore: game.playedBefore })),
+		wins: wins.map(({ player, won, plays }): WinRow => ({ ...player, value: `${won} of ${plays}` }))
 	};
 }
 

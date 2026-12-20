@@ -485,6 +485,10 @@ export interface PlayInput {
 	outcome?: Outcome | null;
 	/** Only with the outcome `didnt_fit`. */
 	outcomeReasons?: OutcomeReason[];
+	/** Names of the people of this play who won it, several for a team or a tie; not for a cooperative game. */
+	winners?: string[];
+	/** Only for a cooperative game: won or lost together; `null` for not recorded. */
+	won?: boolean | null;
 	/** Identifier chosen by the client: the same identifier yields the same play. */
 	requestId?: string;
 }
@@ -507,6 +511,10 @@ export interface Play {
 	outcome: Outcome | null;
 	/** Empty unless the outcome is `didnt_fit`. */
 	outcomeReasons: OutcomeReason[];
+	/** Names of those who won, in the order of `players` and `guests`; empty if nobody was recorded. */
+	winners: string[];
+	/** A cooperative game won or lost together; `null` if that was not recorded. */
+	won: boolean | null;
 }
 
 /** A play has at most this many players. */
@@ -559,6 +567,11 @@ const playObject = z.strictObject(
 			.nullable()
 			.optional(),
 		outcomeReasons: choices('outcome reasons', OUTCOME_REASONS),
+		winners: z
+			.array(nameSchema, { error: 'The winners must be given as a list of names.' })
+			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
+			.optional(),
+		won: z.boolean({ error: '“Won together” must be yes, no or empty.' }).nullable().optional(),
 		requestId: z
 			.string({ error: 'The request id must be text with 8 to 100 characters.' })
 			.min(8, 'The request id must be text with 8 to 100 characters.')

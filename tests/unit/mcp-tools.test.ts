@@ -883,6 +883,37 @@ describe('Locations, players, plays and statistics', () => {
 		expect(JSON.stringify([await ok(client, 'get_game', { id: target.id }), await ok(client, 'get_stats')])).not.toContain('outcome');
 	});
 
+	it('note who won, only people of the play, and a cooperative game together', async () => {
+		const client = await connect(fixture.a);
+		const where = place();
+		const azul = game(where, 'Azul');
+		const pandemic = game(where, 'Pandemic', { mode: 'cooperative' });
+		const { id, ...logged } = await ok(client, 'log_play', { gameId: azul.id, newPlayers: ['Anna', 'Ben'], guests: ['Jonas'], winners: ['Anna', 'Jonas'] });
+		expect(logged).toMatchObject({ winners: ['Anna', 'Jonas'], won: null });
+		expect((await ok(client, 'list_plays')).plays).toMatchObject([{ id, winners: ['Anna', 'Jonas'], won: null }]);
+		expect((await call(client, 'update_play', { id, winners: ['Eva'] })).text).toContain('“Eva” is not in this play');
+		expect((await call(client, 'update_play', { id, won: true })).text).toContain('Only a cooperative game');
+		expect((await call(client, 'log_play', { gameId: pandemic.id, guests: ['Eva'], winners: ['Eva'] })).text).toContain('(Field: winners)');
+		expect(await ok(client, 'update_play', { id, guests: [] })).toMatchObject({ winners: ['Anna'] });
+		const anna = logged.players[0];
+		expect(await ok(client, 'log_play', { gameId: pandemic.id, playerIds: [anna.id], won: false })).toMatchObject({ winners: [], won: false });
+		const stats = await ok(client, 'get_stats');
+		expect(stats.wins).toEqual([
+			{ player: anna, won: 1, plays: 2 },
+			{ player: logged.players[1], won: 0, plays: 1 }
+		]);
+		expect(stats.totals.wins).toBe(2);
+		expect((await ok(client, 'get_stats', { limit: 1 })).wins).toHaveLength(1);
+
+		const { tools } = await client.listTools();
+		const text = (name: string) => tools.find((tool) => tool.name === name)!.description;
+		for (const name of ['log_play', 'update_play']) {
+			expect(text(name), name).toMatch(/winners[^]*cooperative[^]*won[^]*winners and won only if the user told you/);
+		}
+		expect(text('list_plays')).toMatch(/won is null[^]*not recorded/);
+		expect(text('get_stats')).toContain('wins');
+	});
+
 	it('list_plays shortens as stated and gives in total the number of all matching plays', async () => {
 		const client = await connect(fixture.a);
 		const target = game(place(), 'Azul');
@@ -899,7 +930,7 @@ describe('Locations, players, plays and statistics', () => {
 		expect((await ok(client, 'list_plays', { from: '2026-12-02' }))).toEqual({ plays: [], total: 0 });
 	});
 
-	it('get_stats returns all four lists with totals and brief games', async () => {
+	it('get_stats returns all lists with totals and brief games', async () => {
 		const client = await connect(fixture.a);
 		const where = place();
 		const played = game(where, 'Played', { note: 'not in the statistics', color: 3 });
@@ -909,8 +940,8 @@ describe('Locations, players, plays and statistics', () => {
 		await ok(client, 'log_play', { gameId: played.id, playedOn: '2026-01-02' });
 
 		const stats = await ok(client, 'get_stats');
-		expect(Object.keys(stats).sort()).toEqual(['longestAgo', 'mostPlayed', 'neverPlayed', 'noPlayYet', 'today', 'totals']);
-		expect(stats.totals).toEqual({ mostPlayed: 1, longestAgo: 1, neverPlayed: 1, noPlayYet: 1 });
+		expect(Object.keys(stats).sort()).toEqual(['longestAgo', 'mostPlayed', 'neverPlayed', 'noPlayYet', 'today', 'totals', 'wins']);
+		expect(stats.totals).toEqual({ mostPlayed: 1, longestAgo: 1, neverPlayed: 1, noPlayYet: 1, wins: 0 });
 		const brief = (g: { id: number; title: string }) => ({ id: g.id, title: g.title, locationId: where });
 		expect(stats.mostPlayed).toEqual([{ game: brief(played), count: 2, rank: 1 }]);
 		expect(stats.longestAgo).toEqual([{ game: brief(played), lastPlayed: '2026-01-02', days: expect.any(Number), rank: 1 }]);

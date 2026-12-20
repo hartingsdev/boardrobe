@@ -95,7 +95,7 @@ test.beforeAll(async () => {
 		a,
 		'POST',
 		'/plays',
-		{ gameId: game.id, playedOn: '2026-01-15', playerIds: [player.id], outcome: 'okay', requestId: 'rest-fixture-1' },
+		{ gameId: game.id, playedOn: '2026-01-15', playerIds: [player.id], outcome: 'okay', winners: [player.name], requestId: 'rest-fixture-1' },
 		201
 	);
 	fx = {
@@ -250,7 +250,7 @@ const ROWS: Row[] = [
 		name: 'PATCH /plays/:id',
 		method: 'PATCH',
 		path: (f) => `/plays/${f.play}`,
-		body: () => ({ note: 'foreign', outcome: 'great' }),
+		body: () => ({ note: 'foreign', outcome: 'great', winners: [] }),
 		write: true,
 		foreign: notFound
 	},
@@ -268,7 +268,7 @@ const ROWS: Row[] = [
 		write: false,
 		foreign: (reply) => {
 			expect(reply.status).toBe(200);
-			for (const list of ['mostPlayed', 'longestAgo', 'neverPlayed', 'noPlayYet']) {
+			for (const list of ['mostPlayed', 'longestAgo', 'neverPlayed', 'noPlayYet', 'wins']) {
 				expect(reply.body[list]).toEqual([]);
 			}
 		}
@@ -855,7 +855,7 @@ test.describe('locations, players and plays', () => {
 		expect(stats.mostPlayed.find((entry: { game: { id: number } }) => entry.game.id === withPicture.id).game).toEqual(listed);
 	});
 
-	test('the statistics return all four lists', async () => {
+	test('the statistics return all lists', async () => {
 		const token = keyFor('rest-stats');
 		const location = await newLocation(token);
 		const played = await newGame(token, location, { title: 'Played' });
@@ -865,7 +865,7 @@ test.describe('locations, players and plays', () => {
 		await restOk(token, 'POST', '/plays', { gameId: played.id, playedOn: '2026-01-02' }, 201);
 
 		const stats = await restOk(token, 'GET', '/statistics');
-		expect(Object.keys(stats).sort()).toEqual(['longestAgo', 'mostPlayed', 'neverPlayed', 'noPlayYet', 'today']);
+		expect(Object.keys(stats).sort()).toEqual(['longestAgo', 'mostPlayed', 'neverPlayed', 'noPlayYet', 'today', 'wins']);
 		expect(stats.today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 		expect(stats.mostPlayed).toEqual([{ game: expect.objectContaining({ id: played.id }), count: 2, rank: 1 }]);
 		expect(stats.longestAgo).toEqual([
@@ -901,4 +901,29 @@ test('guests over REST: in the play and the export of nobody else, never in the 
 	const wrong = await rest(key, 'PATCH', `/plays/${play.id}`, { guests: 'Jonas' });
 	expect([wrong.status, wrong.body.error.field]).toEqual([400, 'guests']);
 	expect((await rest(fx.b, 'PATCH', `/plays/${play.id}`, { guests: ['X'] })).status).toBe(404);
+});
+
+test('who won over REST: only people of the play, a cooperative game together, counted in the statistics', async () => {
+	const key = keyFor(freshUser('rest-winners'));
+	const home = await newLocation(key);
+	const game = await newGame(key, home);
+	const coop = await newGame(key, home, { mode: 'cooperative' });
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Anna', 'Ben'], guests: ['Jonas'], winners: ['Anna', 'Jonas'] }, 201);
+	expect(play).toMatchObject({ winners: ['Anna', 'Jonas'], won: null });
+	expect(await restOk(key, 'PATCH', `/plays/${play.id}`, { guests: [] })).toMatchObject({ winners: ['Anna'], won: null });
+	expect(await restOk(key, 'POST', '/plays', { gameId: coop.id, won: false }, 201)).toMatchObject({ winners: [], won: false });
+	for (const [body, field] of [
+		[{ winners: ['Jonas'] }, 'winners'],
+		[{ winners: 'Anna' }, 'winners'],
+		[{ won: true }, 'won'],
+		[{ gameId: coop.id, winners: ['Anna'] }, 'winners']
+	] as const) {
+		const wrong = await rest(key, 'PATCH', `/plays/${play.id}`, body);
+		expect([wrong.status, wrong.body.error.field], JSON.stringify(body)).toEqual([400, field]);
+	}
+	expect((await restOk(key, 'GET', '/statistics')).wins).toEqual([
+		{ player: play.players[0], won: 1, plays: 1 },
+		{ player: play.players[1], won: 0, plays: 1 }
+	]);
+	expect((await rest(fx.b, 'PATCH', `/plays/${play.id}`, { winners: [] })).status).toBe(404);
 });

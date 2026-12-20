@@ -120,6 +120,17 @@
 	{/if}
 	<div class="lists">
 		{#if hasPlays}{@render section('most', data.most.length)}{/if}
+		{#if data.wins.length}
+			<section aria-labelledby="{id}-wins">
+				<h2 id="{id}-wins">Who won</h2>
+				<p>Plays won, out of everybody’s own plays with a recorded result.</p>
+				<ul>
+					{#each data.wins as { id: player, name, value } (player)}
+						<li><span>{name}</span> <span class="value">{value}</span></li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
 		{#if data.longest.length}{@render section('longest', data.longest.length)}{/if}
 		<!-- “Every game has been on the table” is only true if no game without an answer is left either. -->
 		{#if data.never.length || !data.open.length}{@render section('never', data.never.length)}{/if}
@@ -150,6 +161,29 @@
 	}
 	section > p {
 		color: var(--muted);
+	}
+	ul {
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: var(--s4);
+		padding: var(--s3) 0;
+	}
+	li + li {
+		border-top: 1px solid var(--line);
+	}
+	li span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	li .value {
+		flex: none;
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
 	}
 	.problem {
 		color: var(--danger);

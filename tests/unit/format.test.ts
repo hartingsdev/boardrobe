@@ -14,6 +14,7 @@ import {
 	plusText,
 	ratingText,
 	recommendationText,
+	resultText,
 	shortFacts,
 	startText,
 	styleText,
@@ -71,6 +72,14 @@ describe('facts as text', () => {
 		// Guests count as players.
 		const two = [{ id: 1, name: 'Jonas' }, { id: 2, name: 'Eva' }];
 		expect(tableOutcomeText({ outcome: 'great', outcomeReasons: [], players: players(4), guests: two })).toBe('6 players: great');
+	});
+
+	it('says who won, or that a cooperative game was won or lost together', () => {
+		expect(resultText({ winners: [], won: null })).toBe('');
+		expect(resultText({ winners: ['Anna'], won: null })).toBe('Anna won');
+		expect(resultText({ winners: ['Anna', 'Ben'], won: null })).toBe('Anna and Ben won');
+		expect(resultText({ winners: [], won: true })).toBe('Won together');
+		expect(resultText({ winners: [], won: false })).toBe('Lost together');
 	});
 
 	it('names everybody at the table, guests last', () => {

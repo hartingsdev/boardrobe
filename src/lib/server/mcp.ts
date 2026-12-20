@@ -67,6 +67,12 @@ const OUTCOME =
 const OUTCOME_ONLY_TOLD =
 	'Enter outcome and outcomeReasons only if the user told you how it went; never conclude them from the note or anything else, otherwise leave them out. ';
 
+/** Who won; part of the descriptions of the tools for plays. */
+const WINNERS =
+	'winners says who won: names of people of this play, guests included, several for a team or a tie. A game whose mode is cooperative has no winners: there won says whether everybody won (true) or lost (false) together. ';
+const WINNERS_ONLY_TOLD =
+	'Enter winners and won only if the user told you who won or how it ended; never conclude them from the note or anything else, otherwise leave them out, which means not recorded. ';
+
 /**
  * What `minPlayers`/`maxPlayers` and the two lists of recommended player counts mean; it is part of the
  * description of `create_game`, and the other tools refer to it. The example appears only here.
@@ -436,9 +442,11 @@ const TOOLS: Tool[] = [
 		title: 'List plays',
 		description:
 			'Lists plays (games that were played on a certain day), newest first. Filters (all optional): gameId, from and to (days YYYY-MM-DD, inclusive) and limit ' +
-			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, guests (people who only joined this play; they count as players), expansions that were used (id is null for one deleted since), note, outcome and outcomeReasons. ' +
+			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, guests (people who only joined this play; they count as players), expansions that were used (id is null for one deleted since), note, outcome, outcomeReasons, winners and won. ' +
 			OUTCOME +
 			'outcome is null if nobody answered, which says nothing about the play. ' +
+			WINNERS +
+			'If winners is empty and won is null, the result was not recorded; that does not mean that anybody lost. ' +
 			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',
 		input: playListSchema,
 		write: false,
@@ -455,6 +463,8 @@ const TOOLS: Tool[] = [
 			'Name the expansions that were used with expansionIds (ids from the game). ' +
 			OUTCOME +
 			OUTCOME_ONLY_TOLD +
+			WINNERS +
+			WINNERS_ONLY_TOLD +
 			'Always send a requestId (8 to 100 characters, for example a random UUID): ' +
 			'if you repeat the call with the same requestId, for example after the connection broke off, it returns the same play ' +
 			'instead of logging a second one.',
@@ -468,7 +478,7 @@ const TOOLS: Tool[] = [
 		name: 'update_play',
 		title: 'Change play',
 		description:
-			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, guests, expansionIds, note, outcome, outcomeReasons); everything else stays. ' +
+			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, guests, expansionIds, note, outcome, outcomeReasons, winners, won); everything else stays. ' +
 			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
 			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. guests is the complete new list of guests. ' +
 			GUESTS +
@@ -476,7 +486,10 @@ const TOOLS: Tool[] = [
 			'note: null empties the note. ' +
 			OUTCOME +
 			OUTCOME_ONLY_TOLD +
-			'outcomeReasons is the complete new list; outcome: null removes the answer, and the reasons go away as soon as outcome is no longer didnt_fit.',
+			'outcomeReasons is the complete new list; outcome: null removes the answer, and the reasons go away as soon as outcome is no longer didnt_fit. ' +
+			WINNERS +
+			WINNERS_ONLY_TOLD +
+			'winners is the complete new list; winners: [] or won: null removes the result. Whoever is taken off the play is no longer a winner, and a different game drops a result that does not fit its mode.',
 		input: playObjectSchema.omit({ requestId: true }).partial().extend({ id: playIdSchema }),
 		write: true,
 		destructive: true,
@@ -501,10 +514,10 @@ const TOOLS: Tool[] = [
 		name: 'get_stats',
 		title: 'Get stats',
 		description:
-			'Returns the statistics with all four lists: mostPlayed (games with plays by number, with rank and count, including archived ones), ' +
+			'Returns the statistics with all lists: mostPlayed (games with plays by number, with rank and count, including archived ones), ' +
 			'longestAgo (games on the shelf whose last play is longest ago, with lastPlayed, days and rank), ' +
-			'neverPlayed (games on the shelf without a play that were not played before either) and noPlayYet (games on the shelf without a play ' +
-			'for which “played before” is yes or unknown). The games in them are brief (id, title, locationId). ' +
+			'neverPlayed (games on the shelf without a play that were not played before either), noPlayYet (games on the shelf without a play ' +
+			'for which “played before” is yes or unknown) and wins (regular players by name, not a ranking: won is how many plays they won, plays how many of their plays have a recorded result; a cooperative game counts for everybody who played). The games in them are brief (id, title, locationId). ' +
 			`totals says how many entries each list has in full; limit shortens every list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}).`,
 		input: strict({ limit: limitSchema.optional() }),
 		write: false,
@@ -519,12 +532,14 @@ const TOOLS: Tool[] = [
 					mostPlayed: stats.mostPlayed.length,
 					longestAgo: stats.longestAgo.length,
 					neverPlayed: stats.neverPlayed.length,
-					noPlayYet: stats.noPlayYet.length
+					noPlayYet: stats.noPlayYet.length,
+					wins: stats.wins.length
 				},
 				mostPlayed: withBrief(stats.mostPlayed),
 				longestAgo: withBrief(stats.longestAgo),
 				neverPlayed: stats.neverPlayed.slice(0, size).map(briefGame),
-				noPlayYet: stats.noPlayYet.slice(0, size).map(briefGame)
+				noPlayYet: stats.noPlayYet.slice(0, size).map(briefGame),
+				wins: stats.wins.slice(0, size)
 			};
 		}
 	})

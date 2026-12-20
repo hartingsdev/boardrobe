@@ -1,5 +1,5 @@
 // Translates between the form for plays and `PlayInput`. Also runs in the browser.
-import { textKey, type Outcome, type OutcomeReason, type Play, type PlayInput } from '#lib/games/types.js';
+import { textKey, type Game, type Outcome, type OutcomeReason, type Play, type PlayInput } from '#lib/games/types.js';
 
 /** The option “location stays as it is saved”, even if it no longer exists. */
 export const KEEP = 'keep';
@@ -13,6 +13,8 @@ export interface Seat {
 	name: string;
 	/** Not on the list yet, but put on it when saving; everybody else without an id is a guest of this play. */
 	join: boolean;
+	/** Won this play; gone together with the person. Only counts if the form asks who won. */
+	won: boolean;
 }
 
 /** What is in the form. */
@@ -34,20 +36,36 @@ export interface PlayFormValues {
 	outcome: Outcome | '';
 	/** Only with `didnt_fit`. */
 	outcomeReasons: OutcomeReason[];
+	/** Won or lost together; only counts if the form asks for that. */
+	won: 'yes' | 'no' | '';
 	/** Only when logging. */
 	requestId: string;
 }
 
+/**
+ * Does the form ask “Did you win?” instead of “Who won?”? That depends on the mode of the chosen game. A result
+ * that was already recorded for it keeps its own question, so that saving does not lose it after the mode changed.
+ */
+export function asksTogether(game?: Pick<Game, 'id' | 'mode'>, play?: Play): boolean {
+	if (play && play.game.id === game?.id) {
+		if (play.won !== null) return true;
+		if (play.winners.length > 0) return false;
+	}
+	return game?.mode === 'cooperative';
+}
+
 /** The values of a saved play for the form. */
 export function playValues(play: Play): PlayFormValues {
+	const winners = new Set(play.winners.map(textKey));
+	const won = (name: string) => winners.has(textKey(name));
 	return {
 		gameId: String(play.game.id),
 		playedOn: play.playedOn,
 		locationId: play.locationId === null && play.locationName === null ? '' : KEEP,
 		place: '',
 		company: [
-			...play.players.map(({ id, name }) => ({ id, name, join: false })),
-			...play.guests.map(({ name }) => ({ id: null, name, join: false }))
+			...play.players.map(({ id, name }) => ({ id, name, join: false, won: won(name) })),
+			...play.guests.map(({ name }) => ({ id: null, name, join: false, won: won(name) }))
 		],
 		// One that has been deleted since can no longer be chosen; the play keeps its name.
 		expansionIds: play.expansions.flatMap(({ id }) => (id === null ? [] : [id])),
@@ -55,6 +73,7 @@ export function playValues(play: Play): PlayFormValues {
 		note: play.note ?? '',
 		outcome: play.outcome ?? '',
 		outcomeReasons: play.outcomeReasons,
+		won: play.won === null ? '' : play.won ? 'yes' : 'no',
 		requestId: ''
 	};
 }
@@ -70,6 +89,7 @@ export function playFromForm(data: FormData): PlayInput {
 			.filter(Boolean);
 	const location = text('locationId');
 	const requestId = text('requestId');
+	const won = text('won');
 	return {
 		gameId: number(text('gameId')),
 		playedOn: text('playedOn'),
@@ -84,6 +104,8 @@ export function playFromForm(data: FormData): PlayInput {
 		note: text('note').replace(/\r\n/g, '\n').trim() || null,
 		outcome: (text('outcome') as Outcome) || null,
 		outcomeReasons: data.getAll('outcomeReasons') as OutcomeReason[],
+		winners: names('winners'),
+		won: won === '' ? null : won === 'yes',
 		...(requestId && { requestId })
 	};
 }
@@ -99,6 +121,7 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 	const expansions = new Set(input.expansionIds);
 	const storedExpansions = new Set(play.expansions.flatMap(({ id }) => (id === null ? [] : [id])));
 	const reasons = new Set(input.outcomeReasons);
+	const winners = new Set(input.winners?.map(textKey));
 	const storedIds = new Set(play.players.map(({ id }) => id));
 	const storedNames = new Set([...play.players, ...play.guests].map(({ name }) => textKey(name)));
 	return (
@@ -110,6 +133,9 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 		play.outcome === (input.outcome ?? null) &&
 		reasons.size === play.outcomeReasons.length &&
 		play.outcomeReasons.every((reason) => reasons.has(reason)) &&
+		play.won === (input.won ?? null) &&
+		winners.size === play.winners.length &&
+		play.winners.every((name) => winners.has(textKey(name))) &&
 		play.players.every(({ id, name }) => ids.has(id) || names.has(textKey(name))) &&
 		play.guests.every(({ name }) => names.has(textKey(name))) &&
 		[...ids].every((id) => storedIds.has(id)) &&
@@ -121,7 +147,7 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 
 /**
  * Seats the people with these names, each once: whoever is in `players` as that player, somebody who was
- * there `before` unchanged, and everybody else as a guest.
+ * there `before` unchanged, and everybody else as a guest. Whoever had won `before` still has.
  */
 export function seat(names: string[], before: Seat[], players: { id: number; name: string }[]): Seat[] {
 	const seats = new Map<string, Seat>();
@@ -129,11 +155,12 @@ export function seat(names: string[], before: Seat[], players: { id: number; nam
 		const key = textKey(name);
 		if (!key || seats.has(key)) continue;
 		const player = players.find((other) => textKey(other.name) === key);
+		const known = before.find((other) => textKey(other.name) === key);
 		seats.set(
 			key,
 			player
-				? { id: player.id, name: player.name, join: false }
-				: (before.find((other) => textKey(other.name) === key) ?? { id: null, name: name.trim(), join: false })
+				? { id: player.id, name: player.name, join: false, won: known?.won ?? false }
+				: (known ?? { id: null, name: name.trim(), join: false, won: false })
 		);
 	}
 	return [...seats.values()];
@@ -157,12 +184,13 @@ export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): bo
 			form.playedOn,
 			form.locationId,
 			form.locationId === ELSEWHERE ? form.place.trim() : '',
-			form.company.map(({ id, name, join }) => JSON.stringify([id ?? textKey(name), join])).sort(),
+			form.company.map(({ id, name, join, won }) => JSON.stringify([id ?? textKey(name), join, won])).sort(),
 			[...form.expansionIds].sort((a, b) => a - b),
 			form.pending.trim(),
 			form.note,
 			form.outcome,
-			[...form.outcomeReasons].sort()
+			[...form.outcomeReasons].sort(),
+			form.won
 		]);
 	return essence(values) === essence(initial);
 }

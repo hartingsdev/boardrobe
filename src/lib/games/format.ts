@@ -128,6 +128,12 @@ export const outcomeText = ({ outcome, outcomeReasons }: Pick<Play, 'outcome' | 
 		? ''
 		: [OUTCOME_LABELS[outcome], ...outcomeReasons.map((reason) => REASON_LABELS[reason].toLowerCase())].join(', ');
 
+/** “Anna and Ben won”, or “Won together” for a cooperative game; empty if nothing was recorded. */
+export function resultText({ winners, won }: Pick<Play, 'winners' | 'won'>): string {
+	if (won !== null) return won ? 'Won together' : 'Lost together';
+	return winners.length === 0 ? '' : `${namesText(winners)} won`;
+}
+
 /** “Anna, Ben, Jonas”: everybody at the table, guests last. */
 export const companyText = ({ players, guests }: Pick<Play, 'players' | 'guests'>): string =>
 	[...players, ...guests].map(({ name }) => name).join(', ');

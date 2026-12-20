@@ -31,6 +31,7 @@ interface Fixture {
 	/** A game with all further details. */
 	full: number;
 	expansion: number;
+	coop: number;
 	/** A play and a person in it. */
 	play: number;
 	player: number;
@@ -155,9 +156,14 @@ async function seed() {
 	// Somebody off the list, for the page People.
 	const former = await restOk(key, 'POST', '/players', { name: 'Nochmallangergeschriebenernameohnepause' }, 201);
 	withDb((db) => db.prepare("UPDATE players SET retired_at = '2026-12-01T10:00:00.000Z' WHERE id = ?").run(former.id));
-	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], guests: ['Nochmallangergeschriebenergastohnepausen', 'Jonas'], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS] };
+	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], guests: ['Nochmallangergeschriebenergastohnepausen', 'Jonas'], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS], winners: ['Nochmallangergeschriebenergastohnepausen', 'Anna'] };
 	await restOk(key, 'POST', '/plays', unfit, 201);
-	fx = { full, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	// A winner with a long name, for the line in the stats.
+	await restOk(key, 'POST', '/plays', { gameId: full, playedOn: '2026-11-01', playerIds: people.map(({ id }) => id), winners: ['Maximiliane-Theodora-Wilhelmine-von-Hohenlohe'] }, 201);
+	const coop = games[41].id;
+	await restOk(key, 'PATCH', `/games/${coop}`, { mode: 'cooperative' });
+	await restOk(key, 'POST', '/plays', { gameId: coop, playedOn: '2026-11-03', won: false }, 201);
+	fx = { full, coop, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 /** Opens the groups of further details in the form for games. */
@@ -289,6 +295,29 @@ const AREAS: Area[] = [
 			await field.fill('Eva');
 		},
 		ready: (page) => page.getByRole('option', { name: /to People/ }),
+		sheet: () => true
+	},
+	{
+		name: 'Form: log a play and who won',
+		path: () => '/diary/new',
+		prepare: async (page) => {
+			const field = page.getByRole('combobox', { name: 'Who played?' });
+			for (const name of ['Nochmallangergeschriebenergastohnepausen', 'Anna', 'Ben']) {
+				await field.fill(name);
+				await field.press('Enter');
+			}
+			// The suggestions stay open for the next person and would lie above the question.
+			await field.press('Tab');
+			await page.getByRole('group', { name: 'Who won?' }).getByRole('button', { name: /^Nochmal/ }).click();
+		},
+		ready: (page) => page.getByRole('group', { name: 'Who won?' }),
+		sheet: () => true
+	},
+	{
+		name: 'Form: log a cooperative play',
+		path: () => `/diary/new?game=${fx.coop}`,
+		prepare: (page) => page.getByRole('button', { name: 'No', exact: true }).click(),
+		ready: (page) => page.getByRole('group', { name: 'Did you win?' }),
 		sheet: () => true
 	},
 	{

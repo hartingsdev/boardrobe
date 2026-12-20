@@ -61,6 +61,20 @@ test('lists show five games, all on request, and a tap opens the details', async
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('who won: regular players by name with their recorded plays, guests and others’ plays left out', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'));
+	const log = (body: object) => restOk(key, 'POST', '/plays', { gameId: game.id, ...body }, 201);
+	await log({ newPlayers: ['Ben', 'Anna'] });
+	await page.goto('/stats');
+	await expect(list(page, 'Most played')).toBeVisible();
+	await expect(list(page, 'Who won')).toHaveCount(0);
+	await log({ newPlayers: ['Ben', 'Anna'], guests: ['Jonas'], winners: ['Ben'] });
+	await log({ newPlayers: ['Ben'], guests: ['Jonas'], winners: ['Jonas'] });
+	await page.reload();
+	await expect(list(page, 'Who won').getByRole('listitem')).toHaveText([/^Anna\s*0 of 1$/, /^Ben\s*1 of 2$/]);
+});
+
 test('the most played game is shown large in its colours; whoever shares rank 1 keeps it in the list', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Home');
