@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { onMount, tick } from 'svelte';
+	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import AddTile from '#lib/games/AddTile.svelte';
 	import AskCard from '#lib/games/AskCard.svelte';
@@ -12,12 +12,15 @@
 		PLAYER_CHOICES,
 		type GameFilter
 	} from '#lib/games/filter.js';
+	import { openPicture, samplePoster, tilePicture } from '#lib/games/poster.js';
+	import Poster from '#lib/games/Poster.svelte';
 	import PosterTile from '#lib/games/PosterTile.svelte';
 	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves } from '#lib/games/shelves.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
+	import { morph } from '#lib/ui/motion.js';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -54,6 +57,28 @@
 		// The button disappears along with the focus.
 		heading?.focus({ preventScroll: true });
 	}
+
+	// A poster grows into the page of its game. On the way back through the history it returns to its place; the
+	// arrow and Escape close the game themselves (see [id]/+page.svelte), then nothing is open here any more.
+	onNavigate(({ from, to, complete }) => {
+		const GAME = '/(app)/games/(list)/[id]';
+		const LIST = '/(app)/games/(list)';
+		const opens = from?.route.id === LIST && to?.route.id === GAME;
+		const closes = from?.route.id === GAME && to?.route.id === LIST && openPicture() !== null;
+		if (!opens && !closes) return;
+		const tile = () => tilePicture((opens ? to : from)?.params?.id ?? '');
+		return new Promise<void>((go) => {
+			void morph(
+				opens ? tile : openPicture,
+				async () => {
+					go();
+					await complete;
+					await tick();
+				},
+				opens ? openPicture : tile
+			);
+		});
+	});
 
 	afterNavigate(({ type, from, to }) => {
 		// Links, Back and Forward bring their own filters; `goto` comes from here.
@@ -154,6 +179,7 @@
 				</PosterWall>
 			{:else}
 				<EmptyState title="No game fits" text="Change the players, time or search.">
+					{#snippet picture()}<Poster game={samplePoster('moon')} />{/snippet}
 					{#snippet action()}
 						<div class="actions">
 							<!-- Whoever searches for a game that is not there often wants to add it next. -->

@@ -21,11 +21,13 @@
 	let { title, nav, current, children, covered = false }: Props = $props();
 
 	const isActive = (href: string) => current === href || current.startsWith(`${href}/`);
+	const active = $derived(nav.findIndex(({ href }) => isActive(href)));
 </script>
 
 <a class="skip" href="#content" inert={covered}>Skip to content</a>
 <nav aria-label="Sections" inert={covered}>
 	<div class="brand">{title}</div>
+	{#if active >= 0}<span class="mark" style:--at={active} style:--of={nav.length}></span>{/if}
 	{#each nav as { href, label, icon } (href)}
 		<a {href} aria-current={isActive(href) ? 'page' : undefined}>
 			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={icon} /></svg>
@@ -91,6 +93,7 @@
 		outline-offset: -4px;
 	}
 	svg {
+		position: relative;
 		box-sizing: content-box;
 		padding: 3px var(--s4);
 		border-radius: var(--r-control);
@@ -106,8 +109,27 @@
 		color: var(--ink);
 	}
 	nav a[aria-current] svg {
-		background: var(--brand);
 		color: var(--on-brand);
+	}
+	/* Behind the icon of the current section; one for all, so that it can glide to the next. */
+	.mark {
+		--edge: calc(var(--s2) + env(safe-area-inset-left));
+		position: absolute;
+		top: 6px;
+		left: var(--edge);
+		display: grid;
+		justify-items: center;
+		width: calc((100% - var(--edge) - var(--s2) - env(safe-area-inset-right)) / var(--of));
+		translate: calc(100% * var(--at)) 0;
+		pointer-events: none;
+		transition: translate 0.26s cubic-bezier(0.3, 1.15, 0.5, 1);
+	}
+	.mark::before {
+		content: '';
+		width: 56px;
+		height: 30px;
+		border-radius: var(--r-control);
+		background: var(--brand);
 	}
 	.brand {
 		display: none;
@@ -163,7 +185,8 @@
 			background: var(--brand);
 			color: var(--on-brand);
 		}
-		svg {
+		svg,
+		.mark {
 			display: none;
 		}
 		.brand {

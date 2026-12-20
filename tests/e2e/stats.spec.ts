@@ -37,9 +37,11 @@ test('lists show five games, all on request, and a tap opens the details', async
 	await expect(rows.first()).toContainText(/Rank 1.*Game 01.*9 plays/s);
 	await expect(rows.nth(4)).toContainText(/4\..*Game 05.*3 plays/s);
 	const bar = rows.nth(3).getByTestId('bar');
-	const share = await bar.evaluate((node) => node.firstElementChild!.getBoundingClientRect().width / node.getBoundingClientRect().width);
-	expect(share * 100).toBeGreaterThan(32.3);
-	expect(share * 100).toBeLessThan(34.3);
+	// It grows to its length when the page opens.
+	const share = () =>
+		bar.evaluate((node) => node.firstElementChild!.getBoundingClientRect().width / node.getBoundingClientRect().width);
+	await expect.poll(share).toBeGreaterThan(0.323);
+	expect(await share()).toBeLessThan(0.343);
 
 	const ago = list(page, 'Not played for a while');
 	await expect(ago.getByRole('listitem').first()).toContainText(/1\..*Game 16.*25 days ago/s);

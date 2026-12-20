@@ -21,7 +21,7 @@
 	const picture = $derived(url !== failed ? url : null);
 </script>
 
-<span class={['poster', fill && 'fill']}>
+<span class={['poster', fill && 'fill', !picture && 'drawn']}>
 	{#if picture}
 		<img src={picture} {alt} loading={size === 'small' ? 'lazy' : 'eager'} decoding="async" onerror={() => (failed = url)} />
 	{:else}
@@ -47,6 +47,14 @@
 		height: 100%;
 		aspect-ratio: auto;
 		border-radius: 0;
+	}
+	/* The grain of the paper; own photos stay as they are. */
+	.drawn::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: var(--paper);
+		pointer-events: none;
 	}
 	img,
 	.poster > :global(svg) {

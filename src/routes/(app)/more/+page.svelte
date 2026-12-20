@@ -104,7 +104,7 @@
 			<ul>
 				{#each entries as { href, label, text, icon, palette } (href)}
 					<li>
-						<a {href}>
+						<a class="gives wide" {href}>
 							<span class="icon" style:background={PALETTES[palette - 1].sky} style:color={PALETTES[palette - 1].ink}>{@render drawing(icon)}</span>
 							<span class="words">
 								<b>{label}</b>
@@ -117,7 +117,7 @@
 				{#if index === groups.length - 1}
 					<li>
 						<form method="POST" action="/auth/logout" onsubmit={() => clearDrafts(tabStorage())}>
-							<button>
+							<button class="gives wide">
 								<span class="icon plain">{@render drawing('M14 4H5v16h9M10 12h11M17 8l4 4-4 4')}</span>
 								<span class="words"><b>Sign out</b></span>
 							</button>

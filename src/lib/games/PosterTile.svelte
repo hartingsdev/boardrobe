@@ -45,7 +45,11 @@
 	.picture {
 		display: block;
 		margin-bottom: var(--s2);
-		transition: transform 0.25s;
+		border-radius: var(--r-image);
+		box-shadow: var(--shadow-print);
+		transition:
+			transform 0.25s,
+			scale 0.16s;
 	}
 	b {
 		display: block;
@@ -64,6 +68,11 @@
 	}
 	.advice {
 		font-weight: 650;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		a:active .picture {
+			scale: 0.965;
+		}
 	}
 	@media (hover: hover) {
 		a:hover .picture {

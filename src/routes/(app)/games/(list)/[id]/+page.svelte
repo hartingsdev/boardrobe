@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { filterQuery, parseFilter } from '#lib/games/filter.js';
 	import GameDetail from '#lib/games/GameDetail.svelte';
-	import { posterStyle } from '#lib/games/poster.js';
+	import { openPicture, posterStyle, tilePicture } from '#lib/games/poster.js';
 	import FullPage from '#lib/ui/FullPage.svelte';
+	import { morph } from '#lib/ui/motion.js';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../nav.js';
 
@@ -13,7 +15,7 @@
 	const id = $props.id();
 	const query = $derived(filterQuery(parseFilter(page.url.searchParams)));
 
-	/** The game closes immediately; the address follows. */
+	/** The game closes immediately, back into its poster in the collection; the address follows. */
 	let closedId = $state<number | null>(null);
 	/** If the list is directly before it in the history, the button closes with “Back” too. */
 	let cameFromList = false;
@@ -24,9 +26,19 @@
 			navigation.type === 'link' || (navigation.type === 'popstate' && navigation.delta > 0);
 	});
 
-	function close() {
-		if (closedId === data.game.id) return;
-		closedId = data.game.id;
+	let closingId: number | null = null;
+	async function close() {
+		const { id } = data.game;
+		if (closingId === id) return;
+		closingId = id;
+		await morph(
+			openPicture,
+			async () => {
+				closedId = id;
+				await tick();
+			},
+			() => tilePicture(id)
+		);
 		if (cameFromList) history.back();
 		else void goto(`/games${query}`, { replace: true, reset: false });
 	}
