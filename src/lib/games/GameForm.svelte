@@ -71,6 +71,8 @@
 	let current = $state(untrack(() => ({ ...values })));
 	/** A category still in the field, not taken yet. */
 	let pendingCategory = $state('');
+	/** The same for a player who can explain the rules. */
+	let pendingExplainer = $state('');
 	let busy = $state(false);
 	/** Message when the sending itself failed. */
 	let problem = $state<string | null>(null);
@@ -81,7 +83,12 @@
 		// After a reload, what was still in the field is a chip like the others.
 		() => ({
 			...$state.snapshot(current),
-			categories: adopt(categories, current.categories, [pendingCategory])
+			categories: adopt(categories, current.categories, [pendingCategory]),
+			explainers: adopt(
+				players.map(({ name }) => name),
+				current.explainers,
+				[pendingExplainer]
+			)
 		}),
 		(values) => {
 			// A draft from an older version may not know all fields.
@@ -130,12 +137,13 @@
 	/** The further details are folded away, so that the form stays short on a phone. */
 	const groups = {
 		style: ['mode', 'feel'],
-		start: ['setupMinutes', 'explainMinutes', 'explainerIds'],
+		start: ['setupMinutes', 'explainMinutes', 'explainers'],
 		about: ['description', 'edition', 'year', 'minAge', 'bggRating', 'bggUrl', 'rulesUrl']
 	} satisfies Record<string, (keyof GameFormValues)[]>;
 	type Group = keyof typeof groups;
 	const holds = (group: Group, field: string | null | undefined) =>
-		(groups[group] as string[]).includes(field ?? '');
+		// The domain calls the names of the players differently from the form.
+		(groups[group] as string[]).includes(field === 'newExplainers' ? 'explainers' : (field ?? ''));
 	let open = $state<Record<Group, boolean>>(
 		untrack(() => ({
 			style: holds('style', error?.field),
@@ -160,7 +168,7 @@
 	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
 	const general = $derived(
 		problem ??
-			(error && ![...fields, ...Object.values(groups).flat()].includes(error.field ?? '') ? error.message : null)
+			(error && !fields.includes(error.field ?? '') && !(Object.keys(groups) as Group[]).some((group) => holds(group, error.field)) ? error.message : null)
 	);
 	const hint = (field: Estimable, text?: string) =>
 		[text, estimated.includes(field) && 'Estimated. If you change it, your value counts.']
@@ -470,32 +478,16 @@
 					{@render text('setupMinutes', 'Minutes to set up', undefined, 'numeric')}
 					{@render text('explainMinutes', 'Minutes to explain', undefined, 'numeric')}
 				</div>
-				<fieldset
-					class="counts"
-					tabindex="-1"
-					data-invalid={errorAt('explainerIds') ? '' : undefined}
-					aria-describedby={errorAt('explainerIds') ? `${id}-explainers-error` : undefined}
-				>
-					<legend>Who can explain the rules?</legend>
-					{#if players.length}
-						<div class="numbers">
-							{#each players as player (player.id)}
-								<Toggle
-									label={player.name}
-									name="explainerIds"
-									value={player.id}
-									bind:pressed={() => current.explainerIds.includes(player.id),
-									(on) => (current.explainerIds = toggled(current.explainerIds, player.id, on))}
-								/>
-							{/each}
-						</div>
-					{:else}
-						<p class="hint">Add players under “More” first, then you can choose them here.</p>
-					{/if}
-					{#if errorAt('explainerIds')}
-						<p class="error" id="{id}-explainers-error">{errorAt('explainerIds')}</p>
-					{/if}
-				</fieldset>
+				<TokenField
+					label="Who can explain the rules?"
+					name="explainers"
+					options={players.map(({ name }) => name)}
+					maxlength={200}
+					hint="Type to find a player or to add a new one."
+					error={errorAt('newExplainers')}
+					bind:value={current.explainers}
+					bind:text={pendingExplainer}
+				/>
 			</div>
 		</details>
 

@@ -16,7 +16,7 @@ import { PALETTES, posterSvg } from '#lib/games/poster.js';
 import { MOTIFS } from '#lib/games/types.js';
 import { createGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
-import { createPlayer } from '#lib/server/domain/players.js';
+import { createPlayer, listPlayers } from '#lib/server/domain/players.js';
 import { expectDomainError } from '../support/domain';
 import { testDb } from '../support/db';
 
@@ -55,6 +55,7 @@ describe('form for games', () => {
 			setupMinutes: null,
 			explainMinutes: null,
 			explainerIds: [],
+			newExplainers: [],
 			note: null,
 			color: null,
 			motif: null,
@@ -109,7 +110,7 @@ describe('form for games', () => {
 				feel: ['tense'],
 				setupMinutes: '0',
 				explainMinutes: ' 10 ',
-				explainerIds: ['4', '2'],
+				explainers: [' Anna ', '', 'Ben'],
 				description: ' Build a\r\nwonder. ',
 				edition: ' Second ',
 				year: '2020',
@@ -126,7 +127,8 @@ describe('form for games', () => {
 			feel: ['tense'],
 			setupMinutes: 0,
 			explainMinutes: 10,
-			explainerIds: [4, 2],
+			explainerIds: [],
+			newExplainers: [' Anna ', 'Ben'],
 			description: 'Build a wonder.',
 			edition: 'Second',
 			year: 2020,
@@ -156,7 +158,7 @@ describe('form for games', () => {
 			estimated: ['weight', 'categories', 'feel', 'mode']
 		});
 		// Chosen in another order, as the buttons send it.
-		const input = inputFromForm(data({ ...formValues(game), feel: ['tense', 'sociable'] }));
+		const input = inputFromForm(data({ ...formValues(game, listPlayers(db, a)), feel: ['tense', 'sociable'] }));
 		expect(updateGame(db, a, game.id, { ...input, estimated: keptEstimates(game, input) })).toEqual(game);
 	});
 
@@ -194,7 +196,7 @@ describe('form for games', () => {
 			estimated: ['minPlayers', 'maxPlayers', 'categories']
 		});
 		const save = (changes: Record<string, string | string[]>) => {
-			const input = inputFromForm(data({ ...formValues(game), ...changes }));
+			const input = inputFromForm(data({ ...formValues(game, listPlayers(db, a)), ...changes }));
 			return updateGame(db, a, game.id, { ...input, estimated: keptEstimates(game, input) });
 		};
 		expect(save({ title: 'Azul Mini' })).toEqual({ ...game, title: 'Azul Mini' });
@@ -220,7 +222,7 @@ describe('form for games', () => {
 			bestPlayers: [3, 12],
 			poorPlayers: [2]
 		});
-		const values = formValues(game);
+		const values = formValues(game, listPlayers(db, a));
 		expect(values).toMatchObject({ bestPlayers: [3, 12], poorPlayers: [2] });
 		expect(values.bestPlayers).not.toBe(game.bestPlayers);
 		expect(inputFromForm(data({ ...values, locationId: '1' }))).toMatchObject({
@@ -247,7 +249,7 @@ describe('form for games', () => {
 			estimated: ['bestPlayers', 'poorPlayers']
 		});
 		const save = (changes: Record<string, string | number[]>) => {
-			const input = inputFromForm(data({ ...formValues(game), ...changes }));
+			const input = inputFromForm(data({ ...formValues(game, listPlayers(db, a)), ...changes }));
 			return updateGame(db, a, game.id, { ...input, estimated: keptEstimates(game, input) });
 		};
 		expect(save({ title: 'Azul Mini' }).estimated).toEqual(['bestPlayers', 'poorPlayers']);

@@ -154,7 +154,7 @@ describe('List of tools', () => {
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
 		expect(schema('create_game').required?.sort()).toEqual(['locationId', 'title']);
 		expect(Object.keys(schema('create_game').properties).sort()).toEqual(
-			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['newExplainers', 'bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(schema('update_game').required).toEqual(['id']);
 		expect(schema('update_game').properties).toHaveProperty('locationId');

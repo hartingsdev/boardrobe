@@ -20,7 +20,7 @@ import { setGameCategories } from '#lib/server/domain/categories.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 import { EXPANSIONS_JSON, insertExpansion, sortExpansions } from '#lib/server/domain/expansions.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
-import { requirePlayer } from '#lib/server/domain/players.js';
+import { resolvePlayers } from '#lib/server/domain/players.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';
 import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
@@ -104,9 +104,18 @@ function ratedOn(rating: number | null, day: string | null | undefined, now: Dat
 	return day ?? today;
 }
 
-/** Replaces the players who can explain the game; all of them have to belong to the account. */
-function setExplainers(db: Database, accountId: number, gameId: number, playerIds: number[]): void {
-	for (const id of playerIds) requirePlayer(db, accountId, id, 'explainerIds');
+/** Replaces the players who can explain the game: the ids and the names together are the whole list. */
+function setExplainers(
+	db: Database,
+	accountId: number,
+	gameId: number,
+	{ explainerIds, newExplainers }: Pick<GameInput, 'explainerIds' | 'newExplainers'>
+): void {
+	const playerIds = resolvePlayers(db, accountId, explainerIds, newExplainers, {
+		ids: 'explainerIds',
+		names: 'newExplainers',
+		tooMany: 'You can give at most 50 players who can explain the rules.'
+	});
 	db.prepare(
 		'DELETE FROM game_explainers WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
 	).run(gameId, accountId);
@@ -279,7 +288,7 @@ export function createGame(
 					.run(row).lastInsertRowid
 			);
 			setGameCategories(db, accountId, id, game.categories);
-			setExplainers(db, accountId, id, game.explainerIds);
+			setExplainers(db, accountId, id, data);
 			for (const expansion of data.expansions ?? []) {
 				insertExpansion(db, accountId, id, expansion, 'expansions');
 			}
@@ -398,7 +407,7 @@ export function updateGame(
 				}
 			}
 
-			const { estimated: listed, ...fields } = changes;
+			const { estimated: listed, newExplainers, ...fields } = changes;
 			const next: Game = { ...current, ...fields };
 			if (next.weight !== null && ('weight' in fields || 'complexity' in fields)) {
 				next.complexity = followWeight(next.weight, fields.complexity);
@@ -431,7 +440,9 @@ export function updateGame(
 					.join(', ')} WHERE id = @id AND account_id = @accountId`
 			).run({ ...row, id, accountId });
 			if (fields.categories) setGameCategories(db, accountId, id, next.categories);
-			if (fields.explainerIds) setExplainers(db, accountId, id, next.explainerIds);
+			if (fields.explainerIds || newExplainers) {
+				setExplainers(db, accountId, id, { explainerIds: fields.explainerIds, newExplainers });
+			}
 			return getGame(db, accountId, id);
 		})
 		.immediate();

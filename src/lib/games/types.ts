@@ -108,6 +108,8 @@ export interface GameInput {
 	explainMinutes?: number | null;
 	/** The players who can explain the rules, ascending by id. */
 	explainerIds?: number[];
+	/** Names for the same list, which match existing players or are created. */
+	newExplainers?: string[];
 	note?: string | null;
 	/** Colour set of the poster, 1 to 8; empty: by motif or id. */
 	color?: number | null;
@@ -136,7 +138,7 @@ export interface Expansion extends Required<ExpansionInput> {
 /** A game to be created; its expansions can come along. Afterwards they are changed one by one. */
 export type NewGameInput = GameInput & { expansions?: ExpansionInput[] };
 
-export interface Game extends Required<Omit<GameInput, 'locationId'>> {
+export interface Game extends Required<Omit<GameInput, 'locationId' | 'newExplainers'>> {
 	id: number;
 	/** By year, then by name. */
 	expansions: Expansion[];
@@ -336,6 +338,10 @@ const gameObject = z.strictObject(
 			})
 			.max(50, 'You can give at most 50 players who can explain the rules.')
 			.transform((ids) => [...new Set(ids)].sort((a, b) => a - b))
+			.optional(),
+		newExplainers: z
+			.array(nameSchema, { error: 'The new players must be given as a list of names.' })
+			.max(50, 'You can give at most 50 players who can explain the rules.')
 			.optional(),
 		note: noteSchema,
 		color: whole('The colour must be a number from 1 to 8.', 1, 8).nullable().optional(),

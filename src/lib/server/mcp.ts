@@ -81,7 +81,7 @@ const DETAILS =
 	'bggRating is the rating on BoardGameGeek (1 to 10) and bggRatedOn the day you looked it up (YYYY-MM-DD, today if not given); give a rating only if you looked it up, never from memory. ' +
 	`mode is one of ${MODES.join(', ')} (teams: teams against each other). ` +
 	`feel says what it is like to play, several are possible: ${FEELS.join(', ')} (sociable: people talk and laugh a lot; thinky: needs concentration; relaxed: easy-going, little pressure; tense: exciting to the end). ` +
-	'setupMinutes is the time to set up, explainMinutes the time to explain the rules to new players, explainerIds the players who can explain them (ids from list_players; only if the user told you). ';
+	'setupMinutes is the time to set up, explainMinutes the time to explain the rules to new players, explainerIds the players who can explain them (ids from list_players) and newExplainers names for the same list (known ones are matched, unknown ones are created as players); give them only if the user told you. ';
 
 /** The rule about links; applies to all tools that set them. */
 const LINKS =
@@ -211,6 +211,7 @@ const TOOLS: Tool[] = [
 			'If you give categories, they are the complete new list. ' +
 			CATEGORIES +
 			'The further details and the fixed values of mode and feel are explained in create_game. While weight is known, complexity follows from it and cannot be changed on its own. ' +
+			'explainerIds and newExplainers together are the complete new list of those who can explain the game. ' +
 			'A new bggRating without bggRatedOn counts as looked up today. ' +
 			LINKS +
 			MOTIF +

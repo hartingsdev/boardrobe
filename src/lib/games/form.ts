@@ -31,7 +31,8 @@ export interface GameFormValues {
 	feel: string[];
 	setupMinutes: string;
 	explainMinutes: string;
-	explainerIds: number[];
+	/** Names of players; they are unique in an account. */
+	explainers: string[];
 	description: string;
 	edition: string;
 	year: string;
@@ -61,7 +62,7 @@ const EMPTY: GameFormValues = {
 	feel: [],
 	setupMinutes: '',
 	explainMinutes: '',
-	explainerIds: [],
+	explainers: [],
 	description: '',
 	edition: '',
 	year: '',
@@ -150,8 +151,8 @@ export function chooseCount(values: Counts, list: CountList, count: number, on: 
 	return { [list]: chosen, [other]: on ? values[other].filter((entry) => entry !== count) : values[other] } as Counts;
 }
 
-/** The values of a game for the form. */
-export function formValues(game: Game): GameFormValues {
+/** The values of a game for the form; `players` are those of the account. */
+export function formValues(game: Game, players: { id: number; name: string }[]): GameFormValues {
 	return {
 		title: game.title,
 		locationId: optional(game.locationId),
@@ -168,7 +169,7 @@ export function formValues(game: Game): GameFormValues {
 		feel: [...game.feel],
 		setupMinutes: optional(game.setupMinutes),
 		explainMinutes: optional(game.explainMinutes),
-		explainerIds: [...game.explainerIds],
+		explainers: players.filter(({ id }) => game.explainerIds.includes(id)).map(({ name }) => name),
 		description: optional(game.description),
 		edition: optional(game.edition),
 		year: optional(game.year),
@@ -190,11 +191,11 @@ const counts = (data: FormData, name: string): number[] => data.getAll(name).map
 export function submittedValues(data?: FormData): GameFormValues {
 	const values = { ...EMPTY };
 	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
-		if (name === 'categories' || name === 'feel') {
+		if (name === 'categories' || name === 'feel' || name === 'explainers') {
 			values[name] = data ? data.getAll(name).map(String).filter((entry) => entry.trim()) : [];
 			continue;
 		}
-		if (name === 'bestPlayers' || name === 'poorPlayers' || name === 'explainerIds') {
+		if (name === 'bestPlayers' || name === 'poorPlayers') {
 			// What is not a whole number cannot be shown; the domain has already rejected it.
 			values[name] = data ? counts(data, name).filter(Number.isFinite) : [];
 			continue;
@@ -261,7 +262,9 @@ export function inputFromForm(data: FormData): GameInput {
 		feel: values.feel as Feel[],
 		setupMinutes: wholeNumber(values.setupMinutes),
 		explainMinutes: wholeNumber(values.explainMinutes),
-		explainerIds: counts(data, 'explainerIds'),
+		// All as names: the domain matches known players and creates the others.
+		explainerIds: [],
+		newExplainers: values.explainers,
 		description: values.description.replace(/\s+/g, ' ').trim() || null,
 		edition: values.edition.trim() || null,
 		year: wholeNumber(values.year),

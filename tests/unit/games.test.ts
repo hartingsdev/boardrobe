@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MOTIFS, type Game, type GameInput } from '#lib/games/types.js';
-import { createPlayer, deletePlayer } from '#lib/server/domain/players.js';
+import { createPlayer, deletePlayer, listPlayers } from '#lib/server/domain/players.js';
 import { createLocation, deleteLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
 	archiveGame,
@@ -162,6 +162,26 @@ describe('Further details', () => {
 		});
 		expect(game.estimated).toEqual(['categories', 'minAge', 'setupMinutes']);
 		expect(updateGame(fx.db, fx.a, game.id, { minAge: 10 }).estimated).toEqual(['categories', 'setupMinutes']);
+	});
+
+	it('also takes names of those who can explain a game: known ones are matched, others created', () => {
+		const anna = createPlayer(fx.db, fx.a, 'Anna');
+		const game = make('Azul', { newExplainers: ['ANNA', 'Cem', 'cem'] });
+		const players = () => listPlayers(fx.db, fx.a);
+		const cem = players().find(({ name }) => name === 'Cem')!.id;
+		expect(game.explainerIds).toEqual([anna, cem]);
+		expect(players()).toHaveLength(2);
+		// Together with the ids they are the whole list; nothing is created if saving fails.
+		expect(updateGame(fx.db, fx.a, game.id, { explainerIds: [anna], newExplainers: ['Dana'] }).explainerIds).toHaveLength(2);
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { explainerIds: [999], newExplainers: ['Eva'] }), 'not_found', 'explainerIds');
+		expectDomainError(() => make('New', { newExplainers: [' '] }), 'invalid', 'newExplainers');
+		expectDomainError(
+			() => make('New', { explainerIds: [anna], newExplainers: Array.from({ length: 50 }, (_, i) => `P${i}`) }),
+			'invalid',
+			'newExplainers'
+		);
+		expect(players().map(({ name }) => name)).toEqual(['Anna', 'Cem', 'Dana']);
+		expect(updateGame(fx.db, fx.a, game.id, { newExplainers: [] }).explainerIds).toEqual([]);
 	});
 
 	it('knows who can explain a game, only from the own account, and forgets deleted players', () => {

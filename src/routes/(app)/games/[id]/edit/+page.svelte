@@ -32,7 +32,7 @@
 
 <div class="page-head"><h1>Edit game</h1></div>
 <GameForm
-	values={form?.values ?? formValues(data.game)}
+	values={form?.values ?? formValues(data.game, data.players)}
 	locations={data.locations}
 	categories={data.categories}
 	players={data.players}

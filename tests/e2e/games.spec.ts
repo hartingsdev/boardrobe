@@ -1238,7 +1238,7 @@ test('further details: filled in through the form, shown on the page of the game
 	await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
 	const game = await newGame(key, home, { title: 'Wonders', complexity: 'light' });
 	await page.goto(`/games/${game.id}`);
-	for (const label of ['How it plays', 'Getting started', 'Age', 'Edition', 'BGG rating', 'Explained by', 'Links']) {
+	for (const label of ['How it plays', 'Getting started', 'Age', 'Edition', 'BGG rating', 'Can explain it', 'Links']) {
 		await expect(detail(page).getByText(label, { exact: true }), label).toHaveCount(0);
 	}
 
@@ -1254,7 +1254,11 @@ test('further details: filled in through the form, shown on the page of the game
 	await page.getByText('Getting started').click();
 	await page.getByLabel('Minutes to set up').fill('5');
 	await page.getByLabel('Minutes to explain').fill('10');
-	await page.getByRole('button', { name: 'Anna' }).click();
+	const explainers = page.getByRole('combobox', { name: 'Who can explain the rules?' });
+	await explainers.pressSequentially('an');
+	await page.getByRole('option', { name: 'Anna', exact: true }).click();
+	await explainers.pressSequentially('Cem');
+	await page.keyboard.press('Enter');
 	await page.getByText('Description, edition and links').click();
 	await page.getByLabel('Description').fill('Build a wonder of the world.');
 	await page.getByLabel('Edition', { exact: true }).fill('Second Edition');
@@ -1275,7 +1279,7 @@ test('further details: filled in through the form, shown on the page of the game
 		'5 min to set up, 10 min to explain',
 		'From 10',
 		'Second Edition, 2020',
-		'Anna'
+		'Anna and Cem'
 	]) {
 		await expect(detail(page).getByText(text, { exact: true }), text).toBeVisible();
 	}

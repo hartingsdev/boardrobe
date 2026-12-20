@@ -13,7 +13,7 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
-import { createPlayer, requirePlayer } from '#lib/server/domain/players.js';
+import { resolvePlayers } from '#lib/server/domain/players.js';
 
 export type { Play, PlayInput, PlayPatch };
 
@@ -126,40 +126,11 @@ function assertNotFuture(playedOn: string, now: Date): void {
 	}
 }
 
-/**
- * The players from ids and names: ids have to belong to the account, names are matched to existing
- * players through `textKey` or created (once per name). Anyone who appears twice counts once. Runs in the
- * caller's transaction, so that a later error also undoes the new players.
- */
-function resolvePlayers(
-	db: Database,
-	accountId: number,
-	playerIds: number[] = [],
-	newPlayers: string[] = []
-): number[] {
-	const ids = new Set<number>();
-	for (const id of playerIds) {
-		requirePlayer(db, accountId, id, 'playerIds');
-		ids.add(id);
-	}
-	const byKey = db.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?');
-	const toCreate = new Map<string, string>();
-	for (const name of newPlayers) {
-		const key = textKey(name);
-		const existing = byKey.get(accountId, key) as { id: number } | undefined;
-		if (existing) ids.add(existing.id);
-		else if (!toCreate.has(key)) toCreate.set(key, name);
-	}
-	if (ids.size + toCreate.size > MAX_PLAYERS_PER_PLAY) {
-		throw new DomainError(
-			'invalid',
-			`A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`,
-			'newPlayers'
-		);
-	}
-	for (const name of toCreate.values()) ids.add(createPlayer(db, accountId, name));
-	return [...ids];
-}
+const PLAYER_FIELDS = {
+	ids: 'playerIds',
+	names: 'newPlayers',
+	tooMany: `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`
+};
 
 /** Replaces the players of the play. */
 function setPlayers(db: Database, accountId: number, playId: number, playerIds: number[]): void {
@@ -222,7 +193,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 				accountId,
 				data.locationId === undefined ? game.locationId : data.locationId
 			);
-			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers);
+			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS);
 
 			const id = Number(
 				db
@@ -403,7 +374,7 @@ export function updatePlay(
 			}
 			const replacePlayers = data.playerIds !== undefined || data.newPlayers !== undefined;
 			const playerIds = replacePlayers
-				? resolvePlayers(db, accountId, data.playerIds, data.newPlayers)
+				? resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS)
 				: [];
 
 			if (set.length > 0) {

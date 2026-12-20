@@ -91,7 +91,7 @@
 				value: startText(game),
 				fields: ['setupMinutes', 'explainMinutes'] as Estimable[]
 			},
-			{ label: 'Explained by', value: namesText(explainers), fields: [] },
+			{ label: 'Can explain it', value: namesText(explainers), fields: [] },
 			{
 				label: 'Age',
 				value: game.minAge === null ? '' : `From ${game.minAge}`,
