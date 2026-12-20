@@ -130,6 +130,40 @@ test('5 players and 1 hr show exactly the matching games, ordered by recommendat
 	expect(requests).toEqual([]);
 });
 
+test('a search without a match offers to add the searched title', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
+	await page.setViewportSize(phone);
+	// Without a search text there is no title to offer.
+	await page.goto('/games?players=1');
+	await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
+	await expect(page.getByRole('link', { name: /^Add “/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Reset filters' })).toBeVisible();
+
+	await page.goto('/games');
+	await page.getByRole('searchbox', { name: 'Search games' }).fill('  Wingspan  ');
+	await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
+	await page.getByRole('link', { name: 'Add “Wingspan”' }).click();
+	await expect(page).toHaveURL('/games/new?title=Wingspan');
+	await expect(page.getByLabel('Title')).toHaveValue('Wingspan');
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await expect(toast(page, '“Wingspan” is now on the shelf.')).toBeVisible();
+	await expect(titles(page, 'Missing details')).toHaveText(['Azul', 'Wingspan']);
+
+	// Characters with a meaning in an address arrive unchanged.
+	const odd = 'Ticket & Ride #2 + “Europe” 100%?';
+	await page.goto('/games');
+	await page.getByRole('searchbox', { name: 'Search games' }).fill(odd);
+	await page.getByRole('link', { name: `Add “${odd}”` }).click();
+	await expect(page.getByLabel('Title')).toHaveValue(odd);
+
+	// Only a suggestion: too long is cut to the maximum, and nothing is saved without the form.
+	await page.goto(`/games/new?title=${'x'.repeat(250)}`);
+	await expect(page.getByLabel('Title')).toHaveValue('x'.repeat(200));
+	await page.goto('/games/new?title=%20%20');
+	await expect(page.getByLabel('Title')).toHaveValue('');
+});
+
 test('filters survive reloading, choosing a game and Back', async ({ page }) => {
 	await page.setViewportSize(phone);
 	const key = await account(page);
