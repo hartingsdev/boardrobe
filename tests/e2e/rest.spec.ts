@@ -16,22 +16,37 @@ import {
 const GAME_FIELDS = [
 	'archivedAt',
 	'bestPlayers',
+	'bggRatedOn',
+	'bggRating',
+	'bggUrl',
+	'categories',
 	'color',
 	'complexity',
+	'description',
+	'edition',
 	'estimated',
+	'explainMinutes',
+	'explainerIds',
+	'feel',
 	'hasImage',
 	'id',
 	'locationId',
 	'maxMinutes',
 	'maxPlayers',
+	'minAge',
 	'minMinutes',
 	'minPlayers',
+	'mode',
 	'motif',
 	'note',
 	'playedBefore',
 	'poorPlayers',
+	'rulesUrl',
+	'setupMinutes',
 	'tags',
-	'title'
+	'title',
+	'weight',
+	'year'
 ];
 
 interface Fixture {

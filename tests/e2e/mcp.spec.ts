@@ -314,17 +314,24 @@ test('search_games returns compact games with total and limit', async () => {
 	expect(result.data.games).toHaveLength(3);
 	expect(Object.keys(result.data.games[0]).sort()).toEqual([
 		'bestPlayers',
+		'categories',
 		'complexity',
+		'explainMinutes',
+		'feel',
 		'id',
 		'locationId',
 		'maxMinutes',
 		'maxPlayers',
+		'minAge',
 		'minMinutes',
 		'minPlayers',
+		'mode',
 		'motif',
 		'playedBefore',
 		'poorPlayers',
+		'setupMinutes',
 		'tags',
-		'title'
+		'title',
+		'weight'
 	]);
 });
