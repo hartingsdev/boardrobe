@@ -16,8 +16,6 @@ const SOON = 7;
 const dayOf = (timestamp: string) => todayInBerlin(new Date(timestamp));
 /** The day in Berlin of a point in time as “1 Dec 2026”. */
 const day = (timestamp: string) => dayText(dayOf(timestamp));
-const time = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' });
-const dayAndTime = (timestamp: string) => `${day(timestamp)}, ${time.format(new Date(timestamp))}`;
 
 /** When a key ends, in words, and whether that needs attention. */
 function end(expiresOn: string | null, today: string): { text: string; state: 'fine' | 'soon' | 'expired' } {
@@ -31,8 +29,7 @@ function end(expiresOn: string | null, today: string): { text: string; state: 'f
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, accountId } = session(locals);
 	const { config } = getRuntime();
-	const now = new Date();
-	const today = todayInBerlin(now);
+	const today = todayInBerlin(new Date());
 	return {
 		mcpUrl: new URL('/mcp', config.origin).href,
 		/** Only with a separate client for AI programs: the id of the app's own client helps nobody without its secret. */
@@ -46,9 +43,7 @@ export const load: PageServerLoad = ({ locals }) => {
 			rotated: key.rotatedAt === null ? null : day(key.rotatedAt),
 			lastUsed: key.lastUsedAt === null ? null : day(key.lastUsedAt),
 			end: end(key.expiresOn, today),
-			lifetime: lifetimeOf(dayOf(key.rotatedAt ?? key.createdAt), key.expiresOn),
-			/** Until when the secret before the last rotation still works, if it does. */
-			oldUntil: key.previousUntil !== null && key.previousUntil > now.toISOString() ? dayAndTime(key.previousUntil) : null
+			lifetime: lifetimeOf(dayOf(key.rotatedAt ?? key.createdAt), key.expiresOn)
 		}))
 	};
 };
@@ -87,13 +82,7 @@ export const actions = {
 		onlyInBackground(event.request);
 		return formAction(event, ({ db, accountId, form, id }) => {
 			const now = new Date();
-			const choice = { expiresOn: expiresOn(form, now), overlap: form.get('old') === 'later' };
-			const { name, secret, previousUntil } = rotateKey(db, accountId, id(), choice, now);
-			const old =
-				previousUntil > now.toISOString()
-					? `The old key works until ${dayAndTime(previousUntil)}.`
-					: 'The old key no longer works.';
-			return { name, secret, old };
+			return rotateKey(db, accountId, id(), expiresOn(form, now), now);
 		});
 	},
 	revoke: (event) => formAction(event, ({ db, accountId, id }) => revokeKey(db, accountId, id()))

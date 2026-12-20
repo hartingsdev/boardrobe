@@ -28,7 +28,7 @@
 	let values = $state({ ...blank });
 	let restored = $state(false);
 	/** The key just created or rotated, only here in memory and only until the page is left. */
-	let created = $state.raw<{ name: string; secret: string; old?: string } | null>(null);
+	let created = $state.raw<{ name: string; secret: string } | null>(null);
 	/** What the texts to copy contain: the new key as long as it is shown. */
 	const key = $derived(created?.secret ?? 'YOUR_KEY');
 	let panel = $state<HTMLElement>();
@@ -39,7 +39,7 @@
 
 	/** Leads to the form for a key, or to the key that has just been created. */
 	const toKeys = () => (panel ?? nameField)?.focus();
-	async function show(key: { name: string; secret: string; old?: string }) {
+	async function show(key: { name: string; secret: string }) {
 		created = key;
 		await tick();
 		panel?.focus();
@@ -168,7 +168,7 @@
 			{#if created}
 				<div class="created" tabindex="-1" bind:this={panel}>
 					<h3>Your new key “{created.name}”</h3>
-					<p>Copy it now. It won’t be shown again.{#if created.old}{' '}{created.old}{/if}</p>
+					<p>Copy it now. It won’t be shown again.</p>
 					<code>{created.secret}</code>
 					<div class="buttons">
 						<CopyButton value={created.secret} label="Copy key" />
@@ -204,19 +204,18 @@
 			{#if revoking.problem}<p class="problem" role="alert">{revoking.problem.message}</p>{/if}
 			{#if data.keys.length}
 				<ul>
-					{#each data.keys as { id, name, readOnly, created: createdOn, rotated, lastUsed, end, lifetime, oldUntil } (id)}
+					{#each data.keys as { id, name, readOnly, created: createdOn, rotated, lastUsed, end, lifetime } (id)}
 						<li>
 							<b>{name}</b>
 							<p>
 								{readOnly ? 'Read only' : 'Read and change'}, created on {createdOn}{rotated ? `, rotated on ${rotated}` : ''}<br />
 								{lastUsed ? `Last used on ${lastUsed}` : 'Never used'}<br />
 								<span class={end.state}>{end.text}</span>
-								{#if oldUntil}<br />The old key works until {oldUntil}{/if}
 							</p>
 							<div class="buttons">
 								<!-- Not while a new key is shown: it would disappear before it has been copied. -->
 								{#if !created}
-									<RotateKey {id} {name} {lifetime} expired={end.state === 'expired'} today={data.today} onrotated={show} />
+									<RotateKey {id} {name} {lifetime} today={data.today} onrotated={show} />
 								{/if}
 								<Confirm label="Revoke" description="Revoke: {name}" question="Revoke “{name}”? Programs with this key lose access immediately.">
 									<form

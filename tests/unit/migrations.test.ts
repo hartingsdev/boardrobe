@@ -729,7 +729,7 @@ describe('Migration 11: keys that expire', () => {
 		const before = rows(db, 'SELECT * FROM api_keys') as object[];
 		migrate(db, migrations.filter(({ version }) => version <= 11));
 		expect(rows(db, 'SELECT * FROM api_keys')).toEqual(
-			before.map((row) => ({ ...row, expires_on: null, rotated_at: null, previous_hash: null, previous_until: null }))
+			before.map((row) => ({ ...row, expires_on: null, rotated_at: null, previous_hash: null }))
 		);
 		expect(callerForKey(newest(db), secret, new Date('2099-01-01'))).toEqual({ accountId: account, readOnly: true });
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
