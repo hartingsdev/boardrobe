@@ -334,6 +334,7 @@ describe('playInputSchema', () => {
 		['playerIds', Array.from({ length: 51 }, (_, i) => i + 1)],
 		['guests', 'Anna'],
 		['guests', ['']],
+		['guests', [null]],
 		['newPlayers', 'Anna'],
 		['newPlayers', ['']],
 		['newPlayers', ['x'.repeat(201)]],

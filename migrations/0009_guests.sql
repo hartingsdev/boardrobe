@@ -1,8 +1,8 @@
--- Guests belong to one play only and never to the list of players. A guest without a name has none (NULL).
+-- Guests belong to one play only and never to the list of players.
 CREATE TABLE play_guests (
 	id INTEGER PRIMARY KEY,
 	play_id INTEGER NOT NULL REFERENCES plays (id) ON DELETE CASCADE,
-	name TEXT
+	name TEXT NOT NULL
 );
 CREATE INDEX idx_play_guests_play_id ON play_guests (play_id);
 

@@ -39,7 +39,7 @@ const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS played
 
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
 
-/** Adds players and expansions, both sorted by name, and the guests: first those with a name. */
+/** Adds players and expansions, both sorted by name, and the guests in the order in which they were named. */
 function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
 	const links = db
@@ -63,12 +63,12 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		.prepare(
 			`SELECT pg.play_id AS playId, pg.id, pg.name
 			 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
-			 WHERE pg.play_id IN (SELECT value FROM json_each(?)) ORDER BY pg.name IS NULL, pg.id`
+			 WHERE pg.play_id IN (SELECT value FROM json_each(?)) ORDER BY pg.id`
 		)
 		.all(accountId, JSON.stringify(rows.map((row) => row.id))) as {
 		playId: number;
 		id: number;
-		name: string | null;
+		name: string;
 	}[];
 	const guests = new Map<number, Play['guests']>();
 	for (const { playId, id, name } of visitors) guests.set(playId, [...(guests.get(playId) ?? []), { id, name }]);
@@ -188,7 +188,7 @@ const PLAYER_FIELDS = {
 
 /**
  * Who was at the table: players by id, from `playerIds`, `newPlayers` and those guests whose name belongs to a
- * player, and the remaining guests. `kept` are the players the play has so far, for a change that does not
+ * player, and the remaining guests, each name once. `kept` are the players the play has so far, for a change that does not
  * name any. Naming somebody in `newPlayers` puts them on the list again.
  */
 function resolveTable(
@@ -196,18 +196,19 @@ function resolveTable(
 	accountId: number,
 	data: Pick<PlayInput, 'playerIds' | 'newPlayers' | 'guests'>,
 	kept: number[] = []
-): { playerIds: number[]; guests: (string | null)[] } {
+): { playerIds: number[]; guests: string[] } {
 	const named = data.playerIds !== undefined || data.newPlayers !== undefined;
 	const ids = new Set(
 		named ? resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS) : kept
 	);
 	for (const name of data.newPlayers ?? []) setRegular(db, accountId, playerByName(db, accountId, name)!, true);
-	const guests = (data.guests ?? []).filter((name) => {
-		const player = name === null ? undefined : playerByName(db, accountId, name);
+	const guests = new Map<string, string>();
+	for (const name of data.guests ?? []) {
+		const player = playerByName(db, accountId, name);
 		if (player !== undefined) ids.add(player);
-		return player === undefined;
-	});
-	return { playerIds: [...ids], guests };
+		else if (!guests.has(textKey(name))) guests.set(textKey(name), name);
+	}
+	return { playerIds: [...ids], guests: [...guests.values()] };
 }
 
 function assertTableSize(players: number, guests: number): void {
@@ -217,7 +218,7 @@ function assertTableSize(players: number, guests: number): void {
 }
 
 /** Replaces the guests of the play. */
-function setGuests(db: Database, accountId: number, playId: number, guests: (string | null)[]): void {
+function setGuests(db: Database, accountId: number, playId: number, guests: string[]): void {
 	db.prepare(
 		'DELETE FROM play_guests WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
 	).run(playId, accountId);

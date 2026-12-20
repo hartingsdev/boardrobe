@@ -329,10 +329,10 @@ describe('Guests', () => {
 	it('go in and out with a play, and the descriptions keep strangers off the list of players', async () => {
 		const client = await connect(fixture.a);
 		const target = game(place(), 'Azul');
-		const logged = await ok(client, 'log_play', { gameId: target.id, guests: ['Jonas', null] });
-		expect(logged.guests.map(({ name }: { name: string | null }) => name)).toEqual(['Jonas', null]);
+		const logged = await ok(client, 'log_play', { gameId: target.id, guests: ['Jonas', 'Eva'] });
+		expect(logged.guests).toMatchObject([{ name: 'Jonas' }, { name: 'Eva' }]);
 		expect(await ok(client, 'list_players')).toEqual({ players: [], former: [] });
-		expect((await ok(client, 'update_play', { id: logged.id, guests: [null] })).guests).toHaveLength(1);
+		expect((await ok(client, 'update_play', { id: logged.id, guests: ['Eva'] })).guests).toHaveLength(1);
 		const { tools } = await client.listTools();
 		for (const name of ['log_play', 'update_play']) {
 			const { description } = tools.find((tool) => tool.name === name)!;

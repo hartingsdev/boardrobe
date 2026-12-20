@@ -69,17 +69,15 @@ describe('facts as text', () => {
 		expect(tableOutcomeText({ outcome: 'okay', outcomeReasons: [], players: players(1), guests: [] })).toBe('1 player: okay');
 		expect(tableOutcomeText({ outcome: 'didnt_fit', outcomeReasons: ['wrong_mood'], players: [], guests: [] })).toBe('Didn’t fit, wrong mood');
 		// Guests count as players.
-		const two = [{ id: 1, name: 'Jonas' }, { id: 2, name: null }];
+		const two = [{ id: 1, name: 'Jonas' }, { id: 2, name: 'Eva' }];
 		expect(tableOutcomeText({ outcome: 'great', outcomeReasons: [], players: players(4), guests: two })).toBe('6 players: great');
 	});
 
-	it('names everybody at the table, guests without a name by their number', () => {
+	it('names everybody at the table, guests last', () => {
 		const players = [{ id: 1, name: 'Anna' }, { id: 2, name: 'Ben' }];
-		const guest = (name: string | null) => ({ id: 1, name });
 		expect(companyText({ players: [], guests: [] })).toBe('');
 		expect(companyText({ players, guests: [] })).toBe('Anna, Ben');
-		expect(companyText({ players, guests: [guest('Jonas'), guest(null), guest(null)] })).toBe('Anna, Ben, Jonas and 2 guests');
-		expect(companyText({ players: [], guests: [guest(null)] })).toBe('1 guest');
+		expect(companyText({ players, guests: [{ id: 1, name: 'Aaron' }] })).toBe('Anna, Ben, Aaron');
 	});
 
 	it('counts games and plays, with the singular for one', () => {

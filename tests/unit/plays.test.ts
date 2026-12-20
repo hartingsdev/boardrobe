@@ -45,16 +45,15 @@ const count = (table: string) =>
 describe('guests', () => {
 	const guests = (p: Play) => p.guests.map(({ name }) => name);
 
-	it('belong only to their play, with or without a name', () => {
-		const created = play({ newPlayers: ['Anna'], guests: [null, ' Jonas ', null] });
+	it('belong only to their play, each name once', () => {
+		const created = play({ newPlayers: ['Anna'], guests: [' Jonas ', 'Eva', 'JONAS'] });
 		expect(names(created)).toEqual(['Anna']);
-		expect(guests(created)).toEqual(['Jonas', null, null]);
+		expect(guests(created)).toEqual(['Jonas', 'Eva']);
 		expect(playerNames()).toEqual(['Anna']);
-		// The same name twice is two people.
-		expect(guests(play({ guests: ['Jonas', 'Jonas'] }))).toEqual(['Jonas', 'Jonas']);
-		expect(listPlays(fx.db, fx.a, {}).map(guests)).toEqual([['Jonas', 'Jonas'], ['Jonas', null, null]]);
+		play({ guests: ['Jonas'] });
+		expect(listPlays(fx.db, fx.a, {}).map(guests)).toEqual([['Jonas'], ['Jonas', 'Eva']]);
 		deletePlay(fx.db, fx.a, created.id);
-		expect(count('play_guests')).toBe(2);
+		expect(count('play_guests')).toBe(1);
 	});
 
 	it('a name that belongs to a player means that player, also one who is off the list, who stays off it', () => {
@@ -67,8 +66,8 @@ describe('guests', () => {
 	});
 
 	it('stay with a change that does not name them, and are replaced as a whole', () => {
-		const created = play({ newPlayers: ['Anna'], guests: ['Jonas', null] });
-		expect(guests(updatePlay(fx.db, fx.a, created.id, { note: 'x', playerIds: [] }, NOW))).toEqual(['Jonas', null]);
+		const created = play({ newPlayers: ['Anna'], guests: ['Jonas', 'Cem'] });
+		expect(guests(updatePlay(fx.db, fx.a, created.id, { note: 'x', playerIds: [] }, NOW))).toEqual(['Jonas', 'Cem']);
 		const changed = updatePlay(fx.db, fx.a, created.id, { guests: ['Eva', 'anna'] }, NOW);
 		expect([names(changed), guests(changed)]).toEqual([['Anna'], ['Eva']]);
 		expect(guests(updatePlay(fx.db, fx.a, created.id, { guests: [] }, NOW))).toEqual([]);
@@ -89,12 +88,12 @@ describe('guests', () => {
 	});
 
 	it('count towards the limit of a play, together with the players', () => {
-		const many = (n: number) => Array.from({ length: n }, () => null);
+		const many = (n: number) => Array.from({ length: n }, (_, i) => `Guest ${i}`);
 		expect(play({ newPlayers: ['Anna'], guests: many(49) }).guests).toHaveLength(49);
 		expectDomainError(() => play({ newPlayers: ['Ben'], guests: many(50) }), 'invalid', 'guests');
 		const created = play({ guests: many(50) });
 		expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { newPlayers: ['Cem'] }, NOW), 'invalid', 'guests');
-		for (const wrong of [[''], 'Jonas', [5], many(51)]) {
+		for (const wrong of [[''], 'Jonas', [5], [null], many(51)]) {
 			expectDomainError(() => play({ guests: wrong as never }), 'invalid', 'guests');
 		}
 		expect(playerNames()).toEqual(['Anna']);

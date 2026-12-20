@@ -155,7 +155,7 @@ async function seed() {
 	// Somebody off the list, for the page People.
 	const former = await restOk(key, 'POST', '/players', { name: 'Nochmallangergeschriebenernameohnepause' }, 201);
 	withDb((db) => db.prepare("UPDATE players SET retired_at = '2026-12-01T10:00:00.000Z' WHERE id = ?").run(former.id));
-	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], guests: ['Nochmallangergeschriebenergastohnepausen', null, null], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS] };
+	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], guests: ['Nochmallangergeschriebenergastohnepausen', 'Jonas'], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS] };
 	await restOk(key, 'POST', '/plays', unfit, 201);
 	fx = { full, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
@@ -283,12 +283,12 @@ const AREAS: Area[] = [
 		name: 'Form: log a play with guests',
 		path: () => '/diary/new',
 		prepare: async (page) => {
-			const form = page.getByRole('dialog');
-			await form.getByLabel('Guest with a name').fill('Nochmallangergeschriebenergastohnepausen');
-			await form.getByRole('button', { name: 'Add' }).click();
-			await form.getByRole('button', { name: 'One guest more' }).click();
+			const field = page.getByRole('combobox', { name: 'Who played?' });
+			await field.fill('Nochmallangergeschriebenergastohnepausen');
+			await field.press('Enter');
+			await field.fill('Eva');
 		},
-		ready: (page) => page.getByRole('checkbox', { name: /plays regularly/ }),
+		ready: (page) => page.getByRole('option', { name: /to People/ }),
 		sheet: () => true
 	},
 	{

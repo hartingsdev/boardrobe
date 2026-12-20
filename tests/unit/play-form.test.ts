@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adoptNames, ELSEWHERE, isStoredAs, isUnchanged, KEEP, playFromForm, playValues, type PlayFormValues } from '#lib/games/play-form.js';
+import { ELSEWHERE, isStoredAs, isUnchanged, KEEP, playFromForm, playValues, reseat, seat, type PlayFormValues } from '#lib/games/play-form.js';
 import type { PlayInput } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
@@ -30,7 +30,6 @@ describe('playFromForm', () => {
 					['newPlayers', ''],
 					['guests', ' Jonas '],
 					['guests', ''],
-					['guestCount', '2'],
 					['expansionIds', '4'],
 					['expansionIds', '5'],
 					['note', ' Line 1\r\nLine 2 '],
@@ -46,7 +45,7 @@ describe('playFromForm', () => {
 			locationId: 3,
 			playerIds: [1, 2],
 			newPlayers: ['Eva'],
-			guests: ['Jonas', null, null],
+			guests: ['Jonas'],
 			expansionIds: [4, 5],
 			note: 'Line 1\nLine 2',
 			outcome: 'didnt_fit',
@@ -146,15 +145,15 @@ describe('with the domain logic', () => {
 	});
 
 	it('keeps guests apart from players, in the form and when comparing', () => {
-		const input: PlayInput = { gameId: game, newPlayers: ['Anna'], guests: ['Jonas', null, 'ANNA', null] };
+		const input: PlayInput = { gameId: game, newPlayers: ['Anna'], guests: ['Jonas', 'ANNA', 'Eva'] };
 		const play = createPlay(fx.db, fx.a, input, NOW);
-		expect(playValues(play)).toMatchObject({
-			playerIds: [play.players[0].id],
-			named: [{ name: 'Jonas', on: true, regular: false }],
-			guests: 2
-		});
+		expect(playValues(play).company).toEqual([
+			{ id: play.players[0].id, name: 'Anna', join: false },
+			{ id: null, name: 'Jonas', join: false },
+			{ id: null, name: 'Eva', join: false }
+		]);
 		expect(isStoredAs(play, input)).toBe(true);
-		for (const guests of [['Jonas', null], ['Jonas', null, null, null], [null, null], ['Jonas', 'Eva', null, null]]) {
+		for (const guests of [['Jonas'], ['Jonas', 'Eva', 'Cem'], []]) {
 			expect(isStoredAs(play, { ...input, guests }), JSON.stringify(guests)).toBe(false);
 		}
 	});
@@ -167,9 +166,7 @@ describe('with the domain logic', () => {
 			playedOn: '2026-12-18',
 			locationId: KEEP,
 			place: '',
-			playerIds: [play.players[0].id],
-			named: [],
-			guests: 0,
+			company: [{ id: play.players[0].id, name: 'Anna', join: false }],
 			expansionIds: [],
 			pending: '',
 			note: 'Close',
@@ -181,44 +178,43 @@ describe('with the domain logic', () => {
 	});
 });
 
-describe('adoptNames', () => {
-	const players = [
-		{ id: 1, name: 'Anna' },
-		{ id: 2, name: 'Ben' }
-	];
-	const base = { playerIds: [2], named: [] as { name: string; on: boolean; regular: boolean }[] };
+describe('seat', () => {
+	const players = [{ id: 1, name: 'Anna' }, { id: 2, name: 'Ben' }];
+	const guest = (name: string, join = false) => ({ id: null, name, join });
 
-	it('selects known names and adds unknown ones once', () => {
-		expect(adoptNames(base, [' anna ', 'Eva', 'eva', ' '], players)).toEqual({
-			playerIds: [2, 1],
-			named: [{ name: 'Eva', on: true, regular: false }]
-		});
+	it('takes players by their name and everybody else as a guest, each once', () => {
+		expect(seat(['Eva', ' anna ', 'eva', ' '], [], players)).toEqual([guest('Eva'), { id: 1, name: 'Anna', join: false }]);
 	});
 
-	it('switches a deselected new name on again', () => {
-		expect(adoptNames({ ...base, named: [{ name: 'Eva', on: false, regular: true }] }, ['eva'], players).named).toEqual([
-			{ name: 'Eva', on: true, regular: true }
+	it('keeps what was decided before, and forgets it with the person', () => {
+		expect(seat(['Eva', 'Finn'], [guest('Eva', true)], players)).toEqual([guest('Eva', true), guest('Finn')]);
+		expect(seat(['Eva'], seat([], [guest('Eva', true)], players), players)).toEqual([guest('Eva')]);
+	});
+
+	it('brings an old draft up to date', () => {
+		const old = [{ id: 1, name: 'Annika', join: false }, { id: 9, name: 'Deleted', join: false }, guest('Ben', true), guest('Eva', true)];
+		expect(reseat(old, players)).toEqual([
+			{ id: 1, name: 'Anna', join: false },
+			{ id: 2, name: 'Ben', join: false },
+			guest('Eva', true)
 		]);
-	});
-
-	it('takes over new names that exist by now', () => {
-		const values = { playerIds: [], named: [{ name: 'Anna', on: true, regular: false }, { name: 'Ben', on: false, regular: false }] };
-		expect(adoptNames(values, [], players)).toEqual({ playerIds: [1], named: [] });
 	});
 });
 
 describe('isUnchanged', () => {
+	const anna = { id: 1, name: 'Anna', join: false };
+	const jonas = { id: null, name: 'Jonas', join: false };
 	const base: PlayFormValues = {
 		outcome: 'didnt_fit', outcomeReasons: ['too_long', 'wrong_mood'],
-		gameId: '1', playedOn: '2026-12-18', locationId: '2', place: '', playerIds: [1, 2], named: [], guests: 1, expansionIds: [3, 4], pending: '', note: '', requestId: ''
+		gameId: '1', playedOn: '2026-12-18', locationId: '2', place: '', company: [anna, jonas], expansionIds: [3, 4], pending: '', note: '', requestId: ''
 	};
-	it('overlooks request id, order, deselected names and whitespace', () => {
-		const same = { ...base, requestId: 'abcdefgh', outcomeReasons: ['wrong_mood' as const, 'too_long' as const], playerIds: [2, 1], expansionIds: [4, 3], named: [{ name: 'Eva', on: false, regular: false }], pending: ' ' };
+	it('overlooks request id, order and whitespace', () => {
+		const same = { ...base, requestId: 'abcdefgh', outcomeReasons: ['wrong_mood' as const, 'too_long' as const], company: [jonas, anna], expansionIds: [4, 3], pending: ' ' };
 		expect(isUnchanged(same, base)).toBe(true);
 	});
 	it.each([
-		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ playerIds: [1] }],
-		[{ named: [{ name: 'Eva', on: true, regular: false }] }], [{ guests: 2 }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }], [{ locationId: ELSEWHERE, place: 'Alex' }],
+		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ company: [anna] }],
+		[{ company: [anna, jonas, { ...jonas, name: 'Eva' }] }], [{ company: [anna, { ...jonas, join: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }], [{ locationId: ELSEWHERE, place: 'Alex' }],
 		[{ outcome: 'okay' as const }], [{ outcomeReasons: ['too_long' as const] }]
 	])('recognises %o', (change) => {
 		expect(isUnchanged({ ...base, ...change }, base)).toBe(false);

@@ -15,15 +15,15 @@
 
 <SubPage title="People">
 	<p>
-		Who plays regularly. They can be picked for a play with a single tap. Guests who only join once are added while logging
-		the play and don’t appear here.
+		Who plays regularly. They are suggested whenever you log a play. Guests who only join once are named while logging the
+		play and don’t appear here.
 	</p>
 	<NamedList
 		items={data.players}
 		noun="player"
 		empty={{
 			title: 'Nobody added yet',
-			text: 'Everyone listed here can be picked for a play with a single tap.',
+			text: 'Everyone listed here is suggested when you log a play.',
 			motif: 'agents'
 		}}
 	>

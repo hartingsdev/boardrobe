@@ -474,10 +474,10 @@ export interface PlayInput {
 	/** Names of regular players: they match existing ones or are added to the list. */
 	newPlayers?: string[];
 	/**
-	 * People who only joined this play, each with a name or `null`. They never get onto the list of players;
-	 * a name that belongs to a player means that player.
+	 * Names of people who only joined this play. They never get onto the list of players; a name that
+	 * belongs to a player means that player.
 	 */
-	guests?: (string | null)[];
+	guests?: string[];
 	/** The expansions of the game that were used. */
 	expansionIds?: number[];
 	note?: string | null;
@@ -498,8 +498,8 @@ export interface Play {
 	/** Name of the location when the play was logged; stays even if the location is renamed or deleted. */
 	locationName: string | null;
 	players: { id: number; name: string }[];
-	/** Who only joined this play; `name` is `null` for a guest without one. They count as players. */
-	guests: { id: number; name: string | null }[];
+	/** Who only joined this play. They count as players. */
+	guests: { id: number; name: string }[];
 	/** The expansions that were used; `id` is `null` for one that has been deleted since, its name stays. */
 	expansions: { id: number | null; name: string }[];
 	note: string | null;
@@ -544,9 +544,7 @@ const playObject = z.strictObject(
 			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
 			.optional(),
 		guests: z
-			.array(nameSchema.nullable(), {
-				error: 'The guests must be given as a list of names; null stands for a guest without a name.'
-			})
+			.array(nameSchema, { error: 'The guests must be given as a list of names.' })
 			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
 			.optional(),
 		expansionIds: z

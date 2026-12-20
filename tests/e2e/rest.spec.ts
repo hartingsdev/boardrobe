@@ -893,8 +893,8 @@ test('expansions: added, changed, used in a play and deleted', async () => {
 test('guests over REST: in the play and the export of nobody else, never in the list of players', async () => {
 	const key = keyFor(freshUser('rest-guests'));
 	const game = await newGame(key, await newLocation(key));
-	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, guests: ['Jonas', null] }, 201);
-	expect(play.guests).toEqual([{ id: expect.any(Number), name: 'Jonas' }, { id: expect.any(Number), name: null }]);
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, guests: ['Jonas', 'Eva'] }, 201);
+	expect(play.guests).toEqual([{ id: expect.any(Number), name: 'Jonas' }, { id: expect.any(Number), name: 'Eva' }]);
 	expect(await restOk(key, 'GET', '/players')).toEqual({ players: [], former: [] });
 	const changed = await restOk(key, 'PATCH', `/plays/${play.id}`, { guests: [], newPlayers: ['Jonas'] });
 	expect(changed).toMatchObject({ players: [{ name: 'Jonas' }], guests: [] });

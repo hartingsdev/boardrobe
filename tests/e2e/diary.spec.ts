@@ -16,6 +16,16 @@ const sheet = (page: Page, name = 'Log a play') => page.getByRole('dialog', { na
 const save = (page: Page) => sheet(page).getByRole('button', { name: 'Log a play' });
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 const person = (page: Page, name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true });
+/** The field for who played, and the people in it. */
+const who = (page: Page) => page.getByRole('dialog').getByRole('combobox', { name: 'Who played?' });
+const seated = (page: Page, name: string) => page.getByRole('dialog').getByRole('button', { name: `Remove ${name}`, exact: true });
+const offers = (page: Page) => page.getByRole('dialog').getByRole('listbox').getByRole('option');
+const offer = (page: Page, name: string) => page.getByRole('dialog').getByRole('option', { name, exact: true });
+/** Types a name and takes the first suggestion. */
+async function enter(page: Page, name: string) {
+	await who(page).fill(name);
+	await who(page).press('Enter');
+}
 const berlin = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
 const plays = async (key: string) => (await restOk(key, 'GET', '/plays')).plays;
 
@@ -81,21 +91,28 @@ test('players: the most recent ones first; whoever is added is a guest of this p
 	for (const name of ['Anna', 'Ben']) await restOk(key, 'POST', '/players', { name }, 201);
 	await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-11-01', newPlayers: ['Cem'] }, 201);
 	await page.goto(`/diary/new?game=${game.id}`);
-	const group = sheet(page).getByRole('group', { name: 'Who played?' });
-	await expect(group.locator('[aria-pressed]')).toHaveText(['Cem', 'Anna', 'Ben']);
+	await who(page).click();
+	await expect(offers(page)).toHaveText(['Cem', 'Anna', 'Ben']);
+	// The list stays open for the next one; a tap beside it closes it.
+	await offer(page, 'Ben').click();
+	await offer(page, 'Cem').click();
+	await expect(offers(page)).toHaveText(['Anna']);
+	await sheet(page).getByRole('heading', { name: 'Log a play' }).click();
+	await expect(offers(page)).toHaveCount(0);
+	await seated(page, 'Ben').click();
+	await seated(page, 'Cem').click();
 
-	const field = group.getByLabel('Guest with a name');
-	await field.fill('Eva');
-	await group.getByRole('button', { name: 'Add' }).click();
-	await expect(person(page, 'Eva')).toHaveAttribute('aria-pressed', 'true');
-	await expect(field).toHaveValue('');
-	// Enter adds instead of sending the form; a known name is only selected.
-	await field.fill('anna');
-	await field.press('Enter');
-	await expect(person(page, 'Anna')).toHaveAttribute('aria-pressed', 'true');
+	await who(page).fill('Eva');
+	await expect(offers(page)).toHaveText(['“Eva”, only this play', 'Add “Eva” to People']);
+	await who(page).press('Enter');
+	await expect(seated(page, 'Eva, guest')).toBeVisible();
+	await expect(who(page)).toHaveValue('');
+	// Enter adds instead of sending the form; a known name means that player.
+	await enter(page, 'anna');
+	await expect(seated(page, 'Anna')).toBeVisible();
 	await expect(sheet(page)).toBeVisible();
 	// A name still in the field counts too.
-	await field.fill('Finn');
+	await who(page).fill('Finn');
 	await save(page).click();
 	await expect(toast(page, 'Play logged')).toBeVisible();
 	expect((await plays(key))[0]).toMatchObject({ players: [{ name: 'Anna' }], guests: [{ name: 'Eva' }, { name: 'Finn' }] });
@@ -112,10 +129,7 @@ test('how it was today: one tap, reasons only for “didn’t fit”, changed an
 	const saved = async () => (await plays(key)).map(({ outcome, outcomeReasons }: Record<string, unknown>) => [outcome, outcomeReasons]);
 
 	await page.goto(`/diary/new?game=${game.id}`);
-	for (const name of ['Anna', 'Ben']) {
-		await sheet(page).getByLabel('Guest with a name').fill(name);
-		await sheet(page).getByRole('button', { name: 'Add' }).click();
-	}
+	for (const name of ['Anna', 'Ben']) await enter(page, name);
 	await answer('Great').click();
 	await expect(reasons).toBeHidden();
 	await answer('Didn’t fit').click();
@@ -173,9 +187,8 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await page.goto(`/diary/new?game=${game.id}`);
 	await signInAtProvider(page, 'anna');
 	await sheet(page).getByLabel('Date').fill('2026-11-30');
-	await person(page, player).click();
-	await sheet(page).getByLabel('Guest with a name').fill('Eva');
-	await sheet(page).getByRole('button', { name: 'Add' }).click();
+	await enter(page, player);
+	await enter(page, 'Eva');
 	await sheet(page).getByLabel('Note').fill('Close finish');
 	await person(page, 'Didn’t fit').click();
 	await person(page, 'Wrong mood').click();
@@ -189,8 +202,8 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await expect(page.getByText('Your entries are still here. Save them again.')).toBeVisible();
 	await expect(page).toHaveURL(`/diary/new?game=${game.id}`);
 	await expect(sheet(page).getByLabel('Date')).toHaveValue('2026-11-30');
-	await expect(person(page, player)).toHaveAttribute('aria-pressed', 'true');
-	await expect(person(page, 'Eva')).toHaveAttribute('aria-pressed', 'true');
+	await expect(seated(page, player)).toBeVisible();
+	await expect(seated(page, 'Eva, guest')).toBeVisible();
 	await expect(sheet(page).getByLabel('Note')).toHaveValue('Close finish');
 	await expect(person(page, 'Wrong mood')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('input[name=requestId]')).toHaveValue(requestId);
@@ -294,7 +307,7 @@ test('a change after a lost response leads to the saved play', async ({ page }) 
 	await save(page).click();
 	await expect(sheet(page).getByRole('alert')).toBeVisible();
 	await sheet(page).getByLabel('Note').fill('Second version');
-	await sheet(page).getByLabel('Guest with a name').fill('Eva');
+	await who(page).fill('Eva');
 	await save(page).click();
 	const edit = sheet(page, 'Edit play');
 	await expect(edit.getByText('This play was already saved')).toBeVisible();
@@ -374,8 +387,7 @@ test('entries are grouped by month, can be changed and, after a confirmation, de
 
 	await december.first().getByRole('link').click();
 	const edit = sheet(page, 'Edit play');
-	await expect(person(page, 'Anna')).toHaveAttribute('aria-pressed', 'true');
-	await person(page, 'Anna').click();
+	await seated(page, 'Anna').click();
 	await edit.getByLabel('Date').fill('2026-11-30');
 	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(toast(page, 'Saved.')).toBeVisible();
@@ -569,10 +581,13 @@ test('at 320 px the form fits even with long names', async ({ page }) => {
 	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: [name] }, 201);
 	await page.setViewportSize({ width: 320, height: 640 });
 	await page.goto(`/diary/new?game=${game.id}`);
-	await expect(person(page, name)).toBeVisible();
+	await who(page).click();
+	await offer(page, name).click();
+	await expect(seated(page, name)).toBeVisible();
+	await who(page).fill('M');
 	const overflow = () =>
 		page.evaluate(() =>
-			[document.documentElement, ...document.querySelectorAll('dialog[open] *')]
+			[document.documentElement, ...document.querySelectorAll('dialog[open] :not(.visually-hidden)')]
 				.filter((node) => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== 'visible')
 				.map((node) => node.tagName + '.' + node.className)
 		);
@@ -609,64 +624,54 @@ test('a game taken along: any place can be given, and is suggested next time', a
 	await expect(form.locator('datalist option')).toHaveAttribute('value', 'At Alex’s');
 });
 
-test('guests: counted with one tap each, shown in the diary, and one of them becomes a regular player', async ({ page }) => {
+test('a guest is not suggested again until added to People', async ({ page }) => {
 	await page.setViewportSize(phone);
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 	await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
 	await page.goto(`/diary/new?game=${game.id}`);
-	const more = sheet(page).getByRole('button', { name: 'One guest more' });
-	const fewer = sheet(page).getByRole('button', { name: 'One guest fewer' });
-	await expect(fewer).toBeDisabled();
-	for (let tap = 0; tap < 3; tap += 1) await more.click();
-	await fewer.click();
-	await expect(sheet(page).getByLabel('Guests without a name')).toHaveText('2');
-	await person(page, 'Anna').click();
-	await sheet(page).getByLabel('Guest with a name').fill('Jonas');
-	await sheet(page).getByRole('button', { name: 'Add' }).click();
+	for (const name of ['Jonas', 'Anna']) await enter(page, name);
 	await sheet(page).getByRole('group', { name: 'How was it today?' }).getByRole('button', { name: 'Great' }).click();
 	await save(page).click();
 	await expect(toast(page, 'Play logged')).toBeVisible();
 	// Guests count as players.
 	await page.getByRole('dialog').getByRole('heading', { name: 'Plays' }).click();
 	const latest = page.getByRole('list', { name: 'Latest plays' });
-	await expect(latest).toContainText('with Anna, Jonas and 2 guests');
-	await expect(latest).toContainText('4 players: great');
-	await page.goto('/diary');
-	await expect(page.getByRole('main')).toContainText('with Anna, Jonas and 2 guests');
+	await expect(latest).toContainText('with Anna, Jonas');
+	await expect(latest).toContainText('2 players: great');
+
+	await page.goto('/diary/new');
+	await who(page).click();
+	await expect(offers(page)).toHaveText(['Anna']);
 
 	const [play] = await plays(key);
 	await page.goto(`/diary/${play.id}`);
 	const edit = sheet(page, 'Edit play');
-	await expect(edit.getByLabel('Guests without a name')).toHaveText('2');
-	await edit.getByRole('button', { name: 'One guest fewer' }).click();
-	await edit.getByRole('checkbox', { name: 'Jonas plays regularly' }).check();
+	await seated(page, 'Jonas, guest').click();
+	await who(page).fill('Jonas');
+	await offer(page, 'Add “Jonas” to People').click();
+	await expect(seated(page, 'Jonas, new')).toBeVisible();
 	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(toast(page, 'Saved.')).toBeVisible();
-	expect((await plays(key))[0]).toMatchObject({ players: [{ name: 'Anna' }, { name: 'Jonas' }], guests: [{ name: null }] });
+	expect((await plays(key))[0]).toMatchObject({ players: [{ name: 'Anna' }, { name: 'Jonas' }], guests: [] });
 	expect((await restOk(key, 'GET', '/players')).players).toHaveLength(2);
 });
 
-test('a play with only guests, and a player who is off the list stays in it when it is changed', async ({ page }) => {
+test('a player who is off the list stays in a play when it is changed', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
-	await page.goto(`/diary/new?game=${game.id}`);
-	await sheet(page).getByRole('button', { name: 'One guest more' }).click();
-	await save(page).click();
-	await expect(toast(page, 'Play logged')).toBeVisible();
-	expect((await plays(key))[0]).toMatchObject({ players: [], guests: [{ name: null }] });
-
 	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-11-01', newPlayers: ['Anna'] }, 201);
 	await page.goto('/more/players');
 	await page.getByRole('link', { name: /^Anna/ }).click();
 	await page.getByRole('button', { name: 'Take off the list' }).click();
 	await expect(toast(page, '“Anna” is no longer on the list.')).toBeVisible();
 	await page.goto('/diary/new');
-	await expect(sheet(page).getByRole('group', { name: 'Who played?' })).toBeVisible();
-	await expect(person(page, 'Anna')).toHaveCount(0);
+	await who(page).fill('Anna');
+	await expect(offer(page, '“Anna”, only this play')).toBeVisible();
+	await expect(offer(page, 'Anna')).toHaveCount(0);
 	await page.goto(`/diary/${play.id}`);
 	const edit = sheet(page, 'Edit play');
-	await expect(edit.getByRole('button', { name: 'Anna' })).toHaveAttribute('aria-pressed', 'true');
+	await expect(seated(page, 'Anna')).toBeVisible();
 	await edit.getByLabel('Note').fill('Rematch');
 	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(toast(page, 'Saved.')).toBeVisible();

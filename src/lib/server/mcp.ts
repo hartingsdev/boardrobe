@@ -113,7 +113,7 @@ const COLOR =
 
 /** How people who are not regular players are named; applies to both tools for plays. */
 const GUESTS =
-	'Everybody else belongs in guests: a list with a name or null for each, for example ["Jonas", null] for Jonas and one more person. Guests belong only to this play and count as players; a name that belongs to a known player means that player. ' +
+	'Everybody else belongs in guests: a list of names, for example ["Jonas"]. For somebody whose name you don’t know, use a description such as “Friend of Ben”. Guests belong only to this play and count as players; a name that belongs to a known player means that player. ' +
 	'Use newPlayers (names) only if the user wants somebody to become a regular player: it adds them to the list. ';
 
 interface ToolContext {
@@ -436,7 +436,7 @@ const TOOLS: Tool[] = [
 		title: 'List plays',
 		description:
 			'Lists plays (games that were played on a certain day), newest first. Filters (all optional): gameId, from and to (days YYYY-MM-DD, inclusive) and limit ' +
-			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, guests (people who only joined this play; name is null for one without a name; they count as players), expansions that were used (id is null for one deleted since), note, outcome and outcomeReasons. ' +
+			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, guests (people who only joined this play; they count as players), expansions that were used (id is null for one deleted since), note, outcome and outcomeReasons. ' +
 			OUTCOME +
 			'outcome is null if nobody answered, which says nothing about the play. ' +
 			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',

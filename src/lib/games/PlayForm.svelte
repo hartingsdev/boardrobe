@@ -13,13 +13,14 @@
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
 	import { OUTCOME_LABELS, REASON_LABELS } from '#lib/games/format.js';
-	import { adoptNames, ELSEWHERE, isUnchanged, KEEP, playValues } from '#lib/games/play-form.js';
+	import { ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
 	import { OUTCOME_REASONS, OUTCOMES, type Outcome, type Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
+	import TokenField from '#lib/ui/TokenField.svelte';
 
 	interface Props {
 		/** The game already chosen when logging. */
@@ -79,9 +80,7 @@
 			playedOn: today,
 			locationId: locationOf(id),
 			place: '',
-			playerIds: [],
-			named: [],
-			guests: 0,
+			company: [],
 			expansionIds: [],
 			pending: '',
 			note: '',
@@ -96,7 +95,6 @@
 	/** Until it is chosen by hand, the location follows the game. */
 	let placeChosen = $state(untrack(() => play !== undefined));
 	let restored = $state(false);
-	let announcement = $state('');
 
 	const sender = new Sender();
 	const snapshot = (): PlayDraft => $state.snapshot({ ...current, placeChosen });
@@ -118,8 +116,7 @@
 				place: values.place ?? '',
 				outcome: values.outcome ?? '',
 				outcomeReasons: values.outcomeReasons ?? [],
-				guests: values.guests ?? 0,
-				...adoptNames({ ...values, named: values.named ?? [] }, [], players),
+				company: reseat(values.company ?? [], players),
 				locationId: placeOption(values.locationId)
 			};
 			placeChosen = own;
@@ -147,16 +144,7 @@
 	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'guests', 'outcome', 'outcomeReasons', 'note'];
 	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
 
-	function addGuest() {
-		const name = current.pending.trim();
-		if (!name) return;
-		Object.assign(current, adoptNames(current, [name], players));
-		current.pending = '';
-		announcement = `${name} added.`;
-	}
-	const count = (step: number) => (current.guests = Math.max(0, current.guests + step));
-	const choose = (id: number, on: boolean) =>
-		(current.playerIds = on ? [...current.playerIds, id] : current.playerIds.filter((other) => other !== id));
+	const companion = (name: string) => current.company.find((other) => other.name === name);
 	/** One answer at most; pressing it again removes it. The reasons belong only to the answer they were given for. */
 	function answer(outcome: Outcome, on: boolean) {
 		current.outcome = on ? outcome : '';
@@ -255,72 +243,37 @@
 		</datalist>
 	{/if}
 
-	<fieldset>
-		<legend>Who played? <span>(optional)</span></legend>
-		{#if players.length}
-			<div class="chips">
-				{#each players as { id, name } (id)}
-					<Toggle
-						label={name}
-						name="playerIds"
-						value={id}
-						bind:pressed={() => current.playerIds.includes(id), (on) => choose(id, on)}
-					/>
-				{/each}
-			</div>
-		{/if}
-		<p class="visually-hidden" aria-live="polite">{announcement}</p>
-
-		<div class="guests" role="group" aria-labelledby="{uid}-guests">
-			<div class="stepper">
-				<span id="{uid}-guests">Guests <small>only for this play</small></span>
-				<Button aria-label="One guest fewer" disabled={current.guests === 0} onclick={() => count(-1)}>−</Button>
-				<output aria-live="polite" aria-label="Guests without a name">{current.guests}</output>
-				<Button aria-label="One guest more" disabled={current.guests >= 49} onclick={() => count(1)}>+</Button>
-				<input type="hidden" name="guestCount" value={current.guests} />
-			</div>
-			{#if current.named.length}
-				<ul>
-					{#each current.named as guest (guest.name)}
-						<li>
-							<Toggle
-								label={guest.name}
-								name={guest.regular ? 'newPlayers' : 'guests'}
-								value={guest.name}
-								bind:pressed={guest.on}
-							/>
-							{#if guest.on}
-								<label>
-									<input type="checkbox" aria-label="{guest.name} plays regularly" bind:checked={guest.regular} />
-									Plays regularly
-								</label>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			<div class="add">
-				<!-- A name still in the field goes along too. -->
-				<Field label="Guest with a name" error={sender.at('playerIds', 'newPlayers', 'guests')}>
-					{#snippet children(control)}
-						<input
-							name="guests"
-							autocomplete="off"
-							maxlength="200"
-							bind:value={current.pending}
-							onkeydown={(event) => {
-								if (event.key !== 'Enter' || event.isComposing || !current.pending.trim()) return;
-								event.preventDefault();
-								addGuest();
-							}}
-							{...control}
-						/>
-					{/snippet}
-				</Field>
-				<Button onclick={addGuest}>Add</Button>
-			</div>
-		</div>
-	</fieldset>
+	<TokenField
+		label="Who played? (optional)"
+		name="guests"
+		options={players.map(({ name }) => name)}
+		maxlength={200}
+		hint="Choose people or type any name."
+		error={sender.at('playerIds', 'newPlayers', 'guests')}
+		several
+		creations={[
+			{ label: (name) => `“${name}”, only this play` },
+			{
+				label: (name) => `Add “${name}” to People`,
+				chosen: (name) => {
+					const added = companion(name);
+					if (added) added.join = true;
+				}
+			}
+		]}
+		note={(name) => {
+			const one = companion(name);
+			return !one || one.id !== null ? undefined : one.join ? 'new' : 'guest';
+		}}
+		sentAs={(name) => {
+			const one = companion(name);
+			if (one?.id != null) return { name: 'playerIds', value: one.id };
+			return { name: one?.join ? 'newPlayers' : 'guests', value: name };
+		}}
+		bind:value={() => current.company.map(({ name }) => name),
+		(names) => (current.company = seat(names, current.company, players))}
+		bind:text={current.pending}
+	/>
 
 	<fieldset aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
 		<legend>How was it today? <span>(optional)</span></legend>
@@ -420,57 +373,6 @@
 	}
 	.buttons > :global([type='submit']) {
 		flex: 1;
-	}
-	.guests {
-		display: grid;
-		gap: var(--s3);
-	}
-	.stepper {
-		display: flex;
-		align-items: center;
-		gap: var(--s2);
-	}
-	.stepper span {
-		flex: 1;
-		min-width: 0;
-		font-weight: 650;
-	}
-	.stepper small {
-		display: block;
-		color: var(--muted);
-		font-size: var(--text-small);
-		font-weight: 400;
-	}
-	.stepper > :global(.button) {
-		width: var(--control);
-		padding: 0;
-		font-size: var(--text-big);
-		line-height: 1;
-	}
-	output {
-		min-width: 2ch;
-		font-size: var(--text-strong);
-		font-weight: 650;
-		font-variant-numeric: tabular-nums;
-		text-align: center;
-	}
-	ul {
-		display: grid;
-		gap: var(--s2);
-		padding: 0;
-		list-style: none;
-	}
-	li {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 0 var(--s4);
-	}
-	.add {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		gap: var(--s2);
-		align-items: end;
 	}
 
 	@media (min-width: 720px) {
