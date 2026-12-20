@@ -5,6 +5,8 @@ const port = 4173;
 const origin = `http://127.0.0.1:${port}`;
 const oidcPort = 4174;
 const oidcIssuer = `http://127.0.0.1:${oidcPort}`;
+// The separate client for agents has an issuer of its own.
+const agentPort = 4177;
 // Test page for the general building blocks, see tests/support/ui/. Not part of the app.
 const uiPort = 4176;
 
@@ -20,7 +22,7 @@ export default defineConfig({
 			url: `${oidcIssuer}/.well-known/openid-configuration`,
 			timeout: 30_000,
 			stdout: 'ignore',
-			env: { OIDC_PORT: String(oidcPort), ORIGIN: origin, OIDC_USERS: 'anna,ben,marta,jonas' }
+			env: { OIDC_PORT: String(oidcPort), OIDC_AGENT_PORT: String(agentPort), ORIGIN: origin, OIDC_USERS: 'anna,ben,marta,jonas' }
 		},
 		{
 			command: `npx --silent vite --config tests/support/ui/vite.config.ts --port ${uiPort} --strictPort`,
@@ -47,6 +49,10 @@ export default defineConfig({
 				OIDC_ISSUER: oidcIssuer,
 				OIDC_CLIENT_ID: 'boardrobe-test',
 				OIDC_CLIENT_SECRET: 'test-secret',
+				MCP_OIDC_ISSUER: `http://127.0.0.1:${agentPort}`,
+				MCP_OIDC_CLIENT_ID: 'boardrobe-agent',
+				// The tests with access tokens use the client of the web sign-in.
+				MCP_ACCEPT_WEB_CLIENT: 'true',
 				SESSION_SECRET: 'only-for-browser-tests-not-secret-0123456789'
 			}
 		}

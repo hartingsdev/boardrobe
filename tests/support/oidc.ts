@@ -13,9 +13,16 @@ export const testClient = {
 	redirectUris: ['http://127.0.0.1:4173/auth/callback']
 };
 
+/** The separate client for agents, as in docs/operations.md: public and only for Claude. */
+export const testAgentClient = {
+	clientId: 'boardrobe-agent',
+	redirectUris: ['https://claude.ai/api/mcp/auth_callback']
+};
+
 export interface TestOidcOptions {
 	clientId?: string;
-	clientSecret?: string;
+	/** `null`: a public client without a secret. */
+	clientSecret?: string | null;
 	redirectUris?: string[];
 	/** Audience (`aud`) of the access tokens, default: the client id. */
 	accessTokenAudience?: string;
@@ -38,7 +45,7 @@ async function readForm(request: IncomingMessage): Promise<URLSearchParams> {
 function createProvider(
 	issuer: string,
 	clientId: string,
-	clientSecret: string,
+	clientSecret: string | null,
 	redirectUris: string[],
 	accessTokenAudience: string
 ): Provider {
@@ -51,11 +58,11 @@ function createProvider(
 			clients: [
 				{
 					client_id: clientId,
-					client_secret: clientSecret,
+					...(clientSecret === null ? {} : { client_secret: clientSecret }),
 					redirect_uris: redirectUris,
 					response_types: ['code'],
 					grant_types: ['authorization_code'],
-					token_endpoint_auth_method: 'client_secret_basic'
+					token_endpoint_auth_method: clientSecret === null ? 'none' : 'client_secret_basic'
 				}
 			],
 			features: {
@@ -116,7 +123,7 @@ export async function startOidc(
 	options: TestOidcOptions = {}
 ): Promise<TestOidc> {
 	const clientId = options.clientId ?? testClient.clientId;
-	const clientSecret = options.clientSecret ?? testClient.clientSecret;
+	const clientSecret = options.clientSecret === undefined ? testClient.clientSecret : options.clientSecret;
 	const redirectUris = options.redirectUris ?? testClient.redirectUris;
 
 	// The provider has to know its address when it is created, so settle the port first.
@@ -185,6 +192,13 @@ export async function startOidc(
 			})
 	};
 }
+
+/**
+ * A second service with the separate client for agents, on a port of its own, because the app tells the two clients
+ * apart by their issuer.
+ */
+export const startAgentOidc = (port: number, users: string[]): Promise<TestOidc> =>
+	startOidc(port, users, { ...testAgentClient, clientSecret: null });
 
 /**
  * Signs `user` in at the test service without a browser: follows the app's request up to the redirect to

@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { startOidc, testClient } from '../tests/support/oidc.ts';
+import { startAgentOidc, startOidc, testAgentClient, testClient } from '../tests/support/oidc.ts';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -24,6 +24,9 @@ try {
 	process.exit(1);
 }
 
+// Any free port: the app learns the address below.
+const agents = await startAgentOidc(0, ['anna', 'ben']);
+
 console.log(`Test sign-in service: ${oidc.issuer} (users “anna” and “ben”)\nApp: ${origin}\n`);
 
 // The port has to match ORIGIN, otherwise the sign-in fails; hence --strictPort.
@@ -41,7 +44,9 @@ const app = spawn(
 			SESSION_SECRET: process.env.SESSION_SECRET || randomBytes(48).toString('base64'),
 			OIDC_ISSUER: oidc.issuer,
 			OIDC_CLIENT_ID: testClient.clientId,
-			OIDC_CLIENT_SECRET: testClient.clientSecret
+			OIDC_CLIENT_SECRET: testClient.clientSecret,
+			MCP_OIDC_ISSUER: agents.issuer,
+			MCP_OIDC_CLIENT_ID: testAgentClient.clientId
 		}
 	}
 );
@@ -49,5 +54,5 @@ const app = spawn(
 // Ctrl+C reaches both processes; this one waits until the app has ended.
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => app.kill(signal));
 app.on('exit', (code) => {
-	void oidc.stop().then(() => process.exit(code ?? 0));
+	void Promise.all([oidc.stop(), agents.stop()]).then(() => process.exit(code ?? 0));
 });

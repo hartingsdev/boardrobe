@@ -19,7 +19,7 @@
 
 	let { data }: PageProps = $props();
 
-	let agent = $state<'claude' | 'codex' | 'other'>('claude');
+	let agent = $state<'claude-code' | 'codex' | 'other'>('claude-code');
 	/** Name of the server in the settings of programs, and the variable for its key. */
 	const slug = appName.toLowerCase();
 	const variable = `${appName.toUpperCase()}_KEY`;
@@ -29,6 +29,8 @@
 	let restored = $state(false);
 	/** The key just created or rotated, only here in memory and only until the page is left. */
 	let created = $state.raw<{ name: string; secret: string; old?: string } | null>(null);
+	/** What the texts to copy contain: the new key as long as it is shown. */
+	const key = $derived(created?.secret ?? 'YOUR_KEY');
 	let panel = $state<HTMLElement>();
 	let nameField = $state<HTMLInputElement>();
 	/** Only once the form can be sent in the background; the server rejects it otherwise. */
@@ -65,23 +67,25 @@
 <svelte:window onpagehide={() => (created = null)} />
 
 {#snippet copy(value: string, label: string)}
-	<code>{value}</code>
-	<CopyButton {value} {label} />
+	<div class="copy">
+		<code>{value}</code>
+		<CopyButton {value} {label} />
+	</div>
 {/snippet}
 
 {#snippet keyStep()}
 	<li>
-		<h2>Create a key</h2>
-		<p>The key signs the agent in as you. It is shown only once, so keep the page open until you are done.</p>
-		<Button onclick={toKeys}>Create a key</Button>
+		{#if created}
+			<p>Your new key is already in the text below. Copy everything before you press “Done”.</p>
+		{:else}
+			<p>Create a key. It is shown only once, so keep the page open until you are done.</p>
+			<Button onclick={toKeys}>Create a key</Button>
+		{/if}
 	</li>
 {/snippet}
 
-{#snippet tryStep()}
-	<li>
-		<h2>Try it out</h2>
-		<p>Ask: “Which games do I have in {appName}?”</p>
-	</li>
+{#snippet tryIt()}
+	<p>Then ask: “Which games do I have in {appName}?”</p>
 {/snippet}
 
 <SubPage title="Connect agent" wide>
@@ -91,85 +95,78 @@
 	</p>
 	<div class="columns">
 		<div class="guide">
-			<Segmented
-				label="Which agent do you use?"
-				options={[
-					{ value: 'claude', label: 'Claude' },
-					{ value: 'codex', label: 'Codex' },
-					{ value: 'other', label: 'Other' }
-				]}
-				bind:value={agent}
-			/>
-
-			{#if agent === 'claude'}
+			<section class="sign-in" aria-labelledby="sign-in">
+				<h2 id="sign-in">Claude, with your account</h2>
 				{#if data.clientId}
-					<p>For Claude in the browser, on your computer and on your phone.</p>
+					<p>The easiest way, in the browser, on your computer and on your phone.</p>
 					<ol>
 						<li>
-							<h2>Add a connector</h2>
-							<p>In Claude, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
+							<p>In Claude, go to “Connectors” and add a custom connector with this address:</p>
 							{@render copy(data.mcpUrl, 'Copy address')}
 						</li>
 						<li>
-							<h2>Enter the client ID</h2>
-							<p>As the sign-in method, choose OAuth with your own OAuth client, and paste this ID. Leave the secret empty.</p>
+							<p>Enter this client ID. Leave the secret empty.</p>
 							{@render copy(data.clientId, 'Copy client ID')}
 						</li>
 						<li>
-							<h2>Sign in</h2>
-							<p>Press “Connect” and sign in with the same account as here.</p>
+							<p>
+								Press “Connect” and sign in with the same account as here. That is safer than a key: there is no secret to
+								copy.
+							</p>
 						</li>
-						{@render tryStep()}
 					</ol>
+					{@render tryIt()}
 				{:else}
-					<p class="note">
-						Claude in the browser and on your phone can’t connect to this app yet: whoever runs it has to set that up first.
-						Claude Code already works, with a key.
-					</p>
+					<p>This isn’t set up for this app yet. Whoever runs it can do that. Until then, an agent can use a key.</p>
 				{/if}
-				<section class="more">
-					<h2>Claude Code</h2>
-					<p>In the terminal it works with a key. Create one under “Your keys” and put it into this command:</p>
-					{@render copy(
-						`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer YOUR_KEY"`,
-						'Copy command'
-					)}
-				</section>
-			{:else if agent === 'codex'}
+			</section>
+
+			<section class="with-key" aria-labelledby="with-key">
+				<h2 id="with-key">Other agents, with a key</h2>
+				<Segmented
+					label="Which agent do you use?"
+					options={[
+						{ value: 'claude-code', label: 'Claude Code' },
+						{ value: 'codex', label: 'Codex' },
+						{ value: 'other', label: 'Other' }
+					]}
+					bind:value={agent}
+				/>
 				<ol>
 					{@render keyStep()}
-					<li>
-						<h2>Store the key</h2>
-						<p>Put it into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
-						{@render copy(`export ${variable}="YOUR_KEY"`, 'Copy line')}
-					</li>
-					<li>
-						<h2>Add the server</h2>
-						<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
-						{@render copy(
-							`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
-							'Copy lines'
-						)}
-					</li>
-					{@render tryStep()}
+					{#if agent === 'claude-code'}
+						<li>
+							<p>Run this command in the terminal:</p>
+							{@render copy(
+								`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer ${key}"`,
+								'Copy command'
+							)}
+						</li>
+					{:else if agent === 'codex'}
+						<li>
+							<p>Put the key into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
+							{@render copy(`export ${variable}="${key}"`, 'Copy line')}
+						</li>
+						<li>
+							<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
+							{@render copy(
+								`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
+								'Copy lines'
+							)}
+						</li>
+					{:else}
+						<li>
+							<p>Add a remote MCP server (“Streamable HTTP”) with this address:</p>
+							{@render copy(data.mcpUrl, 'Copy address')}
+						</li>
+						<li>
+							<p>Set this header. Some programs ask only for the key and call it “bearer token”.</p>
+							{@render copy(`Authorization: Bearer ${key}`, 'Copy header')}
+						</li>
+					{/if}
 				</ol>
-			{:else}
-				<p>Any agent works that can use a remote MCP server (“Streamable HTTP”) and send a header of your choice.</p>
-				<ol>
-					{@render keyStep()}
-					<li>
-						<h2>Add the server</h2>
-						<p>Enter this address as a remote MCP server:</p>
-						{@render copy(data.mcpUrl, 'Copy address')}
-					</li>
-					<li>
-						<h2>Send the key along</h2>
-						<p>Set this header, with your key in it. Some programs ask only for the key and call it “bearer token”.</p>
-						{@render copy('Authorization: Bearer YOUR_KEY', 'Copy header')}
-					</li>
-					{@render tryStep()}
-				</ol>
-			{/if}
+				{@render tryIt()}
+			</section>
 		</div>
 		<section class="keys" aria-labelledby="keys">
 			<h2 id="keys">Your keys</h2>
@@ -256,19 +253,22 @@
 <style>
 	ol {
 		display: grid;
-		gap: var(--s5);
+		gap: var(--s4);
+		width: 100%;
 		padding: 0;
 		counter-reset: step;
 		list-style: none;
 	}
 	ol > li {
 		position: relative;
-		padding-left: 48px;
+		min-height: 34px;
+		padding: 4px 0 0 48px;
 		counter-increment: step;
 	}
 	ol > li::before {
 		content: counter(step);
 		position: absolute;
+		top: 0;
 		left: 0;
 		display: grid;
 		place-items: center;
@@ -280,7 +280,8 @@
 		font-weight: 700;
 	}
 	ol > li,
-	.more,
+	.sign-in,
+	.with-key,
 	.keys,
 	form,
 	.created {
@@ -289,8 +290,7 @@
 		justify-items: start;
 		min-width: 0;
 	}
-	ol h2,
-	.more h2,
+	.guide h2,
 	.keys h2 {
 		font-size: var(--text-big);
 		line-height: 34px;
@@ -353,10 +353,21 @@
 		flex-wrap: wrap;
 		gap: var(--s2);
 	}
-	.note {
+	.sign-in {
 		padding: var(--s4);
 		border-radius: var(--r-card);
 		background: var(--surface);
+	}
+	/* On the card, values and buttons need the other background to stand out. */
+	.sign-in ol {
+		--surface: var(--bg);
+	}
+	.copy {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+		align-items: center;
+		max-width: 100%;
 	}
 	.soon,
 	.expired {
