@@ -13,7 +13,7 @@
 <button type="button" {onclick}>
 	<span class="text">
 		<b>What shall we play?</b>
-		<span>Suggestions will come later</span>
+		<span>One game that suits your evening</span>
 	</span>
 	<span class="fan" aria-hidden="true">
 		{#each posters as poster (poster.id)}<span class="card"><Poster game={poster} /></span>{/each}

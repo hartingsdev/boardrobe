@@ -14,6 +14,11 @@ export const NO_FILTER: GameFilter = { text: '', players: 0, minutes: 0, main: f
 export const PLAYER_CHOICES = [0, 1, 2, 3, 4, 5, 6, 7];
 export const MINUTE_CHOICES = [0, 30, 60, 120];
 
+const MINUTE_LABELS: Record<number, string> = { 0: 'Any', 30: '30 min', 60: '1 hr', 120: '2 hrs' };
+/** The choices as the games view and “What shall we play?” offer them. */
+export const PLAYER_OPTIONS = PLAYER_CHOICES.map((n) => ({ value: n, label: n ? String(n) : 'Any' }));
+export const MINUTE_OPTIONS = MINUTE_CHOICES.map((n) => ({ value: n, label: MINUTE_LABELS[n] }));
+
 /** Reads the filters from the address; anything that is not on offer does not count. */
 export function parseFilter(params: Pick<URLSearchParams, 'get'>): GameFilter {
 	const choice = (name: string, choices: number[]) =>

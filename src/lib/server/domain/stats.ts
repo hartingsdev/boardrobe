@@ -46,6 +46,10 @@ function totals(db: Database, accountId: number): Map<number, Totals> {
 	return new Map(rows.map(({ gameId, ...rest }) => [gameId, rest]));
 }
 
+/** Day of the last play per game of the account, including archived ones; games without a play are missing. */
+export const lastPlayed = (db: Database, accountId: number): Map<number, string> =>
+	new Map([...totals(db, accountId)].map(([gameId, { lastPlayed }]) => [gameId, lastPlayed]));
+
 /** Ranks for a list that is already sorted: same value, same rank, then ranks are skipped. */
 function ranks<T>(sorted: T[], value: (item: T) => string | number): number[] {
 	const result: number[] = [];
