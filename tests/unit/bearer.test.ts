@@ -70,8 +70,7 @@ describe('Keys', () => {
 				createdAt: expect.any(String),
 				lastUsedAt: null,
 				expiresOn: null,
-				rotatedAt: null,
-				previousUntil: null
+				rotatedAt: null
 			}
 		]);
 	});
@@ -162,59 +161,40 @@ describe('Keys that expire and are rotated', () => {
 		expect(listKeys(db, a)).toMatchObject([{ expiresOn: lastDay, lastUsedAt: before }]);
 	});
 
-	it('rotating keeps name and rights, and the old secret works for another 24 hours', async () => {
+	it('rotating keeps name and rights, and the old secret stops at once', async () => {
 		const { db, a } = fixture;
 		const { id, secret } = createKey(db, a, 'Script', true);
-		const now = new Date('2026-12-20T12:00:00.000Z');
-		const fresh = rotateKey(db, a, id, { expiresOn: '2027-03-20', overlap: true }, now);
-		expect(fresh).toEqual({
-			name: 'Script',
-			secret: expect.stringMatching(/^brb_[A-Za-z0-9_-]{43}$/),
-			previousUntil: '2026-12-21T12:00:00.000Z'
-		});
-		expect(fresh.secret).not.toBe(secret);
-		const caller = { accountId: a, readOnly: true };
-		for (const each of [secret, fresh.secret]) expect(await at('2026-12-21T11:59:59.999Z', each)).toEqual(caller);
-		expect(await at('2026-12-21T12:00:00.000Z', secret)).toEqual(expired);
-		expect(await at('2026-12-21T12:00:00.000Z', fresh.secret)).toEqual(caller);
+		const now = '2026-12-20T12:00:00.000Z';
+		const fresh = rotateKey(db, a, id, '2027-03-20', new Date(now));
+		expect(fresh).toEqual({ name: 'Script', secret: expect.stringMatching(/^brb_[A-Za-z0-9_-]{43}$/) });
+		expect(await at(now, secret)).toEqual(expired);
+		expect(await at(now, fresh.secret)).toEqual({ accountId: a, readOnly: true });
 		expect(listKeys(db, a)).toMatchObject([
-			{ id, name: 'Script', readOnly: true, expiresOn: '2027-03-20', rotatedAt: now.toISOString() }
+			{ id, name: 'Script', readOnly: true, expiresOn: '2027-03-20', rotatedAt: now }
 		]);
 		expect(JSON.stringify(db.prepare('SELECT * FROM api_keys').all())).not.toMatch(
 			new RegExp(`${secret.slice(4)}|${fresh.secret.slice(4)}`)
 		);
 	});
 
-	it('without an overlap, and for an expired key, the old secret stops at once', async () => {
+	it('an expired key works again with its new secret, and revoking ends everything', async () => {
 		const { db, a } = fixture;
-		const now = new Date('2026-12-20T12:00:00.000Z');
-		const valid = createKey(db, a, 'Valid', false);
-		rotateKey(db, a, valid.id, { expiresOn: null, overlap: false }, now);
-		expect(await at(now.toISOString(), valid.secret)).toEqual(expired);
-		const over = createKey(db, a, 'Over', false, '2026-12-19');
-		const fresh = rotateKey(db, a, over.id, { expiresOn: null, overlap: true }, now);
-		expect(await at(now.toISOString(), over.secret)).toEqual(expired);
-		expect(await at(now.toISOString(), fresh.secret)).toEqual({ accountId: a, readOnly: false });
-	});
-
-	it('rotating again ends the oldest secret at once, revoking ends all of them', async () => {
-		const { db, a } = fixture;
-		const now = new Date('2026-12-20T12:00:00.000Z');
-		const { id, secret: first } = createKey(db, a, 'Script', false);
-		const choice = { expiresOn: null, overlap: true };
-		const { secret: second } = rotateKey(db, a, id, choice, now);
-		const { secret: third } = rotateKey(db, a, id, choice, now);
-		expect(await at(now.toISOString(), first)).toBeNull();
-		for (const secret of [second, third]) expect(await at(now.toISOString(), secret)).toMatchObject({ accountId: a });
+		const now = '2026-12-20T12:00:00.000Z';
+		const { id, secret: first } = createKey(db, a, 'Over', false, '2026-12-19');
+		const { secret: second } = rotateKey(db, a, id, null, new Date(now));
+		const { secret: third } = rotateKey(db, a, id, null, new Date(now));
+		expect(await at(now, first)).toBeNull();
+		expect(await at(now, second)).toEqual(expired);
+		expect(await at(now, third)).toEqual({ accountId: a, readOnly: false });
 		revokeKey(db, a, id);
-		for (const secret of [second, third]) expect(await at(now.toISOString(), secret)).toBeNull();
+		for (const secret of [second, third]) expect(await at(now, secret)).toBeNull();
 	});
 
 	it('keys of other accounts cannot be rotated', async () => {
 		const { db, a, b } = fixture;
 		const { id, secret } = createKey(db, a, 'Script', false);
 		for (const target of [id, 9999]) {
-			expect(() => rotateKey(db, b, target, { expiresOn: null, overlap: false }, new Date())).toThrow(
+			expect(() => rotateKey(db, b, target, null, new Date())).toThrow(
 				expect.objectContaining({ name: 'DomainError', code: 'not_found' })
 			);
 		}

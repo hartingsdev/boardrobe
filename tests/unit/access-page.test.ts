@@ -73,7 +73,7 @@ describe('creating and rotating keys', () => {
 		const { db, a, send } = setUp();
 		await send('create', { name: 'Script', ...choice });
 		const { id } = createKey(db, a, 'Other', false);
-		await send('rotate', { id: String(id), old: 'now', ...choice });
+		await send('rotate', { id: String(id), ...choice });
 		expect(listKeys(db, a).map((key) => key.expiresOn)).toEqual([expiresOn, expiresOn]);
 	});
 

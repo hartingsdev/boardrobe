@@ -237,7 +237,7 @@ test('without the request in the background no key is created', async ({ page, b
 	await context.close();
 });
 
-test('a key gets an end and can be rotated, at once or with a day for the change', async ({ page }) => {
+test('a key gets an end and can be rotated, which ends the old one at once', async ({ page }) => {
 	await account(page);
 	await page.goto('/more/access');
 	const life = page.getByLabel('How long should it work?');
@@ -273,26 +273,22 @@ test('a key gets an end and can be rotated, at once or with a day for the change
 	await item.getByLabel('How long should it work?').selectOption('1 year');
 	await item.getByRole('button', { name: 'Yes, rotate' }).click();
 	await expect(page.getByRole('heading', { name: 'Your new key “My agent”' })).toBeVisible();
-	await expect(page.getByText('It won’t be shown again. The old key works until')).toBeVisible();
 	const second = await read();
 	expect(second).not.toBe(first);
-	expect([await status(first), await status(second)]).toEqual([200, 200]);
-	await expect(item).toContainText(/rotated on .*Works until .*The old key works until/s);
+	expect([await status(first), await status(second)]).toEqual([401, 200]);
+	await expect(item).toContainText(/rotated on .*Works until /s);
 
 	await rotate.click();
 	// The length from last time is suggested again.
 	await expect(item.getByLabel('How long should it work?')).toHaveValue('365');
-	await item.getByText('At once').click();
 	await item.getByRole('button', { name: 'Yes, rotate' }).click();
-	await expect(page.getByText('The old key no longer works.')).toBeVisible();
 	const third = await read();
 	expect([await status(first), await status(second), await status(third)]).toEqual([401, 401, 200]);
-	await expect(item).not.toContainText('The old key works');
 	await page.reload();
 	for (const secret of [first, second, third]) expect(await page.content()).not.toContain(secret);
 });
 
-test('an expired key says so and can be rotated without a question about the old one', async ({ page }) => {
+test('an expired key says so and works again after rotating', async ({ page }) => {
 	await account(page);
 	await page.goto('/more/access');
 	await page.getByLabel('What is the key for?').fill('Over');
@@ -305,7 +301,6 @@ test('an expired key says so and can be rotated without a question about the old
 	const item = entry(page, 'Over');
 	await expect(item).toContainText('Expired after 1 Jan 2026');
 	await item.getByRole('button', { name: /^Rotate/ }).click();
-	await expect(item.getByText('When should the old key stop?')).toHaveCount(0);
 	await item.getByLabel('How long should it work?').selectOption('No end');
 	await item.getByRole('button', { name: 'Yes, rotate' }).click();
 	const fresh = (await page.getByText(/^brb_[\w-]{43}$/).textContent())!;
