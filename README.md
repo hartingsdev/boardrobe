@@ -12,12 +12,12 @@ Requires Node 24.
 
 ```sh
 npm ci
-cp .env.example .env     # fill in SESSION_SECRET: openssl rand -base64 48
-npm run dev:oidc         # test sign-in service; prints the values for OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET
-npm run dev              # in a second terminal; the app runs on http://localhost:5173
+npm run dev:all          # test sign-in service and app; the app runs on http://localhost:5173
 ```
 
-Copy the three `OIDC_…` values from the output of `npm run dev:oidc` into `.env`. The test service's sign-in page lists the users “anna” and “ben”, two separate accounts. Data and pictures are kept under `./data`. The development server does not make backups and does not clean up pictures.
+No `.env` is needed for this. Ctrl+C ends both. The test service's sign-in page lists the users “anna” and “ben”, two separate accounts. Data and pictures are kept under `./data`. The development server does not make backups and does not clean up pictures.
+
+To run the two separately, or the app with another sign-in service: copy `.env.example` to `.env`, fill in `SESSION_SECRET` (`openssl rand -base64 48`) and the three `OIDC_…` values, which `npm run dev:oidc` prints for the test service, and start `npm run dev` in a second terminal.
 
 ## Tests
 

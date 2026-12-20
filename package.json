@@ -20,6 +20,7 @@
 		"test": "npm run test:unit -- --run && npm run test:e2e",
 		"test:e2e": "playwright test",
 		"test:e2e:setup": "playwright install chromium",
+		"dev:all": "node scripts/dev-all.ts",
 		"dev:oidc": "node scripts/dev-oidc.ts",
 		"restore": "node scripts/restore.ts"
 	},

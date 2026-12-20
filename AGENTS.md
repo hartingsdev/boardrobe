@@ -16,7 +16,7 @@ npx playwright test tests/e2e/login.spec.ts    # selected browser tests; needs `
 
 **Locally, run only the tests the change needs:** `npm run check` for code, plus the test files that cover what you changed. GitHub runs the complete suite on every push, so do not run it locally as a routine. The complete suite makes sense locally only if a change can affect everything and you cannot narrow it down.
 
-- Development: `npm run dev:oidc` (test sign-in service, users “anna” and “ben”) and `npm run dev` in a second terminal.
+- Development: `npm run dev:all` starts the app on http://localhost:5173 together with the test sign-in service (users “anna” and “ben”).
 
 Changes to documentation alone need no local test run.
 
@@ -79,7 +79,7 @@ Changes to documentation alone need no local test run.
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the other person before the merge. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.
-- Every push runs the tests and builds the image (`.github/workflows/image.yml`). Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
+- Every push runs the tests and builds the image (`.github/workflows/image.yml`), except if only Markdown files changed. Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
 - The repository uses Git's SHA-256 object format; some tools cannot read it yet.
 
 ## Never commit
