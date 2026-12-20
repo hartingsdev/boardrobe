@@ -1,13 +1,11 @@
-# Checks every revision and builds the Docker image. Only from main does it land in the registry
-# (ghcr.io/<owner>/<repository>); any other branch shows whether the build succeeds.
-# The actions are pinned to commits; the comment names the version.
+# Checks every revision and builds the Docker image, to see whether it succeeds. Nothing is uploaded here: the
+# images that are deployed come from release branches only, see release.yml.
 name: Image
 
 on:
   push:
-    branches: ['**']
-    # Markdown is neither in the image nor in a test. A push that changes nothing else needs no run; the
-    # image of the previous revision stays the current one.
+    branches: ['**', '!release/**']
+    # Markdown is neither in the image nor in a test. A push that changes nothing else needs no run.
     paths-ignore: ['**.md']
   workflow_dispatch:
 
@@ -16,137 +14,25 @@ permissions:
 
 concurrency:
   group: image-${{ github.ref }}
-  # On main a build that has begun runs to the end; of several waiting ones only the newest is built.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
   tests:
     name: Tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Types and Svelte
-        run: npm run check
-      - name: Unit tests
-        run: npx vitest run
-
-  # By far the longest part, therefore spread over several machines. Each builds the app itself and has a
-  # database of its own.
-  browser-tests:
-    name: Browser tests ${{ matrix.part }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1/3, 2/3, 3/3]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      # The tests run without a window, the small variant of the browser is enough for that. Its system
-      # libraries are already in the runner image.
-      - name: Browser for Playwright
-        run: npx playwright install --only-shell chromium
-      - name: Browser tests
-        run: npx playwright test --shard=${{ matrix.part }} --workers=2
-      - name: Results of failed browser tests
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: browser-tests-${{ strategy.job-index }}
-          path: |
-            test-results/
-            .e2e-data/server.log
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 7
+    uses: ./.github/workflows/tests.yml
 
   image:
     name: Image
-    needs: [tests, browser-tests]
+    needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    env:
-      IMAGE: ghcr.io/${{ github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Build
-        run: |
-          tag="$(git show -s --format=%cd --date=format:%Y%m%d HEAD)-${GITHUB_SHA::12}"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          docker build --pull \
-            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --tag "$IMAGE:$tag" .
-
-      # Starts exactly the image that is uploaded afterwards, with empty volumes and placeholders.
-      - name: Try out
-        run: |
-          docker run --detach --name probe --memory 1g \
-            --publish 127.0.0.1:3000:3000 \
-            --volume probe-data:/data --volume probe-backup:/backup \
-            --env ORIGIN=https://games.example.org \
-            --env BACKUP_DIR=/backup \
-            --env OIDC_ISSUER=https://id.example.org/ \
-            --env OIDC_CLIENT_ID=probe \
-            --env OIDC_CLIENT_SECRET=probe \
-            --env SESSION_SECRET="$(openssl rand -base64 48)" \
-            "$IMAGE:$TAG"
-          healthy() {
-            for _ in $(seq 45); do
-              state="$(docker inspect --format '{{.State.Health.Status}}' probe)"
-              if [ "$state" = healthy ]; then return 0; fi
-              sleep 2
-            done
-            echo "State after 90 seconds: $state"
-            return 1
-          }
-          healthy
-          curl --fail --silent --show-error http://127.0.0.1:3000/healthz
-          test "$(docker exec probe id -u)" = 1000
-          docker exec probe test -s /data/app.db
-          docker exec probe test -w /backup
-          docker stop --time 20 probe
-          test "$(docker inspect --format '{{.State.ExitCode}}' probe)" = 0
-          # Second start on the existing database.
-          docker start probe
-          healthy
-      - name: Container log
-        if: always()
-        run: docker logs probe || true
-
-      - name: Upload
-        if: github.ref == 'refs/heads/main'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$TAG"
-          docker logout ghcr.io
-          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
-          {
-            echo "Image for production (tag and digest):"
-            echo '```'
-            echo "$IMAGE:$TAG@${digest#*@}"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Name of this build
+        id: build
+        run: echo "name=$(git show -s --format=%cd --date=format:%Y%m%d HEAD)-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/image
+        with:
+          version: ${{ steps.build.outputs.name }}

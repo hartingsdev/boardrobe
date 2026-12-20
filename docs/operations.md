@@ -55,13 +55,13 @@ Run the command only once, so that `SESSION_SECRET` appears in the file exactly 
 
 ### Ready-made image from the registry
 
-On every push, GitHub runs the tests, builds the image and starts it as a trial (`.github/workflows/image.yml`). From `main` it then uploads the image to `ghcr.io/<owner>/<repository>`. The tag consists of the date and the commit; the summary of the run names it with the digest, in the form that belongs in the Compose file:
+Every version has an image of its own, `ghcr.io/<owner>/<repository>:<version>`. GitHub builds it from a release branch, after all tests and a trial start (`.github/workflows/release.yml`, see [CONTRIBUTING.md](../CONTRIBUTING.md#releases)). The release on GitHub names it with its digest, in the form that belongs in the Compose file:
 
 ```yaml
-    image: ghcr.io/<owner>/<repository>:<date>-<commit>@sha256:<digest>
+    image: ghcr.io/<owner>/<repository>:1.0.0@sha256:<digest>
 ```
 
-This line replaces `build: .`. With a private repository the image is private too: the server then needs a one-off `docker login ghcr.io` with a token that may only read packages (`read:packages`). The build is for x86-64.
+Versions are never replaced. There are no moving tags such as `1.0` or `latest` on purpose: which version runs is decided here and not by the registry. This line replaces `build: .`. With a private repository the image is private too: the server then needs a one-off `docker login ghcr.io` with a token that may only read packages (`read:packages`). The build is for x86-64.
 
 ## Environment variables
 
@@ -367,6 +367,11 @@ With Compose, it is `docker compose exec boardrobe node -e …` each time.
 
 ## Updating
 
+Which version is running is in the log at startup (`Boardrobe 1.0.0, database version 8`), at the bottom of “My stuff” and in the label `org.opencontainers.image.version` of the image. `/healthz` does not name it, because it is public.
+
+- **Only the last number changes** (`1.0.0` to `1.0.1`): fixes only, no migration. The previous version of the same line still starts afterwards.
+- **Any other change:** read the notes of all versions in between. Always update to the **newest** version of the line you want, because an older one can lack a fix that you already have.
+
 Make a backup **immediately before starting a new version**. Do not rely on the backup that the app makes up for at startup: it only runs after the migrations and already contains the new state. Going back to the old version is only possible with a backup from before, because an older version does not start on a database that a newer one has already migrated, and `npm run restore` does not accept a backup from a newer version.
 
 1. Make the backup while the old version is still running:
@@ -391,7 +396,7 @@ Make a backup **immediately before starting a new version**. Do not rely on the 
    ```
 
    Only carry on if `Backup finished: …` appears at the end. The folder can be put back with `npm run restore` like a daily backup. The app never deletes it; clear it away yourself once the new version is running.
-2. Build the new image and restart the container (`docker compose up -d --build`). If you use the ready-made image, enter the new tag with digest instead and run `docker compose up -d`.
+2. With the ready-made image: enter the line from the release and run `docker compose up -d`. If you build it yourself: `docker compose build --build-arg APP_VERSION=1.0.1`, then `docker compose up -d`.
 3. The app applies missing database migrations at startup. Each one runs in a transaction of its own; if one fails, the app does not start (the process ends with an error code) and the error is in the log.
 4. An older version no longer starts on the migrated database, but ends with an error code. If you want to go back, restore the backup from step 1 with the old version (see “Restoring”).
 

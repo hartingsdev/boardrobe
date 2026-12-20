@@ -1,0 +1,64 @@
+# Builds the image of the current commit and starts it as a trial. Afterwards it is on this machine as
+# `$IMAGE:<version>`; nothing is uploaded here.
+name: Image
+description: Builds the image and starts it as a trial
+
+inputs:
+  version:
+    description: Version the app shows and the image is tagged with
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Build
+      shell: bash
+      env:
+        TAG: ${{ inputs.version }}
+      run: |
+        echo "TAG=$TAG" >> "$GITHUB_ENV"
+        echo "IMAGE=ghcr.io/$GITHUB_REPOSITORY" >> "$GITHUB_ENV"
+        docker build --pull \
+          --build-arg "APP_VERSION=$TAG" \
+          --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+          --tag "ghcr.io/$GITHUB_REPOSITORY:$TAG" .
+
+    # Starts exactly the image that is uploaded afterwards, with empty volumes and placeholders.
+    - name: Try out
+      shell: bash
+      run: |
+        docker run --detach --name probe --memory 1g \
+          --publish 127.0.0.1:3000:3000 \
+          --volume probe-data:/data --volume probe-backup:/backup \
+          --env ORIGIN=https://games.example.org \
+          --env BACKUP_DIR=/backup \
+          --env OIDC_ISSUER=https://id.example.org/ \
+          --env OIDC_CLIENT_ID=probe \
+          --env OIDC_CLIENT_SECRET=probe \
+          --env SESSION_SECRET="$(openssl rand -base64 48)" \
+          "$IMAGE:$TAG"
+        healthy() {
+          for _ in $(seq 45); do
+            state="$(docker inspect --format '{{.State.Health.Status}}' probe)"
+            if [ "$state" = healthy ]; then return 0; fi
+            sleep 2
+          done
+          echo "State after 90 seconds: $state"
+          return 1
+        }
+        healthy
+        curl --fail --silent --show-error http://127.0.0.1:3000/healthz
+        docker logs probe 2>&1 | grep --fixed-strings "Boardrobe $TAG, database version"
+        test "$(docker exec probe id -u)" = 1000
+        docker exec probe test -s /data/app.db
+        docker exec probe test -w /backup
+        docker stop --time 20 probe
+        test "$(docker inspect --format '{{.State.ExitCode}}' probe)" = 0
+        # Second start on the existing database.
+        docker start probe
+        healthy
+    - name: Container log
+      if: always()
+      shell: bash
+      run: docker logs probe || true
