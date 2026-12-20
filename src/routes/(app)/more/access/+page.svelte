@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -19,7 +19,7 @@
 
 	let { data }: PageProps = $props();
 
-	let agent = $state<'claude-code' | 'codex' | 'other'>('claude-code');
+	let agent = $state<'claude' | 'claude-code' | 'codex' | 'other'>(untrack(() => (data.clientId ? 'claude' : 'claude-code')));
 	/** Name of the server in the settings of programs, and the variable for its key. */
 	const slug = appName.toLowerCase();
 	const variable = `${appName.toUpperCase()}_KEY`;
@@ -84,10 +84,6 @@
 	</li>
 {/snippet}
 
-{#snippet tryIt()}
-	<p>Then ask: “Which games do I have in {appName}?”</p>
-{/snippet}
-
 <SubPage title="Connect agent" wide>
 	<p class="intro">
 		Once connected, your AI agent can add games from a photo of your shelf. It can also look things up, log plays and fill
@@ -95,46 +91,37 @@
 	</p>
 	<div class="columns">
 		<div class="guide">
-			<section class="sign-in" aria-labelledby="sign-in">
-				<h2 id="sign-in">Claude, with your account</h2>
-				{#if data.clientId}
-					<p>The easiest way, in the browser, on your computer and on your phone.</p>
-					<ol>
+			<Segmented
+				label="Which agent do you use?"
+				options={[
+					{ value: 'claude', label: 'Claude' },
+					{ value: 'claude-code', label: 'Claude Code' },
+					{ value: 'codex', label: 'Codex' },
+					{ value: 'other', label: 'Other' }
+				]}
+				bind:value={agent}
+			/>
+			{#if agent === 'claude' && !data.clientId}
+				<p>
+					Claude in the browser and on your phone can’t sign in to this app yet. Whoever runs it can set that up. Claude
+					Code already works, with a key.
+				</p>
+			{:else}
+				<ol>
+					{#if agent === 'claude'}
 						<li>
 							<p>In Claude, go to “Connectors” and add a custom connector with this address:</p>
 							{@render copy(data.mcpUrl, 'Copy address')}
 						</li>
 						<li>
 							<p>Enter this client ID. Leave the secret empty.</p>
-							{@render copy(data.clientId, 'Copy client ID')}
+							{@render copy(data.clientId ?? '', 'Copy client ID')}
 						</li>
 						<li>
-							<p>
-								Press “Connect” and sign in with the same account as here. That is safer than a key: there is no secret to
-								copy.
-							</p>
+							<p>Press “Connect” and sign in with the same account as here. You don’t need a key.</p>
 						</li>
-					</ol>
-					{@render tryIt()}
-				{:else}
-					<p>This isn’t set up for this app yet. Whoever runs it can do that. Until then, an agent can use a key.</p>
-				{/if}
-			</section>
-
-			<section class="with-key" aria-labelledby="with-key">
-				<h2 id="with-key">Other agents, with a key</h2>
-				<Segmented
-					label="Which agent do you use?"
-					options={[
-						{ value: 'claude-code', label: 'Claude Code' },
-						{ value: 'codex', label: 'Codex' },
-						{ value: 'other', label: 'Other' }
-					]}
-					bind:value={agent}
-				/>
-				<ol>
-					{@render keyStep()}
-					{#if agent === 'claude-code'}
+					{:else if agent === 'claude-code'}
+						{@render keyStep()}
 						<li>
 							<p>Run this command in the terminal:</p>
 							{@render copy(
@@ -143,6 +130,7 @@
 							)}
 						</li>
 					{:else if agent === 'codex'}
+						{@render keyStep()}
 						<li>
 							<p>Put the key into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
 							{@render copy(`export ${variable}="${key}"`, 'Copy line')}
@@ -155,6 +143,7 @@
 							)}
 						</li>
 					{:else}
+						{@render keyStep()}
 						<li>
 							<p>Add a remote MCP server (“Streamable HTTP”) with this address:</p>
 							{@render copy(data.mcpUrl, 'Copy address')}
@@ -164,9 +153,11 @@
 							{@render copy(`Authorization: Bearer ${key}`, 'Copy header')}
 						</li>
 					{/if}
+					<li>
+						<p>Try it out. Ask: “Which games do I have in {appName}?”</p>
+					</li>
 				</ol>
-				{@render tryIt()}
-			</section>
+			{/if}
 		</div>
 		<section class="keys" aria-labelledby="keys">
 			<h2 id="keys">Your keys</h2>
@@ -280,8 +271,6 @@
 		font-weight: 700;
 	}
 	ol > li,
-	.sign-in,
-	.with-key,
 	.keys,
 	form,
 	.created {
@@ -290,7 +279,6 @@
 		justify-items: start;
 		min-width: 0;
 	}
-	.guide h2,
 	.keys h2 {
 		font-size: var(--text-big);
 		line-height: 34px;
@@ -352,15 +340,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s2);
-	}
-	.sign-in {
-		padding: var(--s4);
-		border-radius: var(--r-card);
-		background: var(--surface);
-	}
-	/* On the card, values and buttons need the other background to stand out. */
-	.sign-in ol {
-		--surface: var(--bg);
 	}
 	.copy {
 		display: flex;

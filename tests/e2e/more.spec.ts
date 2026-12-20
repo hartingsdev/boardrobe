@@ -175,8 +175,8 @@ test('a key appears exactly once and ends when it is revoked', async ({ page, co
 	page.on('request', (request) => addresses.push(request.url()));
 	await page.goto('/more/access');
 	await page.getByRole('radio', { name: 'Other' }).check();
-	await expect(page.getByText(`${app}/mcp`, { exact: true }).last()).toBeVisible();
-	await page.getByRole('button', { name: 'Copy address' }).last().click();
+	await expect(page.getByText(`${app}/mcp`, { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Copy address' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app}/mcp`);
 	await expect(page.getByText('Set this header.')).toBeVisible();
 	await expect(page.getByLabel('What is the key for?')).toBeVisible();
@@ -563,12 +563,17 @@ test('each agent has its own instructions, and they lead to the form for a key',
 	await account(page);
 	await page.goto('/more/access');
 	const main = page.getByRole('main');
+	const command = `claude mcp add --transport http boardrobe ${app}/mcp`;
 	// Claude signs in. Nobody is asked for a secret that only the operator has.
-	const claude = page.getByRole('region', { name: 'Claude, with your account' });
-	await expect(claude.getByText(`${app}/mcp`, { exact: true })).toBeVisible();
-	await expect(claude.getByText('boardrobe-agent', { exact: true })).toBeVisible();
-	await expect(claude).toContainText('Leave the secret empty');
-	await expect(main).toContainText(`claude mcp add --transport http boardrobe ${app}/mcp`);
+	await expect(page.getByRole('radio', { name: 'Claude', exact: true })).toBeChecked();
+	await expect(main.getByText(`${app}/mcp`, { exact: true })).toBeVisible();
+	await expect(main.getByText('boardrobe-agent', { exact: true })).toBeVisible();
+	await expect(main).toContainText('Leave the secret empty');
+	// Only the steps of one agent at a time.
+	await expect(main).not.toContainText(command);
+	await page.getByRole('radio', { name: 'Claude Code' }).check();
+	await expect(main).toContainText(command);
+	await expect(main).not.toContainText('boardrobe-agent');
 	await page.getByRole('radio', { name: 'Codex' }).check();
 	await expect(main).toContainText(`url = "${app}/mcp"`);
 	await expect(main).toContainText('bearer_token_env_var = "BOARDROBE_KEY"');
@@ -576,8 +581,8 @@ test('each agent has its own instructions, and they lead to the form for a key',
 	await expect(main).toContainText('Authorization: Bearer YOUR_KEY');
 	await page.getByRole('button', { name: 'Create a key' }).click();
 	await expect(page.getByLabel('What is the key for?')).toBeFocused();
-	for (const agent of ['Claude Code', 'Codex', 'Other']) {
-		await page.getByRole('radio', { name: agent }).check();
+	for (const agent of ['Claude', 'Claude Code', 'Codex', 'Other']) {
+		await page.getByRole('radio', { name: agent, exact: true }).check();
 		await expect(main).not.toContainText(/client secret|and secret/i);
 	}
 });
@@ -585,7 +590,7 @@ test('each agent has its own instructions, and they lead to the form for a key',
 test('as long as a new key is shown, the texts to copy contain it', async ({ page }) => {
 	await account(page);
 	await page.goto('/more/access');
-	const guide = page.getByRole('region', { name: 'Other agents, with a key' });
+	const guide = page.getByRole('main').locator('ol');
 	await page.getByLabel('What is the key for?').fill('Copied');
 	await page.getByRole('button', { name: 'Create key' }).click();
 	const secret = (await page.getByText(/^brb_[\w-]{43}$/).textContent())!;
@@ -608,7 +613,7 @@ test('the keys stand to the left of the instructions, on a phone below them', as
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto('/more/access');
 		const keys = (await page.getByRole('region', { name: 'Your keys' }).boundingBox())!;
-		const guide = (await page.getByRole('region', { name: 'Claude, with your account' }).boundingBox())!;
+		const guide = (await page.getByRole('group', { name: 'Which agent do you use?' }).boundingBox())!;
 		if (width < 720) expect(keys.y).toBeGreaterThan(guide.y + guide.height);
 		else {
 			expect(keys.x + keys.width).toBeLessThan(guide.x);

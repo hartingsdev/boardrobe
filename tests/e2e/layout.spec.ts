@@ -281,7 +281,7 @@ const AREAS: Area[] = [
 	{ name: 'Players', path: () => '/more/players', ready: heading('People') },
 	{ name: 'Archive', path: () => '/more/archive', ready: heading('Archive') },
 	{ name: 'Connect agent', path: () => '/more/access', ready: heading('Connect agent') },
-	...['Codex', 'Other'].map((agent) => ({
+	...['Claude Code', 'Codex', 'Other'].map((agent) => ({
 		name: `Connect agent, ${agent}`,
 		path: () => '/more/access',
 		prepare: (page: Page) => page.getByRole('radio', { name: agent }).check(),
