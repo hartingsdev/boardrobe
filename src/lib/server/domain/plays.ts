@@ -15,7 +15,7 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
-import { createPlayer, requirePlayer } from '#lib/server/domain/players.js';
+import { resolvePlayers } from '#lib/server/domain/players.js';
 
 export type { Play, PlayInput, PlayPatch };
 
@@ -124,6 +124,38 @@ function resolveLocation(
 	return { id, name: requireLocation(db, accountId, id, 'locationId') };
 }
 
+/**
+ * The place a request names: one of the account’s locations by its id, or any other place by its name. A
+ * name that belongs to a location means that location. `undefined` if it names none.
+ */
+function chosenPlace(
+	db: Database,
+	accountId: number,
+	{ locationId, locationName }: Pick<PlayInput, 'locationId' | 'locationName'>
+): { id: number | null; name: string | null } | undefined {
+	if (locationName === undefined) {
+		return locationId === undefined ? undefined : resolveLocation(db, accountId, locationId);
+	}
+	if (locationId != null) {
+		throw new DomainError('invalid', 'Give either a location or the name of another place, not both.', 'locationName');
+	}
+	const known = db
+		.prepare('SELECT id, name FROM locations WHERE account_id = ? AND name_key = ?')
+		.get(accountId, textKey(locationName)) as { id: number; name: string } | undefined;
+	return known ?? { id: null, name: locationName };
+}
+
+/** Places of plays that are not locations of the account, the latest first. */
+export function otherPlaces(db: Database, accountId: number): string[] {
+	return db
+		.prepare(
+			`SELECT location_name FROM plays WHERE account_id = ? AND location_id IS NULL AND location_name IS NOT NULL
+			 GROUP BY location_name ORDER BY MAX(played_on) DESC LIMIT 20`
+		)
+		.pluck()
+		.all(accountId) as string[];
+}
+
 function assertNotFuture(playedOn: string, now: Date): void {
 	if (playedOn > todayInBerlin(now)) {
 		throw new DomainError(
@@ -134,40 +166,11 @@ function assertNotFuture(playedOn: string, now: Date): void {
 	}
 }
 
-/**
- * The players from ids and names: ids have to belong to the account, names are matched to existing
- * players through `textKey` or created (once per name). Anyone who appears twice counts once. Runs in the
- * caller's transaction, so that a later error also undoes the new players.
- */
-function resolvePlayers(
-	db: Database,
-	accountId: number,
-	playerIds: number[] = [],
-	newPlayers: string[] = []
-): number[] {
-	const ids = new Set<number>();
-	for (const id of playerIds) {
-		requirePlayer(db, accountId, id, 'playerIds');
-		ids.add(id);
-	}
-	const byKey = db.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?');
-	const toCreate = new Map<string, string>();
-	for (const name of newPlayers) {
-		const key = textKey(name);
-		const existing = byKey.get(accountId, key) as { id: number } | undefined;
-		if (existing) ids.add(existing.id);
-		else if (!toCreate.has(key)) toCreate.set(key, name);
-	}
-	if (ids.size + toCreate.size > MAX_PLAYERS_PER_PLAY) {
-		throw new DomainError(
-			'invalid',
-			`A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`,
-			'newPlayers'
-		);
-	}
-	for (const name of toCreate.values()) ids.add(createPlayer(db, accountId, name));
-	return [...ids];
-}
+const PLAYER_FIELDS = {
+	ids: 'playerIds',
+	names: 'newPlayers',
+	tooMany: `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`
+};
 
 /** Replaces the players of the play. */
 function setPlayers(db: Database, accountId: number, playId: number, playerIds: number[]): void {
@@ -218,8 +221,8 @@ function assertReasonsFit(outcome: Outcome | null, reasons: OutcomeReason[] = []
 }
 
 /**
- * Logs a play. Without a date it is today (Berlin), without a location it is the game's; `null` leaves the
- * location empty. The name of the location is recorded and no longer changes when the location is renamed
+ * Logs a play. Without a date it is today (Berlin), without a location it is the game's first one; `null`
+ * leaves the location empty, and `locationName` records any other place. The name of the location is recorded and no longer changes when the location is renamed
  * or deleted. The same `requestId` returns the stored play without changing anything. All or nothing: if
  * something fails, no new player is left behind either.
  */
@@ -236,13 +239,9 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 			const game = requireGame(db, accountId, data.gameId);
 			const playedOn = data.playedOn ?? todayInBerlin(now);
 			assertNotFuture(playedOn, now);
-			const location = resolveLocation(
-				db,
-				accountId,
-				data.locationId === undefined ? game.locationId : data.locationId
-			);
+			const location = chosenPlace(db, accountId, data) ?? resolveLocation(db, accountId, game.locationId);
 			assertReasonsFit(data.outcome ?? null, data.outcomeReasons);
-			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers);
+			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS);
 
 			const id = Number(
 				db
@@ -415,9 +414,8 @@ export function updatePlay(
 				set.push('played_on = ?');
 				params.push(data.playedOn);
 			}
-			const { locationId } = data;
-			if (locationId !== undefined && (locationId === null || locationId !== current.locationId)) {
-				const location = resolveLocation(db, accountId, locationId);
+			const location = chosenPlace(db, accountId, data);
+			if (location && (location.id === null || location.id !== current.locationId)) {
 				set.push('location_id = ?', 'location_name = ?');
 				params.push(location.id, location.name);
 			}
@@ -438,7 +436,7 @@ export function updatePlay(
 			}
 			const replacePlayers = data.playerIds !== undefined || data.newPlayers !== undefined;
 			const playerIds = replacePlayers
-				? resolvePlayers(db, accountId, data.playerIds, data.newPlayers)
+				? resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS)
 				: [];
 
 			if (set.length > 0) {

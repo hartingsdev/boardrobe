@@ -17,7 +17,7 @@ import {
  */
 export interface GameFormValues {
 	title: string;
-	locationId: string;
+	locationIds: number[];
 	minPlayers: string;
 	maxPlayers: string;
 	bestPlayers: number[];
@@ -27,11 +27,13 @@ export interface GameFormValues {
 	complexity: string;
 	weight: string;
 	categories: string[];
+	tags: string[];
 	mode: string;
 	feel: string[];
 	setupMinutes: string;
 	explainMinutes: string;
-	explainerIds: number[];
+	/** Names of players; they are unique in an account. */
+	explainers: string[];
 	description: string;
 	edition: string;
 	year: string;
@@ -47,7 +49,7 @@ export interface GameFormValues {
 
 const EMPTY: GameFormValues = {
 	title: '',
-	locationId: '',
+	locationIds: [],
 	minPlayers: '',
 	maxPlayers: '',
 	bestPlayers: [],
@@ -57,11 +59,12 @@ const EMPTY: GameFormValues = {
 	complexity: '',
 	weight: '',
 	categories: [],
+	tags: [],
 	mode: '',
 	feel: [],
 	setupMinutes: '',
 	explainMinutes: '',
-	explainerIds: [],
+	explainers: [],
 	description: '',
 	edition: '',
 	year: '',
@@ -150,11 +153,11 @@ export function chooseCount(values: Counts, list: CountList, count: number, on: 
 	return { [list]: chosen, [other]: on ? values[other].filter((entry) => entry !== count) : values[other] } as Counts;
 }
 
-/** The values of a game for the form. */
-export function formValues(game: Game): GameFormValues {
+/** The values of a game for the form; `players` are those of the account. */
+export function formValues(game: Game, players: { id: number; name: string }[]): GameFormValues {
 	return {
 		title: game.title,
-		locationId: optional(game.locationId),
+		locationIds: [...game.locationIds],
 		minPlayers: optional(game.minPlayers),
 		maxPlayers: optional(game.maxPlayers),
 		bestPlayers: [...game.bestPlayers],
@@ -164,11 +167,12 @@ export function formValues(game: Game): GameFormValues {
 		complexity: optional(game.complexity),
 		weight: optional(game.weight),
 		categories: [...game.categories],
+		tags: [...game.tags],
 		mode: optional(game.mode),
 		feel: [...game.feel],
 		setupMinutes: optional(game.setupMinutes),
 		explainMinutes: optional(game.explainMinutes),
-		explainerIds: [...game.explainerIds],
+		explainers: players.filter(({ id }) => game.explainerIds.includes(id)).map(({ name }) => name),
 		description: optional(game.description),
 		edition: optional(game.edition),
 		year: optional(game.year),
@@ -190,11 +194,11 @@ const counts = (data: FormData, name: string): number[] => data.getAll(name).map
 export function submittedValues(data?: FormData): GameFormValues {
 	const values = { ...EMPTY };
 	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
-		if (name === 'categories' || name === 'feel') {
-			values[name] = data ? data.getAll(name).map(String).filter((entry) => entry.trim()) : [];
+		if (name === 'categories' || name === 'tags' || name === 'feel' || name === 'explainers') {
+			values[name] = data ? data.getAll(name).map((entry) => String(entry).trim()).filter(Boolean) : [];
 			continue;
 		}
-		if (name === 'bestPlayers' || name === 'poorPlayers' || name === 'explainerIds') {
+		if (name === 'bestPlayers' || name === 'poorPlayers' || name === 'locationIds') {
 			// What is not a whole number cannot be shown; the domain has already rejected it.
 			values[name] = data ? counts(data, name).filter(Number.isFinite) : [];
 			continue;
@@ -227,12 +231,13 @@ export function weightComplexity(text: string): Complexity | null {
 
 /** What determines the poster of a game, as it is in the form right now. */
 export const posterPreview = (
-	values: Pick<GameFormValues, 'title' | 'categories' | 'motif' | 'color'>,
+	values: Pick<GameFormValues, 'title' | 'categories' | 'tags' | 'motif' | 'color'>,
 	id: number
 ): PosterSource => ({
 	id,
 	title: values.title.trim(),
 	categories: values.categories,
+	tags: values.tags,
 	// A rejected form can contain values that are not on offer.
 	motif: Object.hasOwn(MOTIF_LABELS, values.motif) ? (values.motif as MotifName) : null,
 	color: COLOR_NAMES[Number(values.color) - 1] ? Number(values.color) : null
@@ -240,8 +245,8 @@ export const posterPreview = (
 
 /**
  * The inputs as data for the domain, which checks them. All fields are given, none as estimated
- * (that is what `keptEstimates` is for). Without the field for the location (for archived games),
- * that value is missing too.
+ * (that is what `keptEstimates` is for). `locations` is in the form only if it asks for them (not for
+ * archived games); otherwise that value is missing too.
  */
 export function inputFromForm(data: FormData): GameInput {
 	const values = submittedValues(data);
@@ -256,12 +261,15 @@ export function inputFromForm(data: FormData): GameInput {
 		// The number decides; the form then no longer asks for the level.
 		complexity: (weightComplexity(values.weight) ?? (values.complexity || null)) as Complexity | null,
 		weight: decimal(values.weight),
-		categories: values.categories.map((name) => name.trim()).filter(Boolean),
+		categories: values.categories,
+		tags: values.tags,
 		mode: (values.mode || null) as Mode | null,
 		feel: values.feel as Feel[],
 		setupMinutes: wholeNumber(values.setupMinutes),
 		explainMinutes: wholeNumber(values.explainMinutes),
-		explainerIds: counts(data, 'explainerIds'),
+		// All as names: the domain matches known players and creates the others.
+		explainerIds: [],
+		newExplainers: values.explainers,
 		description: values.description.replace(/\s+/g, ' ').trim() || null,
 		edition: values.edition.trim() || null,
 		year: wholeNumber(values.year),
@@ -276,7 +284,7 @@ export function inputFromForm(data: FormData): GameInput {
 		motif: (values.motif || null) as MotifName | null,
 		playedBefore: values.playedBefore === '' ? null : values.playedBefore === 'yes'
 	};
-	return (data.has('locationId') ? { ...input, locationId: wholeNumber(values.locationId) ?? NaN } : input) as GameInput;
+	return (data.has('locations') ? { ...input, locationIds: counts(data, 'locationIds') } : input) as GameInput;
 }
 
 /** Player counts, categories and fixed values are sets: order and duplicates change nothing. */

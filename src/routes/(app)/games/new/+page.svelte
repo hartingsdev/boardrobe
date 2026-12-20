@@ -14,9 +14,10 @@
 
 <PageBar title="Add game" back={{ href: '/games', label: 'Games' }} />
 <GameForm
-	values={form?.values ?? { ...submittedValues(), title: data.title, locationId: String(main.id) }}
+	values={form?.values ?? { ...submittedValues(), title: data.title, locationIds: [main.id] }}
 	locations={data.locations}
 	categories={data.categories}
+	tags={data.tags}
 	players={data.players}
 	error={form}
 	submitLabel="Add game"

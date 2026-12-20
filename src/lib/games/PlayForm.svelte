@@ -13,7 +13,7 @@
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
 	import { OUTCOME_LABELS, REASON_LABELS } from '#lib/games/format.js';
-	import { adoptNames, isUnchanged, KEEP, playValues } from '#lib/games/play-form.js';
+	import { adoptNames, ELSEWHERE, isUnchanged, KEEP, playValues } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
 	import { OUTCOME_REASONS, OUTCOMES, type Outcome, type Play } from '#lib/games/types.js';
@@ -35,6 +35,8 @@
 			expansions: { id: number; name: string }[];
 		}[];
 		locations: { id: number; name: string }[];
+		/** Other places where something was played before, as suggestions. */
+		places: string[];
 		/** In the order in which they are offered. */
 		players: { id: number; name: string }[];
 		/** Today as `YYYY-MM-DD`: default and latest day. */
@@ -55,6 +57,7 @@
 		play,
 		games,
 		locations,
+		places,
 		players,
 		today,
 		action,
@@ -75,6 +78,7 @@
 			gameId: id,
 			playedOn: today,
 			locationId: locationOf(id),
+			place: '',
 			playerIds: [],
 			newPlayers: [],
 			expansionIds: [],
@@ -97,7 +101,7 @@
 	const snapshot = (): PlayDraft => $state.snapshot({ ...current, placeChosen });
 	/** The option that belongs to this location; one deleted in the meantime no longer exists. */
 	const placeOption = (id: string) => {
-		if (id === '' || id === KEEP) return id;
+		if (id === '' || id === KEEP || id === ELSEWHERE) return id;
 		if (play?.locationId != null && id === String(play.locationId)) return KEEP;
 		if (locations.some((location) => String(location.id) === id)) return id;
 		return play ? initial().locationId : '';
@@ -110,6 +114,7 @@
 				...values,
 				// A draft from an older version does not know these.
 				expansionIds: values.expansionIds ?? [],
+				place: values.place ?? '',
 				outcome: values.outcome ?? '',
 				outcomeReasons: values.outcomeReasons ?? [],
 				...adoptNames(values, [], players),
@@ -137,7 +142,7 @@
 	/** What the chosen game offers. */
 	const expansions = $derived(games.find(({ id }) => String(id) === current.gameId)?.expansions ?? []);
 
-	const fields = ['gameId', 'playedOn', 'locationId', 'playerIds', 'newPlayers', 'outcome', 'outcomeReasons', 'note'];
+	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'outcome', 'outcomeReasons', 'note'];
 	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
 
 	function addPlayer() {
@@ -230,11 +235,22 @@
 					{#each locations as { id, name } (id)}
 						<option value={play && id === play.locationId ? KEEP : String(id)}>{name}</option>
 					{/each}
+					<option value={ELSEWHERE}>Somewhere else …</option>
 					<option value="">No location</option>
 				</select>
 			{/snippet}
 		</Field>
 	</div>
+	{#if current.locationId === ELSEWHERE}
+		<Field label="Where?" hint="For a game you took along, for example “At Alex’s”." error={sender.at('locationName')}>
+			{#snippet children(control)}
+				<input name="locationName" maxlength="200" list="{uid}-places" bind:value={current.place} {...control} />
+			{/snippet}
+		</Field>
+		<datalist id="{uid}-places">
+			{#each places as place (place)}<option value={place}></option>{/each}
+		</datalist>
+	{/if}
 
 	<fieldset>
 		<legend>Who played? <span>(optional)</span></legend>

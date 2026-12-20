@@ -103,9 +103,12 @@ function importAll(
 	for (const game of db
 		.prepare(
 			`SELECT title_key AS titleKey, location_id AS locationId, archived_at IS NOT NULL AS archived
-			 FROM games WHERE account_id = ?`
+			 FROM games WHERE account_id = ?
+			 UNION ALL
+			 SELECT g.title_key, fl.location_id, g.archived_at IS NOT NULL
+			 FROM games g JOIN game_further_locations fl ON fl.game_id = g.id WHERE g.account_id = ?`
 		)
-		.all(accountId) as { titleKey: string; locationId: number | null; archived: number }[]) {
+		.all(accountId, accountId) as { titleKey: string; locationId: number | null; archived: number }[]) {
 		remember(game.titleKey, { locationId: game.locationId, archived: game.archived === 1 });
 	}
 	const collator = new Intl.Collator('en');

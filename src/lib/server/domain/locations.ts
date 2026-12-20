@@ -39,7 +39,9 @@ export function listLocations(db: Database, accountId: number): LocationSummary[
 		.prepare(
 			`SELECT l.id, l.name, a.main_location_id = l.id AS isMain,
 			        (SELECT COUNT(*) FROM games g
-			          WHERE g.account_id = l.account_id AND g.location_id = l.id AND g.archived_at IS NULL) AS gameCount
+			          WHERE g.account_id = l.account_id AND g.archived_at IS NULL
+			            AND (g.location_id = l.id OR EXISTS (
+			              SELECT 1 FROM game_further_locations fl WHERE fl.game_id = g.id AND fl.location_id = l.id))) AS gameCount
 			 FROM locations l JOIN accounts a ON a.id = l.account_id
 			 WHERE l.account_id = ?
 			 ORDER BY l.id`
@@ -90,7 +92,7 @@ export function setMainLocation(db: Database, accountId: number, id: number): vo
 }
 
 /**
- * Deletes a location without games on the shelf. Archived games lose their location in the process; if it
+ * Deletes a location without games on the shelf. Archived games lose it in the process; if it
  * was the main location, the oldest remaining one takes over. Plays keep the name.
  */
 export function deleteLocation(db: Database, accountId: number, id: number): void {
@@ -98,16 +100,25 @@ export function deleteLocation(db: Database, accountId: number, id: number): voi
 		requireLocation(db, accountId, id);
 		const shelved = db
 			.prepare(
-				'SELECT 1 FROM games WHERE account_id = ? AND location_id = ? AND archived_at IS NULL LIMIT 1'
+				`SELECT 1 FROM games g WHERE g.account_id = ? AND g.archived_at IS NULL
+				   AND (g.location_id = ? OR EXISTS (
+				     SELECT 1 FROM game_further_locations fl WHERE fl.game_id = g.id AND fl.location_id = ?)) LIMIT 1`
 			)
-			.get(accountId, id);
+			.get(accountId, id, id);
 		if (shelved) {
 			throw new DomainError('conflict', 'There are still games at this location. Move them first.');
 		}
-		db.prepare('UPDATE games SET location_id = NULL WHERE account_id = ? AND location_id = ?').run(
-			accountId,
-			id
-		);
+		// Another location of the game takes the place of the first one.
+		db.prepare(
+			`UPDATE games SET location_id = (
+			   SELECT MIN(fl.location_id) FROM game_further_locations fl WHERE fl.game_id = games.id AND fl.location_id <> ?)
+			 WHERE account_id = ? AND location_id = ?`
+		).run(id, accountId, id);
+		db.prepare(
+			`DELETE FROM game_further_locations WHERE EXISTS (
+			   SELECT 1 FROM games g WHERE g.id = game_further_locations.game_id AND g.account_id = ?
+			     AND g.location_id = game_further_locations.location_id)`
+		).run(accountId);
 		const main = db.prepare('SELECT main_location_id AS id FROM accounts WHERE id = ?').get(accountId) as
 			| { id: number | null }
 			| undefined;

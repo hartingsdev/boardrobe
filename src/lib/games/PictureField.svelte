@@ -83,7 +83,7 @@
 <div class="picture">
 	<Field
 		label="Your own picture (optional)"
-		hint="JPEG, PNG or WebP up to 10 MB. On a phone you can also take a photo. If your sign-in expires while saving, you will have to choose the picture again."
+		hint="JPEG, PNG or WebP up to 10 MB. On a phone you can also take a photo."
 		error={problem ?? error ?? undefined}
 	>
 		{#snippet children(control)}

@@ -9,6 +9,9 @@
 html {
 	/* Room for the scrollbar stays, even when a dialog takes it away. */
 	scrollbar-gutter: stable;
+	/* A slim bar without a track of its own; the colour also applies to everything that scrolls inside. */
+	scrollbar-width: thin;
+	scrollbar-color: var(--line-control) transparent;
 	/* Portrait mode on a phone should not enlarge text on its own. */
 	-webkit-text-size-adjust: 100%;
 	text-size-adjust: 100%;

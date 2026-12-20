@@ -1,0 +1,160 @@
+import { categoryNameSchema, tagNameSchema, textKey } from '#lib/games/types.js';
+import type { Database } from '#lib/server/db.js';
+import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+
+// Categories and tags work the same way: each is a list of names per account that games refer to. `Labels`
+// says which of the two is meant; the names of tables and columns in it are constants, never input.
+
+export interface Labels {
+	table: 'categories' | 'tags';
+	links: 'game_categories' | 'game_tags';
+	column: 'category_id' | 'tag_id';
+	/** Field of a game, also in `estimated`. */
+	field: 'categories' | 'tags';
+	noun: 'category' | 'tag';
+	schema: typeof categoryNameSchema;
+}
+export const CATEGORIES: Labels = {
+	table: 'categories',
+	links: 'game_categories',
+	column: 'category_id',
+	field: 'categories',
+	noun: 'category',
+	schema: categoryNameSchema
+};
+export const TAGS: Labels = {
+	table: 'tags',
+	links: 'game_tags',
+	column: 'tag_id',
+	field: 'tags',
+	noun: 'tag',
+	schema: tagNameSchema
+};
+
+/** The names of a game in the row of `games`, in the order given, as a JSON array. */
+export const namesJson = ({ table, links, column }: Labels) => `(SELECT json_group_array(l.name ORDER BY gl.position)
+	FROM ${links} gl JOIN ${table} l ON l.id = gl.${column}
+	WHERE gl.game_id = games.id AND l.account_id = games.account_id)`;
+
+export interface LabelSummary {
+	id: number;
+	name: string;
+	/** Games with this one, including archived ones. */
+	gameCount: number;
+}
+
+/** The categories or tags of the account, sorted by name. */
+export function listLabels(kind: Labels, db: Database, accountId: number): LabelSummary[] {
+	const rows = db
+		.prepare(
+			`SELECT c.id, c.name,
+			        (SELECT COUNT(*) FROM ${kind.links} gl WHERE gl.${kind.column} = c.id) AS gameCount
+			 FROM ${kind.table} c WHERE c.account_id = ?`
+		)
+		.all(accountId) as LabelSummary[];
+	const collator = new Intl.Collator('en');
+	return rows.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+}
+
+/** Throws `not_found` if it does not belong to the account or does not exist. */
+function requireLabel(kind: Labels, db: Database, accountId: number, id: number, field?: string): void {
+	const found =
+		Number.isSafeInteger(id) &&
+		db.prepare(`SELECT 1 FROM ${kind.table} WHERE id = ? AND account_id = ?`).get(id, accountId) !==
+			undefined;
+	if (!found) throw new DomainError('not_found', `This ${kind.noun} doesn’t exist.`, field);
+}
+
+function assertNameFree(kind: Labels, db: Database, accountId: number, name: string, exceptId: number): void {
+	const taken = db
+		.prepare(`SELECT 1 FROM ${kind.table} WHERE account_id = ? AND name_key = ? AND id <> ?`)
+		.get(accountId, textKey(name), exceptId);
+	if (taken) {
+		throw new DomainError(
+			'conflict',
+			`There is already a ${kind.noun} called “${name}”.${exceptId ? ' You can merge the two.' : ''}`,
+			'name'
+		);
+	}
+}
+
+const insertLabel = (kind: Labels, db: Database, accountId: number, name: string): number =>
+	Number(
+		db
+			.prepare(`INSERT INTO ${kind.table} (account_id, name, name_key) VALUES (?, ?, ?)`)
+			.run(accountId, name, textKey(name)).lastInsertRowid
+	);
+
+export function createLabel(kind: Labels, db: Database, accountId: number, name: string): number {
+	const clean = parseInput(kind.schema, name, 'name');
+	return db
+		.transaction(() => {
+			assertNameFree(kind, db, accountId, clean, 0);
+			return insertLabel(kind, db, accountId, clean);
+		})
+		.immediate();
+}
+
+/** Renames one, and with it on all games that have it. */
+export function renameLabel(kind: Labels, db: Database, accountId: number, id: number, name: string): void {
+	db.transaction(() => {
+		requireLabel(kind, db, accountId, id);
+		const clean = parseInput(kind.schema, name, 'name');
+		assertNameFree(kind, db, accountId, clean, id);
+		db.prepare(`UPDATE ${kind.table} SET name = ?, name_key = ? WHERE id = ? AND account_id = ?`).run(
+			clean,
+			textKey(clean),
+			id,
+			accountId
+		);
+	}).immediate();
+}
+
+/** Merges `id` into `targetId`: its games get the other one, and it disappears. */
+export function mergeLabel(kind: Labels, db: Database, accountId: number, id: number, targetId: number): void {
+	db.transaction(() => {
+		requireLabel(kind, db, accountId, id);
+		requireLabel(kind, db, accountId, targetId, 'targetId');
+		if (id === targetId) {
+			throw new DomainError('invalid', `Choose another ${kind.noun} to merge with.`, 'targetId');
+		}
+		// A game that already has both keeps the one it has; the rest goes away with it.
+		db.prepare(`UPDATE OR IGNORE ${kind.links} SET ${kind.column} = ? WHERE ${kind.column} = ?`).run(targetId, id);
+		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, accountId);
+	}).immediate();
+}
+
+/** Deletes one and takes it off its games; the games stay. */
+export function deleteLabel(kind: Labels, db: Database, accountId: number, id: number): void {
+	db.transaction(() => {
+		requireLabel(kind, db, accountId, id);
+		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, accountId);
+		// Without any left there is nothing that could be estimated.
+		db.prepare(
+			`UPDATE games SET estimated = (
+			   SELECT json_group_array(mark.value) FROM json_each(games.estimated) mark WHERE mark.value <> '${kind.field}')
+			 WHERE account_id = ?
+			   AND EXISTS (SELECT 1 FROM json_each(games.estimated) mark WHERE mark.value = '${kind.field}')
+			   AND NOT EXISTS (SELECT 1 FROM ${kind.links} gl WHERE gl.game_id = games.id)`
+		).run(accountId);
+	}).immediate();
+}
+
+/**
+ * Sets the categories or tags of a game from checked names, in this order. Names are matched through `textKey`;
+ * those the account does not have yet are added to its list. Runs in the caller's transaction, so that a
+ * later error also undoes new ones.
+ */
+export function setGameLabels(kind: Labels, db: Database, accountId: number, gameId: number, names: string[]): void {
+	db.prepare(
+		`DELETE FROM ${kind.links} WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)`
+	).run(gameId, accountId);
+	const find = db.prepare(`SELECT id FROM ${kind.table} WHERE account_id = ? AND name_key = ?`).pluck();
+	const insert = db.prepare(
+		`INSERT OR IGNORE INTO ${kind.links} (game_id, ${kind.column}, position) VALUES (?, ?, ?)`
+	);
+	names.forEach((name, position) => {
+		const id = (find.get(accountId, textKey(name)) as number | undefined) ?? insertLabel(kind, db, accountId, name);
+		insert.run(gameId, id, position);
+	});
+}

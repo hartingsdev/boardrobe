@@ -123,6 +123,7 @@ test('how it was today: one tap, reasons only for “didn’t fit”, changed an
 	await save(page).click();
 	await expect(toast(page, 'Play logged')).toBeVisible();
 	expect(await saved()).toEqual([['didnt_fit', ['too_few_players', 'too_long']]]);
+	await page.getByRole('dialog').getByRole('heading', { name: 'Plays' }).click();
 	await expect(page.getByRole('list', { name: 'Latest plays' })).toContainText('2 players: didn’t fit, too few players, too long');
 
 	await page.goto('/diary');
@@ -578,3 +579,32 @@ test('at 320 px the form fits even with long names', async ({ page }) => {
 	await page.goto('/diary');
 	expect(await overflow()).toEqual([]);
 });
+
+test('a game taken along: any place can be given, and is suggested next time', async ({ page }) => {
+	const user = unique('diary-elsewhere').replace(' ', '-');
+	await signInAs(page.context(), user);
+	const key = keyFor(user);
+	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	await page.goto(`/diary/new?game=${game.id}`);
+	const form = page.getByRole('dialog', { name: 'Log a play' });
+	await expect(form.getByLabel('Where?')).toHaveCount(0);
+	await form.getByLabel('Location').selectOption('Somewhere else …');
+	await form.getByRole('button', { name: 'Log a play' }).click();
+	await expect(form.getByText('Say where you played')).toBeVisible();
+	await expect(form.getByLabel('Where?')).toBeFocused();
+	await form.getByLabel('Where?').fill('At Alex’s');
+	await form.getByRole('button', { name: 'Log a play' }).click();
+	await expect(page).toHaveURL(`/games/${game.id}`);
+	const [play] = (await restOk(key, 'GET', '/plays')).plays;
+	expect(play).toMatchObject({ locationId: null, locationName: 'At Alex’s' });
+	// The game itself stays where it is kept.
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).locationId).not.toBeNull();
+
+	await page.goto(`/diary/${play.id}`);
+	const edit = page.getByRole('dialog', { name: 'Edit play' });
+	await expect(edit.getByLabel('Location').locator('option:checked')).toHaveText('At Alex’s');
+	await page.goto('/diary/new');
+	await form.getByLabel('Location').selectOption('Somewhere else …');
+	await expect(form.locator('datalist option')).toHaveAttribute('value', 'At Alex’s');
+});
+

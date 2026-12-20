@@ -27,6 +27,7 @@
 			gameId={data.gameId}
 			games={data.games}
 			locations={data.locations}
+			places={data.places}
 			players={data.players}
 			today={data.today}
 			bind:changed

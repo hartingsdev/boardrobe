@@ -8,6 +8,7 @@ import {
 	deletePlay,
 	listPlays,
 	newestPlays,
+	otherPlaces,
 	playDays,
 	updatePlay,
 	type Play,
@@ -68,6 +69,21 @@ describe('createPlay', () => {
 		expect([none.locationId, none.locationName]).toEqual([null, null]);
 		const named = play({ locationId: cellar });
 		expect([named.locationId, named.locationName]).toEqual([cellar, 'Cellar']);
+	});
+
+	it('records any other place by its name; the name of a location means that location', () => {
+		const away = play({ locationName: ' At Alex’s ' });
+		expect([away.locationId, away.locationName]).toEqual([null, 'At Alex’s']);
+		const own = play({ locationName: 'CELLAR' });
+		expect([own.locationId, own.locationName]).toEqual([cellar, 'Cellar']);
+		expectDomainError(() => play({ locationName: ' ' }), 'invalid', 'locationName');
+		expectDomainError(() => play({ locationId: home, locationName: 'Alex' }), 'invalid', 'locationName');
+		const moved = updatePlay(fx.db, fx.a, own.id, { locationName: 'Holiday home' }, NOW);
+		expect([moved.locationId, moved.locationName]).toEqual([null, 'Holiday home']);
+		expect(updatePlay(fx.db, fx.a, own.id, { note: 'x' }, NOW).locationName).toBe('Holiday home');
+		expect(updatePlay(fx.db, fx.a, own.id, { locationId: home }, NOW).locationName).toBe('Home');
+		expect(otherPlaces(fx.db, fx.a)).toEqual(['At Alex’s']);
+		expect(otherPlaces(fx.db, fx.b)).toEqual([]);
 	});
 
 	it('stores date and note', () => {

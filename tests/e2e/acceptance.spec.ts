@@ -48,10 +48,10 @@ const nav = (page: Page, name: string) =>
 /** Creates a key under “My stuff”, exactly like a human, and returns it. */
 async function createKey(page: Page, name: string): Promise<string> {
 	await nav(page, 'My stuff').click();
-	await page.getByRole('main').getByRole('link', { name: 'Connect Claude' }).click();
+	await page.getByRole('main').getByRole('link', { name: 'Connect agent' }).click();
 	const field = page.getByLabel('What is the key for?');
 	// Already open for whoever has keys.
-	if (!(await field.isVisible())) await page.getByText('For developers').click();
+	if (!(await field.isVisible())) await page.getByRole('heading', { name: 'Your keys' }).click();
 	await field.fill(name);
 	await page.getByRole('button', { name: 'Create key' }).click();
 	const shown = page.getByText(/^brb_[\w-]{43}$/);
@@ -161,9 +161,12 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 		await nav(marta, 'Games').click();
 		await marta.getByRole('main').getByRole('link', { name: new RegExp(names.game) }).click();
 		const detail = marta.getByRole('dialog', { name: names.game });
+		await detail.getByRole('heading', { name: 'Location' }).click();
 		await detail.getByRole('button', { name: names.cellar }).click();
-		await expect(toast(marta, `“${names.game}” moved to ${names.cellar}`)).toBeVisible();
+		await expect(toast(marta, `“${names.game}” is now at ${names.cellar}`)).toBeVisible();
 		await expect(detail.getByRole('button', { name: names.cellar })).toHaveAttribute('aria-pressed', 'true');
+		await detail.getByRole('button', { name: names.home }).click();
+		await expect(toast(marta, `“${names.game}” is no longer at ${names.home}`)).toBeVisible();
 	});
 
 	await test.step('log a play with a new player and a note', async () => {
@@ -301,12 +304,12 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 		await expect(box).toContainText(names.hall);
 		await box.click();
 		const detail = marta.getByRole('dialog', { name: names.aiGame });
-		await expect(detail).toContainText('best with 3 or 4, not great with 2');
-		await expect(detail.getByText('estimated', { exact: true })).toHaveCount(4);
+		await expect(detail).toContainText('Best with 3 or 4, not great with 2');
+		await expect(detail.getByText('(estimated)')).toHaveCount(5);
 		await detail.getByRole('button', { name: 'Looks right: Players' }).click();
-		await expect(toast(marta, 'Players: now counts as your own entry.')).toBeVisible();
+		await expect(toast(marta, 'Players, Playing time, Complexity, Recommended player count: confirmed.')).toBeVisible();
 		const confirmed = (await restOk(martaKey, 'GET', '/games')).games.find(({ title }: { title: string }) => title === names.aiGame);
-		expect(confirmed.estimated).toEqual(['minMinutes', 'maxMinutes', 'complexity', 'categories']);
+		expect(confirmed.estimated).toEqual(['categories']);
 	});
 
 	const martaSession = await sessionOf(martaContext);

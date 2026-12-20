@@ -32,6 +32,7 @@ const GAME_FIELDS = [
 	'hasImage',
 	'id',
 	'locationId',
+	'locationIds',
 	'maxMinutes',
 	'maxPlayers',
 	'minAge',
@@ -44,6 +45,7 @@ const GAME_FIELDS = [
 	'poorPlayers',
 	'rulesUrl',
 	'setupMinutes',
+	'tags',
 	'title',
 	'weight',
 	'year'
@@ -85,6 +87,7 @@ test.beforeAll(async () => {
 		maxMinutes: 45,
 		complexity: 'medium',
 		categories: ['tile-laying'],
+		tags: ['Portugal'],
 		expansions: [{ name: 'Crystal Mosaic' }]
 	});
 	const player = await restOk(a, 'POST', '/players', { name: 'Ben' }, 201);
@@ -215,6 +218,7 @@ const ROWS: Row[] = [
 		foreign: (reply) => expect(reply.status).toBe(201)
 	},
 	{ name: 'GET /categories', method: 'GET', path: () => '/categories', write: false, foreign: (reply) => expect(JSON.stringify(reply.body)).not.toContain('tile-laying') },
+	{ name: 'GET /tags', method: 'GET', path: () => '/tags', write: false, foreign: emptyList('tags') },
 	{ name: 'GET /players', method: 'GET', path: () => '/players', write: false, foreign: emptyList('players') },
 	{
 		name: 'POST /players',

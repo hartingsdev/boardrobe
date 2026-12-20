@@ -3,19 +3,20 @@ import { featuredPosters, paletteOf, PALETTES, posterOf, posterStyle, posterSvg,
 import { SCENES } from '#lib/games/scenes.js';
 import { MOTIFS, type Game, type MotifName } from '#lib/games/types.js';
 
-type Poster = Pick<Game, 'id' | 'title' | 'motif' | 'categories' | 'color'>;
+type Poster = Pick<Game, 'id' | 'title' | 'motif' | 'categories' | 'tags' | 'color'>;
 const game = (over: Partial<Poster> = {}): Poster => ({
 	id: 1,
 	title: 'Azul',
 	motif: null,
 	categories: [],
+	tags: [],
 	color: null,
 	...over
 });
 
 describe('sceneOf', () => {
 	it('takes the motif that is set, even if a category says something else', () => {
-		expect(sceneOf({ motif: 'mars', categories: ['Card game'] })).toBe('mars');
+		expect(sceneOf({ motif: 'mars', tags: [], categories: ['Card game'] })).toBe('mars');
 	});
 
 	it.each([
@@ -35,7 +36,7 @@ describe('sceneOf', () => {
 		['Push-your-luck', 'cauldron'],
 		['Game of chance', 'cauldron']
 	])('without a motif shows for %s the scene %s', (category, scene) => {
-		expect(sceneOf({ motif: null, categories: [category] })).toBe(scene);
+		expect(sceneOf({ motif: null, tags: [], categories: [category] })).toBe(scene);
 	});
 
 	it.each([
@@ -52,18 +53,23 @@ describe('sceneOf', () => {
 		['Strategiespiel', 'field'],
 		['Glücksspiel', 'cauldron']
 	])('also knows the German category %s and shows the scene %s', (category, scene) => {
-		expect(sceneOf({ motif: null, categories: [category] })).toBe(scene);
+		expect(sceneOf({ motif: null, tags: [], categories: [category] })).toBe(scene);
+	});
+
+	it('follows the tags before the categories', () => {
+		expect(sceneOf({ motif: null, tags: ['New', 'Dice'], categories: ['Strategy'] })).toBe('dice');
+		expect(sceneOf({ motif: null, tags: ['New'], categories: ['Strategy'] })).toBe('field');
 	});
 
 	it('follows the first known category, at the beginning of the word and regardless of case', () => {
-		expect(sceneOf({ motif: null, categories: ['Family', '  DICE ', 'Card game'] })).toBe('dice');
-		expect(sceneOf({ motif: null, categories: ['Familie', '  WÜRFELN ', 'Card game'] })).toBe('dice');
-		expect(sceneOf({ motif: null, categories: ['Trading cards'] })).toBe('meeples');
+		expect(sceneOf({ motif: null, tags: [], categories: ['Family', '  DICE ', 'Card game'] })).toBe('dice');
+		expect(sceneOf({ motif: null, tags: [], categories: ['Familie', '  WÜRFELN ', 'Card game'] })).toBe('dice');
+		expect(sceneOf({ motif: null, tags: [], categories: ['Trading cards'] })).toBe('meeples');
 	});
 
 	it('otherwise shows meeples', () => {
-		expect(sceneOf({ motif: null, categories: [] })).toBe('meeples');
-		expect(sceneOf({ motif: null, categories: ['Family'] })).toBe('meeples');
+		expect(sceneOf({ motif: null, tags: [], categories: [] })).toBe('meeples');
+		expect(sceneOf({ motif: null, tags: [], categories: ['Family'] })).toBe('meeples');
 	});
 });
 

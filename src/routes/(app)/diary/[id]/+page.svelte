@@ -39,6 +39,7 @@
 				play={data.play}
 				games={data.games}
 				locations={data.locations}
+				places={data.places}
 				players={data.players}
 				today={data.today}
 				action={action('save')}

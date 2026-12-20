@@ -63,6 +63,40 @@ export function createPlayer(db: Database, accountId: number, name: string): num
 		.immediate();
 }
 
+/** Both lists of players, of a play or of those who can explain a game, have at most this many entries. */
+const MAX_IN_LIST = 50;
+
+/**
+ * The players from ids and names: ids have to belong to the account, names are matched to existing
+ * players through `textKey` or created (once per name). Anyone who appears twice counts once. `fields`
+ * names the fields for errors. Runs in the caller's transaction, so that a later error also undoes the
+ * new players.
+ */
+export function resolvePlayers(
+	db: Database,
+	accountId: number,
+	playerIds: number[] = [],
+	newPlayers: string[] = [],
+	fields: { ids: string; names: string; tooMany: string }
+): number[] {
+	const ids = new Set<number>();
+	for (const id of playerIds) {
+		requirePlayer(db, accountId, id, fields.ids);
+		ids.add(id);
+	}
+	const byKey = db.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?');
+	const toCreate = new Map<string, string>();
+	for (const name of newPlayers) {
+		const key = textKey(name);
+		const existing = byKey.get(accountId, key) as { id: number } | undefined;
+		if (existing) ids.add(existing.id);
+		else if (!toCreate.has(key)) toCreate.set(key, name);
+	}
+	if (ids.size + toCreate.size > MAX_IN_LIST) throw new DomainError('invalid', fields.tooMany, fields.names);
+	for (const name of toCreate.values()) ids.add(createPlayer(db, accountId, name));
+	return [...ids];
+}
+
 export function renamePlayer(db: Database, accountId: number, id: number, name: string): void {
 	db.transaction(() => {
 		requirePlayer(db, accountId, id);

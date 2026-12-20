@@ -14,11 +14,9 @@
 	const some = (names: string[]) =>
 		names.length <= 4 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
 
-	const places = $derived.by(() => {
-		const { locations } = data;
-		const games = gamesText(locations.reduce((sum, { gameCount }) => sum + gameCount, 0));
-		return locations.length ? `${some(locations.map(({ name }) => name))}: ${games}` : 'No place yet';
-	});
+	const places = $derived(
+		data.locations.length ? `${some(data.locations)}: ${gamesText(data.shelved)}` : 'No place yet'
+	);
 
 	interface Entry {
 		href: string;
@@ -48,8 +46,15 @@
 					palette: 2
 				},
 				{
+					href: '/more/tags',
+					label: 'Tags',
+					text: some(data.tags) || 'None yet',
+					icon: 'M9 4L7 20M17 4l-2 16M4 9h16M3.5 15h16',
+					palette: 7
+				},
+				{
 					href: '/more/archive',
-					label: 'Put away',
+					label: 'Archive',
 					text: data.archived ? `${gamesText(data.archived)} no longer on your shelf` : 'Games that left your shelf',
 					icon: 'M3.5 5h17v4h-17zM5 9v11h14V9M10 13h4',
 					palette: 8
@@ -57,11 +62,11 @@
 			]
 		},
 		{
-			title: 'Your people',
+			title: 'Who you play with',
 			entries: [
 				{
 					href: '/more/players',
-					label: 'Who you play with',
+					label: 'People',
 					text: some(data.players) || 'Nobody added yet',
 					icon: 'M5.5 7.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.2a3.5 3.5 0 0 1 0 6.6M18 14.2c2.5.8 3.5 3 3.5 5.800',
 					palette: 6
@@ -73,7 +78,7 @@
 			entries: [
 				{
 					href: '/more/access',
-					label: 'Connect Claude',
+					label: 'Connect agent',
 					text: 'Add games from a photo or by chatting',
 					icon: 'M4 5h16v11H10l-5 4v-4H4z',
 					palette: 3

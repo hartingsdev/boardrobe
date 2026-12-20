@@ -98,9 +98,9 @@ describe('gameInputSchema', () => {
 		}
 	});
 
-	it('requires title and location', () => {
+	it('requires a title; that there is a location is checked by the domain, because there are two ways to give it', () => {
 		fails({ locationId: 1 }, 'title');
-		fails({ title: 'Azul' }, 'locationId');
+		fails({ title: 'Azul', locationIds: [] }, 'locationIds');
 		expect(gameInputSchema.safeParse(null).success).toBe(false);
 	});
 
@@ -303,7 +303,7 @@ describe('playInputSchema', () => {
 	});
 
 	it('rejects unknown fields', () => {
-		fails({ ...minimal, locationName: 'Cellar' }, 'locationName');
+		fails({ ...minimal, place: 'Cellar' }, 'place');
 		fails({ ...minimal, id: 4 }, 'id');
 	});
 

@@ -144,6 +144,8 @@
 	.scroll {
 		height: 100%;
 		overflow: hidden auto;
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in srgb, var(--ink) 55%, transparent) transparent;
 		overscroll-behavior: contain;
 		scroll-padding-top: calc(var(--bar-height) + var(--s3) + env(safe-area-inset-top));
 	}

@@ -28,6 +28,7 @@ const READING = [
 	'get_game',
 	'list_locations',
 	'list_categories',
+	'list_tags',
 	'list_players',
 	'list_plays',
 	'get_stats'
@@ -152,9 +153,9 @@ describe('List of tools', () => {
 				additionalProperties?: boolean;
 			};
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
-		expect(schema('create_game').required?.sort()).toEqual(['locationId', 'title']);
+		expect(schema('create_game').required).toEqual(['title']);
 		expect(Object.keys(schema('create_game').properties).sort()).toEqual(
-			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['newExplainers', 'locationIds', 'tags', 'bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(schema('update_game').required).toEqual(['id']);
 		expect(schema('update_game').properties).toHaveProperty('locationId');
@@ -335,12 +336,12 @@ describe('Categories', () => {
 			'Tile-laying',
 			'Family'
 		]);
-		expect((await call(client, 'update_game', { id: created.id, tags: ['x'] })).text).toContain('Unknown field: tags');
+		expect((await ok(client, 'update_game', { id: created.id, tags: ['Portugal'] })).tags).toEqual(['Portugal']);
+		expect((await ok(client, 'list_tags')).tags).toMatchObject([{ name: 'Portugal', gameCount: 1 }]);
 		const { tools } = await client.listTools();
 		for (const name of ['create_game', 'update_game', 'import_games']) {
 			const { description } = tools.find((tool) => tool.name === name)!;
-			expect(description, name).toMatch(/list_categories first[^]*only if none of the existing ones fits/);
-			expect(description, name).not.toMatch(/\btags?\b/);
+			expect(description, name).toMatch(/list_categories and list_tags first[^]*only if none of the existing ones fits/);
 		}
 	});
 });
@@ -532,6 +533,8 @@ describe('Games', () => {
 				id: azul.id,
 				title: 'Azul',
 				locationId: living,
+				locationIds: [living],
+				tags: [],
 				minPlayers: 2,
 				maxPlayers: 4,
 				bestPlayers: [3, 4],
@@ -620,7 +623,7 @@ describe('Games', () => {
 		const { imageId, ...shown } = target;
 		expect(read).toEqual({ ...shown, hasImage: false });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['locationIds', 'tags', 'archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'My note' });
 	});

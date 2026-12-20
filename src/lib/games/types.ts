@@ -73,6 +73,7 @@ export const ESTIMABLE = [
 	'maxMinutes',
 	'complexity',
 	'categories',
+	'tags',
 	'year',
 	'minAge',
 	'weight',
@@ -85,7 +86,12 @@ export type Estimable = (typeof ESTIMABLE)[number];
 
 export interface GameInput {
 	title: string;
-	locationId: number;
+	/**
+	 * Where the game is kept: a single location, or several in `locationIds`. One of the two is needed when
+	 * creating. A single one replaces all others; given together, it is the first one of the list.
+	 */
+	locationId?: number;
+	locationIds?: number[];
 	/** How many players the box allows. */
 	minPlayers?: number | null;
 	maxPlayers?: number | null;
@@ -102,6 +108,8 @@ export interface GameInput {
 	complexity?: Complexity | null;
 	/** Names from the list of the account, in the order given; unknown ones are added to the list on saving. */
 	categories?: string[];
+	/** The same with the list of tags: whatever else is worth finding again. */
+	tags?: string[];
 	edition?: string | null;
 	/** The year this edition came out. */
 	year?: number | null;
@@ -123,6 +131,8 @@ export interface GameInput {
 	explainMinutes?: number | null;
 	/** The players who can explain the rules, ascending by id. */
 	explainerIds?: number[];
+	/** Names for the same list, which match existing players or are created. */
+	newExplainers?: string[];
 	note?: string | null;
 	/** Colour set of the poster, 1 to 8; empty: by motif or id. */
 	color?: number | null;
@@ -151,12 +161,14 @@ export interface Expansion extends Required<ExpansionInput> {
 /** A game to be created; its expansions can come along. Afterwards they are changed one by one. */
 export type NewGameInput = GameInput & { expansions?: ExpansionInput[] };
 
-export interface Game extends Required<Omit<GameInput, 'locationId'>> {
+export interface Game extends Required<Omit<GameInput, 'locationId' | 'locationIds' | 'newExplainers'>> {
 	id: number;
 	/** By year, then by name. */
 	expansions: Expansion[];
-	/** `null` only for archived games whose location was deleted. */
+	/** The first location; `null` only for archived games whose locations were deleted. */
 	locationId: number | null;
+	/** All locations, the first one first. */
+	locationIds: number[];
 	imageId: string | null;
 	archivedAt: string | null;
 }
@@ -201,17 +213,20 @@ export const complexitySchema = z.enum(COMPLEXITIES, {
 	error: 'The complexity must be light, medium or heavy.'
 });
 
-/** Name of a category: trimmed, 1 to 40 characters. */
-export const categoryNameSchema = z
-	.string({ error: 'A category must be text.' })
-	.trim()
-	.min(1, 'A category can’t be empty.')
-	.max(40, 'A category can have at most 40 characters.')
-	// Everywhere several categories are listed with commas between them; one with a comma would look like two.
-	.refine(
-		(name) => !name.includes(','),
-		'A category can’t contain a comma. Give several categories as separate entries of the list.'
-	);
+/** Name of a category or tag: trimmed, 1 to 40 characters. */
+const labelSchema = (noun: string, plural: string) =>
+	z
+		.string({ error: `A ${noun} must be text.` })
+		.trim()
+		.min(1, `A ${noun} can’t be empty.`)
+		.max(40, `A ${noun} can have at most 40 characters.`)
+		// Everywhere several are listed with commas between them; one with a comma would look like two.
+		.refine(
+			(name) => !name.includes(','),
+			`A ${noun} can’t contain a comma. Give several ${plural} as separate entries of the list.`
+		);
+export const categoryNameSchema = labelSchema('category', 'categories');
+export const tagNameSchema = labelSchema('tag', 'tags');
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -301,13 +316,21 @@ const choices = <const T extends readonly [string, ...string[]]>(label: string, 
 
 const EXPLAINERS_MESSAGE = 'The players who can explain the rules must be given as a list of ids.';
 
+const locationIdField = z
+	.number({ error: 'Choose a location.' })
+	.int('Choose a location.')
+	.positive('Choose a location.');
+
 const gameObject = z.strictObject(
 	{
 		title: text('title', TITLE_MAX, 'Enter a title.'),
-		locationId: z
-			.number({ error: 'Choose a location.' })
-			.int('Choose a location.')
-			.positive('Choose a location.'),
+		locationId: locationIdField.optional(),
+		locationIds: z
+			.array(locationIdField, { error: 'The locations must be given as a list of ids.' })
+			.min(1, 'A game needs at least one location.')
+			.max(50, 'A game can have at most 50 locations.')
+			.transform((ids) => [...new Set(ids)])
+			.optional(),
 		minPlayers: playerCountSchema.nullable().optional(),
 		maxPlayers: playerCountSchema.nullable().optional(),
 		bestPlayers: playerListSchema.optional(),
@@ -318,6 +341,10 @@ const gameObject = z.strictObject(
 		categories: z
 			.array(categoryNameSchema, { error: 'The categories must be a list.' })
 			.max(20, 'A game can have at most 20 categories.')
+			.optional(),
+		tags: z
+			.array(tagNameSchema, { error: 'The tags must be a list.' })
+			.max(20, 'A game can have at most 20 tags.')
 			.optional(),
 		edition: optionalText('edition', 100),
 		year: whole('The year must be a whole number from 1000 to 2100.', 1000, 2100).nullable().optional(),
@@ -351,6 +378,10 @@ const gameObject = z.strictObject(
 			})
 			.max(50, 'You can give at most 50 players who can explain the rules.')
 			.transform((ids) => [...new Set(ids)].sort((a, b) => a - b))
+			.optional(),
+		newExplainers: z
+			.array(nameSchema, { error: 'The new players must be given as a list of names.' })
+			.max(50, 'You can give at most 50 players who can explain the rules.')
 			.optional(),
 		note: noteSchema,
 		color: whole('The colour must be a number from 1 to 8.', 1, 8).nullable().optional(),
@@ -424,11 +455,11 @@ export const newGameObjectSchema = newGameObject;
 export const gameInputPatchSchema: z.ZodType<Partial<GameInput>> = gameObject.partial();
 
 /** One row of the bulk import: like a game, but with the name of the location instead of its id. */
-export type ImportRow = Omit<NewGameInput, 'locationId'> & { location: string };
+export type ImportRow = Omit<NewGameInput, 'locationId' | 'locationIds'> & { location: string };
 
 /** Like `gameInputSchema`, with `location` (name, matched through `textKey`) instead of `locationId`. */
 export const importRowSchema: z.ZodType<ImportRow> = newGameObject
-	.omit({ locationId: true })
+	.omit({ locationId: true, locationIds: true })
 	.extend({ location: text('location', 200, 'Give the name of the location.') });
 
 export interface PlayInput {
@@ -437,6 +468,8 @@ export interface PlayInput {
 	playedOn?: string;
 	/** If not given, the location of the game; `null` for none. */
 	locationId?: number | null;
+	/** Any other place, for a game that was taken along; not together with `locationId`. */
+	locationName?: string;
 	playerIds?: number[];
 	/** Names that match existing players or are created. */
 	newPlayers?: string[];
@@ -488,6 +521,7 @@ const playObject = z.strictObject(
 			.positive('The location must be an id or empty.')
 			.nullable()
 			.optional(),
+		locationName: text('place', 200, 'Say where you played, or leave the place out.').optional(),
 		playerIds: z
 			.array(
 				z

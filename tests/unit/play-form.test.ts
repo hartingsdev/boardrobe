@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adoptNames, isStoredAs, isUnchanged, KEEP, playFromForm, playValues, type PlayFormValues } from '#lib/games/play-form.js';
+import { adoptNames, ELSEWHERE, isStoredAs, isUnchanged, KEEP, playFromForm, playValues, type PlayFormValues } from '#lib/games/play-form.js';
 import type { PlayInput } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
@@ -54,6 +54,9 @@ describe('playFromForm', () => {
 	it('leaves out an unchanged location and clears it on request', () => {
 		expect(playFromForm(data(['locationId', KEEP]))).not.toHaveProperty('locationId');
 		expect(playFromForm(data(['locationId', '']))).toMatchObject({ locationId: null, note: null });
+		const elsewhere = playFromForm(data(['locationId', ELSEWHERE], ['locationName', ' At Alex’s ']));
+		expect(elsewhere).toMatchObject({ locationName: 'At Alex’s' });
+		expect(elsewhere).not.toHaveProperty('locationId');
 		// Nothing pressed: no answer, also when changing a play that had one.
 		expect(playFromForm(data())).toMatchObject({ outcome: null, outcomeReasons: [] });
 		expect(playFromForm(data(['requestId', '']))).not.toHaveProperty('requestId');
@@ -145,6 +148,7 @@ describe('with the domain logic', () => {
 			gameId: String(game),
 			playedOn: '2026-12-18',
 			locationId: KEEP,
+			place: '',
 			playerIds: [play.players[0].id],
 			newPlayers: [],
 			expansionIds: [],
@@ -187,7 +191,7 @@ describe('adoptNames', () => {
 describe('isUnchanged', () => {
 	const base: PlayFormValues = {
 		outcome: 'didnt_fit', outcomeReasons: ['too_long', 'wrong_mood'],
-		gameId: '1', playedOn: '2026-12-18', locationId: '2', playerIds: [1, 2], newPlayers: [], expansionIds: [3, 4], pending: '', note: '', requestId: ''
+		gameId: '1', playedOn: '2026-12-18', locationId: '2', place: '', playerIds: [1, 2], newPlayers: [], expansionIds: [3, 4], pending: '', note: '', requestId: ''
 	};
 	it('overlooks request id, order, deselected names and whitespace', () => {
 		const same = { ...base, requestId: 'abcdefgh', outcomeReasons: ['wrong_mood' as const, 'too_long' as const], playerIds: [2, 1], expansionIds: [4, 3], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
@@ -195,7 +199,7 @@ describe('isUnchanged', () => {
 	});
 	it.each([
 		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ playerIds: [1] }],
-		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }],
+		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }], [{ locationId: ELSEWHERE, place: 'Alex' }],
 		[{ outcome: 'okay' as const }], [{ outcomeReasons: ['too_long' as const] }]
 	])('recognises %o', (change) => {
 		expect(isUnchanged({ ...base, ...change }, base)).toBe(false);

@@ -52,6 +52,7 @@ export interface CompactGame {
 	id: number;
 	title: string;
 	locationId: number | null;
+	locationIds: number[];
 	minPlayers: number | null;
 	maxPlayers: number | null;
 	bestPlayers: number[];
@@ -60,7 +61,8 @@ export interface CompactGame {
 	maxMinutes: number | null;
 	complexity: Game['complexity'];
 	weight: number | null;
-	categories: Game['categories'];
+	categories: string[];
+	tags: string[];
 	mode: Game['mode'];
 	feel: Game['feel'];
 	minAge: number | null;
@@ -76,6 +78,7 @@ export function compactGame(game: Game): CompactGame {
 		id: game.id,
 		title: game.title,
 		locationId: game.locationId,
+		locationIds: game.locationIds,
 		minPlayers: game.minPlayers,
 		maxPlayers: game.maxPlayers,
 		bestPlayers: game.bestPlayers,
@@ -85,6 +88,7 @@ export function compactGame(game: Game): CompactGame {
 		complexity: game.complexity,
 		weight: game.weight,
 		categories: game.categories,
+		tags: game.tags,
 		mode: game.mode,
 		feel: game.feel,
 		minAge: game.minAge,

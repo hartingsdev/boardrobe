@@ -16,14 +16,15 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Where your games are', 'Categories', 'Put away', 'Who you play with', 'Connect Claude', 'Save a copy', 'Sign out'];
+	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'People', 'Connect agent', 'Save a copy', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
-	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Your people', 'Your account']);
+	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Who you play with', 'Your account']);
 	await expect(entries.nth(0)).toContainText('Home: 1 game');
 	await expect(entries.nth(1)).toContainText('and 5 more');
-	await expect(entries.nth(2)).toContainText('Games that left your shelf');
-	await expect(entries.nth(3)).toContainText('Nobody added yet');
+	await expect(entries.nth(2)).toContainText('None yet');
+	await expect(entries.nth(3)).toContainText('Games that left your shelf');
+	await expect(entries.nth(4)).toContainText('Nobody added yet');
 	await expect(page.getByText('Boardrobe development', { exact: true })).toBeVisible();
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
@@ -34,11 +35,11 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Ben', 'Anna'] }, 201);
 	await restOk(key, 'POST', `/games/${game.id}/archive`);
 	await page.reload();
-	await expect(entries.nth(3)).toContainText('Anna, Ben');
+	await expect(entries.nth(4)).toContainText('Anna, Ben');
 	for (const name of ['Cem', 'Dana', 'Eva']) await restOk(key, 'POST', '/players', { name }, 201);
 	await page.reload();
-	await expect(entries.nth(3)).toContainText('Anna, Ben, Cem and 2 more');
-	await expect(entries.nth(2)).toContainText('1 game no longer on your shelf');
+	await expect(entries.nth(4)).toContainText('Anna, Ben, Cem and 2 more');
+	await expect(entries.nth(3)).toContainText('1 game no longer on your shelf');
 });
 
 test('signing out ends the session and deletes drafts', async ({ page }) => {
@@ -162,7 +163,7 @@ test('archive: restoring asks only without a location, deleting only without pla
 	await entry(page, 'Risk').getByRole('button', { name: /Delete/ }).click();
 	await entry(page, 'Risk').getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“Risk” has been deleted.')).toBeVisible();
-	await expect(page.getByText('Nothing put away')).toBeVisible();
+	await expect(page.getByText('The archive is empty')).toBeVisible();
 	const { games } = await restOk(key, 'GET', '/games');
 	expect(games.map((game: any) => [game.title, game.locationId])).toEqual([['Azul', home], ['Catan', home]]);
 });
@@ -173,11 +174,11 @@ test('a key appears exactly once and ends when it is revoked', async ({ page, co
 	const addresses: string[] = [];
 	page.on('request', (request) => addresses.push(request.url()));
 	await page.goto('/more/access');
+	await page.getByRole('radio', { name: 'Other' }).check();
 	await expect(page.getByText(`${app}/mcp`, { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Copy address' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app}/mcp`);
-	// Here, AI programs use the client of the app itself: its id is no help without the secret.
-	await expect(page.getByRole('heading', { name: 'Enter client ID and secret' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Send the key along' })).toBeVisible();
 	// Whoever has keys finds them without searching; everybody else opens the section (tests/e2e/acceptance.spec.ts).
 	await expect(page.getByLabel('What is the key for?')).toBeVisible();
 
@@ -260,7 +261,7 @@ test('a change of account in another tab is noticed on the next change of page',
 	await expect(page.getByRole('link', { name: /Game of A/ })).toBeVisible();
 	await signInAs(page.context(), 'switch-b');
 	await page.getByRole('link', { name: 'My stuff' }).click();
-	await page.getByRole('link', { name: 'Who you play with' }).click();
+	await page.getByRole('link', { name: 'People' }).click();
 	await page.getByLabel('New player').fill('Zoë');
 	await page.context().clearCookies({ name: 'brb_session' });
 	await page.route('**/auth/login**', (route) => route.fulfill({ status: 204 }));
@@ -481,4 +482,27 @@ test('categories: added, renamed, merged and deleted, without losing a game', as
 	await sheet.getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“With children” has been deleted.')).toBeVisible();
 	expect(await of(one.id)).toEqual(['Co-op']);
+});
+
+test('each agent has its own instructions, and they lead to the form for a key', async ({ page }) => {
+	await account(page);
+	await page.goto('/more/access');
+	const main = page.getByRole('main');
+	// This installation has no separate client: nobody is asked for a secret that only the operator has.
+	await expect(main.getByText('isn’t set up here yet')).toBeVisible();
+	await expect(main).toContainText(`claude mcp add --transport http boardrobe ${app}/mcp`);
+	await page.getByRole('radio', { name: 'Codex' }).check();
+	await expect(main).toContainText(`url = "${app}/mcp"`);
+	await expect(main).toContainText('bearer_token_env_var = "BOARDROBE_KEY"');
+	await page.getByRole('radio', { name: 'Other' }).check();
+	await expect(main).toContainText('Authorization: Bearer YOUR_KEY');
+	// Open from the start, because the account already has the key of these tests.
+	await page.getByRole('heading', { name: 'Your keys' }).click();
+	await expect(page.getByLabel('What is the key for?')).toBeHidden();
+	await page.getByRole('button', { name: 'Create a key' }).click();
+	await expect(page.getByLabel('What is the key for?')).toBeFocused();
+	for (const agent of ['Claude', 'Codex', 'Other']) {
+		await page.getByRole('radio', { name: agent }).check();
+		await expect(main).not.toContainText(/client secret|and secret/i);
+	}
 });

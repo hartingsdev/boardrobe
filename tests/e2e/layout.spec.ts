@@ -134,6 +134,8 @@ async function seed() {
 		bggUrl: 'https://example.org/game',
 		rulesUrl: 'https://example.org/rules.pdf',
 		categories: ['Family', 'Strategy', 'Party', 'Thematic', 'Abstract', 'Children', 'War', 'Customizable', 'Nochmallanggeschriebenekategorieohnepaus'],
+		tags: ['Drafting', 'Card game', 'Nochmallanggeschriebenesschlagwortohnepause'.slice(0, 40)],
+		locationIds: (await restOk(key, 'GET', '/locations')).locations.map(({ id }: { id: number }) => id),
 		mode: 'competitive',
 		feel: ['sociable', 'thinky', 'relaxed', 'tense'],
 		setupMinutes: 5,
@@ -158,7 +160,7 @@ async function seed() {
 /** Opens the groups of further details in the form for games. */
 async function openGroups(page: Page) {
 	const groups = page.locator('form summary');
-	await expect(groups).toHaveCount(3);
+	await expect(groups).toHaveCount(4);
 	for (const group of await groups.all()) await group.click();
 }
 
@@ -215,6 +217,7 @@ const AREAS: Area[] = [
 	{ name: 'Locations', path: () => '/more/locations', ready: heading('Where your games are') },
 	{ name: 'Edit location', path: () => `/more/locations?edit=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Categories', path: () => '/more/categories', ready: heading('Categories') },
+	{ name: 'Tags', path: () => '/more/tags', ready: heading('Tags') },
 	{
 		name: 'Edit category',
 		path: () => '/more/categories',
@@ -222,13 +225,19 @@ const AREAS: Area[] = [
 		ready: (page) => page.getByRole('dialog', { name: 'Strategy' }),
 		sheet: () => true
 	},
-	{ name: 'Players', path: () => '/more/players', ready: heading('Who you play with') },
-	{ name: 'Put away', path: () => '/more/archive', ready: heading('Put away') },
-	{ name: 'Connect Claude', path: () => '/more/access', ready: heading('Connect Claude') },
+	{ name: 'Players', path: () => '/more/players', ready: heading('People') },
+	{ name: 'Archive', path: () => '/more/archive', ready: heading('Archive') },
+	{ name: 'Connect agent', path: () => '/more/access', ready: heading('Connect agent') },
+	...['Codex', 'Other'].map((agent) => ({
+		name: `Connect agent, ${agent}`,
+		path: () => '/more/access',
+		prepare: (page: Page) => page.getByRole('radio', { name: agent }).check(),
+		ready: (page: Page) => page.getByRole('heading', { name: 'Add the server' })
+	})),
 	{ name: 'Stats, all ranks', path: () => '/stats?list=most', ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Form: edit a play', path: () => `/diary/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Edit play' }), sheet: () => true },
 	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
-	{ name: 'Details, archived game', path: () => `/games/${fx.archived}`, ready: (page) => page.getByText('Put away, no longer on the shelf.'), sheet: () => true },
+	{ name: 'Details, archived game', path: () => `/games/${fx.archived}`, ready: (page) => page.getByText('In the archive, no longer on the shelf.'), sheet: () => true },
 	{ name: 'Save a copy', path: () => '/more/export', ready: heading('Save a copy') },
 	{ name: 'Error page', path: () => '/no-such-page', ready: heading('This page doesn’t exist') },
 	{ name: 'Failed sign-in', path: () => '/auth/callback?code=x&state=y', ready: heading('That didn’t work') },
@@ -236,6 +245,11 @@ const AREAS: Area[] = [
 	{
 		name: 'Details, everything filled in',
 		path: () => `/games/${fx.full}`,
+		prepare: async (page) => {
+			const parts = page.getByRole('dialog').locator('summary');
+			await expect(parts).toHaveCount(4);
+			for (const part of await parts.all()) await part.click();
+		},
 		ready: (page) => page.getByRole('link', { name: 'BoardGameGeek' }),
 		sheet: () => true
 	},
@@ -254,6 +268,13 @@ const AREAS: Area[] = [
 			await page.getByRole('button', { name: 'Save' }).click();
 		},
 		ready: (page) => page.locator('input[aria-invalid=true]')
+	},
+	{
+		name: 'Form: log a play somewhere else',
+		path: () => '/diary/new',
+		prepare: (page) => page.getByRole('dialog').getByLabel('Location').selectOption('Somewhere else …'),
+		ready: (page) => page.getByLabel('Where?'),
+		sheet: () => true
 	},
 	{
 		name: 'Form: log a play with expansions',
@@ -292,7 +313,7 @@ const AREAS: Area[] = [
 	{ name: 'Empty: stats without plays', user: () => fx.empty.game, path: () => '/stats', ready: (page) => page.getByText('Log your first play') },
 	{ name: 'Empty: locations', user: () => fx.empty.nothing, path: () => '/more/locations', ready: (page) => page.getByText('No location yet') },
 	{ name: 'Empty: players', user: () => fx.empty.nothing, path: () => '/more/players', ready: (page) => page.getByText('Nobody added yet') },
-	{ name: 'Empty: archive', user: () => fx.empty.nothing, path: () => '/more/archive', ready: (page) => page.getByText('Nothing put away') }
+	{ name: 'Empty: archive', user: () => fx.empty.nothing, path: () => '/more/archive', ready: (page) => page.getByText('The archive is empty') }
 ];
 
 /** Runs in the browser: everything the checks want to know about the page. */

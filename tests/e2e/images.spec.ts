@@ -29,6 +29,11 @@ const filesOf = (account: number) => (existsSync(`${imagesDir}/${account}`) ? re
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 const detail = (page: Page) => page.getByRole('dialog').locator('article');
 const chooser = (page: Page) => page.getByLabel('Your own picture (optional)');
+/** Opens the form and in it the group with the picture. */
+async function openForm(page: Page, url: string) {
+	await page.goto(url);
+	await page.getByText('Picture and poster').click();
+}
 const loaded = (image: Locator) => expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
 
 /** Creates a game and uploads a picture for it, without the form; returns the game and the id of the picture. */
@@ -45,7 +50,7 @@ async function gameWithPicture(page: Page, key: string, title = 'Azul', bytes?: 
 test('a new game with a picture: preview in the form, then the picture in the collection and on the game page instead of the poster', async ({ page }) => {
 	const { key } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Azul');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo(1600, 1000)));
 	await expect(page.getByRole('img', { name: 'Preview of the chosen file' })).toBeVisible();
@@ -112,7 +117,7 @@ test('replacing a picture: a new address, the old one no longer exists, the old 
 	const owner = accountOf(game.id);
 	expect(filesOf(owner)).toEqual([`${imageId}-large.webp`, `${imageId}-small.webp`]);
 
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await expect(page.getByRole('img', { name: 'Currently saved' })).toBeVisible();
 	await chooser(page).setInputFiles(file('new.png', 'image/png', await picture('png', 900, 700)));
 	await expect(page.getByRole('img', { name: 'Preview of the chosen file' })).toBeVisible();
@@ -131,7 +136,7 @@ test('removing a picture brings back the poster and deletes the files', async ({
 	const { key } = await account(page);
 	const { game, imageId } = await gameWithPicture(page, key);
 	const owner = accountOf(game.id);
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await page.getByRole('button', { name: 'Remove picture' }).click();
 	await expect(page.getByText('The picture will be removed when you save.')).toBeVisible();
 	// You can still change your mind; then the picture stays.
@@ -152,7 +157,7 @@ test('removing a picture brings back the poster and deletes the files', async ({
 test('a format that does not work is reported; the old picture and the saved details stay', async ({ page }) => {
 	const { key } = await account(page);
 	const { game, imageId } = await gameWithPicture(page, key);
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	for (const bad of [
 		file('photo.heic', 'image/heic', heic),
 		file('logo.svg', 'image/svg+xml', svg),
@@ -182,7 +187,7 @@ test('a format that does not work is reported; the old picture and the saved det
 test('a file the browser cannot show as a picture gets no broken preview', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key));
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
 	await expect(page.getByText('This picture can’t be previewed here.')).toBeVisible();
 	await expect(page.getByRole('img', { name: 'Preview of the chosen file' })).toHaveCount(0);
@@ -195,7 +200,7 @@ test('a file the browser cannot show as a picture gets no broken preview', async
 test('a new game with the wrong format is created all the same; it leads to the form and says why the picture is missing', async ({ page }) => {
 	const { key } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Azul');
 	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
 	await page.getByRole('button', { name: 'Add game' }).click();
@@ -225,7 +230,7 @@ test('if the browser’s storage is blocked, a message still says that only the 
 	});
 	const { key } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Azul');
 	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
 	await page.getByRole('button', { name: 'Add game' }).click();
@@ -247,7 +252,7 @@ test('if the picture fails after the person has left the form, a message says so
 		await gate;
 		await route.continue().catch(() => {});
 	});
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Azul');
 	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
 	await page.getByRole('button', { name: 'Add game' }).click();
@@ -263,7 +268,7 @@ test('if the picture fails after the person has left the form, a message says so
 test('the form reports a picture above 10 MB immediately and selects nothing', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key));
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await chooser(page).setInputFiles(file('huge.jpg', 'image/jpeg', Buffer.alloc(10 * 1024 * 1024 + 1, 1)));
 	await expect(page.getByText(TOO_BIG)).toBeVisible();
 	await expect(page.getByRole('img', { name: 'Preview of the chosen file' })).toHaveCount(0);
@@ -421,14 +426,16 @@ test('when a game is deleted the files disappear, when it is archived they stay'
 	expect(filesOf(owner)).toHaveLength(4);
 
 	await page.goto(`/games/${gone.game.id}`);
-	await detail(page).getByRole('button', { name: 'Delete' }).click();
-	await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“Deleted” has been deleted.')).toBeVisible();
 	expect(filesOf(owner)).toEqual([`${kept.imageId}-large.webp`, `${kept.imageId}-small.webp`]);
 
 	await page.goto(`/games/${kept.game.id}`);
-	await detail(page).getByRole('button', { name: 'Put away' }).click();
-	await expect(toast(page, '“Archived” has been put away.')).toBeVisible();
+	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Archive' }).click();
+	await expect(toast(page, '“Archived” is now in the archive.')).toBeVisible();
 	expect(filesOf(owner)).toHaveLength(2);
 	expect((await page.request.get(`/games/${kept.game.id}/image?v=${kept.imageId}`)).status()).toBe(200);
 });
@@ -443,14 +450,14 @@ async function endSession(page: Page) {
 test('if the sign-in expires while saving, the inputs come back, the picture does not, and the message says so', async ({ page }) => {
 	const { key, user } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Cascadia');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	await endSession(page);
 	await page.getByRole('button', { name: 'Add game' }).click();
 	await expect(page).toHaveURL(new RegExp(`^${provider}/`));
 	await signInAs(page.context(), user);
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await expect(page.getByText('Your entries are still here. Save them again.')).toBeVisible();
 	await expect(page.getByText('The picture isn’t kept: choose it again.')).toBeVisible();
 	await expect(page.getByLabel('Title')).toHaveValue('Cascadia');
@@ -466,13 +473,13 @@ test('if the sign-in expires while saving, the inputs come back, the picture doe
 test('without a picture the message after signing in says nothing about a picture', async ({ page }) => {
 	const { key, user } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Cascadia');
 	await endSession(page);
 	await page.getByRole('button', { name: 'Add game' }).click();
 	await expect(page).toHaveURL(new RegExp(`^${provider}/`));
 	await signInAs(page.context(), user);
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await expect(page.getByText('Your entries are still here.')).toBeVisible();
 	await expect(page.getByText('The picture isn’t kept')).toHaveCount(0);
 });
@@ -514,7 +521,7 @@ test('at 320 px the form with a picture fits, the tap targets are large enough, 
 	await page.setViewportSize({ width: 320, height: 568 });
 	const { key } = await account(page);
 	const { game } = await gameWithPicture(page, key, 'A game with a rather long title for narrow screens');
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	const scrolls = () => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 	expect(await scrolls()).toBe(false);
 	for (const name of ['Remove picture']) {
@@ -552,7 +559,7 @@ test('a reload while the picture is on its way does not offer to save the new ga
 	const { key } = await account(page);
 	await newLocation(key, 'Home');
 	const request = await holdPictureRequest(page);
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Azul');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	await page.getByRole('button', { name: 'Add game' }).click();
@@ -572,7 +579,7 @@ test('while the picture is on its way, it says so; whoever then leaves the page 
 	const { key } = await account(page);
 	await newLocation(key, 'Home');
 	const request = await holdPictureRequest(page);
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Azul');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	await page.getByRole('button', { name: 'Add game' }).click();
@@ -592,7 +599,7 @@ test('while the picture is on its way, it says so; whoever then leaves the page 
 test('while removing it says “Removing picture …”', async ({ page }) => {
 	const { key } = await account(page);
 	const { game } = await gameWithPicture(page, key);
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await page.getByRole('button', { name: 'Remove picture' }).click();
 	let release!: () => void;
 	const gate = new Promise<void>((resolve) => (release = resolve));
@@ -623,7 +630,7 @@ async function expireWhenPictureIsSent(page: Page) {
 test('if the sign-in expires between details and picture, you learn after signing in that only the picture is missing (new game)', async ({ page }) => {
 	const { key, user } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Cascadia');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	const stopExpiring = await expireWhenPictureIsSent(page);
@@ -634,7 +641,7 @@ test('if the sign-in expires between details and picture, you learn after signin
 	expect(games).toMatchObject([{ title: 'Cascadia', hasImage: false }]);
 
 	await signInAs(page.context(), user);
-	await page.goto(`/games/${games[0].id}/edit`);
+	await openForm(page, `/games/${games[0].id}/edit`);
 	await expect(
 		page.getByRole('status').filter({ hasText: `${SAVED}Your sign-in had expired. Choose the picture again.` })
 	).toBeVisible();
@@ -651,7 +658,7 @@ test('if the sign-in expires between details and picture, you learn after signin
 test('if the sign-in expires between details and picture, you learn about it when editing a game too', async ({ page }) => {
 	const { key, user } = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await page.getByLabel('Title').fill('Azul (new)');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	await expireWhenPictureIsSent(page);
@@ -661,7 +668,7 @@ test('if the sign-in expires between details and picture, you learn about it whe
 	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ title: 'Azul (new)', hasImage: false });
 
 	await signInAs(page.context(), user);
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await expect(
 		page.getByRole('status').filter({ hasText: `${SAVED}Your sign-in had expired. Choose the picture again.` })
 	).toBeVisible();
@@ -671,7 +678,7 @@ test('if the sign-in expires between details and picture, you learn about it whe
 test('a notice about the picture appears in no other account', async ({ page }) => {
 	const { key } = await account(page);
 	await newLocation(key, 'Home');
-	await page.goto('/games/new');
+	await openForm(page, '/games/new');
 	await page.getByLabel('Title').fill('Cascadia');
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	await expireWhenPictureIsSent(page);
@@ -700,7 +707,7 @@ test('if the server reports that too many pictures are waiting right now, that a
 			body: JSON.stringify({ message: 'A lot of pictures are being processed right now. Try again in a minute.' })
 		})
 	);
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await chooser(page).setInputFiles(file('photo.jpg', 'image/jpeg', await photo()));
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(
@@ -711,7 +718,7 @@ test('if the server reports that too many pictures are waiting right now, that a
 test('the message about the picture disappears as soon as you choose a new file', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key));
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText(`${SAVED}${FORMAT}`)).toBeVisible();
@@ -722,7 +729,7 @@ test('the message about the picture disappears as soon as you choose a new file'
 test('“Discard choice” also takes away the notice about the missing preview', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key));
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
 	await expect(page.getByText('can’t be previewed here')).toBeVisible();
 	await page.getByRole('button', { name: 'Discard choice' }).click();
@@ -749,7 +756,7 @@ test('a saved picture that does not load falls back to the poster in collection 
 		await expect(page.getByRole('main').locator('img')).toHaveCount(0);
 	}
 
-	await page.goto(`/games/${game.id}/edit`);
+	await openForm(page, `/games/${game.id}/edit`);
 	await expect(
 		page.getByText('The saved picture can’t be loaded right now. You can choose a new one or remove it.')
 	).toBeVisible();

@@ -34,7 +34,7 @@ import {
 	setPlayedBefore,
 	updateGame
 } from '#lib/server/domain/games.js';
-import { listCategories } from '#lib/server/domain/categories.js';
+import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { createExpansion, deleteExpansion, updateExpansion } from '#lib/server/domain/expansions.js';
 import { importGames } from '#lib/server/domain/import.js';
 import { listLocations } from '#lib/server/domain/locations.js';
@@ -78,10 +78,10 @@ const PLAYER_LISTS =
 	'No number may be in both lists, and all numbers must lie within minPlayers to maxPlayers as far as both are known. ' +
 	'Fill in the two lists only as far as you know the game, and name them in estimated if you estimated them. ';
 
-/** How categories are used; applies to all tools that set them. */
-const CATEGORIES =
-	'categories are names from the user’s own list, several are possible, for the kind of game as well as for what you do in it (for example Family, Strategy, Card game, Drafting). ' +
-	'Call list_categories first and use the existing ones, in their spelling. A name that is not in the list yet is added to it when the game is saved: do that only if none of the existing ones fits, and do not add a second one that means the same in another language. ';
+/** How categories and tags are used; applies to all tools that set them. */
+const LABELS =
+	'categories and tags are names from two lists of the user, several are possible in each. categories say in broad terms what kind of game it is (for example Family, Strategy, Party); tags hold everything else worth finding again, such as mechanics and theme (for example Drafting, Card game, Ancient world). ' +
+	'Call list_categories and list_tags first and use the existing ones, in their spelling. A name that is not in the list yet is added to it when the game is saved: do that only if none of the existing ones fits, and do not add a second one that means the same in another language. ';
 
 /** What the further details mean, above all the fixed values; stands in full in `create_game` and `import_games`. */
 const DETAILS =
@@ -90,7 +90,7 @@ const DETAILS =
 	'bggRating is the rating on BoardGameGeek (1 to 10) and bggRatedOn the day you looked it up (YYYY-MM-DD, today if not given); give a rating only if you looked it up, never from memory. ' +
 	`mode is one of ${MODES.join(', ')} (teams: teams against each other). ` +
 	`feel says what it is like to play, several are possible: ${FEELS.join(', ')} (sociable: people talk and laugh a lot; thinky: needs concentration; relaxed: easy-going, little pressure; tense: exciting to the end). ` +
-	'setupMinutes is the time to set up, explainMinutes the time to explain the rules to new players, explainerIds the players who can explain them (ids from list_players; only if the user told you). ';
+	'setupMinutes is the time to set up, explainMinutes the time to explain the rules to new players, explainerIds the players who can explain them (ids from list_players) and newExplainers names for the same list (known ones are matched, unknown ones are created as players); give them only if the user told you. ';
 
 /** The rule about links; applies to all tools that set them. */
 const LINKS =
@@ -158,7 +158,7 @@ const TOOLS: Tool[] = [
 		description:
 			'Searches the games on the shelf, or the archived ones with archived: true. All filters are optional and apply together: ' +
 			'text (part of the title), locationId, players (games that suit this number of players), maxMinutes (at most this long), ' +
-			'complexity (light, medium, heavy) and category (the whole name of one). Filtering by players or maxMinutes leaves out games for which ' +
+			'complexity (light, medium, heavy) category and tag (each the whole name of one). Filtering by players or maxMinutes leaves out games for which ' +
 			'that detail is missing; players goes by the allowed number of players of the game itself (minPlayers, maxPlayers), not by expansions and not by bestPlayers and poorPlayers. ' +
 			'The answer contains compact games (of the expansions only id and name, without note, description, edition, rating, links, explainerIds, colour and estimated) and, in total, the number of all matches; ' +
 			`limit caps the list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}). get_game returns everything about a game.`,
@@ -177,7 +177,7 @@ const TOOLS: Tool[] = [
 		name: 'get_game',
 		title: 'Get game',
 		description:
-			'Returns all details of a game: location, number of players (minPlayers, maxPlayers), the recommended player counts (bestPlayers, poorPlayers), playing time, complexity (and as a number in weight), categories, mode, feel, edition, year, description, minAge, ' +
+			'Returns all details of a game: location, number of players (minPlayers, maxPlayers), the recommended player counts (bestPlayers, poorPlayers), playing time, complexity (and as a number in weight), categories, tags, mode, feel, edition, year, description, minAge, ' +
 			'the BoardGameGeek rating with the day it was looked up, links, setupMinutes, explainMinutes, explainerIds (players who can explain the rules, see list_players), expansions with what they change, note, colour, motif, ' +
 			'playedBefore and, in estimated, the fields that are estimated and do not come from a person.',
 		input: strict({ id: gameIdSchema }),
@@ -189,12 +189,12 @@ const TOOLS: Tool[] = [
 		name: 'create_game',
 		title: 'Create game',
 		description:
-			'Creates a game at a location (locationId from list_locations or create_location). ' +
-			'Only title and locationId are required. Enter only what you know. If you estimated a detail, ' +
+			'Creates a game at a location (locationId from list_locations or create_location), or at several with locationIds if the user keeps it in more than one place. ' +
+			'Only title and a location are required. Enter only what you know. If you estimated a detail, ' +
 			`name its field in estimated (${ESTIMABLE.join(', ')}); ` +
 			'that way it stays visible what does not come from the box or from the user. ' +
 			PLAYER_LISTS +
-			CATEGORIES +
+			LABELS +
 			DETAILS +
 			LINKS +
 			EXPANSIONS +
@@ -212,14 +212,15 @@ const TOOLS: Tool[] = [
 		name: 'update_game',
 		title: 'Change or move game',
 		description:
-			'Changes the given details of a game; everything else stays. With locationId you move the game to another location. ' +
+			'Changes the given details of a game; everything else stays. With locationId you move the game to that location alone; locationIds is the complete new list if it is kept in several places. ' +
 			'Setting a field to null empties it (for example minPlayers, complexity, weight, bggUrl, note). ' +
-			'Exceptions: title and locationId cannot be emptied, lists (categories, bestPlayers, poorPlayers, feel, explainerIds) are emptied with [], and estimated is a list (see below). ' +
+			'Exceptions: title, locationId and locationIds cannot be emptied, lists (categories, tags, bestPlayers, poorPlayers, feel, explainerIds) are emptied with [], and estimated is a list (see below). ' +
 			'The lists bestPlayers (best with) and poorPlayers (not great with) say how well the game works with which number of players, whereas minPlayers and maxPlayers say what the box allows; the example is in create_game. ' +
 			'Fill them in only as far as you know the game. No number may be in both lists, and all must lie within the number of players; if necessary, change the number of players together with the lists. ' +
-			'If you give categories, they are the complete new list. ' +
-			CATEGORIES +
+			'If you give categories or tags, they are the complete new list. ' +
+			LABELS +
 			'The further details and the fixed values of mode and feel are explained in create_game. While weight is known, complexity follows from it and cannot be changed on its own. ' +
+			'explainerIds and newExplainers together are the complete new list of those who can explain the game. ' +
 			'A new bggRating without bggRatedOn counts as looked up today. ' +
 			LINKS +
 			MOTIF +
@@ -296,7 +297,7 @@ const TOOLS: Tool[] = [
 		name: 'restore_game',
 		title: 'Restore game',
 		description:
-			'Brings an archived game back to the shelf: without locationId to its old location, with locationId to that one. ' +
+			'Brings an archived game back to the shelf: without locationId to its old location or locations, with locationId to that one alone. ' +
 			'If the game no longer has a location because it was deleted, locationId is required. A game on the shelf stays where it is.',
 		input: restoreBodySchema.extend({ id: gameIdSchema }),
 		write: true,
@@ -326,9 +327,9 @@ const TOOLS: Tool[] = [
 		description:
 			'Creates up to 200 games at once, for example from a photo of the shelf. Steps: ' +
 			'1. Read the titles from the photo and ask for the location if it is not clear; the location must already exist (list_locations, create_location). ' +
-			'2. Add number of players (minPlayers, maxPlayers), recommended player counts (bestPlayers: best with, poorPlayers: not great with, each a list of player counts within the number of players; an example is in create_game), playing time, complexity, categories and the further details only as far as you know them, ' +
+			'2. Add number of players (minPlayers, maxPlayers), recommended player counts (bestPlayers: best with, poorPlayers: not great with, each a list of player counts within the number of players; an example is in create_game), playing time, complexity, categories, tags and the further details only as far as you know them, ' +
 			'and name every field you estimated in estimated of that row. ' +
-			CATEGORIES +
+			LABELS +
 			DETAILS +
 			LINKS +
 			EXPANSIONS +
@@ -385,7 +386,18 @@ const TOOLS: Tool[] = [
 			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “My stuff”.',
 		input: strict({}),
 		write: false,
-		run: (_args, { db, accountId }) => ({ categories: listCategories(db, accountId) })
+		run: (_args, { db, accountId }) => ({ categories: listLabels(CATEGORIES, db, accountId) })
+	}),
+
+	tool({
+		name: 'list_tags',
+		title: 'List tags',
+		description:
+			'Lists the user’s tags with id, name and gameCount (games that have it, including archived ones), sorted by name. ' +
+			'Call it before you give a game tags. The user renames, merges and deletes them in the app under “My stuff”.',
+		input: strict({}),
+		write: false,
+		run: (_args, { db, accountId }) => ({ tags: listLabels(TAGS, db, accountId) })
 	}),
 
 	tool({
@@ -428,7 +440,7 @@ const TOOLS: Tool[] = [
 		title: 'Log a play',
 		description:
 			'Logs a play. Only gameId is required. playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
-			'locationId the location of the game if not given (null: none). Name the players with playerIds (known ones) and newPlayers (names; matching ' +
+			'locationId the first location of the game if not given (null: none). If the game was played somewhere else, for example taken along to friends, give the place as locationName instead. Name the players with playerIds (known ones) and newPlayers (names; matching ' +
 			'known ones are used, unknown ones are created), and the expansions that were used with expansionIds (ids from the game). ' +
 			OUTCOME +
 			OUTCOME_ONLY_TOLD +
@@ -445,8 +457,8 @@ const TOOLS: Tool[] = [
 		name: 'update_play',
 		title: 'Change play',
 		description:
-			'Changes the given details of a play (gameId, playedOn, locationId, playerIds, newPlayers, expansionIds, note, outcome, outcomeReasons); everything else stays. ' +
-			'Give locationId only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
+			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, expansionIds, note, outcome, outcomeReasons); everything else stays. ' +
+			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
 			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. ' +
 			'expansionIds is the complete new list of expansions and has to fit the game; if you change the game without it, the play has none. ' +
 			'note: null empties the note. ' +
