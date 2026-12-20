@@ -108,6 +108,12 @@
 <div inert={!ready && page.params.id !== undefined}>
 	{#if data.games.length}
 		<PageBar title="Games" bind:heading>
+			{#snippet action()}
+				<!-- For whoever comes with a game in hand; quiet next to “What shall we play?”. -->
+				<a class="add" href="/games/new" aria-label="Add game" title="Add game">
+					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+				</a>
+			{/snippet}
 			{#snippet below()}
 				<div class="text">
 					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
@@ -138,20 +144,15 @@
 					options={MINUTE_OPTIONS}
 					bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
 				/>
-				<div class="row">
-					{#if several && main}
+				{#if several && main}
+					<div>
 						<Toggle
 							slider
 							label="Only {main.name}"
 							bind:pressed={() => filter.main, (main) => setFilter({ main })}
 						/>
-					{/if}
-					<!-- For whoever comes with a game in hand; quiet next to “What shall we play?”. -->
-					<a class="add" href="/games/new">
-						<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-						Add game
-					</a>
-				</div>
+					</div>
+				{/if}
 			</search>
 		</div>
 
@@ -209,14 +210,8 @@
 		display: grid;
 		grid-template-columns: minmax(0, 1fr);
 		gap: var(--s3);
-		align-content: space-between;
+		align-content: start;
 		min-width: 0;
-	}
-	.row {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: var(--s2);
 	}
 	.text {
 		position: relative;
@@ -250,27 +245,17 @@
 		overflow-wrap: anywhere;
 	}
 	.add {
-		display: inline-flex;
+		display: grid;
 		flex: none;
-		align-items: center;
-		gap: 6px;
-		min-height: var(--tap);
-		padding: 0 var(--s1);
-		border-radius: var(--r-control);
-		color: var(--muted);
-		font-size: var(--text-small);
-		font-weight: 600;
-		text-decoration: none;
-		white-space: nowrap;
+		place-items: center;
+		width: var(--tap);
+		height: var(--tap);
+		border-radius: 50%;
+		background: var(--surface);
+		color: var(--ink);
 	}
 	.add path {
 		stroke-width: 2.2;
-	}
-	@media (hover: hover) {
-		.add:hover {
-			color: var(--ink);
-			text-decoration: underline;
-		}
 	}
 	.walls {
 		display: grid;
@@ -282,6 +267,9 @@
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			gap: 36px;
 			margin-bottom: 26px;
+		}
+		search {
+			gap: var(--s5);
 		}
 	}
 </style>

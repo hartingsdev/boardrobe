@@ -117,5 +117,9 @@
 		.below {
 			flex: 0 1 22rem;
 		}
+		/* With a row at the side, the action belongs to the heading and not to that row. */
+		.tall h1 {
+			flex: 0 1 auto;
+		}
 	}
 </style>
