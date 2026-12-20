@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import { todayInBerlin } from '#lib/games/dates.js';
 import {
 	ESTIMABLE,
+	complexityOf,
 	complexitySchema,
 	gameInputPatchSchema,
 	gameInputSchema,
@@ -15,20 +17,23 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
+import { requirePlayer } from '#lib/server/domain/players.js';
 import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
 	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
-	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, tags, estimated, note, color, motif,
-	played_before AS playedBefore, image_id AS imageId, archived_at AS archivedAt`;
+	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, tags, edition, year, description,
+	min_age AS minAge, weight, bgg_rating AS bggRating, bgg_rated_on AS bggRatedOn, bgg_url AS bggUrl,
+	rules_url AS rulesUrl, categories, mode, feel, setup_minutes AS setupMinutes,
+	explain_minutes AS explainMinutes,
+	(SELECT json_group_array(player_id) FROM game_explainers WHERE game_id = games.id) AS explainerIds,
+	estimated, note, color, motif, played_before AS playedBefore, image_id AS imageId,
+	archived_at AS archivedAt`;
 
-type GameRow = Omit<Game, 'tags' | 'estimated' | 'playedBefore' | 'bestPlayers' | 'poorPlayers'> & {
-	tags: string;
-	estimated: string;
-	playedBefore: number | null;
-	bestPlayers: string;
-	poorPlayers: string;
-};
+/** Details stored as a JSON array. */
+type JsonList = 'bestPlayers' | 'poorPlayers' | 'tags' | 'categories' | 'feel' | 'explainerIds' | 'estimated';
+type GameRow = Omit<Game, JsonList | 'playedBefore'> &
+	Record<JsonList, string> & { playedBefore: number | null };
 
 function toGame(row: GameRow): Game {
 	return {
@@ -36,6 +41,9 @@ function toGame(row: GameRow): Game {
 		bestPlayers: JSON.parse(row.bestPlayers) as number[],
 		poorPlayers: JSON.parse(row.poorPlayers) as number[],
 		tags: JSON.parse(row.tags) as string[],
+		categories: JSON.parse(row.categories) as Game['categories'],
+		feel: JSON.parse(row.feel) as Game['feel'],
+		explainerIds: (JSON.parse(row.explainerIds) as number[]).sort((a, b) => a - b),
 		estimated: JSON.parse(row.estimated) as Estimable[],
 		playedBefore: row.playedBefore === null ? null : row.playedBefore === 1
 	};
@@ -52,15 +60,61 @@ function uniqueTags(tags: string[]): string[] {
 	});
 }
 
-/** Lists (tags, recommended player counts) have a value as soon as they are not empty. */
+/** Lists (tags and recommended player counts, for example) have a value as soon as they are not empty. */
 const hasValue = (game: Pick<Game, Estimable>, field: Estimable): boolean => {
 	const value = game[field];
 	return Array.isArray(value) ? value.length > 0 : value !== null;
 };
 
-/** Marks in a fixed order, without repetition and only for fields that have a value. */
+/**
+ * Marks in a fixed order, without repetition and only for fields that have a value. A complexity that
+ * follows from `weight` has no mark of its own: what may be estimated is the number.
+ */
 function markEstimated(listed: readonly Estimable[], game: Pick<Game, Estimable>): Estimable[] {
-	return ESTIMABLE.filter((field) => listed.includes(field) && hasValue(game, field));
+	return ESTIMABLE.filter(
+		(field) =>
+			listed.includes(field) && hasValue(game, field) && !(field === 'complexity' && game.weight !== null)
+	);
+}
+
+/**
+ * The complexity for this number. If the request names a different one, that is an error instead of being
+ * ignored silently.
+ */
+function followWeight(weight: number, named: Complexity | null | undefined): Complexity {
+	const complexity = complexityOf(weight);
+	if (named != null && named !== complexity) {
+		throw new DomainError(
+			'invalid',
+			`The complexity follows from the number: ${weight} is ${complexity}. Change or remove the number instead.`,
+			'complexity'
+		);
+	}
+	return complexity;
+}
+
+/** The day a rating was looked up: today if it is not given, none without a rating. */
+function ratedOn(rating: number | null, day: string | null | undefined, now: Date): string | null {
+	if (rating === null) return null;
+	const today = todayInBerlin(now);
+	if (day != null && day > today) {
+		throw new DomainError(
+			'invalid',
+			'The day the rating was looked up can’t be in the future.',
+			'bggRatedOn'
+		);
+	}
+	return day ?? today;
+}
+
+/** Replaces the players who can explain the game; all of them have to belong to the account. */
+function setExplainers(db: Database, accountId: number, gameId: number, playerIds: number[]): void {
+	for (const id of playerIds) requirePlayer(db, accountId, id, 'explainerIds');
+	db.prepare(
+		'DELETE FROM game_explainers WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
+	).run(gameId, accountId);
+	const insert = db.prepare('INSERT INTO game_explainers (game_id, player_id) VALUES (?, ?)');
+	for (const id of playerIds) insert.run(gameId, id);
 }
 
 /** The upper limit of a range must not be below the lower one. */
@@ -159,54 +213,98 @@ export function getGame(db: Database, accountId: number, id: number): Game {
 	return toGame(row);
 }
 
+/** The columns with the details of a game and their values, the same for creating and changing. */
+const details = (game: Omit<Game, 'id' | 'imageId' | 'archivedAt'>) => ({
+	title: game.title,
+	title_key: textKey(game.title),
+	location_id: game.locationId,
+	min_players: game.minPlayers,
+	max_players: game.maxPlayers,
+	best_players: JSON.stringify(game.bestPlayers),
+	poor_players: JSON.stringify(game.poorPlayers),
+	min_minutes: game.minMinutes,
+	max_minutes: game.maxMinutes,
+	complexity: game.complexity,
+	tags: JSON.stringify(game.tags),
+	edition: game.edition,
+	year: game.year,
+	description: game.description,
+	min_age: game.minAge,
+	weight: game.weight,
+	bgg_rating: game.bggRating,
+	bgg_rated_on: game.bggRatedOn,
+	bgg_url: game.bggUrl,
+	rules_url: game.rulesUrl,
+	categories: JSON.stringify(game.categories),
+	mode: game.mode,
+	feel: JSON.stringify(game.feel),
+	setup_minutes: game.setupMinutes,
+	explain_minutes: game.explainMinutes,
+	estimated: JSON.stringify(game.estimated),
+	note: game.note,
+	color: game.color,
+	motif: game.motif,
+	played_before: game.playedBefore === null ? null : Number(game.playedBefore)
+});
+
 /** Creates a game. The location has to belong to the account; only the import checks for duplicates. */
-export function createGame(db: Database, accountId: number, input: GameInput): Game {
+export function createGame(
+	db: Database,
+	accountId: number,
+	input: GameInput,
+	now: Date = new Date()
+): Game {
 	const data = parseInput(gameInputSchema, input);
 	return db
 		.transaction(() => {
 			requireLocation(db, accountId, data.locationId, 'locationId');
+			const weight = data.weight ?? null;
+			const bggRating = data.bggRating ?? null;
 			const game = {
+				title: data.title,
+				locationId: data.locationId,
 				minPlayers: data.minPlayers ?? null,
 				maxPlayers: data.maxPlayers ?? null,
 				bestPlayers: data.bestPlayers ?? [],
 				poorPlayers: data.poorPlayers ?? [],
 				minMinutes: data.minMinutes ?? null,
 				maxMinutes: data.maxMinutes ?? null,
-				complexity: data.complexity ?? null,
-				tags: uniqueTags(data.tags ?? [])
+				complexity: weight === null ? (data.complexity ?? null) : followWeight(weight, data.complexity),
+				tags: uniqueTags(data.tags ?? []),
+				edition: data.edition ?? null,
+				year: data.year ?? null,
+				description: data.description ?? null,
+				minAge: data.minAge ?? null,
+				weight,
+				bggRating,
+				bggRatedOn: ratedOn(bggRating, data.bggRatedOn, now),
+				bggUrl: data.bggUrl ?? null,
+				rulesUrl: data.rulesUrl ?? null,
+				categories: data.categories ?? [],
+				mode: data.mode ?? null,
+				feel: data.feel ?? [],
+				setupMinutes: data.setupMinutes ?? null,
+				explainMinutes: data.explainMinutes ?? null,
+				explainerIds: data.explainerIds ?? [],
+				note: data.note ?? null,
+				color: data.color ?? null,
+				motif: data.motif ?? null,
+				playedBefore: data.playedBefore ?? null
 			};
 			checkRanges(game);
 			checkPlayerLists(game, new Set(['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']));
 			const estimated = markEstimated(data.estimated ?? [], game);
-			const { lastInsertRowid } = db
-				.prepare(
-					`INSERT INTO games (account_id, title, title_key, location_id, min_players, max_players,
-					   best_players, poor_players, min_minutes, max_minutes, complexity, tags, estimated, note,
-					   color, motif, played_before)
-					 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-				)
-				.run(
-					accountId,
-					data.title,
-					textKey(data.title),
-					data.locationId,
-					game.minPlayers,
-					game.maxPlayers,
-					JSON.stringify(game.bestPlayers),
-					JSON.stringify(game.poorPlayers),
-					game.minMinutes,
-					game.maxMinutes,
-					game.complexity,
-					JSON.stringify(game.tags),
-					JSON.stringify(estimated),
-					data.note ?? null,
-					data.color ?? null,
-					data.motif ?? null,
-					data.playedBefore === undefined || data.playedBefore === null
-						? null
-						: Number(data.playedBefore)
-				);
-			return getGame(db, accountId, Number(lastInsertRowid));
+			const row = { account_id: accountId, ...details({ ...game, estimated }) };
+			const names = Object.keys(row);
+			const id = Number(
+				db
+					.prepare(
+						`INSERT INTO games (${names.join(', ')}) VALUES (${names.map((name) => `@${name}`).join(', ')})`
+					)
+					.run(row).lastInsertRowid
+			);
+			setExplainers(db, accountId, id, game.explainerIds);
+			return getGame(db, accountId, id);
 		})
 		.immediate();
 }
@@ -291,8 +389,17 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
  * the patch changes no field that can be estimated, `estimated` replaces the whole list (this is how
  * “Looks right” removes marks). Marks on fields without a value are dropped. Archived games cannot be
  * moved to another location; `restoreGame` is there for that.
+ *
+ * With a known `weight`, `complexity` follows from it; when the number is emptied, the complexity stays. A
+ * new `bggRating` without `bggRatedOn` counts as looked up today, an unchanged one keeps its day.
  */
-export function updateGame(db: Database, accountId: number, id: number, patch: Partial<GameInput>): Game {
+export function updateGame(
+	db: Database,
+	accountId: number,
+	id: number,
+	patch: Partial<GameInput>,
+	now: Date = new Date()
+): Game {
 	return db
 		.transaction(() => {
 			const current = getGame(db, accountId, id);
@@ -315,6 +422,13 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 			const { estimated: listed, ...fields } = changes;
 			const next: Game = { ...current, ...fields };
 			if (fields.tags) next.tags = uniqueTags(fields.tags);
+			if (next.weight !== null && ('weight' in fields || 'complexity' in fields)) {
+				next.complexity = followWeight(next.weight, fields.complexity);
+			}
+			if ('bggRating' in fields || 'bggRatedOn' in fields) {
+				const day = fields.bggRatedOn ?? (next.bggRating === current.bggRating ? current.bggRatedOn : null);
+				next.bggRatedOn = ratedOn(next.bggRating, day, now);
+			}
 			if (['minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes'].some((key) => key in fields)) {
 				checkRanges(next);
 			}
@@ -332,31 +446,13 @@ export function updateGame(db: Database, accountId: number, id: number, patch: P
 				next
 			);
 
+			const row = details(next);
 			db.prepare(
-				`UPDATE games SET title = ?, title_key = ?, location_id = ?, min_players = ?, max_players = ?,
-				   best_players = ?, poor_players = ?, min_minutes = ?, max_minutes = ?, complexity = ?, tags = ?,
-				   estimated = ?, note = ?, color = ?, motif = ?, played_before = ?
-				 WHERE id = ? AND account_id = ?`
-			).run(
-				next.title,
-				textKey(next.title),
-				next.locationId,
-				next.minPlayers,
-				next.maxPlayers,
-				JSON.stringify(next.bestPlayers),
-				JSON.stringify(next.poorPlayers),
-				next.minMinutes,
-				next.maxMinutes,
-				next.complexity,
-				JSON.stringify(next.tags),
-				JSON.stringify(next.estimated),
-				next.note,
-				next.color,
-				next.motif,
-				next.playedBefore === null ? null : Number(next.playedBefore),
-				id,
-				accountId
-			);
+				`UPDATE games SET ${Object.keys(row)
+					.map((name) => `${name} = @${name}`)
+					.join(', ')} WHERE id = @id AND account_id = @accountId`
+			).run({ ...row, id, accountId });
+			if (fields.explainerIds) setExplainers(db, accountId, id, next.explainerIds);
 			return getGame(db, accountId, id);
 		})
 		.immediate();

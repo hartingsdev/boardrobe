@@ -1126,3 +1126,84 @@ test('with 100 games the browser draws only what is visible; the places are fixe
 	await expect(tiles).toHaveCount(1);
 	await expect(tiles).toContainText('Game 187');
 });
+
+test('further details: filled in through the form, shown on the page of the game, empty ones take up no space', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
+	const game = await newGame(key, home, { title: 'Wonders', complexity: 'light' });
+	await page.goto(`/games/${game.id}`);
+	for (const label of ['Categories', 'How it plays', 'Getting started', 'Age', 'Edition', 'BGG rating', 'Explained by', 'Links']) {
+		await expect(detail(page).getByText(label, { exact: true }), label).toHaveCount(0);
+	}
+
+	await page.goto(`/games/${game.id}/edit`);
+	// The number replaces the level.
+	await page.getByLabel('Number from 1 to 5').fill('2,27');
+	await expect(page.getByText('Complexity: Medium, from the number')).toBeVisible();
+	await expect(page.getByRole('group', { name: 'Complexity' })).toHaveCount(0);
+	await expect(page.getByLabel('Mode', { exact: true })).toBeHidden();
+	await page.getByText('Categories and how it plays').click();
+	await page.getByRole('button', { name: 'Strategy', exact: true }).click();
+	await page.getByRole('button', { name: 'Family', exact: true }).click();
+	await page.getByLabel('Mode', { exact: true }).selectOption('Competitive');
+	await page.getByRole('button', { name: 'Thinky' }).click();
+	await page.getByText('Getting started').click();
+	await page.getByLabel('Minutes to set up').fill('5');
+	await page.getByLabel('Minutes to explain').fill('10');
+	await page.getByRole('button', { name: 'Anna' }).click();
+	await page.getByText('Description, edition and links').click();
+	await page.getByLabel('Description').fill('Build a wonder of the world.');
+	await page.getByLabel('Edition', { exact: true }).fill('Second Edition');
+	await page.getByLabel('Year').fill('2020');
+	await page.getByLabel('Minimum age').fill('10');
+	await page.getByLabel('BoardGameGeek rating').fill('7.8');
+	await page.getByLabel('Link to BoardGameGeek').fill('https://example.org/game');
+	await page.getByLabel('Link to the rules').fill('https://example.org/rules.pdf');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+
+	for (const text of [
+		'Build a wonder of the world.',
+		'Medium, 2.27 of 5',
+		'Family, Strategy',
+		'Competitive, thinky',
+		'5 min to set up, 10 min to explain',
+		'From 10',
+		'Second Edition, 2020',
+		'Anna'
+	]) {
+		await expect(detail(page).getByText(text, { exact: true }), text).toBeVisible();
+	}
+	await expect(detail(page).getByText(/^7\.8, \w+ \d{4}$/)).toBeVisible();
+	const rules = detail(page).getByRole('link', { name: 'Rules' });
+	await expect(rules).toHaveAttribute('href', 'https://example.org/rules.pdf');
+	await expect(rules).toHaveAttribute('rel', /noopener/);
+});
+
+test('a wrong link opens its group, shows the message at the field and keeps the inputs', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, { title: 'Wonders' });
+	await page.goto(`/games/${game.id}/edit`);
+	await page.getByText('Description, edition and links').click();
+	const link = page.getByLabel('Link to the rules');
+	await link.fill('javascript:alert(1)');
+	await page.getByText('Description, edition and links').click();
+	await expect(link).toBeHidden();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText(/link to the rules must be a complete address/)).toBeVisible();
+	await expect(link).toBeFocused();
+	await expect(link).toHaveValue('javascript:alert(1)');
+});
+
+test('estimated further details can be confirmed like the others', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, { title: 'Wonders', mode: 'teams', feel: ['tense'], estimated: ['mode', 'feel'] });
+	await page.goto(`/games/${game.id}`);
+	await detail(page).getByRole('button', { name: 'Looks right: How it plays' }).click();
+	await expect(detail(page).getByText('estimated')).toHaveCount(0);
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual([]);
+});

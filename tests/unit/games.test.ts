@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MOTIFS, type Game, type GameInput } from '#lib/games/types.js';
+import { createPlayer, deletePlayer } from '#lib/server/domain/players.js';
 import { createLocation, deleteLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
 	archiveGame,
@@ -62,6 +63,132 @@ describe('Motif', () => {
 	});
 });
 
+describe('Further details', () => {
+	const NOW = new Date('2026-12-20T12:00:00Z');
+
+	it('accepts only complete http and https links and stores them normalised', () => {
+		const game = make('Azul');
+		for (const field of ['bggUrl', 'rulesUrl'] as const) {
+			for (const link of [
+				'javascript:alert(1)',
+				'JavaScript://example.org/%0Aalert(1)',
+				'data:text/html,x',
+				'ftp://example.org/rules.pdf',
+				'example.org/rules',
+				'//example.org/rules',
+				'https:example.org',
+				'https://',
+				'',
+				5
+			]) {
+				expectDomainError(() => updateGame(fx.db, fx.a, game.id, { [field]: link }), 'invalid', field);
+				expectDomainError(() => make('New', { [field]: link }), 'invalid', field);
+			}
+			expect(updateGame(fx.db, fx.a, game.id, { [field]: ' HTTPS://Example.org/a b ' })[field]).toBe(
+				'https://example.org/a%20b'
+			);
+			expect(updateGame(fx.db, fx.a, game.id, { [field]: null })[field]).toBeNull();
+		}
+	});
+
+	it('derives the complexity from the number: light below 2, heavy from 3', () => {
+		for (const [weight, complexity] of [
+			[1, 'light'],
+			[1.99, 'light'],
+			[2, 'medium'],
+			[2.994, 'medium'],
+			[2.996, 'heavy'],
+			[5, 'heavy']
+		] as const) {
+			expect(make('Azul', { weight }).complexity, String(weight)).toBe(complexity);
+		}
+		expect(titles(searchGames(fx.db, fx.a, { complexity: 'heavy' }))).toHaveLength(2);
+	});
+
+	it('keeps complexity and number in step and says so if a request names a different level', () => {
+		const game = make('Azul', { complexity: 'light', estimated: ['complexity'] });
+		const rated = updateGame(fx.db, fx.a, game.id, { weight: 2.271, estimated: ['weight'] });
+		// The level now comes from the number, and so does the mark.
+		expect(rated).toMatchObject({ weight: 2.27, complexity: 'medium', estimated: ['weight'] });
+		const error = expectDomainError(
+			() => updateGame(fx.db, fx.a, game.id, { complexity: 'heavy' }),
+			'invalid',
+			'complexity'
+		);
+		expect(error.message).toContain('2.27 is medium');
+		expectDomainError(() => make('New', { weight: 4, complexity: 'light' }), 'invalid', 'complexity');
+		expect(updateGame(fx.db, fx.a, game.id, { complexity: null }).complexity).toBe('medium');
+		// Without the number the level stays and can be changed again.
+		expect(updateGame(fx.db, fx.a, game.id, { weight: null })).toMatchObject({ weight: null, complexity: 'medium' });
+		expect(updateGame(fx.db, fx.a, game.id, { complexity: 'heavy' }).complexity).toBe('heavy');
+	});
+
+	it('keeps the day a rating was looked up: today for a new one, unchanged for the same one', () => {
+		const make_ = (extra: Partial<GameInput>) =>
+			createGame(fx.db, fx.a, { title: 'Azul', locationId: homeA, ...extra }, NOW);
+		const game = make_({ bggRating: 7.8 });
+		expect(game.bggRatedOn).toBe('2026-12-20');
+		const later = new Date('2027-03-01T12:00:00Z');
+		const change = (patch: Partial<GameInput>) => updateGame(fx.db, fx.a, game.id, patch, later).bggRatedOn;
+		expect(change({ note: 'x' })).toBe('2026-12-20');
+		expect(change({ bggRating: 7.8 })).toBe('2026-12-20');
+		expect(change({ bggRating: 7.9 })).toBe('2027-03-01');
+		expect(change({ bggRatedOn: '2027-02-01' })).toBe('2027-02-01');
+		expect(change({ bggRating: null })).toBeNull();
+		expect(make_({ bggRatedOn: '2026-12-01' }).bggRatedOn).toBeNull();
+		expectDomainError(() => make_({ bggRating: 7, bggRatedOn: '2026-12-21' }), 'invalid', 'bggRatedOn');
+	});
+
+	it('orders fixed values, drops duplicates and treats blank text as empty', () => {
+		expect(
+			make('Azul', {
+				categories: ['war', 'family', 'war'],
+				feel: ['tense', 'sociable'],
+				description: '  ',
+				edition: ' Big Box '
+			})
+		).toMatchObject({
+			categories: ['family', 'war'],
+			feel: ['sociable', 'tense'],
+			description: null,
+			edition: 'Big Box'
+		});
+	});
+
+	it('marks and confirms estimated details like the others', () => {
+		const game = make('Azul', {
+			minAge: 8,
+			categories: ['family'],
+			setupMinutes: 0,
+			estimated: ['categories', 'minAge', 'feel', 'setupMinutes']
+		});
+		expect(game.estimated).toEqual(['minAge', 'categories', 'setupMinutes']);
+		expect(updateGame(fx.db, fx.a, game.id, { minAge: 10 }).estimated).toEqual(['categories', 'setupMinutes']);
+	});
+
+	it('knows who can explain a game, only from the own account, and forgets deleted players', () => {
+		const anna = createPlayer(fx.db, fx.a, 'Anna');
+		const ben = createPlayer(fx.db, fx.a, 'Ben');
+		const stranger = createPlayer(fx.db, fx.b, 'Stranger');
+		const game = make('Azul', { explainerIds: [ben, anna, ben] });
+		expect(game.explainerIds).toEqual([anna, ben]);
+		expect(updateGame(fx.db, fx.a, game.id, { note: 'x' }).explainerIds).toEqual([anna, ben]);
+		for (const id of [stranger, 999]) {
+			expectDomainError(
+				() => updateGame(fx.db, fx.a, game.id, { note: 'y', explainerIds: [anna, id] }),
+				'not_found',
+				'explainerIds'
+			);
+			expectDomainError(() => make('New', { explainerIds: [id] }), 'not_found', 'explainerIds');
+		}
+		expect(getGame(fx.db, fx.a, game.id)).toMatchObject({ note: 'x', explainerIds: [anna, ben] });
+		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Azul']);
+		deletePlayer(fx.db, fx.a, ben);
+		expect(getGame(fx.db, fx.a, game.id).explainerIds).toEqual([anna]);
+		expect(updateGame(fx.db, fx.a, game.id, { explainerIds: [] }).explainerIds).toEqual([]);
+	});
+});
+
 describe('createGame', () => {
 	it('creates a game with only title and location; everything else is unknown or empty', () => {
 		const game = make('Azul');
@@ -75,6 +202,21 @@ describe('createGame', () => {
 			maxMinutes: null,
 			complexity: null,
 			tags: [],
+			edition: null,
+			year: null,
+			description: null,
+			minAge: null,
+			weight: null,
+			bggRating: null,
+			bggRatedOn: null,
+			bggUrl: null,
+			rulesUrl: null,
+			categories: [],
+			mode: null,
+			feel: [],
+			setupMinutes: null,
+			explainMinutes: null,
+			explainerIds: [],
 			estimated: [],
 			note: null,
 			color: null,
@@ -89,6 +231,7 @@ describe('createGame', () => {
 	});
 
 	it('stores all details', () => {
+		const anna = createPlayer(fx.db, fx.a, 'Anna');
 		const input: GameInput = {
 			title: 'Azul',
 			locationId: cellarA,
@@ -98,13 +241,28 @@ describe('createGame', () => {
 			maxMinutes: 45,
 			complexity: 'medium',
 			tags: ['Tile-laying', 'Family'],
+			edition: 'Second Edition',
+			year: 2020,
+			description: 'Lay tiles for the king.',
+			minAge: 8,
+			weight: 2.27,
+			bggRating: 7.75,
+			bggRatedOn: '2026-12-01',
+			bggUrl: 'https://example.org/game/1',
+			rulesUrl: 'http://example.org/rules.pdf',
+			categories: ['family', 'abstract'],
+			mode: 'competitive',
+			feel: ['thinky', 'relaxed'],
+			setupMinutes: 0,
+			explainMinutes: 10,
+			explainerIds: [anna],
 			note: 'With expansion',
 			color: 8,
 			motif: 'cauldron',
 			playedBefore: true,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
-			estimated: ['maxPlayers', 'bestPlayers', 'complexity']
+			estimated: ['maxPlayers', 'bestPlayers', 'weight', 'mode']
 		};
 		const { id, imageId, archivedAt, ...stored } = createGame(fx.db, fx.a, input) as Game;
 		expect(stored).toEqual(input);
@@ -139,6 +297,24 @@ describe('createGame', () => {
 		['complexity', 'extreme', 'complexity'],
 		['tags', ['x'.repeat(41)], 'tags'],
 		['note', 'x'.repeat(2001), 'note'],
+		['edition', 'x'.repeat(101), 'edition'],
+		['year', 999, 'year'],
+		['year', 2020.5, 'year'],
+		['description', 'x'.repeat(301), 'description'],
+		['minAge', 0, 'minAge'],
+		['weight', 0.9, 'weight'],
+		['weight', 5.1, 'weight'],
+		['weight', '2', 'weight'],
+		['bggRating', 11, 'bggRating'],
+		['bggRatedOn', '2026-02-30', 'bggRatedOn'],
+		['categories', ['Family'], 'categories'],
+		['categories', 'family', 'categories'],
+		['mode', 'solo', 'mode'],
+		['feel', ['boring'], 'feel'],
+		['setupMinutes', -1, 'setupMinutes'],
+		['explainMinutes', 601, 'explainMinutes'],
+		['explainerIds', ['Anna'], 'explainerIds'],
+		['estimated', ['bggRating'], 'estimated'],
 		['color', 9, 'color'],
 		['motif', 'dragon', 'motif'],
 		['estimated', ['motif'], 'estimated'],

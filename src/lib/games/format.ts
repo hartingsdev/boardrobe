@@ -1,6 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating } from '#lib/games/rating.js';
-import type { Game } from '#lib/games/types.js';
+import type { Category, Complexity, Feel, Game, Mode } from '#lib/games/types.js';
 
 export const UNKNOWN = 'unknown';
 
@@ -66,6 +66,69 @@ export function peopleText(
 	game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>
 ): string {
 	return [range(game.minPlayers, game.maxPlayers), recommendationText(game)].filter(Boolean).join(', ') || UNKNOWN;
+}
+
+export const COMPLEXITY_LABELS: Record<Complexity, string> = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
+export const CATEGORY_LABELS: Record<Category, string> = {
+	family: 'Family',
+	strategy: 'Strategy',
+	party: 'Party',
+	thematic: 'Thematic',
+	abstract: 'Abstract',
+	children: 'Children',
+	war: 'War',
+	customizable: 'Customizable'
+};
+export const MODE_LABELS: Record<Mode, string> = {
+	competitive: 'Competitive',
+	cooperative: 'Cooperative',
+	teams: 'Teams'
+};
+export const FEEL_LABELS: Record<Feel, string> = {
+	sociable: 'Sociable',
+	thinky: 'Thinky',
+	relaxed: 'Relaxed',
+	tense: 'Tense'
+};
+
+/** “Medium, 2.27 of 5”; without the number only the level. */
+export function complexityText({ complexity, weight }: Pick<Game, 'complexity' | 'weight'>): string {
+	if (complexity === null) return UNKNOWN;
+	return COMPLEXITY_LABELS[complexity] + (weight === null ? '' : `, ${weight} of 5`);
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+// The following are empty if nothing is known: the details then leave the line out.
+
+/** “Competitive, sociable, tense”. */
+export const styleText = ({ mode, feel }: Pick<Game, 'mode' | 'feel'>): string =>
+	capital([mode && MODE_LABELS[mode], ...feel.map((entry) => FEEL_LABELS[entry])].filter(Boolean).join(', ').toLowerCase());
+
+/** “5 min to set up, 10 min to explain”. */
+export const startText = ({ setupMinutes, explainMinutes }: Pick<Game, 'setupMinutes' | 'explainMinutes'>): string =>
+	[
+		setupMinutes !== null && `${setupMinutes} min to set up`,
+		explainMinutes !== null && `${explainMinutes} min to explain`
+	]
+		.filter(Boolean)
+		.join(', ');
+
+/** “Second Edition, 2020”. */
+export const editionText = ({ edition, year }: Pick<Game, 'edition' | 'year'>): string =>
+	[edition, year].filter((part) => part !== null).join(', ');
+
+const and = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+export const namesText = (names: string[]): string => and.format(names);
+
+const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** “7.8, December 2026”: the rating and when it was looked up. */
+export function bggText({ bggRating, bggRatedOn }: Pick<Game, 'bggRating' | 'bggRatedOn'>): string {
+	if (bggRating === null) return '';
+	return [bggRating.toFixed(1), bggRatedOn && month.format(new Date(`${bggRatedOn}T00:00:00Z`))]
+		.filter(Boolean)
+		.join(', ');
 }
 
 const day = new Intl.DateTimeFormat('en-GB', {

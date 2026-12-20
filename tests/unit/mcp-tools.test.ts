@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import { loadConfig } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
+import { CATEGORIES, ESTIMABLE, FEELS, MODES } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation } from '#lib/server/domain/locations.js';
 import { createPlay } from '#lib/server/domain/plays.js';
@@ -147,7 +148,7 @@ describe('List of tools', () => {
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
 		expect(schema('create_game').required?.sort()).toEqual(['locationId', 'title']);
 		expect(Object.keys(schema('create_game').properties).sort()).toEqual(
-			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
+			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'categories', 'description', 'edition', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(schema('update_game').required).toEqual(['id']);
 		expect(schema('update_game').properties).toHaveProperty('locationId');
@@ -222,7 +223,56 @@ describe('List of tools', () => {
 		}
 		// The example appears only once.
 		expect(tools.filter((tool) => tool.description!.includes('bestPlayers [3, 4]'))).toHaveLength(1);
-		expect(text('update_game')).toMatch(/bestPlayers and poorPlayers are emptied with \[\]/);
+		expect(text('update_game')).toMatch(/lists \([^)]*bestPlayers, poorPlayers[^)]*\) are emptied with \[\]/);
+	});
+});
+
+describe('Further details', () => {
+	it('explains the fixed values and forbids guessed links and ratings', async () => {
+		const { tools } = await (await connect(fixture.a)).listTools();
+		for (const name of ['create_game', 'import_games']) {
+			const { description, inputSchema } = tools.find((tool) => tool.name === name)!;
+			for (const value of [...CATEGORIES, ...MODES, ...FEELS]) {
+				expect(description, `${name} ${value}`).toContain(value);
+				expect(JSON.stringify(inputSchema), `${name} ${value}`).toContain(`"${value}"`);
+			}
+			expect(description, name).toMatch(/bggRating[^]*never from memory/);
+		}
+		for (const name of ['create_game', 'update_game', 'import_games']) {
+			const { description } = tools.find((tool) => tool.name === name)!;
+			expect(description, name).toMatch(/link only if you found it and opened it[^]*never guess/);
+			// The rows of the import refer to the schema instead of repeating the list.
+			if (name === 'import_games') continue;
+			for (const field of ESTIMABLE) expect(description, `${name} ${field}`).toContain(field);
+		}
+	});
+
+	it('stores them when creating, changing and importing, and rejects wrong ones with their field', async () => {
+		const client = await connect(fixture.a);
+		const locationId = place('Shelf');
+		const details = {
+			weight: 2.27,
+			categories: ['strategy'],
+			mode: 'competitive',
+			feel: ['thinky'],
+			explainMinutes: 10,
+			rulesUrl: 'https://example.org/rules.pdf'
+		};
+		const created = await ok(client, 'create_game', { title: '7 Wonders', locationId, ...details });
+		expect(created).toMatchObject({ ...details, complexity: 'medium' });
+		expect(await ok(client, 'update_game', { id: created.id, mode: 'teams' })).toMatchObject({ ...details, mode: 'teams' });
+		const { rows } = await ok(client, 'import_games', {
+			dryRun: false,
+			rows: [
+				{ title: 'Azul', location: 'Shelf', ...details },
+				{ title: 'Bad', location: 'Shelf', rulesUrl: 'javascript:alert(1)' }
+			]
+		});
+		expect(rows.map(({ status }: { status: string }) => status)).toEqual(['created', 'error']);
+		expect(await ok(client, 'get_game', { id: rows[0].gameId })).toMatchObject(details);
+		const rejected = await call(client, 'update_game', { id: created.id, bggUrl: 'example.org' });
+		expect(rejected.isError).toBe(true);
+		expect(rejected.text).toMatch(/https:\/\/[^]*Field: bggUrl/);
 	});
 });
 
@@ -420,7 +470,14 @@ describe('Games', () => {
 				minMinutes: null,
 				maxMinutes: 45,
 				complexity: 'medium',
+				weight: null,
 				tags: ['Tile-laying'],
+				categories: [],
+				mode: null,
+				feel: [],
+				minAge: null,
+				setupMinutes: null,
+				explainMinutes: null,
 				motif: 'tiles',
 				playedBefore: true
 			},
@@ -494,7 +551,7 @@ describe('Games', () => {
 		const { imageId, ...shown } = target;
 		expect(read).toEqual({ ...shown, hasImage: false });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title']
+			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'categories', 'description', 'edition', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'My note' });
 	});

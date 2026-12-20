@@ -15,6 +15,7 @@
 <GameForm
 	values={form?.values ?? { ...submittedValues(), locationId: String(main.id) }}
 	locations={data.locations}
+	players={data.players}
 	error={form}
 	submitLabel="Add game"
 	cancelHref="/games"

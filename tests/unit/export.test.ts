@@ -15,6 +15,7 @@ describe('exportAccount', () => {
 		const { db, a } = testDb();
 		const home = createLocation(db, a, 'Home');
 		const away = createLocation(db, a, 'Holiday home');
+		const anna = createPlayer(db, a, 'Anna');
 		const azul = createGame(db, a, {
 			title: 'Azul',
 			locationId: home,
@@ -25,11 +26,13 @@ describe('exportAccount', () => {
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
 			estimated: ['tags', 'bestPlayers', 'poorPlayers'],
-			tags: ['Tile-laying']
+			tags: ['Tile-laying'],
+			categories: ['abstract'],
+			rulesUrl: 'https://example.org/rules',
+			explainerIds: [anna]
 		});
 		const old = createGame(db, a, { title: 'Monopoly', locationId: away });
 		archiveGame(db, a, old.id);
-		const anna = createPlayer(db, a, 'Anna');
 		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `No. ${i}` }, NOW);
 
 		const data = exportAccount(db, a, NOW);
@@ -49,6 +52,9 @@ describe('exportAccount', () => {
 			motif: 'cauldron',
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
+			categories: ['abstract'],
+			rulesUrl: 'https://example.org/rules',
+			explainerIds: [anna],
 			estimated: ['bestPlayers', 'poorPlayers', 'tags']
 		});
 		expect(data.games[1]).toMatchObject({ motif: null, bestPlayers: [], poorPlayers: [] });

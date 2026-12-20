@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { inputFromForm, keptEstimates, submittedValues } from '#lib/games/form.js';
 import { getGame, updateGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
+import { listPlayers } from '#lib/server/domain/players.js';
 import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -9,7 +10,11 @@ export const load: PageServerLoad = ({ locals, params }) => {
 	const { db, accountId } = session(locals);
 	const game = orNotFound(() => getGame(db, accountId, gameId(params.id)));
 	// An archived game cannot be moved, so the form does not ask for it.
-	return { game, locations: game.archivedAt ? [] : listLocations(db, accountId) };
+	return {
+		game,
+		locations: game.archivedAt ? [] : listLocations(db, accountId),
+		players: listPlayers(db, accountId)
+	};
 };
 
 export const actions = {

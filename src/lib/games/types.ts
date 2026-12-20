@@ -10,6 +10,30 @@ export function textKey(s: string): string {
 export const COMPLEXITIES = ['light', 'medium', 'heavy'] as const;
 export type Complexity = (typeof COMPLEXITIES)[number];
 
+/** The complexity that follows from the number from 1 to 5: light below 2, heavy from 3. */
+export const complexityOf = (weight: number): Complexity =>
+	weight < 2 ? 'light' : weight < 3 ? 'medium' : 'heavy';
+
+export const CATEGORIES = [
+	'family',
+	'strategy',
+	'party',
+	'thematic',
+	'abstract',
+	'children',
+	'war',
+	'customizable'
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+/** Who plays against whom. The database allows exactly these (migrations/0005). */
+export const MODES = ['competitive', 'cooperative', 'teams'] as const;
+export type Mode = (typeof MODES)[number];
+
+/** What an evening with the game feels like. */
+export const FEELS = ['sociable', 'thinky', 'relaxed', 'tense'] as const;
+export type Feel = (typeof FEELS)[number];
+
 /** The scenes the poster of a game can show. The database allows exactly these (migrations/0004). */
 export const MOTIFS = [
 	'mountains',
@@ -45,7 +69,15 @@ export const ESTIMABLE = [
 	'minMinutes',
 	'maxMinutes',
 	'complexity',
-	'tags'
+	'tags',
+	'year',
+	'minAge',
+	'weight',
+	'categories',
+	'mode',
+	'feel',
+	'setupMinutes',
+	'explainMinutes'
 ] as const;
 export type Estimable = (typeof ESTIMABLE)[number];
 
@@ -64,8 +96,31 @@ export interface GameInput {
 	poorPlayers?: number[];
 	minMinutes?: number | null;
 	maxMinutes?: number | null;
+	/** Follows from `weight` as long as that is known. */
 	complexity?: Complexity | null;
 	tags?: string[];
+	edition?: string | null;
+	/** The year this edition came out. */
+	year?: number | null;
+	/** What the game is about, in one sentence. */
+	description?: string | null;
+	minAge?: number | null;
+	/** Complexity as a number from 1 (light) to 5 (heavy), as on BoardGameGeek; two decimal places. */
+	weight?: number | null;
+	/** Rating on BoardGameGeek, 1 to 10, and the calendar day it was looked up; without a day: today. */
+	bggRating?: number | null;
+	bggRatedOn?: string | null;
+	/** Links, only `http` and `https`. */
+	bggUrl?: string | null;
+	rulesUrl?: string | null;
+	categories?: Category[];
+	mode?: Mode | null;
+	feel?: Feel[];
+	setupMinutes?: number | null;
+	/** How long it takes to explain the rules. */
+	explainMinutes?: number | null;
+	/** The players who can explain the rules, ascending by id. */
+	explainerIds?: number[];
 	note?: string | null;
 	/** Colour set of the poster, 1 to 8; empty: by motif or id. */
 	color?: number | null;
@@ -135,6 +190,25 @@ const tagSchema = z
 		'A tag can’t contain a comma. Give several tags as separate entries of the list.'
 	);
 
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/** Is `value` a calendar day of the form `YYYY-MM-DD` (Gregorian, with leap years)? */
+export function isCalendarDate(value: string): boolean {
+	const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
+	if (!match) return false;
+	const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+	if (month < 1 || month > 12 || day < 1) return false;
+	const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+	return day <= (month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]);
+}
+
+const DATE_MESSAGE = 'The date must be a valid day in the format YYYY-MM-DD.';
+
+/** Calendar day `YYYY-MM-DD`; the domain checks whether it is in the future. */
+export const dateSchema = z
+	.string({ error: DATE_MESSAGE })
+	.refine(isCalendarDate, { error: DATE_MESSAGE });
+
 /** Note on a game or a play: text up to 2000 characters, optional and can be emptied. */
 const noteSchema = z
 	.string({ error: 'The note must be text.' })
@@ -148,8 +222,61 @@ const playerListSchema = z
 	.max(20, 'You can give at most 20 player counts.')
 	.transform((counts) => [...new Set(counts)].sort((a, b) => a - b));
 
-const ESTIMATED_MESSAGE =
-	'Only number of players, recommended player counts, playing time, complexity and tags can be estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags).';
+const ESTIMATED_MESSAGE = `Only these fields can be estimated: ${ESTIMABLE.join(', ')}.`;
+
+/** Optional text that can be emptied; blank text counts as empty. */
+const optionalText = (label: string, max: number) =>
+	z
+		.string({ error: `The ${label} must be text.` })
+		.trim()
+		.max(max, `The ${label} is too long (at most ${max} characters).`)
+		.transform((value) => value || null)
+		.nullable()
+		.optional();
+
+/** Number with at most two decimal places; more are rounded. */
+const decimal = (message: string, min: number, max: number) =>
+	z
+		.number({ error: message })
+		.min(min, message)
+		.max(max, message)
+		.transform((value) => Math.round(value * 100) / 100);
+
+/** The normalised address, or `null` if it is not a complete `http` or `https` link. */
+function webAddress(value: string): string | null {
+	// The URL parser would also complete “https:example.org”.
+	if (!/^https?:\/\//iu.test(value) || !URL.canParse(value)) return null;
+	return new URL(value).href;
+}
+
+/** Link to a page. Only `http` and `https`: the app shows it as a link to click. */
+const linkSchema = (label: string) => {
+	const message = `The ${label} must be a complete address that starts with https:// or http://.`;
+	return z
+		.string({ error: message })
+		.trim()
+		.max(1000, `The ${label} is too long (at most 1000 characters).`)
+		.transform((value, context) => {
+			const address = webAddress(value);
+			if (address !== null) return address;
+			context.addIssue({ code: 'custom', message });
+			return z.NEVER;
+		})
+		.nullable()
+		.optional();
+};
+
+/** List of fixed values: without duplicates, in the order in which the app knows them. */
+const choices = <const T extends readonly [string, ...string[]]>(label: string, values: T) => {
+	const message = `The ${label} must be a list of these: ${values.join(', ')}.`;
+	return z
+		.array(z.enum(values, { error: message }), { error: message })
+		.max(50, message)
+		.transform((chosen) => values.filter((value) => (chosen as string[]).includes(value)) as T[number][])
+		.optional();
+};
+
+const EXPLAINERS_MESSAGE = 'The players who can explain the rules must be given as a list of ids.';
 
 const gameObject = z.strictObject(
 	{
@@ -168,6 +295,40 @@ const gameObject = z.strictObject(
 		tags: z
 			.array(tagSchema, { error: 'The tags must be a list.' })
 			.max(20, 'You can give at most 20 tags.')
+			.optional(),
+		edition: optionalText('edition', 100),
+		year: whole('The year must be a whole number from 1000 to 2100.', 1000, 2100).nullable().optional(),
+		description: optionalText('description', 300),
+		minAge: whole('The minimum age must be a whole number from 1 to 99.', 1, 99).nullable().optional(),
+		weight: decimal('The complexity number must be from 1 to 5.', 1, 5).nullable().optional(),
+		bggRating: decimal('The BoardGameGeek rating must be a number from 1 to 10.', 1, 10)
+			.nullable()
+			.optional(),
+		bggRatedOn: dateSchema.nullable().optional(),
+		bggUrl: linkSchema('BoardGameGeek link'),
+		rulesUrl: linkSchema('link to the rules'),
+		categories: choices('categories', CATEGORIES),
+		mode: z
+			.enum(MODES, { error: `The mode must be one of these: ${MODES.join(', ')}.` })
+			.nullable()
+			.optional(),
+		feel: choices('feel', FEELS),
+		setupMinutes: whole('The time to set up must be a whole number of minutes from 0 to 600.', 0, 600)
+			.nullable()
+			.optional(),
+		explainMinutes: whole(
+			'The time to explain the rules must be a whole number of minutes from 0 to 600.',
+			0,
+			600
+		)
+			.nullable()
+			.optional(),
+		explainerIds: z
+			.array(z.number({ error: EXPLAINERS_MESSAGE }).int(EXPLAINERS_MESSAGE).positive(EXPLAINERS_MESSAGE), {
+				error: EXPLAINERS_MESSAGE
+			})
+			.max(50, 'You can give at most 50 players who can explain the rules.')
+			.transform((ids) => [...new Set(ids)].sort((a, b) => a - b))
 			.optional(),
 		note: noteSchema,
 		color: whole('The colour must be a number from 1 to 8.', 1, 8).nullable().optional(),
@@ -241,25 +402,6 @@ export interface Play {
 	players: { id: number; name: string }[];
 	note: string | null;
 }
-
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-
-/** Is `value` a calendar day of the form `YYYY-MM-DD` (Gregorian, with leap years)? */
-export function isCalendarDate(value: string): boolean {
-	const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value);
-	if (!match) return false;
-	const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-	if (month < 1 || month > 12 || day < 1) return false;
-	const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
-	return day <= (month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]);
-}
-
-const DATE_MESSAGE = 'The date must be a valid day in the format YYYY-MM-DD.';
-
-/** Calendar day `YYYY-MM-DD`; the domain checks whether it is in the future. */
-export const dateSchema = z
-	.string({ error: DATE_MESSAGE })
-	.refine(isCalendarDate, { error: DATE_MESSAGE });
 
 /** A play has at most this many players. */
 export const MAX_PLAYERS_PER_PLAY = 50;

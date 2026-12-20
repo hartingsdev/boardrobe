@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, migrations, openDb, type Database } from '#lib/server/db.js';
 import { getGame } from '#lib/server/domain/games.js';
-import { COMPLEXITIES, MOTIFS } from '#lib/games/types.js';
+import { COMPLEXITIES, MODES, MOTIFS } from '#lib/games/types.js';
 
 const names = (db: Database, sql: string, ...params: unknown[]) =>
 	db.prepare(sql).pluck().all(...params) as string[];
@@ -455,7 +455,45 @@ describe('Migration 4: English values for complexity and motif', () => {
 	});
 });
 
-it('the newest version accepts exactly the complexities and motifs that the app knows', () => {
+describe('Migration 5: further details of a game', () => {
+	it('keeps every row with its plays and players, and the new details start empty', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 4));
+		const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;
+		const location = db
+			.prepare("INSERT INTO locations(account_id, name, name_key) VALUES (?, 'Home', 'home')")
+			.run(account).lastInsertRowid;
+		const add = db.prepare(
+			`INSERT INTO games(account_id, title, title_key, location_id, complexity, tags, estimated, note)
+			 VALUES (?, ?, ?, ?, ?, '["Drafting"]', '["complexity"]', 'Expansions: Leaders, Cities')`
+		);
+		const games = [...COMPLEXITIES, null].map((complexity, index) =>
+			Number(add.run(account, `Game ${index}`, `game ${index}`, location, complexity).lastInsertRowid)
+		);
+		const play = db
+			.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')")
+			.run(account, games[0]).lastInsertRowid;
+		const player = db
+			.prepare("INSERT INTO players(account_id, name, name_key) VALUES (?, 'Anna', 'anna')")
+			.run(account).lastInsertRowid;
+		db.prepare('INSERT INTO play_players(play_id, player_id) VALUES (?, ?)').run(play, player);
+		const others = () => ['plays', 'players', 'play_players', 'locations'].map((table) => rows(db, `SELECT * FROM ${table}`));
+		const before = { games: rows(db, 'SELECT * FROM games ORDER BY id') as object[], others: others() };
+
+		migrate(db, migrations.filter(({ version }) => version <= 5));
+		const after = rows(db, 'SELECT * FROM games ORDER BY id') as object[];
+		expect(after).toEqual(before.games.map((game) => expect.objectContaining(game)));
+		expect(others()).toEqual(before.others);
+		for (const game of after) {
+			expect(game).toMatchObject({ weight: null, bgg_url: null, categories: '[]', mode: null, feel: '[]' });
+		}
+		expect(rows(db, 'SELECT * FROM game_explainers')).toEqual([]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+});
+
+it('the newest version accepts exactly the complexities, motifs and modes that the app knows', () => {
 	const db = openDb(':memory:');
 	const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;
 	const game = db
@@ -465,6 +503,7 @@ it('the newest version accepts exactly the complexities and motifs that the app 
 		db.prepare(`UPDATE games SET ${column} = ? WHERE id = ?`).run(value, game);
 	for (const complexity of [...COMPLEXITIES, null]) expect(set('complexity', complexity)).not.toThrow();
 	for (const motif of [...MOTIFS, null]) expect(set('motif', motif)).not.toThrow();
+	for (const mode of [...MODES, null]) expect(set('mode', mode)).not.toThrow();
 
 	// The other way round: no check allows a value that the app does not know.
 	const sql = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'games'").pluck().get() as string;
@@ -472,6 +511,7 @@ it('the newest version accepts exactly the complexities and motifs that the app 
 		[...new RegExp(`"?${column}"? IN \\(([^)]*)\\)`).exec(sql)![1].matchAll(/'([^']*)'/g)].map((match) => match[1]);
 	expect(allowed('complexity')).toEqual([...COMPLEXITIES]);
 	expect(allowed('motif')).toEqual([...MOTIFS]);
+	expect(allowed('mode')).toEqual([...MODES]);
 	db.close();
 });
 

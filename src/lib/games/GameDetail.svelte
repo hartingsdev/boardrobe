@@ -8,7 +8,20 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
-	import { dayText, minutesText, peopleText, playsText, UNKNOWN } from '#lib/games/format.js';
+	import {
+		bggText,
+		CATEGORY_LABELS,
+		complexityText,
+		dayText,
+		editionText,
+		minutesText,
+		namesText,
+		peopleText,
+		playsText,
+		startText,
+		styleText,
+		UNKNOWN
+	} from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
@@ -21,6 +34,8 @@
 		rank: { rank: number; of: number; count: number } | null;
 		/** The latest plays, newest first. */
 		plays: Play[];
+		/** Names of the players who can explain the rules. */
+		explainers: string[];
 		locations: { id: number; name: string }[];
 		/** Filters of the list as a suffix for addresses, with `?`, or empty. */
 		query: string;
@@ -28,15 +43,26 @@
 		titleId: string;
 	}
 
-	let { game, rank, plays, locations, query, titleId }: Props = $props();
-
-	const complexity = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
+	let { game, rank, plays, explainers, locations, query, titleId }: Props = $props();
 
 	interface Fact {
 		label: string;
 		value: string;
 		fields: Estimable[];
 	}
+	const more = $derived<Fact[]>([
+		{
+			label: 'Categories',
+			value: game.categories.map((category) => CATEGORY_LABELS[category]).join(', '),
+			fields: ['categories']
+		},
+		{ label: 'How it plays', value: styleText(game), fields: ['mode', 'feel'] },
+		{ label: 'Getting started', value: startText(game), fields: ['setupMinutes', 'explainMinutes'] },
+		{ label: 'Age', value: game.minAge === null ? '' : `From ${game.minAge}`, fields: ['minAge'] },
+		{ label: 'Edition', value: editionText(game), fields: ['year'] },
+		{ label: 'BGG rating', value: bggText(game), fields: [] }
+	]);
+	/** The first four are always there, even unknown; the others only if something is known. */
 	const facts = $derived<Fact[]>([
 		{
 			label: 'Players',
@@ -50,11 +76,18 @@
 		},
 		{
 			label: 'Complexity',
-			value: game.complexity ? complexity[game.complexity] : UNKNOWN,
-			fields: ['complexity']
+			value: complexityText(game),
+			fields: ['complexity', 'weight']
 		},
-		{ label: 'Tags', value: game.tags.join(', ') || UNKNOWN, fields: ['tags'] }
+		{ label: 'Tags', value: game.tags.join(', ') || UNKNOWN, fields: ['tags'] },
+		...more.filter(({ value }) => value)
 	]);
+	const links = $derived(
+		[
+			{ label: 'BoardGameGeek', href: game.bggUrl },
+			{ label: 'Rules', href: game.rulesUrl }
+		].filter(({ href }) => href)
+	);
 	const played = $derived(
 		rank
 			? `${playsText(rank.count)}, rank ${rank.rank} of ${rank.of}`
@@ -143,6 +176,7 @@
 		<!-- `lang` is only for the hyphenation rules: titles are often German, Chromium does not hyphenate capitalised
 			words in English, and the German rules split English words acceptably. -->
 		<h2 id={titleId} class:long lang={long ? 'de' : undefined}>{game.title}</h2>
+		{#if game.description}<p>{game.description}</p>{/if}
 
 		{#if game.archivedAt}
 			<p class="archived">In the archive, no longer on the shelf.</p>
@@ -171,6 +205,22 @@
 					</dd>
 				</div>
 			{/each}
+			{#if explainers.length}
+				<div>
+					<dt>Explained by</dt>
+					<dd>{namesText(explainers)}</dd>
+				</div>
+			{/if}
+			{#if links.length}
+				<div>
+					<dt>Links</dt>
+					<dd class="links">
+						{#each links as { label, href } (label)}
+							<a {href} target="_blank" rel="noopener noreferrer">{label}</a>
+						{/each}
+					</dd>
+				</div>
+			{/if}
 			<div>
 				<dt>Played</dt>
 				<dd>{played}</dd>
@@ -307,6 +357,16 @@
 		font-weight: 500;
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+	.links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--s4);
+	}
+	.links a {
+		display: inline-flex;
+		align-items: center;
+		min-height: var(--tap);
 	}
 	.archived {
 		font-weight: 650;

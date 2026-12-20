@@ -31,6 +31,7 @@ describe('openDb', () => {
 			[
 				'accounts',
 				'api_keys',
+				'game_explainers',
 				'games',
 				'locations',
 				'play_players',
