@@ -71,6 +71,10 @@ test('scrolling past the filters leaves a slim row with players and time, over t
 		expect(box.y).toBeGreaterThanOrEqual(0);
 		expect(box.y).toBeLessThan(160);
 
+		// Focusing a field must not move the page: the row lies where the bars would otherwise ask for more room.
+		const before = await page.evaluate(() => window.scrollY);
+		await players.focus();
+		expect(await page.evaluate(() => window.scrollY)).toBe(before);
 		await players.selectOption({ label: '4 players' });
 		await expect(page).toHaveURL(/players=4/);
 		// The games start right below the row, whatever the list looked like before.

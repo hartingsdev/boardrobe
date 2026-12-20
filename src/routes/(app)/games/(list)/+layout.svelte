@@ -351,6 +351,13 @@
 		background: var(--bg);
 		border-bottom: 1px solid var(--line);
 	}
+	/*
+	 * The page keeps more room free at the top for whatever gets the focus (scroll-padding) than there is between the
+	 * bars and this row. Without this, focusing a field would push the page by the difference.
+	 */
+	.row select {
+		scroll-margin-top: -40px;
+	}
 	.walls {
 		display: grid;
 		gap: var(--s6);
