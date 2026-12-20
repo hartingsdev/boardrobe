@@ -79,7 +79,7 @@ Changes to documentation alone need no local test run.
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the other person before the merge. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.
-- Every push runs the tests and builds the image (`.github/workflows/image.yml`). Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
+- Every push runs the tests and builds the image (`.github/workflows/image.yml`), except if only Markdown files changed. Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
 - The repository uses Git's SHA-256 object format; some tools cannot read it yet.
 
 ## Never commit
