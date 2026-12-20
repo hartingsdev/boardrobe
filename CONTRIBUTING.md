@@ -19,6 +19,8 @@ A version is a fixed state of the app with a number, for example `1.0.0`. Only v
 
 Only the lead creates release branches and pushes to them.
 
+**Where the version lives.** The image build (`.github/actions/image`) passes the number as the build argument `APP_VERSION` of the `Dockerfile`, and the app reads it from the environment (`src/lib/server/version.ts`; `development` without it). It shows in the startup log, under “My stuff”, in the MCP server info and in the image label. The `"version"` in `package.json` is a placeholder (`0.0.1`) that is never updated; do not bump it.
+
 | Number | When |
 |---|---|
 | `2.0.0` | Whoever runs the app or uses its API has to do something: a new required variable, a changed sign-in, an incompatible change to REST, MCP or the export |
