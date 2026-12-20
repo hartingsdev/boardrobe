@@ -13,13 +13,14 @@
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
 	import { OUTCOME_LABELS, REASON_LABELS } from '#lib/games/format.js';
-	import { adoptNames, ELSEWHERE, isUnchanged, KEEP, playValues } from '#lib/games/play-form.js';
+	import { asksTogether, ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
-	import { OUTCOME_REASONS, OUTCOMES, type Outcome, type Play } from '#lib/games/types.js';
+	import { OUTCOME_REASONS, OUTCOMES, type Mode, type Outcome, type Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
+	import TokenField from '#lib/ui/TokenField.svelte';
 
 	interface Props {
 		/** The game already chosen when logging. */
@@ -32,6 +33,7 @@
 			id: number;
 			title: string;
 			locationId: number | null;
+			mode: Mode | null;
 			expansions: { id: number; name: string }[];
 		}[];
 		locations: { id: number; name: string }[];
@@ -79,13 +81,13 @@
 			playedOn: today,
 			locationId: locationOf(id),
 			place: '',
-			playerIds: [],
-			newPlayers: [],
+			company: [],
 			expansionIds: [],
 			pending: '',
 			note: '',
 			outcome: '',
 			outcomeReasons: [],
+			won: '',
 			requestId: ''
 		};
 	};
@@ -95,7 +97,6 @@
 	/** Until it is chosen by hand, the location follows the game. */
 	let placeChosen = $state(untrack(() => play !== undefined));
 	let restored = $state(false);
-	let announcement = $state('');
 
 	const sender = new Sender();
 	const snapshot = (): PlayDraft => $state.snapshot({ ...current, placeChosen });
@@ -117,7 +118,8 @@
 				place: values.place ?? '',
 				outcome: values.outcome ?? '',
 				outcomeReasons: values.outcomeReasons ?? [],
-				...adoptNames(values, [], players),
+				won: values.won ?? '',
+				company: reseat(values.company ?? [], players),
 				locationId: placeOption(values.locationId)
 			};
 			placeChosen = own;
@@ -139,26 +141,24 @@
 		chosen = Number(current.gameId);
 	});
 
+	const game = $derived(games.find(({ id }) => String(id) === current.gameId));
 	/** What the chosen game offers. */
-	const expansions = $derived(games.find(({ id }) => String(id) === current.gameId)?.expansions ?? []);
+	const expansions = $derived(game?.expansions ?? []);
+	const together = $derived(asksTogether(game, play));
+	const asksResult = $derived(together || current.company.length > 0);
 
-	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'outcome', 'outcomeReasons', 'note'];
-	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
+	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'guests', 'outcome', 'outcomeReasons', 'note'];
+	/** Only while their question is there; otherwise the message stands at the top. */
+	const asked = $derived([...(expansions.length ? ['expansionIds'] : []), ...(asksResult ? ['winners', 'won'] : [])]);
+	const general = $derived(sender.problem && !sender.at(...fields, ...asked) ? sender.problem.message : null);
 
-	function addPlayer() {
-		const name = current.pending.trim();
-		if (!name) return;
-		Object.assign(current, adoptNames(current, [name], players));
-		current.pending = '';
-		announcement = `${name} added.`;
-	}
-	const choose = (id: number, on: boolean) =>
-		(current.playerIds = on ? [...current.playerIds, id] : current.playerIds.filter((other) => other !== id));
+	const companion = (name: string) => current.company.find((other) => other.name === name);
 	/** One answer at most; pressing it again removes it. The reasons belong only to the answer they were given for. */
 	function answer(outcome: Outcome, on: boolean) {
 		current.outcome = on ? outcome : '';
 		current.outcomeReasons = [];
 	}
+	const resultError = $derived(sender.at('winners', 'won'));
 	const outcomeError = $derived(sender.at('outcome', 'outcomeReasons'));
 </script>
 
@@ -252,45 +252,60 @@
 		</datalist>
 	{/if}
 
-	<fieldset>
-		<legend>Who played? <span>(optional)</span></legend>
-		{#if players.length || current.newPlayers.length}
+	<TokenField
+		label="Who played? (optional)"
+		name="guests"
+		options={players.map(({ name }) => name)}
+		maxlength={200}
+		hint="Choose people or type any name."
+		error={sender.at('playerIds', 'newPlayers', 'guests')}
+		several
+		creations={[
+			{ label: (name) => `Add “${name}” as a guest` },
+			{
+				label: (name) => `Add “${name}” to People`,
+				chosen: (name) => {
+					const added = companion(name);
+					if (added) added.join = true;
+				}
+			}
+		]}
+		note={(name) => {
+			const one = companion(name);
+			return !one || one.id !== null ? undefined : one.join ? 'new' : 'guest';
+		}}
+		sentAs={(name) => {
+			const one = companion(name);
+			if (one?.id != null) return { name: 'playerIds', value: one.id };
+			return { name: one?.join ? 'newPlayers' : 'guests', value: name };
+		}}
+		bind:value={() => current.company.map(({ name }) => name),
+		(names) => (current.company = seat(names, current.company, players))}
+		bind:text={current.pending}
+	/>
+
+	{#if asksResult}
+		<fieldset aria-describedby={resultError ? `${uid}-result-error` : undefined}>
+			<legend>{together ? 'Did you win?' : 'Who won?'} <span>(optional)</span></legend>
 			<div class="chips">
-				{#each players as { id, name } (id)}
-					<Toggle
-						label={name}
-						name="playerIds"
-						value={id}
-						bind:pressed={() => current.playerIds.includes(id), (on) => choose(id, on)}
-					/>
-				{/each}
-				{#each current.newPlayers as player (player.name)}
-					<Toggle label={player.name} name="newPlayers" value={player.name} bind:pressed={player.on} />
-				{/each}
+				{#if together}
+					{#each [['yes', 'Yes'], ['no', 'No']] as const as [value, label] (value)}
+						<Toggle
+							{label}
+							name="won"
+							{value}
+							bind:pressed={() => current.won === value, (on) => (current.won = on ? value : '')}
+						/>
+					{/each}
+				{:else}
+					{#each current.company as one (one.name)}
+						<Toggle label={one.name} name="winners" value={one.name} bind:pressed={one.won} />
+					{/each}
+				{/if}
 			</div>
-		{/if}
-		<p class="visually-hidden" aria-live="polite">{announcement}</p>
-		<div class="add">
-			<!-- A name still in the field goes along too. -->
-			<Field label="New player" error={sender.at('playerIds', 'newPlayers')}>
-				{#snippet children(control)}
-					<input
-						name="newPlayers"
-						autocomplete="off"
-						maxlength="200"
-						bind:value={current.pending}
-						onkeydown={(event) => {
-							if (event.key !== 'Enter' || event.isComposing || !current.pending.trim()) return;
-							event.preventDefault();
-							addPlayer();
-						}}
-						{...control}
-					/>
-				{/snippet}
-			</Field>
-			<Button onclick={addPlayer}>Add</Button>
-		</div>
-	</fieldset>
+			{#if resultError}<p class="general" id="{uid}-result-error" role="alert">{resultError}</p>{/if}
+		</fieldset>
+	{/if}
 
 	<fieldset aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
 		<legend>How was it today? <span>(optional)</span></legend>
@@ -390,12 +405,6 @@
 	}
 	.buttons > :global([type='submit']) {
 		flex: 1;
-	}
-	.add {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
-		gap: var(--s2);
-		align-items: end;
 	}
 
 	@media (min-width: 720px) {

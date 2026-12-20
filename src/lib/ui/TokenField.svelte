@@ -6,6 +6,15 @@
 	Keyboard: arrow keys move through the suggestions, Enter or a comma takes one, Escape closes the list,
 	Backspace in the empty field removes the last entry.
 -->
+<script module lang="ts">
+	/** A way to take in an entry that is not among the options. */
+	export interface Creation {
+		label: (entry: string) => string;
+		/** After the entry was added. */
+		chosen?: (entry: string) => void;
+	}
+</script>
+
 <script lang="ts">
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { scale } from 'svelte/transition';
@@ -25,6 +34,14 @@
 		hint?: string;
 		error?: string;
 		maxlength?: number;
+		/** What is offered for a new entry; Enter takes the first one. */
+		creations?: Creation[];
+		/** A word about a chosen entry, shown in its chip. */
+		note?: (entry: string) => string | undefined;
+		/** Field and value under which a chosen entry goes along, if not `name` and the entry itself. */
+		sentAs?: (entry: string) => { name: string; value: string | number };
+		/** The list stays open after a tap on a suggestion, to choose several in a row. */
+		several?: boolean;
 	}
 
 	let {
@@ -35,7 +52,11 @@
 		text = $bindable(''),
 		hint,
 		error,
-		maxlength
+		maxlength,
+		creations = [{ label: (entry) => `Create “${entry}”` }],
+		note,
+		sentAs = (entry) => ({ name, value: entry }),
+		several = false
 	}: Props = $props();
 
 	const id = $props.id();
@@ -47,10 +68,13 @@
 	let input: HTMLInputElement;
 
 	const found = $derived(suggest(options, value, text));
-	const entries = $derived([
-		...found.matches.map((entry) => ({ entry, label: entry })),
-		...(found.create === null ? [] : [{ entry: found.create, label: `Create “${found.create}”` }])
-	]);
+	const entries = $derived.by((): { entry: string; label: string; chosen?: Creation['chosen'] }[] => {
+		const { matches, create } = found;
+		return [
+			...matches.map((entry) => ({ entry, label: entry })),
+			...(create === null ? [] : creations.map(({ label, chosen }) => ({ entry: create, label: label(create), chosen })))
+		];
+	});
 	const expanded = $derived(open && entries.length > 0);
 
 	async function show() {
@@ -69,6 +93,10 @@
 		text = '';
 		active = -1;
 		announcement = fresh.length > 0 ? `${fresh.join(', ')} added.` : 'Already chosen.';
+	}
+	function take(suggestion: (typeof entries)[number]) {
+		add(suggestion.entry);
+		suggestion.chosen?.(suggestion.entry);
 	}
 	async function remove(entry: string, position: number) {
 		value = value.filter((other) => other !== entry);
@@ -95,7 +123,9 @@
 			void move(event.key === 'ArrowDown' ? 1 : -1);
 		} else if (event.key === 'Enter' && (text.trim() || (expanded && active >= 0))) {
 			event.preventDefault();
-			add(entries[active]?.entry ?? text);
+			const suggestion = entries[active];
+			if (suggestion) take(suggestion);
+			else add(text);
 		} else if (event.key === 'Escape' && expanded) {
 			// Only the list, not a dialog around the field.
 			event.preventDefault();
@@ -124,20 +154,29 @@
 	}
 </script>
 
+<svelte:window
+	onpointerdown={({ target }) => {
+		// A tap beside the field does not take the focus away on every phone.
+		if (open && !(target instanceof Node && root.contains(target))) close();
+	}}
+/>
+
 <div class="tokens" bind:this={root}>
 	<Field {label} {hint} {error}>
 		{#snippet children(control)}
 			{#if value.length}
 				<ul aria-label={label}>
 					{#each value as entry, position (entry)}
+						{@const word = note?.(entry)}
+						{@const sent = sentAs(entry)}
 						<li in:scale={{ start: 0.8, duration: prefersReducedMotion.current ? 0 : 180 }}>
-							<button type="button" class="chip" aria-label="Remove {entry}" onclick={() => remove(entry, position)}>
-								<span>{entry}</span>
+							<button type="button" class="chip" aria-label="Remove {entry}{word ? `, ${word}` : ''}" onclick={() => remove(entry, position)}>
+								<span>{entry}{#if word}{' '}<small>{word}</small>{/if}</span>
 								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
 									<path d="M6 6l12 12M18 6L6 18" />
 								</svg>
 							</button>
-							<input type="hidden" {name} value={entry} />
+							<input type="hidden" name={sent.name} value={sent.value} />
 						</li>
 					{/each}
 				</ul>
@@ -172,18 +211,18 @@
 					onpointerdown={(event) => event.preventDefault()}
 				>
 					{#if expanded}
-						{#each entries as { entry, label }, position (label)}
+						{#each entries as suggestion, position (suggestion.label)}
 							<!-- svelte-ignore a11y_click_events_have_key_events -->
 							<li
 								role="option"
 								id="{id}-{position}"
 								aria-selected={position === active}
 								onclick={() => {
-									add(entry);
-									close();
+									take(suggestion);
+									if (!several) close();
 								}}
 							>
-								{label}
+								{suggestion.label}
 							</li>
 						{/each}
 					{/if}
@@ -229,6 +268,10 @@
 	.chip span {
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	.chip small {
+		font-size: var(--text-small);
+		font-weight: 400;
 	}
 	svg {
 		flex: none;

@@ -1,6 +1,7 @@
 import { dateSchema, type Game } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { getGame, searchGames } from '#lib/server/domain/games.js';
+import { listPlayers, type Player } from '#lib/server/domain/players.js';
 import { parseInput } from '#lib/server/domain/errors.js';
 
 export interface PlayedGame {
@@ -28,6 +29,16 @@ export interface Statistics {
 	neverPlayed: Game[];
 	/** Games on the shelf without a play for which “played before” is yes or unknown. */
 	noPlayYet: Game[];
+	/** The regular players with at least one play whose result was recorded, by name: no ranking. */
+	wins: PlayerWins[];
+}
+
+export interface PlayerWins {
+	player: Player;
+	/** Plays won, alone, with others or, in a cooperative game, together with everybody. */
+	won: number;
+	/** Their plays for which a result was recorded. */
+	plays: number;
 }
 
 interface Totals {
@@ -49,6 +60,24 @@ function totals(db: Database, accountId: number): Map<number, Totals> {
 /** Day of the last play per game of the account, including archived ones; games without a play are missing. */
 export const lastPlayed = (db: Database, accountId: number): Map<number, string> =>
 	new Map([...totals(db, accountId)].map(([gameId, { lastPlayed }]) => [gameId, lastPlayed]));
+
+function playerWins(db: Database, accountId: number): PlayerWins[] {
+	const rows = db
+		.prepare(
+			`SELECT pp.player_id AS id, SUM(COALESCE(p.won, pp.won)) AS won, COUNT(*) AS plays
+			 FROM play_players pp JOIN plays p ON p.id = pp.play_id
+			 WHERE p.account_id = ? AND (p.won IS NOT NULL
+			   OR EXISTS (SELECT 1 FROM play_players other WHERE other.play_id = p.id AND other.won = 1)
+			   OR EXISTS (SELECT 1 FROM play_guests guest WHERE guest.play_id = p.id AND guest.won = 1))
+			 GROUP BY pp.player_id`
+		)
+		.all(accountId) as { id: number; won: number; plays: number }[];
+	const byPlayer = new Map(rows.map(({ id, won, plays }) => [id, { won, plays }]));
+	return listPlayers(db, accountId).flatMap((player) => {
+		const counted = byPlayer.get(player.id);
+		return counted ? [{ player, ...counted }] : [];
+	});
+}
 
 /** Ranks for a list that is already sorted: same value, same rank, then ranks are skipped. */
 function ranks<T>(sorted: T[], value: (item: T) => string | number): number[] {
@@ -102,7 +131,8 @@ export function statistics(db: Database, accountId: number, today: string): Stat
 			rank: longestAgoRanks[i]
 		})),
 		neverPlayed: unplayed.filter((game) => game.playedBefore === false),
-		noPlayYet: unplayed.filter((game) => game.playedBefore !== false)
+		noPlayYet: unplayed.filter((game) => game.playedBefore !== false),
+		wins: playerWins(db, accountId)
 	};
 }
 

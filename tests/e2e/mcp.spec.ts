@@ -175,7 +175,7 @@ const ROWS: Row[] = [
 		args: () => ({}),
 		write: false,
 		foreign: (o) => {
-			for (const list of ['mostPlayed', 'longestAgo', 'neverPlayed', 'noPlayYet']) expect(o.data[list]).toEqual([]);
+			for (const list of ['mostPlayed', 'longestAgo', 'neverPlayed', 'noPlayYet', 'wins']) expect(o.data[list]).toEqual([]);
 		}
 	}
 ];

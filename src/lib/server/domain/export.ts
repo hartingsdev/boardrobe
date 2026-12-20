@@ -3,7 +3,7 @@ import type { Database } from '#lib/server/db.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { publicGame, searchGames, type PublicGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
-import { listPlayers, type Player } from '#lib/server/domain/players.js';
+import { allPlayers, type KnownPlayer } from '#lib/server/domain/players.js';
 import { newestPlays } from '#lib/server/domain/plays.js';
 
 export interface AccountExport {
@@ -11,7 +11,8 @@ export interface AccountExport {
 	version: 3;
 	exportedAt: string;
 	locations: { id: number; name: string; isMain: boolean }[];
-	players: Player[];
+	/** Also those who were taken off the list (`regular: false`); guests are only in their play. */
+	players: KnownPlayer[];
 	/** The whole list, also those no game has. */
 	categories: { id: number; name: string }[];
 	tags: { id: number; name: string }[];
@@ -31,7 +32,7 @@ export function exportAccount(db: Database, accountId: number, now: Date = new D
 			version: 3,
 			exportedAt: now.toISOString(),
 			locations: listLocations(db, accountId).map(({ id, name, isMain }) => ({ id, name, isMain })),
-			players: listPlayers(db, accountId),
+			players: allPlayers(db, accountId),
 			categories: listLabels(CATEGORIES, db, accountId).map(({ id, name }) => ({ id, name })),
 			tags: listLabels(TAGS, db, accountId).map(({ id, name }) => ({ id, name })),
 			games: [

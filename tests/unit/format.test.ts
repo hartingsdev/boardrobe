@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	bggText,
+	companyText,
 	dayText,
 	editionText,
 	expansionFacts,
@@ -13,6 +14,7 @@ import {
 	plusText,
 	ratingText,
 	recommendationText,
+	resultText,
 	shortFacts,
 	startText,
 	styleText,
@@ -58,15 +60,33 @@ describe('facts as text', () => {
 
 	it('says in words how a play went, with the number of players if it is known', () => {
 		const players = (count: number) => Array.from({ length: count }, (_, id) => ({ id, name: `P${id}` }));
-		const none = { outcome: null, outcomeReasons: [] };
+		const none = { outcome: null, outcomeReasons: [], guests: [] };
 		expect(outcomeText(none)).toBe('');
 		expect(outcomeText({ outcome: 'great', outcomeReasons: [] })).toBe('Great');
 		const unfit = { outcome: 'didnt_fit', outcomeReasons: ['too_many_players', 'too_long'] } as const;
 		expect(outcomeText({ ...unfit, outcomeReasons: [...unfit.outcomeReasons] })).toBe('Didn’t fit, too many players, too long');
 		expect(tableOutcomeText({ ...none, players: players(4) })).toBe('');
-		expect(tableOutcomeText({ outcome: 'great', outcomeReasons: [], players: players(4) })).toBe('4 players: great');
-		expect(tableOutcomeText({ outcome: 'okay', outcomeReasons: [], players: players(1) })).toBe('1 player: okay');
-		expect(tableOutcomeText({ outcome: 'didnt_fit', outcomeReasons: ['wrong_mood'], players: [] })).toBe('Didn’t fit, wrong mood');
+		expect(tableOutcomeText({ outcome: 'great', outcomeReasons: [], players: players(4), guests: [] })).toBe('4 players: great');
+		expect(tableOutcomeText({ outcome: 'okay', outcomeReasons: [], players: players(1), guests: [] })).toBe('1 player: okay');
+		expect(tableOutcomeText({ outcome: 'didnt_fit', outcomeReasons: ['wrong_mood'], players: [], guests: [] })).toBe('Didn’t fit, wrong mood');
+		// Guests count as players.
+		const two = [{ id: 1, name: 'Jonas' }, { id: 2, name: 'Eva' }];
+		expect(tableOutcomeText({ outcome: 'great', outcomeReasons: [], players: players(4), guests: two })).toBe('6 players: great');
+	});
+
+	it('says who won, or that a cooperative game was won or lost together', () => {
+		expect(resultText({ winners: [], won: null })).toBe('');
+		expect(resultText({ winners: ['Anna'], won: null })).toBe('Anna won');
+		expect(resultText({ winners: ['Anna', 'Ben'], won: null })).toBe('Anna and Ben won');
+		expect(resultText({ winners: [], won: true })).toBe('Won together');
+		expect(resultText({ winners: [], won: false })).toBe('Lost together');
+	});
+
+	it('names everybody at the table, guests last', () => {
+		const players = [{ id: 1, name: 'Anna' }, { id: 2, name: 'Ben' }];
+		expect(companyText({ players: [], guests: [] })).toBe('');
+		expect(companyText({ players, guests: [] })).toBe('Anna, Ben');
+		expect(companyText({ players, guests: [{ id: 1, name: 'Aaron' }] })).toBe('Anna, Ben, Aaron');
 	});
 
 	it('counts games and plays, with the singular for one', () => {

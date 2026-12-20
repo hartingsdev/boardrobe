@@ -128,10 +128,20 @@ export const outcomeText = ({ outcome, outcomeReasons }: Pick<Play, 'outcome' | 
 		? ''
 		: [OUTCOME_LABELS[outcome], ...outcomeReasons.map((reason) => REASON_LABELS[reason].toLowerCase())].join(', ');
 
+/** “Anna and Ben won”, or “Won together” for a cooperative game; empty if nothing was recorded. */
+export function resultText({ winners, won }: Pick<Play, 'winners' | 'won'>): string {
+	if (won !== null) return won ? 'Won together' : 'Lost together';
+	return winners.length === 0 ? '' : `${namesText(winners)} won`;
+}
+
+/** “Anna, Ben, Jonas”: everybody at the table, guests last. */
+export const companyText = ({ players, guests }: Pick<Play, 'players' | 'guests'>): string =>
+	[...players, ...guests].map(({ name }) => name).join(', ');
+
 /** “6 players: didn’t fit, too many players”; without players only the answer, empty without an answer. */
-export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' | 'players'>): string {
+export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' | 'players' | 'guests'>): string {
 	const text = outcomeText(play);
-	const count = play.players.length;
+	const count = play.players.length + play.guests.length;
 	if (!text || !count) return text;
 	return `${count} ${count === 1 ? 'player' : 'players'}: ${text.toLowerCase()}`;
 }

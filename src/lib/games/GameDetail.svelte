@@ -11,6 +11,7 @@
 	import {
 		bggText,
 		capital,
+		companyText,
 		COMPLEXITY_LABELS,
 		dayText,
 		editionText,
@@ -21,6 +22,7 @@
 		playsText,
 		plusText,
 		recommendationText,
+		resultText,
 		startText,
 		styleText,
 		tableOutcomeText,
@@ -303,12 +305,13 @@
 					<p>{played}</p>
 					<ul aria-label="Latest plays">
 						{#each plays as play (play.id)}
-							{@const people = play.players.map(({ name }) => name).join(', ')}
+							{@const people = companyText(play)}
 							<li>
 								<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
 								<span>
 									{[play.locationName, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}
 								</span>
+								{#if resultText(play)}<p>{resultText(play)}</p>{/if}
 								{#if play.outcome}<p>{tableOutcomeText(play)}</p>{/if}
 							</li>
 						{/each}

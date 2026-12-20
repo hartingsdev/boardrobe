@@ -18,7 +18,8 @@ describe('statisticsRows', () => {
 				{ game: game(3), days: 0, rank: 3 }
 			],
 			neverPlayed: [game(4)],
-			noPlayYet: [game(5, { playedBefore: true })]
+			noPlayYet: [game(5, { playedBefore: true })],
+			wins: [{ player: { id: 7, name: 'Anna' }, won: 7, plays: 12 }]
 		});
 		expect(rows.most).toEqual([
 			{ game: look(1), rank: 1, value: '9 plays', share: 100 },
@@ -30,12 +31,13 @@ describe('statisticsRows', () => {
 			[3, 'today', 0]
 		]);
 		expect(rows.never).toEqual([{ game: look(4), rank: null, value: '', share: 0 }]);
+		expect(rows.wins).toEqual([{ id: 7, name: 'Anna', value: '7 of 12' }]);
 		expect(rows.open).toEqual([{ game: look(5), playedBefore: true }]);
 	});
 
 	it('copes without plays and with nothing but plays from today', () => {
-		const empty = { mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [] };
-		expect(statisticsRows(empty)).toEqual({ most: [], longest: [], never: [], open: [] });
+		const empty = { mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [], wins: [] };
+		expect(statisticsRows(empty)).toEqual({ most: [], longest: [], never: [], open: [], wins: [] });
 		const today = { game: game(1), days: 0, rank: 1 };
 		expect(statisticsRows({ ...empty, longestAgo: [today] }).longest[0].share).toBe(0);
 	});

@@ -153,7 +153,7 @@ export function chooseCount(values: Counts, list: CountList, count: number, on: 
 	return { [list]: chosen, [other]: on ? values[other].filter((entry) => entry !== count) : values[other] } as Counts;
 }
 
-/** The values of a game for the form; `players` are those of the account. */
+/** The values of a game for the form; `players` are all the account knows. */
 export function formValues(game: Game, players: { id: number; name: string }[]): GameFormValues {
 	return {
 		title: game.title,

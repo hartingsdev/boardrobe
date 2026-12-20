@@ -134,12 +134,13 @@ export function addPlayer(db: Database, accountId: number, name: string): Player
  * `hasImage` instead of the identifier of the picture. That identifier is only of use with the session of
  * the web interface and does not belong in the API.
  */
-export function publicStatistics({ mostPlayed, longestAgo, neverPlayed, noPlayYet }: Statistics) {
+export function publicStatistics({ mostPlayed, longestAgo, neverPlayed, noPlayYet, wins }: Statistics) {
 	return {
 		mostPlayed: mostPlayed.map((entry) => ({ ...entry, game: publicGame(entry.game) })),
 		longestAgo: longestAgo.map((entry) => ({ ...entry, game: publicGame(entry.game) })),
 		neverPlayed: neverPlayed.map(publicGame),
-		noPlayYet: noPlayYet.map(publicGame)
+		noPlayYet: noPlayYet.map(publicGame),
+		wins
 	};
 }
 
