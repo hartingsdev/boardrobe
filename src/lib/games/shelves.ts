@@ -29,13 +29,18 @@ const SHELVES: { key: ShelfKey; title: string }[] = [
 ];
 
 /** What counts is the longest given playing time, otherwise the shortest. */
-const duration = (game: Game): number | null => game.maxMinutes ?? game.minMinutes;
+export const duration = (game: Pick<Game, 'minMinutes' | 'maxMinutes'>): number | null =>
+	game.maxMinutes ?? game.minMinutes;
+
+/** Whether a game meets a condition; `unknown` if the detail is missing. Without a condition (`null`) all fit. */
+export type Fit = 'fits' | 'out' | 'unknown';
 
 /**
  * `out`: a known limit rules the number out. Otherwise both limits must be known (`fits`); if not,
  * nothing can be said (`unknown`).
  */
-function fitsPlayers(game: Game, players: number): 'fits' | 'out' | 'unknown' {
+export function fitsPlayers(game: Pick<Game, 'minPlayers' | 'maxPlayers'>, players: number | null): Fit {
+	if (players === null) return 'fits';
 	const { minPlayers, maxPlayers } = game;
 	const tooFew = maxPlayers !== null && maxPlayers < players;
 	const tooMany = minPlayers !== null && minPlayers > players;
@@ -43,8 +48,19 @@ function fitsPlayers(game: Game, players: number): 'fits' | 'out' | 'unknown' {
 	return minPlayers === null || maxPlayers === null ? 'unknown' : 'fits';
 }
 
+export function fitsMinutes(game: Pick<Game, 'minMinutes' | 'maxMinutes'>, minutes: number | null): Fit {
+	if (minutes === null) return 'fits';
+	const needed = duration(game);
+	if (needed === null) return 'unknown';
+	return needed > minutes ? 'out' : 'fits';
+}
+
+/** A game can be at several locations; one of them is enough. */
+export const fitsLocation = (game: Pick<Game, 'locationIds'>, locationId: number | null): Fit =>
+	locationId === null || game.locationIds.includes(locationId) ? 'fits' : 'out';
+
 /** With a chosen number of players: “best with” first, “not great with” last, everything else in between. */
-const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2 };
+export const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2 };
 
 /**
  * Filters the games and sorts them onto shelves by playing time, each alphabetically (in English), with a
@@ -59,18 +75,12 @@ export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 
 	for (const game of games) {
 		if (text && !textKey(game.title).includes(text)) continue;
-		if (f.locationId !== null && !game.locationIds.includes(f.locationId)) continue;
+		if (fitsLocation(game, f.locationId) === 'out' || fitsMinutes(game, f.minutes) === 'out') continue;
+		const fit = fitsPlayers(game, f.players);
+		if (fit === 'out') continue;
 
-		let unknown = false;
-		if (f.players !== null) {
-			const fit = fitsPlayers(game, f.players);
-			if (fit === 'out') continue;
-			unknown = fit === 'unknown';
-		}
 		const minutes = duration(game);
-		if (f.minutes !== null && minutes !== null && minutes > f.minutes) continue;
-
-		if (unknown || minutes === null) placed.unknown.push(game);
+		if (fit === 'unknown' || minutes === null) placed.unknown.push(game);
 		else if (minutes <= 30) placed.short.push(game);
 		else if (minutes <= 60) placed.medium.push(game);
 		else placed.long.push(game);

@@ -39,6 +39,8 @@ interface Fixture {
 	archived: number;
 	/** Accounts with nothing at all, with only a location and with only one game. */
 	empty: { nothing: string; location: string; game: string };
+	/** An account whose only game has the title without spaces and all details, with two locations. */
+	single: string;
 }
 let fx: Fixture;
 
@@ -122,6 +124,12 @@ async function seed() {
 	const single = keyFor(empty.game);
 	const shelf: number = (await restOk(single, 'POST', '/locations', { name: 'Home' }, 201)).id;
 	await restOk(single, 'POST', '/games', { title: 'Azul', locationId: shelf }, 201);
+	const one = freshUser('layout-single');
+	const oneKey = keyFor(one);
+	const place: number = (await restOk(oneKey, 'POST', '/locations', { name: 'Home' }, 201)).id;
+	await restOk(oneKey, 'POST', '/locations', { name: 'Cellar' }, 201);
+	const details = { minPlayers: 2, maxPlayers: 4, maxMinutes: 45, poorPlayers: [4] };
+	await restOk(oneKey, 'POST', '/games', { title: long.title, locationId: place, ...details }, 201);
 	const full = games[40].id;
 	const people: { id: number }[] = (await restOk(key, 'GET', '/players')).players;
 	await restOk(key, 'PATCH', `/games/${full}`, {
@@ -163,7 +171,7 @@ async function seed() {
 	const coop = games[41].id;
 	await restOk(key, 'PATCH', `/games/${coop}`, { mode: 'cooperative' });
 	await restOk(key, 'POST', '/plays', { gameId: coop, playedOn: '2026-11-03', won: false }, 201);
-	fx = { full, coop, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	fx = { full, coop, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, single: one, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 /** Opens the groups of further details in the form for games. */
@@ -186,9 +194,45 @@ interface Area {
 	sheet?: (width: number) => boolean;
 }
 
+const ask = (page: Page) => page.getByRole('button', { name: 'What shall we play?' }).click();
 const heading = (name: string) => (page: Page) => page.getByRole('heading', { name, level: 1 });
 const AREAS: Area[] = [
 	{ name: 'Games', path: () => '/games', ready: heading('Games') },
+	{
+		name: 'Suggestion',
+		user: () => fx.single,
+		path: () => '/games?players=4&minutes=60',
+		prepare: ask,
+		ready: (page) => page.getByText('Not great with four, up to 45 min.'),
+		sheet: () => true
+	},
+	{
+		name: 'Suggestion with missing details',
+		user: () => fx.empty.game,
+		path: () => '/games?players=4&minutes=60',
+		prepare: ask,
+		ready: (page) => page.getByText('are missing here'),
+		sheet: () => true
+	},
+	{
+		name: 'Suggestion: nothing fits',
+		user: () => fx.single,
+		path: () => '/games?players=7',
+		prepare: ask,
+		ready: (page) => page.getByText('None of your games is for seven players.'),
+		sheet: () => true
+	},
+	{
+		name: 'Suggestion: no more games',
+		user: () => fx.single,
+		path: () => '/games',
+		prepare: async (page) => {
+			await ask(page);
+			await page.getByRole('button', { name: 'Another one' }).click();
+		},
+		ready: (page) => page.getByText('That was the only game that fits'),
+		sheet: () => true
+	},
 	{ name: 'Diary', path: () => '/diary', ready: heading('Diary') },
 	{ name: 'Stats', path: () => '/stats', ready: heading('Stats') },
 	{ name: 'Stats, full list', path: () => '/stats?list=open', ready: (page) => page.getByRole('dialog'), sheet: () => true },

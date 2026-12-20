@@ -1174,7 +1174,7 @@ test('other people’s games do not exist, not even for changing', async ({ page
 	expect((await restOk(foreign, 'GET', `/games/${game.id}`)).title).toBe('Secret');
 });
 
-test('“What shall we play?” is the area at the top with three posters and only announces the next step', async ({ page }) => {
+test('“What shall we play?” is the area at the top with three posters', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key);
 	await newGame(key, home, { title: 'Azul', motif: 'tiles' });
@@ -1185,15 +1185,10 @@ test('“What shall we play?” is the area at the top with three posters and on
 	const posters = ask.locator('svg');
 	// One own game, plus fixed examples.
 	await expect(posters).toHaveCount(3);
-	await expect(ask).toContainText('Suggestions will come later');
+	await expect(ask).toContainText('One game that suits your evening');
 	await expect(ask).not.toContainText(/today|tonight/i);
 	const own = await page.getByRole('link', { name: /Azul/ }).locator('svg').innerHTML();
 	expect(await posters.first().innerHTML()).toBe(own);
-
-	await ask.click();
-	await expect(page.getByRole('dialog', { name: 'What shall we play?' })).toContainText(
-		'Suggestions are coming in the next step. Until then, the filters will help you.'
-	);
 });
 
 test('two posters side by side on a phone, six on a computer; all facts are below them', async ({ page }) => {

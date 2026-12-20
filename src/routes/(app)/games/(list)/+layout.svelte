@@ -5,10 +5,10 @@
 	import AskCard from '#lib/games/AskCard.svelte';
 	import {
 		filterQuery,
-		MINUTE_CHOICES,
+		MINUTE_OPTIONS,
 		NO_FILTER,
 		parseFilter,
-		PLAYER_CHOICES,
+		PLAYER_OPTIONS,
 		type GameFilter
 	} from '#lib/games/filter.js';
 	import { openPicture, samplePoster, tilePicture } from '#lib/games/poster.js';
@@ -16,6 +16,7 @@
 	import PosterTile from '#lib/games/PosterTile.svelte';
 	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves } from '#lib/games/shelves.js';
+	import SuggestGame from '#lib/games/SuggestGame.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
@@ -26,10 +27,6 @@
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
-
-	const playerOptions = PLAYER_CHOICES.map((n) => ({ value: n, label: n ? String(n) : 'Any' }));
-	const minuteLabels: Record<number, string> = { 0: 'Any', 30: '30 min', 60: '1 hr', 120: '2 hrs' };
-	const minuteOptions = MINUTE_CHOICES.map((n) => ({ value: n, label: minuteLabels[n] }));
 
 	// The address is the storage, this value leads: during fast typing the address lags behind.
 	let filter = $state.raw(parseFilter(page.url.searchParams));
@@ -133,12 +130,12 @@
 				<Segmented
 					plain
 					label="How many players?"
-					options={playerOptions}
+					options={PLAYER_OPTIONS}
 					bind:value={() => filter.players, (players) => setFilter({ players })}
 				/>
 				<Segmented
 					label="How much time do you have?"
-					options={minuteOptions}
+					options={MINUTE_OPTIONS}
 					bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
 				/>
 				<div class="row">
@@ -199,7 +196,7 @@
 {@render children()}
 
 <Sheet bind:open={asking} title="What shall we play?">
-	<p>Suggestions are coming in the next step. Until then, the filters will help you.</p>
+	<SuggestGame games={data.games} lastPlayed={data.lastPlayed} locations={data.locations} {filter} />
 </Sheet>
 
 <style>

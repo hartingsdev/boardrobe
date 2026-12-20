@@ -4,7 +4,7 @@ import { archiveGame, createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, setRegular } from '#lib/server/domain/players.js';
 import { createPlay, deletePlay } from '#lib/server/domain/plays.js';
-import { gameRank, statistics } from '#lib/server/domain/stats.js';
+import { gameRank, lastPlayed, statistics } from '#lib/server/domain/stats.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -288,5 +288,18 @@ describe('gameRank', () => {
 		expect(gameRank(fx.db, fx.a, mine.id)).toEqual({ rank: 1, of: 1, count: 1 });
 		expectDomainError(() => gameRank(fx.db, fx.a, theirs.id), 'not_found');
 		expectDomainError(() => gameRank(fx.db, fx.a, 99999), 'not_found');
+	});
+});
+
+describe('lastPlayed', () => {
+	it('returns the latest day per game, only for games with plays and only of this account', () => {
+		const [azul, catan] = [make('Azul'), make('Catan')];
+		make('Never played');
+		plays(azul, ['2026-12-01', '2026-12-10', '2026-11-30']);
+		plays(catan, ['2025-01-05']);
+		const foreign = make('Azul', {}, fx.b);
+		plays(foreign, ['2026-12-15'], fx.b);
+		expect(lastPlayed(fx.db, fx.a)).toEqual(new Map([[azul.id, '2026-12-10'], [catan.id, '2025-01-05']]));
+		expect(lastPlayed(fx.db, fx.b)).toEqual(new Map([[foreign.id, '2026-12-15']]));
 	});
 });

@@ -57,6 +57,10 @@ function totals(db: Database, accountId: number): Map<number, Totals> {
 	return new Map(rows.map(({ gameId, ...rest }) => [gameId, rest]));
 }
 
+/** Day of the last play per game of the account, including archived ones; games without a play are missing. */
+export const lastPlayed = (db: Database, accountId: number): Map<number, string> =>
+	new Map([...totals(db, accountId)].map(([gameId, { lastPlayed }]) => [gameId, lastPlayed]));
+
 function playerWins(db: Database, accountId: number): PlayerWins[] {
 	const rows = db
 		.prepare(
