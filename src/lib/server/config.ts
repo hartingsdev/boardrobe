@@ -1,3 +1,13 @@
+/** A separate client of the same provider, through which only AI programs sign in. */
+export interface McpClient {
+	issuer: URL;
+	/** `MCP_OIDC_ISSUER` exactly as written, see `Config.oidcIssuerText`. */
+	issuerText: string;
+	clientId: string;
+	/** Allowed audiences (`aud`) of access tokens from this issuer: client id and `<ORIGIN>/mcp`. */
+	audiences: string[];
+}
+
 export interface Config {
 	origin: URL;
 	dataDir: string;
@@ -10,8 +20,14 @@ export interface Config {
 	oidcIssuerText: string;
 	oidcClientId: string;
 	oidcClientSecret: string;
-	/** Allowed audiences (`aud`) of access tokens; default: client id and `<ORIGIN>/mcp`. */
+	/**
+	 * Allowed audiences (`aud`) of access tokens from `oidcIssuer`; default: client id and `<ORIGIN>/mcp`.
+	 */
 	mcpAudiences: string[];
+	/** `null`: AI programs use the same client as the web sign-in. */
+	mcpClient: McpClient | null;
+	/** Are access tokens from `oidcIssuer` valid? Always without `mcpClient`, otherwise only on request. */
+	acceptsWebClientTokens: boolean;
 	sessionSecret: string;
 	backupDir: string;
 }
@@ -40,8 +56,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		return value;
 	};
 
-	const webUrl = (name: string): URL | undefined => {
-		const value = required(name);
+	const optionalWebUrl = (name: string): URL | undefined => {
+		const value = text(name);
 		if (value === undefined) return undefined;
 		try {
 			const url = new URL(value);
@@ -53,6 +69,15 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		return undefined;
 	};
 
+	const webUrl = (name: string): URL | undefined =>
+		required(name) === undefined ? undefined : optionalWebUrl(name);
+
+	const requireHttps = (name: string, issuer: URL | undefined) => {
+		if (issuer?.protocol === 'http:' && !allowsInsecureRequests(issuer)) {
+			problems.push(`${name} must use https (http only for localhost and 127.0.0.1)`);
+		}
+	};
+
 	const origin = webUrl('ORIGIN');
 	const dataDir = required('DATA_DIR');
 	const oidcIssuer = webUrl('OIDC_ISSUER');
@@ -61,8 +86,20 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 	const sessionSecret = required('SESSION_SECRET');
 	const backupDir = required('BACKUP_DIR');
 
-	if (oidcIssuer?.protocol === 'http:' && !allowsInsecureRequests(oidcIssuer)) {
-		problems.push('OIDC_ISSUER must use https (http only for localhost and 127.0.0.1)');
+	requireHttps('OIDC_ISSUER', oidcIssuer);
+
+	const mcpIssuer = optionalWebUrl('MCP_OIDC_ISSUER');
+	const mcpClientId = text('MCP_OIDC_CLIENT_ID');
+	const acceptWebClient = text('MCP_ACCEPT_WEB_CLIENT');
+	requireHttps('MCP_OIDC_ISSUER', mcpIssuer);
+	if ((text('MCP_OIDC_ISSUER') === undefined) !== (mcpClientId === undefined)) {
+		problems.push('MCP_OIDC_ISSUER and MCP_OIDC_CLIENT_ID belong together: set both or neither');
+	}
+	if (mcpIssuer && mcpIssuer.href === oidcIssuer?.href) {
+		problems.push('MCP_OIDC_ISSUER must differ from OIDC_ISSUER');
+	}
+	if (acceptWebClient !== undefined && acceptWebClient !== 'true' && acceptWebClient !== 'false') {
+		problems.push('MCP_ACCEPT_WEB_CLIENT must be true or false');
 	}
 
 	// The placeholder `<…>` from docs/operations.md is long enough, but publicly known.
@@ -81,6 +118,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		.map((audience) => audience.trim())
 		.filter((audience) => audience !== '');
 
+	const mcpAddress = new URL('/mcp', origin!).href;
+
 	return {
 		origin: origin!,
 		dataDir: dataDir!,
@@ -90,8 +129,16 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
 		oidcClientSecret: oidcClientSecret!,
 		// A provider that knows resource indicators (RFC 8707) sets the address of the protected resource as
 		// the audience; otherwise it is usually the client id.
-		mcpAudiences:
-			audiences.length > 0 ? audiences : [oidcClientId!, new URL('/mcp', origin!).href],
+		mcpAudiences: audiences.length > 0 ? audiences : [oidcClientId!, mcpAddress],
+		mcpClient: mcpIssuer
+			? {
+					issuer: mcpIssuer,
+					issuerText: text('MCP_OIDC_ISSUER')!,
+					clientId: mcpClientId!,
+					audiences: [mcpClientId!, mcpAddress]
+				}
+			: null,
+		acceptsWebClientTokens: !mcpIssuer || acceptWebClient === 'true',
 		sessionSecret: sessionSecret!,
 		backupDir: backupDir!
 	};

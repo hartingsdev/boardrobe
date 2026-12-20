@@ -1,5 +1,9 @@
 import { error, json } from '@sveltejs/kit';
-import { getOidcConfiguration, ProviderError } from '#lib/server/auth/oidc.js';
+import {
+	getMcpOidcConfiguration,
+	getOidcConfiguration,
+	ProviderError
+} from '#lib/server/auth/oidc.js';
 import type { Config } from '#lib/server/config.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { RequestHandler } from './$types';
@@ -37,14 +41,16 @@ export const OPTIONS: RequestHandler = () =>
 	});
 
 /**
- * The issuer as the provider writes it; failing that, `OIDC_ISSUER` verbatim (not as a `URL`, which can
- * append a slash).
+ * The issuer for AI programs as the provider writes it; failing that, the variable verbatim (not as a
+ * `URL`, which can append a slash).
  */
 async function issuerOf(config: Config): Promise<string> {
+	const { mcpClient } = config;
 	try {
-		return (await getOidcConfiguration(config)).serverMetadata().issuer;
+		const oidc = await (mcpClient ? getMcpOidcConfiguration(mcpClient) : getOidcConfiguration(config));
+		return oidc.serverMetadata().issuer;
 	} catch (problem) {
-		if (problem instanceof ProviderError) return config.oidcIssuerText;
+		if (problem instanceof ProviderError) return mcpClient?.issuerText ?? config.oidcIssuerText;
 		throw problem;
 	}
 }

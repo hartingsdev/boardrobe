@@ -76,7 +76,10 @@ The app checks all variables at startup. If one is faulty, it does not start: th
 | `OIDC_CLIENT_ID` | yes | – | Identifier of the OIDC client. |
 | `OIDC_CLIENT_SECRET` | yes | – | Secret of the OIDC client. |
 | `SESSION_SECRET` | yes | – | Signs the short-lived sign-in cookies. At least 32 characters, random, secret, for example from `openssl rand -base64 48`. The app rejects a placeholder that starts with `<`. If you change the value, only sign-ins in progress break off; existing sessions stay valid. |
-| `MCP_AUDIENCES` | no | client ID and `<ORIGIN>/mcp` | Allowed recipients (`aud`) for access tokens from AI programs, comma-separated. If you set the variable, it replaces both default values. On the ID token, see “Requirements for the OIDC client”. |
+| `MCP_AUDIENCES` | no | client ID and `<ORIGIN>/mcp` | Allowed recipients (`aud`) for access tokens from AI programs, comma-separated. If you set the variable, it replaces both default values. On the ID token, see “Requirements for the OIDC client”. With a separate client for AI programs, the list applies only to tokens from `OIDC_ISSUER`. |
+| `MCP_OIDC_ISSUER` | no | – | Issuer of a separate client for AI programs, see “A separate client for Claude”. Same rules as for `OIDC_ISSUER`, but a different address. Only together with `MCP_OIDC_CLIENT_ID`. |
+| `MCP_OIDC_CLIENT_ID` | no | – | Identifier of that client. Its access tokens must carry this value or `<ORIGIN>/mcp` as recipient (`aud`). The app needs no secret for it. |
+| `MCP_ACCEPT_WEB_CLIENT` | no | `false` | Only matters with `MCP_OIDC_ISSUER`: with `true`, access tokens of the client from `OIDC_CLIENT_ID` stay valid as well. Meant for the switch-over. |
 
 These variables apply to the Node server (adapter-node). The defaults of the image are meant for running behind a proxy:
 
@@ -240,7 +243,7 @@ server {
 The app knows no particular provider. Any service that meets these points will do:
 
 1. **Standard OpenID Connect with discovery.** At `<OIDC_ISSUER>/.well-known/openid-configuration` there is a document whose `issuer` matches `OIDC_ISSUER` exactly. It names the authorization endpoint, the token endpoint and `jwks_uri`. The addresses are `https` (except locally during development).
-2. **One client for web and Claude.** Both ways in belong to the same account only if issuer (`iss`) and person (`sub`) match. With two separate clients, providers can deliver different values, and the same person would get two accounts. Each installation has exactly one provider.
+2. **One client for web and Claude, or a separate one for Claude** (see “A separate client for Claude”). An account belongs to issuer (`iss`) and person (`sub`). Each installation has exactly one provider.
 3. **Confidential client** (with a secret) that authenticates at the token endpoint with `client_secret_basic`. That is the method from RFC 6749 and possible with every provider. The app does not need automatic registration of clients (Dynamic Client Registration).
 4. **Redirect addresses**, entered exactly like this:
    - `<ORIGIN>/auth/callback` for sign-in in the browser
@@ -256,7 +259,19 @@ The app knows no particular provider. Any service that meets these points will d
 
 If your provider does not meet point 7, sign-in in the browser still works. AI programs then access the app with personal keys (created under “More”) instead of through Claude's sign-in.
 
-In Claude you add a custom connector with the address `<ORIGIN>/mcp` and enter the client ID and secret in the advanced settings. After that Claude calls the tool `check_connection`. It must report `ok: true`, and for the same account as in the browser.
+In Claude you add a custom connector with the address `<ORIGIN>/mcp` and enter the client ID in the advanced settings, plus the secret if the client has one. After that Claude calls the tool `check_connection`. It must report `ok: true`, and for the same account as in the browser.
+
+### A separate client for Claude
+
+With a single client, everyone who sets up the connector in Claude needs the secret of the app. A second client at the same provider avoids that:
+
+- **Client:** public (no secret) with PKCE, the only redirect address is `https://claude.ai/api/mcp/auth_callback`. In Claude, people enter only the client ID and leave the secret blank. According to [Anthropic's documentation](https://claude.com/docs/connectors/building/authentication) Claude then uses the client as a public one. If the provider insists on a secret, give this client one of its own.
+- **App:** set `MCP_OIDC_ISSUER` and `MCP_OIDC_CLIENT_ID`. The metadata of `/mcp` then names this issuer. Issuer, keys and recipient are always checked as a pair, so a token of one client does not pass as one of the other.
+- **Same account:** a token from `MCP_OIDC_ISSUER` belongs to the account with the same `sub` at `OIDC_ISSUER`. **This is only safe if both clients are at the same provider and `sub` means the same person in both.** Never enter the issuer of another provider here: whoever can choose a `sub` there could open other people's accounts.
+- **Access:** restrict the second client to the same people as the first.
+- **Scripts:** the rules for access tokens also apply to the REST interface. Personal keys (`brb_…`) are not affected.
+
+For an installation that is already connected to Claude: first start the app with `MCP_ACCEPT_WEB_CLIENT=true`, then remove the connector in Claude and add it again with the new client ID. Once `check_connection` works, remove the variable, remove Claude's redirect address from the first client and renew its secret (at the provider and in `OIDC_CLIENT_SECRET`). There is no database migration, and existing accounts stay as they are.
 
 ## Example: authentik
 
@@ -282,6 +297,13 @@ This is how you set up the client in authentik. The names of the fields come fro
 5. **Check:** Open the provider's *OpenID Configuration URL*. `issuer` must match `OIDC_ISSUER`, `id_token_signing_alg_values_supported` must contain `RS256`, and `jwks_uri` must be reachable.
 
 authentik issues access tokens as JWT and names the client ID as the recipient; that works with the default values of `MCP_AUDIENCES` without further settings. The ID token carries the same client ID, see the note above. If you set `MCP_AUDIENCES`, the client ID drops out as a default: the app then rejects authentik's access tokens unless the client ID is in the list.
+
+For the separate client for Claude, create a second application with its own provider, for example with the slug `boardrobe-claude`: **Client type** `Public`, only the redirect address of Claude, and otherwise the same signing key, scopes, subject mode and bindings as the first. With the default subject mode (Hashed User ID), `sub` is the same in both applications. The first provider then needs only the redirect address of the app.
+
+```
+MCP_OIDC_ISSUER=https://id.example.org/application/o/boardrobe-claude/
+MCP_OIDC_CLIENT_ID=<Client ID of the second provider>
+```
 
 ## Access for scripts and AI programs
 
@@ -395,9 +417,9 @@ Make a backup **immediately before starting a new version**. Do not rely on the 
 | The log says `Pictures: a file could not be deleted (…)` or `Pictures: clearing up failed` | Permissions in `/data/images`: the process runs as uid 1000 and has to be allowed to write and delete there. The files stay where they are; the next clean-up at startup deletes them after a day, provided no game points to them. |
 | Sign-in reports `The sign-in service is unavailable right now.` | `OIDC_ISSUER` is wrong, the discovery document names a different `issuer` (with a path, the trailing slash too), or the container cannot reach the provider. A wrong client secret shows up this way too. |
 | Sign-in goes round in circles or breaks off after the provider | `ORIGIN` does not match the address in the browser, the redirect address is not registered at the provider, or the browser gets the page without HTTPS. |
-| Claude reports 401 with `invalid_token` | The access token is not a JWT, is signed with HS256 or has a different recipient from the one in `MCP_AUDIENCES`. |
+| Claude reports 401 with `invalid_token` | The access token is not a JWT, is signed with HS256 or has a different recipient from the one in `MCP_AUDIENCES`. With `MCP_OIDC_ISSUER`: the connector still uses the first client. |
 | A script gets `403` with `Cross-site … form submissions are forbidden` on POST, PUT, PATCH or DELETE | The header `Content-Type: application/json` is missing, even for requests without a body, see “Access for scripts and AI programs”. |
-| A person has two accounts | `sub` or `iss` differ between web and Claude, for example with two separate clients or a changed subject mode. |
+| A person has two accounts | `sub` or `iss` differ between web and Claude, for example because a second client is not entered as `MCP_OIDC_ISSUER`, or because the subject mode was changed. |
 
 ## Status of the connection test
 
@@ -405,4 +427,4 @@ Make a backup **immediately before starting a new version**. Do not rely on the 
 - **Backup and restore:** Checked in the automated tests (backup during writes, selection of the last 14, summer time, restoring into an empty directory with the same numbers for games, plays and pictures). The server (`node build`) makes up for the backup at startup and ends immediately on SIGTERM, even with a timer waiting. The restore script ran in a reproduction of the runtime stage (only runtime packages, `migrations/` and `scripts/restore.ts`, called through `npm run restore`). Open: in the built image (no Docker on the development machine) and restoring a backup from the real server; both belong to the rollout.
 - **Uploaded pictures:** Checked in the automated tests (conversion with rotation and without metadata, limits, other accounts, deleting and archiving, clean-up, size of requests for picture, REST, MCP and forms) and in the browser (uploading, replacing, removing, expired sign-in, early tap). Plus a measurement of memory with the heaviest pictures (see “Uploaded pictures”). Open: uploading from a real phone (taking a photo, HEIC from an iPhone) and behind the real proxy with its limit.
 - **Acceptance and layout:** Checked in the automated tests (`tests/e2e/acceptance.spec.ts`: sign-in through the test sign-in service, creating a location and a game with a picture of its own, moving, logging a play, finding it again in Stats and Diary, the same data over REST, MCP with a key and MCP with sign-in, bulk import as by an AI, a second account sees nothing anywhere, and the server's log contains neither keys nor tokens, sessions, player names, titles or notes; `tests/e2e/layout.spec.ts`: all areas, details, forms, locations and keys with 100 games at 320, 390, 768 and 1280 px, light and dark, without sideways scrolling, with tap targets of at least 44 px and without axe violations of WCAG 2.1 A and AA). Open, because they can only be done with the client: a real shelf photo with Claude, sign-in with the real accounts, restoring a backup from the real server.
-- **Claude and authentik:** confirmed on a real instance on 2026-12-20: sign-in in the browser, and the connector `<ORIGIN>/mcp` in Claude with client ID and secret; `check_connection` reported `ok: true` and `canWrite: true`. A location created in the browser showed up in `list_locations`, so both use the same account. Open: renewing the access after the access token has expired, and the Claude phone app.
+- **Claude and authentik:** confirmed on a real instance on 2026-12-20: sign-in in the browser, and the connector `<ORIGIN>/mcp` in Claude with client ID and secret; `check_connection` reported `ok: true` and `canWrite: true`. A location created in the browser showed up in `list_locations`, so both use the same account. Open: renewing the access after the access token has expired, the Claude phone app, and the separate client for Claude without a secret.

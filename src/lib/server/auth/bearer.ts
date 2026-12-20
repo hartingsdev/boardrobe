@@ -1,5 +1,6 @@
 import {
 	createRemoteJWKSet,
+	decodeJwt,
 	decodeProtectedHeader,
 	errors,
 	jwtVerify,
@@ -8,7 +9,7 @@ import {
 } from 'jose';
 import type { Configuration } from 'openid-client';
 import { callerForKey, isKey, type Caller } from '#lib/server/auth/keys.js';
-import { getOidcConfiguration, ProviderError } from '#lib/server/auth/oidc.js';
+import { getMcpOidcConfiguration, getOidcConfiguration, ProviderError } from '#lib/server/auth/oidc.js';
 import { accountFor } from '#lib/server/auth/session.js';
 import { allowsInsecureRequests, type Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
@@ -50,8 +51,7 @@ export async function authenticateBearer(
 	if (type === null) return null;
 	const claims = await verifyJwt(config, token);
 	if (!claims || isIdToken(type, claims)) return null;
-	// Issuer as in the web sign-in: exactly the text from the token, which equals the discovery document.
-	return { accountId: accountFor(db, claims.iss, claims.sub), readOnly: false };
+	return { accountId: accountFor(db, claims.accountIssuer, claims.sub), readOnly: false };
 }
 
 /**
@@ -79,23 +79,65 @@ function isIdToken(type: 'at+jwt' | 'jwt', claims: JWTPayload): boolean {
 	return type !== 'at+jwt' && claims.at_hash !== undefined;
 }
 
+interface Source {
+	oidc: Configuration;
+	/** The issuer that has to be in the token, as the discovery document writes it. */
+	issuer: string;
+	/** The address the issuer was configured with. */
+	address: URL;
+	audiences: string[];
+}
+
+/**
+ * Where the token claims to come from, `null` if from nowhere allowed. The claim is not checked yet; it
+ * only decides whose keys and audiences apply, so that those of two issuers never mix.
+ */
+async function sourceOf(config: Config, token: string): Promise<Source | null> {
+	let claimed: string | undefined;
+	try {
+		claimed = decodeJwt(token).iss;
+	} catch {
+		return null;
+	}
+	const { mcpClient } = config;
+	if (mcpClient) {
+		const oidc = await getMcpOidcConfiguration(mcpClient);
+		const { issuer } = oidc.serverMetadata();
+		if (claimed === issuer) {
+			return { oidc, issuer, address: mcpClient.issuer, audiences: mcpClient.audiences };
+		}
+	}
+	if (config.acceptsWebClientTokens) {
+		const oidc = await getOidcConfiguration(config);
+		const { issuer } = oidc.serverMetadata();
+		if (claimed === issuer) {
+			return { oidc, issuer, address: config.oidcIssuer, audiences: config.mcpAudiences };
+		}
+	}
+	return null;
+}
+
 /** Checks signature, issuer, audience and times. `null` if the token is not valid. */
 async function verifyJwt(
 	config: Config,
 	token: string
-): Promise<(JWTPayload & { iss: string; sub: string }) | null> {
-	const oidc = await getOidcConfiguration(config);
-	const { issuer } = oidc.serverMetadata();
+): Promise<(JWTPayload & { sub: string; accountIssuer: string }) | null> {
+	const source = await sourceOf(config, token);
+	if (!source) return null;
+	const { oidc, issuer, address, audiences } = source;
 	try {
-		const { payload } = await jwtVerify(token, keysOf(config, oidc), {
+		const { payload } = await jwtVerify(token, keysOf(address, oidc), {
 			algorithms: ALGORITHMS,
 			issuer,
-			audience: config.mcpAudiences,
+			audience: audiences,
 			clockTolerance: CLOCK_TOLERANCE_S,
 			requiredClaims: ['exp', 'sub']
 		});
 		if (typeof payload.sub !== 'string' || payload.sub === '') return null;
-		return { ...payload, iss: issuer, sub: payload.sub };
+		// Accounts always belong to the issuer of the web sign-in, spelled as in its discovery document. The
+		// operator vouches with `MCP_OIDC_ISSUER` that `sub` means the same person at both issuers.
+		const accountIssuer = (await getOidcConfiguration(config)).serverMetadata().issuer;
+		return { ...payload, sub: payload.sub, accountIssuer };
 	} catch (error) {
 		if (error instanceof errors.JOSEError) return null;
 		throw error;
@@ -108,14 +150,14 @@ const keySets = new WeakMap<Configuration, JWTVerifyGetKey>();
  * The provider's signing keys from the JWKS. jose caches them and reloads them for an unknown `kid`.
  * If the JWKS cannot be loaded, that is a `ProviderError` and not an invalid token.
  */
-function keysOf(config: Config, oidc: Configuration): JWTVerifyGetKey {
+function keysOf(issuer: URL, oidc: Configuration): JWTVerifyGetKey {
 	const cached = keySets.get(oidc);
 	if (cached) return cached;
 
 	const uri = oidc.serverMetadata().jwks_uri;
 	if (!uri) throw new ProviderError('Discovery document without jwks_uri');
 	const url = new URL(uri);
-	if (url.protocol !== 'https:' && !allowsInsecureRequests(config.oidcIssuer)) {
+	if (url.protocol !== 'https:' && !allowsInsecureRequests(issuer)) {
 		throw new ProviderError('jwks_uri must use https');
 	}
 	const remote = createRemoteJWKSet(url);

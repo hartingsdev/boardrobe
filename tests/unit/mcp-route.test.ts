@@ -191,6 +191,28 @@ describe('/.well-known/oauth-protected-resource', () => {
 		expect(fake.issuer.endsWith('/')).toBe(false);
 	});
 
+	it('names the issuer of the separate client for AI programs, even if it does not answer', async () => {
+		const { config } = getRuntime();
+		const separate = await startFakeOidc();
+		const mcpClient = {
+			issuer: new URL(separate.issuer),
+			issuerText: separate.issuer,
+			clientId: 'client-ai',
+			audiences: ['client-ai']
+		};
+		const servers = async () => {
+			// A new object each time, because the discovery is cached per client.
+			vi.mocked(getRuntime).mockReturnValue({
+				db: fixture.db,
+				config: { ...config, mcpClient: { ...mcpClient } }
+			});
+			return (await (await get('mcp')).json()).authorization_servers;
+		};
+		expect(await servers()).toEqual([separate.issuer]);
+		await separate.stop();
+		expect(await servers()).toEqual([separate.issuer]);
+	});
+
 	it('knows no other resources', async () => {
 		await expect(get('other')).rejects.toMatchObject({ status: 404 });
 	});

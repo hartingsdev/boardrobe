@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import * as client from 'openid-client';
-import { allowsInsecureRequests, type Config } from '#lib/server/config.js';
+import { allowsInsecureRequests, type Config, type McpClient } from '#lib/server/config.js';
 
 /**
  * Start of the names of the cookies with the signed login state. Every sign-in in progress has its own,
@@ -143,7 +143,8 @@ export function surplusLoginCookies(
 
 // --- Provider ------------------------------------------------------------------------------
 
-const discovered = new WeakMap<Config, { at: number; configuration: Promise<client.Configuration> }>();
+type Discovered = WeakMap<object, { at: number; configuration: Promise<client.Configuration> }>;
+const discovered: Discovered = new WeakMap();
 
 /**
  * The provider's settings from its discovery document. `OIDC_ISSUER` determines where it is, and the
@@ -151,20 +152,48 @@ const discovered = new WeakMap<Config, { at: number; configuration: Promise<clie
  * failures are not.
  */
 export function getOidcConfiguration(config: Config, now = Date.now()): Promise<client.Configuration> {
-	const cached = discovered.get(config);
+	return discover(
+		config,
+		config.oidcIssuer,
+		config.oidcClientId,
+		// Every provider has to support client_secret_basic (RFC 6749, 2.3.1).
+		client.ClientSecretBasic(config.oidcClientSecret),
+		now
+	);
+}
+
+/**
+ * The same for the separate client of the AI programs. The app never signs in through it, it only checks
+ * its access tokens; that is why it knows no secret for it.
+ */
+export function getMcpOidcConfiguration(
+	mcpClient: McpClient,
+	now = Date.now()
+): Promise<client.Configuration> {
+	return discover(mcpClient, mcpClient.issuer, mcpClient.clientId, client.None(), now);
+}
+
+/** `owner` is the object the result is cached for. */
+function discover(
+	owner: object,
+	issuer: URL,
+	clientId: string,
+	authentication: client.ClientAuth,
+	now: number
+): Promise<client.Configuration> {
+	const cached = discovered.get(owner);
 	if (cached && now - cached.at < DISCOVERY_LIFETIME_MS) return cached.configuration;
 
 	const configuration = client
 		.discovery(
-			config.oidcIssuer,
-			config.oidcClientId,
-			config.oidcClientSecret,
-			// Every provider has to support client_secret_basic (RFC 6749, 2.3.1).
-			client.ClientSecretBasic(config.oidcClientSecret),
+			issuer,
+			clientId,
+			undefined,
+			authentication,
 			{
 				timeout: REQUEST_TIMEOUT_S,
 				execute: [
-					...(allowsInsecureRequests(config.oidcIssuer) ? [client.allowInsecureRequests] : []),
+					...(allowsInsecureRequests(issuer) ? [client.allowInsecureRequests] : []),
 					// Check the signature of the ID token against the provider's JWKS. Without this the TLS
 					// channel to the token endpoint is enough (OIDC Core 3.1.3.7); we want both.
 					client.enableNonRepudiationChecks
@@ -172,10 +201,10 @@ export function getOidcConfiguration(config: Config, now = Date.now()): Promise<
 			}
 		)
 		.catch((error: unknown) => {
-			if (discovered.get(config)?.configuration === configuration) discovered.delete(config);
+			if (discovered.get(owner)?.configuration === configuration) discovered.delete(owner);
 			throw new ProviderError(`Discovery failed: ${describe(error)}`);
 		});
-	discovered.set(config, { at: now, configuration });
+	discovered.set(owner, { at: now, configuration });
 	return configuration;
 }
 

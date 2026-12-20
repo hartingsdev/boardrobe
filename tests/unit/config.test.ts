@@ -36,14 +36,58 @@ describe('loadConfig', () => {
 		expect(config.dataDir).toBe('/data');
 		expect(config.backupDir).toBe('/backup');
 		expect(config.mcpAudiences).toEqual(['client-1', 'https://games.example.org/mcp']);
+		expect(config.mcpClient).toBeNull();
+		expect(config.acceptsWebClientTokens).toBe(true);
+	});
+
+	describe('with a separate client for AI programs', () => {
+		const separate = {
+			...valid,
+			MCP_OIDC_ISSUER: 'https://id.example.org/oidc/games-ai/',
+			MCP_OIDC_CLIENT_ID: 'client-ai'
+		};
+
+		it('reads issuer and client id and no longer accepts the web client', () => {
+			const config = loadConfig(separate);
+			expect(config.mcpClient).toEqual({
+				issuer: new URL('https://id.example.org/oidc/games-ai/'),
+				issuerText: 'https://id.example.org/oidc/games-ai/',
+				clientId: 'client-ai',
+				audiences: ['client-ai', 'https://games.example.org/mcp']
+			});
+			expect(config.acceptsWebClientTokens).toBe(false);
+		});
+
+		it('accepts the web client as well only with MCP_ACCEPT_WEB_CLIENT=true', () => {
+			const accepts = (value: string) =>
+				loadConfig({ ...separate, MCP_ACCEPT_WEB_CLIENT: value }).acceptsWebClientTokens;
+			expect(accepts('true')).toBe(true);
+			expect(accepts('false')).toBe(false);
+			expect(accepts('')).toBe(false);
+			expect(() => accepts('yes')).toThrow(/MCP_ACCEPT_WEB_CLIENT/);
+		});
+
+		it('demands issuer and client id together', () => {
+			for (const name of ['MCP_OIDC_ISSUER', 'MCP_OIDC_CLIENT_ID']) {
+				expect(() => loadConfig({ ...separate, [name]: ' ' })).toThrow(/belong together/);
+			}
+		});
+
+		it('rejects the issuer of the web sign-in, http and anything that is no address', () => {
+			for (const issuer of [valid.OIDC_ISSUER, 'http://id.example.org/ai/', 'id.example.org']) {
+				expect(() => loadConfig({ ...separate, MCP_OIDC_ISSUER: issuer })).toThrow(/MCP_OIDC_ISSUER/);
+			}
+		});
 	});
 
 	it('knows only these settings', () => {
 		expect(Object.keys(loadConfig(valid)).sort()).toEqual(
 			[
 				'backupDir',
+				'acceptsWebClientTokens',
 				'dataDir',
 				'mcpAudiences',
+				'mcpClient',
 				'oidcClientId',
 				'oidcClientSecret',
 				'oidcIssuer',

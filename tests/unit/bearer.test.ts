@@ -296,3 +296,106 @@ describe('JWT check', () => {
 		expect(await check(secret)).toEqual({ accountId: fixture.a, readOnly: false });
 	});
 });
+
+describe('A separate client for AI programs', () => {
+	const claudeId = 'boardrobe-claude';
+	let web: FakeOidc;
+	let claude: FakeOidc;
+	let config: Config;
+	const withClaude = (webIssuer: string, overrides: Record<string, string> = {}) =>
+		configFor(webIssuer, {
+			MCP_OIDC_ISSUER: claude.issuer,
+			MCP_OIDC_CLIENT_ID: claudeId,
+			...overrides
+		});
+	beforeEach(async () => {
+		web = await startFakeOidc();
+		claude = await startFakeOidc();
+		config = withClaude(web.issuer);
+	});
+	afterEach(async () => {
+		await web.stop();
+		await claude.stop();
+	});
+
+	const seconds = () => Math.floor(Date.now() / 1000);
+	/** A token signed by `signer`, with any issuer and audience. */
+	const tokenOf = (signer: FakeOidc, iss: string, aud: string, sub = 'anna') =>
+		signer.idToken({ iss, aud, sub, iat: seconds(), exp: seconds() + 300 });
+	const check = (token: string) => authenticateBearer(fixture.db, config, `Bearer ${token}`);
+	const accounts = () =>
+		fixture.db.prepare("SELECT issuer, sub FROM accounts WHERE issuer <> 'https://id.test'").all();
+
+	it('leads to the same account as the web sign-in, per person', async () => {
+		const oidc = await startOidc(0, ['anna']);
+		try {
+			config = withClaude(oidc.issuer);
+			const attempt = await startLogin(config, '/games', { forceLogin: false }, new Date());
+			const callback = await loginAtProvider(attempt.url, 'anna');
+			const identity = await finishLogin(config, callback, attempt.cookie, new Date());
+			const accountId = accountFor(fixture.db, identity.issuer, identity.sub);
+
+			expect(await check(tokenOf(claude, claude.issuer, claudeId))).toEqual({
+				accountId,
+				readOnly: false
+			});
+			const ben = await check(tokenOf(claude, claude.issuer, claudeId, 'ben'));
+			expect(ben!.accountId).not.toBe(accountId);
+			expect(accounts()).toEqual([
+				{ issuer: oidc.issuer, sub: 'anna' },
+				{ issuer: oidc.issuer, sub: 'ben' }
+			]);
+		} finally {
+			await oidc.stop();
+		}
+	});
+
+	it('also accepts the address of the MCP access as the audience', async () => {
+		const token = tokenOf(claude, claude.issuer, 'http://127.0.0.1:4173/mcp');
+		expect(await check(token)).not.toBeNull();
+	});
+
+	it('accepts tokens of the web client only while MCP_ACCEPT_WEB_CLIENT is true', async () => {
+		const token = tokenOf(web, web.issuer, testClient.clientId);
+		expect(await check(token)).toBeNull();
+		config = withClaude(web.issuer, { MCP_ACCEPT_WEB_CLIENT: 'false' });
+		expect(await check(token)).toBeNull();
+		expect(accounts()).toEqual([]);
+
+		config = withClaude(web.issuer, { MCP_ACCEPT_WEB_CLIENT: 'true' });
+		const before = await check(token);
+		expect(before).not.toBeNull();
+		expect(await check(tokenOf(claude, claude.issuer, claudeId))).toEqual(before);
+	});
+
+	it.each<[string, () => string]>([
+		['a third issuer', () => tokenOf(claude, 'https://evil.example', claudeId)],
+		['a foreign audience', () => tokenOf(claude, claude.issuer, 'other-service')],
+		['the MCP issuer with the web audience', () => tokenOf(claude, claude.issuer, testClient.clientId)],
+		['the web issuer with the MCP audience', () => tokenOf(web, web.issuer, claudeId)],
+		['the MCP issuer signed by the web issuer', () => tokenOf(web, claude.issuer, claudeId)],
+		['the web issuer signed by the MCP issuer', () => tokenOf(claude, web.issuer, testClient.clientId)]
+	])('rejects %s, even while both clients are accepted', async (_name, token) => {
+		config = withClaude(web.issuer, { MCP_ACCEPT_WEB_CLIENT: 'true' });
+		expect(await check(token())).toBeNull();
+		expect(accounts()).toEqual([]);
+	});
+
+	it('MCP_AUDIENCES applies to the web client only', async () => {
+		config = withClaude(web.issuer, { MCP_AUDIENCES: 'own', MCP_ACCEPT_WEB_CLIENT: 'true' });
+		expect(await check(tokenOf(web, web.issuer, 'own'))).not.toBeNull();
+		expect(await check(tokenOf(claude, claude.issuer, 'own'))).toBeNull();
+		expect(await check(tokenOf(claude, claude.issuer, claudeId))).not.toBeNull();
+	});
+
+	it('without the variables, its tokens are worth nothing', async () => {
+		config = configFor(web.issuer);
+		expect(await check(tokenOf(claude, claude.issuer, claudeId))).toBeNull();
+	});
+
+	it('reports ProviderError if its issuer cannot be reached', async () => {
+		const token = tokenOf(claude, claude.issuer, claudeId);
+		await claude.stop();
+		await expect(check(token)).rejects.toBeInstanceOf(ProviderError);
+	});
+});
