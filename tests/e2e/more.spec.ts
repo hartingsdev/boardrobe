@@ -570,8 +570,8 @@ test('each agent has its own instructions, and they lead to the form for a key',
 	await expect(main).toContainText(command);
 	await expect(main).not.toContainText('boardrobe-agent');
 	await page.getByRole('radio', { name: 'Codex' }).check();
-	await expect(main).toContainText(`url = "${app}/mcp"`);
-	await expect(main).toContainText('bearer_token_env_var = "BOARDROBE_KEY"');
+	await expect(main).toContainText('export BOARDROBE_KEY="YOUR_KEY"');
+	await expect(main).toContainText(`codex mcp add boardrobe --url ${app}/mcp --bearer-token-env-var BOARDROBE_KEY`);
 	await page.getByRole('radio', { name: 'Other' }).check();
 	await expect(main).toContainText('Authorization: Bearer YOUR_KEY');
 	await page.getByRole('button', { name: 'Create a key' }).click();

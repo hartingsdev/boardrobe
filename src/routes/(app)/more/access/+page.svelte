@@ -132,14 +132,17 @@
 					{:else if agent === 'codex'}
 						{@render keyStep()}
 						<li>
-							<p>Put the key into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
+							<p>
+								Put this line into the profile of your shell and open a new terminal. Codex needs the variable every time it
+								starts:
+							</p>
 							{@render copy(`export ${variable}="${key}"`, 'Copy line')}
 						</li>
 						<li>
-							<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
+							<p>Run this command there:</p>
 							{@render copy(
-								`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
-								'Copy lines'
+								`codex mcp add ${slug} --url ${data.mcpUrl} --bearer-token-env-var ${variable}`,
+								'Copy command'
 							)}
 						</li>
 					{:else}
