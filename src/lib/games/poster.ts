@@ -17,17 +17,17 @@ export interface Palette {
 }
 
 /** What determines a drawn poster. */
-export type PosterSource = Pick<Game, 'id' | 'title' | 'motif' | 'tags' | 'color'>;
+export type PosterSource = Pick<Game, 'id' | 'title' | 'motif' | 'categories' | 'color'>;
 
 /** What determines the picture of a game: its own or the poster. */
 export type PosterGame = PosterSource & Pick<Game, 'imageId'>;
 
 /** Only these fields, so that lists do not send the whole game to the browser. */
-export const posterOf = ({ id, title, motif, tags, color, imageId }: PosterGame): PosterGame => ({
+export const posterOf = ({ id, title, motif, categories, color, imageId }: PosterGame): PosterGame => ({
 	id,
 	title,
 	motif,
-	tags,
+	categories,
 	color,
 	imageId
 });
@@ -69,7 +69,7 @@ const MOTIF_PALETTES: Record<MotifName, number> = {
 	train: 1
 };
 
-/** Beginning of a tag and the scene for it, when no motif is set. People write their tags in English or German. */
+/** Beginning of a category and the scene for it, when no motif is set. People write their categories in English or German. */
 const KINDS: [start: string, scene: MotifName][] = [
 	['tile', 'tiles'],
 	['card', 'crown'],
@@ -97,11 +97,11 @@ const KINDS: [start: string, scene: MotifName][] = [
 	['glück', 'cauldron']
 ];
 
-/** The scene of a game: its motif, otherwise that of the first known tag, otherwise meeples. */
-export function sceneOf(game: Pick<Game, 'motif' | 'tags'>): MotifName {
+/** The scene of a game: its motif, otherwise that of the first known category, otherwise meeples. */
+export function sceneOf(game: Pick<Game, 'motif' | 'categories'>): MotifName {
 	if (game.motif) return game.motif;
-	for (const tag of game.tags) {
-		const key = textKey(tag);
+	for (const category of game.categories) {
+		const key = textKey(category);
 		const kind = KINDS.find(([start]) => key.startsWith(start));
 		if (kind) return kind[1];
 	}
@@ -133,7 +133,7 @@ function seeded(text: string): Random {
 /**
  * The poster as a complete SVG, always the same for the same game. It may go into the HTML unchecked: it
  * consists only of fixed drawings, colours and numbers. The title only determines the random numbers,
- * the tags only which of the scenes it is; the text of neither appears.
+ * the categories only which of the scenes it is; the text of neither appears.
  */
 export function posterSvg(game: PosterSource): string {
 	const palette = paletteOf(game);
@@ -181,7 +181,7 @@ export const samplePoster = (motif: MotifName): PosterSource => ({
 	id: -1 - MOTIFS.indexOf(motif),
 	title: motif,
 	motif,
-	tags: [],
+	categories: [],
 	color: null
 });
 

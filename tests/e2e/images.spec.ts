@@ -76,7 +76,7 @@ test('a new game with a picture: preview in the form, then the picture in the co
 
 test('without a picture the drawn poster stays', async ({ page }) => {
 	const { key } = await account(page);
-	const game = await newGame(key, await newLocation(key), { title: 'Azul', tags: ['Tile-laying'] });
+	const game = await newGame(key, await newLocation(key), { title: 'Azul', categories: ['Tile-laying'] });
 	await page.goto(`/games/${game.id}`);
 	await expect(page.locator(`#game-${game.id} svg`)).toHaveCount(1);
 	await expect(page.locator(`#game-${game.id} img`)).toHaveCount(0);

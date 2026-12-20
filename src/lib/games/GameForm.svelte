@@ -13,26 +13,36 @@
 		MOTIF_CHOICES,
 		posterPreview,
 		type CountList,
-		type GameFormValues
+		type GameFormValues,
+		weightComplexity
 	} from '#lib/games/form.js';
+	import { COMPLEXITY_LABELS, dayText, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
 	import PictureField from '#lib/games/PictureField.svelte';
 	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/games/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
-	import type { Estimable } from '#lib/games/types.js';
+	import { FEELS, MODES, type Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import { adopt } from '#lib/ui/suggestions.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
+	import TokenField from '#lib/ui/TokenField.svelte';
 
 	interface Props {
 		/** Initial values; after that, whatever is in the form counts. */
 		values: GameFormValues;
 		/** Empty for archived games: they are not kept anywhere. */
 		locations: { id: number; name: string }[];
+		/** The names of the categories the account has. */
+		categories: string[];
+		/** Who can be chosen as someone who explains the rules. */
+		players: { id: number; name: string }[];
+		/** The day the saved BoardGameGeek rating was looked up. */
+		ratedOn?: string | null;
 		estimated?: Estimable[];
 		error: { message: string; field: string | null } | null;
 		submitLabel: string;
@@ -43,10 +53,24 @@
 		picture?: { gameId: number; imageId: string | null };
 	}
 
-	let { values, locations, estimated = [], error, submitLabel, cancelHref, done, picture }: Props = $props();
+	let {
+		values,
+		locations,
+		categories,
+		players,
+		ratedOn = null,
+		estimated = [],
+		error,
+		submitLabel,
+		cancelHref,
+		done,
+		picture
+	}: Props = $props();
 
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
+	/** A category still in the field, not taken yet. */
+	let pendingCategory = $state('');
 	let busy = $state(false);
 	/** Message when the sending itself failed. */
 	let problem = $state<string | null>(null);
@@ -54,7 +78,11 @@
 	let restored = $state(false);
 	const draft = keepDraft(
 		'game',
-		() => $state.snapshot(current),
+		// After a reload, what was still in the field is a chip like the others.
+		() => ({
+			...$state.snapshot(current),
+			categories: adopt(categories, current.categories, [pendingCategory])
+		}),
 		(values) => {
 			// A draft from an older version may not know all fields.
 			current = { ...current, ...values };
@@ -94,13 +122,45 @@
 		'poorPlayers',
 		'minMinutes',
 		'maxMinutes',
-		'tags',
+		'weight',
+		'categories',
 		'motif',
 		'note'
 	];
+	/** The further details are folded away, so that the form stays short on a phone. */
+	const groups = {
+		style: ['mode', 'feel'],
+		start: ['setupMinutes', 'explainMinutes', 'explainerIds'],
+		about: ['description', 'edition', 'year', 'minAge', 'bggRating', 'bggUrl', 'rulesUrl']
+	} satisfies Record<string, (keyof GameFormValues)[]>;
+	type Group = keyof typeof groups;
+	const holds = (group: Group, field: string | null | undefined) =>
+		(groups[group] as string[]).includes(field ?? '');
+	let open = $state<Record<Group, boolean>>(
+		untrack(() => ({
+			style: holds('style', error?.field),
+			start: holds('start', error?.field),
+			about: holds('about', error?.field)
+		}))
+	);
+	// A rejected detail must be visible, and only then can it take the focus.
+	$effect.pre(() => {
+		for (const group of Object.keys(groups) as Group[]) if (holds(group, error?.field)) open[group] = true;
+	});
+	type TextField =
+		| 'setupMinutes'
+		| 'explainMinutes'
+		| 'edition'
+		| 'year'
+		| 'minAge'
+		| 'bggRating'
+		| 'bggUrl'
+		| 'rulesUrl';
+	const filled = (group: Group) => groups[group].filter((field) => current[field].length > 0).length;
 	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
 	const general = $derived(
-		problem ?? (error && !fields.includes(error.field ?? '') ? error.message : null)
+		problem ??
+			(error && ![...fields, ...Object.values(groups).flat()].includes(error.field ?? '') ? error.message : null)
 	);
 	const hint = (field: Estimable, text?: string) =>
 		[text, estimated.includes(field) && 'Estimated. If you change it, your value counts.']
@@ -126,6 +186,16 @@
 			? `${count} is now under “${lists.find(({ name }) => name === list)?.label}” and no longer under “${lists.find(({ name }) => name === other)?.label}”.`
 			: '';
 	}
+
+	/** Takes an entry into a list or out of it. */
+	const toggled = <T,>(list: T[], entry: T, on: boolean): T[] =>
+		on ? [...list, entry] : list.filter((other) => other !== entry);
+	const follows = $derived(weightComplexity(current.weight));
+	const ratingHint = $derived(
+		ratedOn && current.bggRating === values.bggRating
+			? `From 1 to 10, looked up on ${dayText(ratedOn)}.`
+			: 'From 1 to 10. Today is kept as the day it was looked up.'
+	);
 
 	const preview = $derived(posterPreview(current, picture?.gameId ?? 0));
 	const colors = ['Automatic', ...COLOR_NAMES];
@@ -298,33 +368,156 @@
 		</Field>
 	</div>
 
-	<div>
-		<Segmented
-			label="Complexity"
-			name="complexity"
-			options={[
-				{ value: '', label: 'Not sure' },
-				{ value: 'light', label: 'Light' },
-				{ value: 'medium', label: 'Medium' },
-				{ value: 'heavy', label: 'Heavy' }
-			]}
-			bind:value={current.complexity}
-		/>
-		{#if hint('complexity')}<p class="hint">{hint('complexity')}</p>{/if}
+	<div class="complexity">
+		{#if follows}
+			<p class="follows" aria-live="polite">Complexity: {COMPLEXITY_LABELS[follows]}, from the number</p>
+		{:else}
+			<Segmented
+				label="Complexity"
+				name="complexity"
+				options={[
+					{ value: '', label: 'Not sure' },
+					{ value: 'light', label: 'Light' },
+					{ value: 'medium', label: 'Medium' },
+					{ value: 'heavy', label: 'Heavy' }
+				]}
+				bind:value={current.complexity}
+			/>
+			{#if hint('complexity')}<p class="hint">{hint('complexity')}</p>{/if}
+		{/if}
+		<Field
+			label="Number from 1 to 5 (optional)"
+			hint={hint('weight', 'As on BoardGameGeek, for example 2.27. Light, medium or heavy then follows from it.')}
+			error={errorAt('weight')}
+		>
+			{#snippet children(control)}
+				<input name="weight" inputmode="decimal" autocomplete="off" bind:value={current.weight} {...control} />
+			{/snippet}
+		</Field>
 	</div>
 
-	<Field
-		label="Tags"
+	<TokenField
+		label="Categories"
+		name="categories"
+		options={categories}
+		maxlength={40}
 		hint={hint(
-			'tags',
-			'Separate with commas. If the motif stays on “Automatic”, it follows the tags, for example tile-laying, card game or dice game.'
+			'categories',
+			'Type to find one or to create a new one. If the motif stays on “Automatic”, it follows them, for example Tile-laying, Card game or Dice game.'
 		)}
-		error={errorAt('tags')}
-	>
-		{#snippet children(control)}
-			<input name="tags" autocomplete="off" bind:value={current.tags} {...control} />
-		{/snippet}
-	</Field>
+		error={errorAt('categories')}
+		bind:value={current.categories}
+		bind:text={pendingCategory}
+	/>
+
+	{#snippet summary(group: Group, title: string)}
+		<summary>
+			<span>{title}</span>
+			{#if filled(group)}<small>{filled(group)} filled in</small>{/if}
+		</summary>
+	{/snippet}
+
+	{#snippet text(name: TextField, label: string, hintText?: string, inputmode?: 'numeric' | 'decimal' | 'url')}
+		<Field {label} hint={hint(name as Estimable, hintText)} error={errorAt(name)}>
+			{#snippet children(control)}
+				<input {name} {inputmode} autocomplete="off" bind:value={current[name]} {...control} />
+			{/snippet}
+		</Field>
+	{/snippet}
+
+	<div class="groups">
+		<details bind:open={open.style}>
+			{@render summary('style', 'How it plays')}
+			<div class="group">
+				<Field label="Mode" hint={hint('mode')} error={errorAt('mode')}>
+					{#snippet children(control)}
+						<select name="mode" bind:value={current.mode} {...control}>
+							<option value="">Not sure</option>
+							{#each MODES as value (value)}<option {value}>{MODE_LABELS[value]}</option>{/each}
+						</select>
+					{/snippet}
+				</Field>
+				<fieldset
+					class="counts"
+					tabindex="-1"
+					data-invalid={errorAt('feel') ? '' : undefined}
+					aria-describedby={[hint('feel') && `${id}-feel-hint`, errorAt('feel') && `${id}-feel-error`]
+						.filter(Boolean)
+						.join(' ') || undefined}
+				>
+					<legend>Feel</legend>
+					{#if hint('feel')}<p class="hint" id="{id}-feel-hint">{hint('feel')}</p>{/if}
+					<div class="numbers">
+						{#each FEELS as value (value)}
+							<Toggle
+								label={FEEL_LABELS[value]}
+								name="feel"
+								{value}
+								bind:pressed={() => current.feel.includes(value),
+								(on) => (current.feel = toggled(current.feel, value, on))}
+							/>
+						{/each}
+					</div>
+					{#if errorAt('feel')}<p class="error" id="{id}-feel-error">{errorAt('feel')}</p>{/if}
+				</fieldset>
+			</div>
+		</details>
+
+		<details bind:open={open.start}>
+			{@render summary('start', 'Getting started')}
+			<div class="group">
+				<div class="pair">
+					{@render text('setupMinutes', 'Minutes to set up', undefined, 'numeric')}
+					{@render text('explainMinutes', 'Minutes to explain', undefined, 'numeric')}
+				</div>
+				<fieldset
+					class="counts"
+					tabindex="-1"
+					data-invalid={errorAt('explainerIds') ? '' : undefined}
+					aria-describedby={errorAt('explainerIds') ? `${id}-explainers-error` : undefined}
+				>
+					<legend>Who can explain the rules?</legend>
+					{#if players.length}
+						<div class="numbers">
+							{#each players as player (player.id)}
+								<Toggle
+									label={player.name}
+									name="explainerIds"
+									value={player.id}
+									bind:pressed={() => current.explainerIds.includes(player.id),
+									(on) => (current.explainerIds = toggled(current.explainerIds, player.id, on))}
+								/>
+							{/each}
+						</div>
+					{:else}
+						<p class="hint">Add players under “More” first, then you can choose them here.</p>
+					{/if}
+					{#if errorAt('explainerIds')}
+						<p class="error" id="{id}-explainers-error">{errorAt('explainerIds')}</p>
+					{/if}
+				</fieldset>
+			</div>
+		</details>
+
+		<details bind:open={open.about}>
+			{@render summary('about', 'Description, edition and links')}
+			<div class="group">
+				<Field label="Description" hint="One sentence: what is the game about?" error={errorAt('description')}>
+					{#snippet children(control)}
+						<textarea name="description" rows="2" bind:value={current.description} {...control}></textarea>
+					{/snippet}
+				</Field>
+				{@render text('edition', 'Edition', 'For example Second Edition.')}
+				<div class="pair">
+					{@render text('year', 'Year', undefined, 'numeric')}
+					{@render text('minAge', 'Minimum age', undefined, 'numeric')}
+				</div>
+				{@render text('bggRating', 'BoardGameGeek rating', ratingHint, 'decimal')}
+				{@render text('bggUrl', 'Link to BoardGameGeek', undefined, 'url')}
+				{@render text('rulesUrl', 'Link to the rules', undefined, 'url')}
+			</div>
+		</details>
+	</div>
 
 	<!-- Narrow beside the motif, from 720 px beside the whole form. The size is fixed, nothing shifts. -->
 	<div class="preview" aria-hidden="true" data-testid="preview"><div><Poster game={preview} /></div></div>
@@ -467,6 +660,39 @@
 		color: var(--danger);
 		font-size: var(--text-small);
 		font-weight: 600;
+	}
+	.complexity,
+	.group {
+		display: grid;
+		gap: var(--s4);
+	}
+	.complexity .hint {
+		margin-top: 0;
+	}
+	.follows {
+		font-weight: 650;
+	}
+	.groups {
+		border-top: 1px solid var(--line);
+	}
+	details {
+		border-bottom: 1px solid var(--line);
+	}
+	summary {
+		min-height: var(--control);
+		padding: var(--s3) 0;
+		font-weight: 650;
+		cursor: pointer;
+	}
+	summary small {
+		margin-left: var(--s2);
+		color: var(--muted);
+		font-size: var(--text-small);
+		font-weight: 400;
+	}
+	.group {
+		gap: var(--s-field);
+		padding: var(--s2) 0 var(--s5);
 	}
 	.colors {
 		display: grid;

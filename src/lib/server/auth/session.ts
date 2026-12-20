@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
+// Relative on purpose, see there.
+import { addStartCategories } from '../domain/start-categories.js';
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -15,16 +17,23 @@ export function sessionCookieName(config: Config): string {
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** The id of the account for `(issuer, sub)`; the account is created the first time. */
+/** The id of the account for `(issuer, sub)`; the account is created the first time, with a list of categories. */
 export function accountFor(db: Database, issuer: string, sub: string): number {
-	const row = db
-		.prepare(
-			`INSERT INTO accounts (issuer, sub) VALUES (?, ?)
-			 ON CONFLICT (issuer, sub) DO UPDATE SET issuer = excluded.issuer
-			 RETURNING id`
-		)
-		.get(issuer, sub) as { id: number };
-	return row.id;
+	const find = db.prepare('SELECT id FROM accounts WHERE issuer = ? AND sub = ?').pluck();
+	const known = find.get(issuer, sub) as number | undefined;
+	if (known !== undefined) return known;
+	return db
+		.transaction(() => {
+			// Look again with the lock in hand: another request may have created the account in the meantime.
+			const created = find.get(issuer, sub) as number | undefined;
+			if (created !== undefined) return created;
+			const id = Number(
+				db.prepare('INSERT INTO accounts (issuer, sub) VALUES (?, ?)').run(issuer, sub).lastInsertRowid
+			);
+			addStartCategories(db, id);
+			return id;
+		})
+		.immediate();
 }
 
 /**

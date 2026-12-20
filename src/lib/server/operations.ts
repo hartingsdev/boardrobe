@@ -45,7 +45,7 @@ export const limitSchema = z
 	.min(1, LIMIT_MESSAGE)
 	.max(LIST_LIMIT.max, LIMIT_MESSAGE);
 
-/** A game in lists: enough to choose, filter and look up ids, without note, colour, picture and marks. */
+/** A game in lists: enough to choose, filter and look up ids, without note, description, links, colour, picture and marks. */
 export interface CompactGame {
 	id: number;
 	title: string;
@@ -57,7 +57,13 @@ export interface CompactGame {
 	minMinutes: number | null;
 	maxMinutes: number | null;
 	complexity: Game['complexity'];
-	tags: string[];
+	weight: number | null;
+	categories: Game['categories'];
+	mode: Game['mode'];
+	feel: Game['feel'];
+	minAge: number | null;
+	setupMinutes: number | null;
+	explainMinutes: number | null;
 	motif: Game['motif'];
 	playedBefore: boolean | null;
 }
@@ -74,7 +80,13 @@ export function compactGame(game: Game): CompactGame {
 		minMinutes: game.minMinutes,
 		maxMinutes: game.maxMinutes,
 		complexity: game.complexity,
-		tags: game.tags,
+		weight: game.weight,
+		categories: game.categories,
+		mode: game.mode,
+		feel: game.feel,
+		minAge: game.minAge,
+		setupMinutes: game.setupMinutes,
+		explainMinutes: game.explainMinutes,
 		motif: game.motif,
 		playedBefore: game.playedBefore
 	};

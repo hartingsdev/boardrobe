@@ -235,7 +235,7 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 			const hall = (await tool(martaClient, 'create_location', { name: names.hall })).data;
 			expect(hall).toMatchObject({ name: names.hall, isMain: false, gameCount: 0 });
 
-			const estimated = ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers', 'minMinutes', 'maxMinutes', 'complexity', 'tags'];
+			const estimated = ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers', 'minMinutes', 'maxMinutes', 'complexity', 'categories'];
 			const rows = [
 				{
 					title: names.aiGame,
@@ -247,11 +247,11 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 					minMinutes: 30,
 					maxMinutes: 60,
 					complexity: 'medium',
-					tags: ['Card game'],
+					categories: ['Card game'],
 					note: names.aiNote,
 					estimated
 				},
-				{ title: names.aiOther, location: names.hall, minPlayers: 1, maxPlayers: 4, bestPlayers: [2], tags: ['Dice game'], estimated: ['minPlayers', 'maxPlayers', 'bestPlayers', 'tags'] },
+				{ title: names.aiOther, location: names.hall, minPlayers: 1, maxPlayers: 4, bestPlayers: [2], categories: ['Dice game'], estimated: ['minPlayers', 'maxPlayers', 'bestPlayers', 'categories'] },
 				// The game already exists, but at the other location: created and reported.
 				{ title: names.game, location: names.hall },
 				{ title: `Without a location ${run}`, location: `No such place ${run}` },
@@ -303,7 +303,7 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 		await detail.getByRole('button', { name: 'Looks right: Players' }).click();
 		await expect(toast(marta, 'Players: now counts as your own entry.')).toBeVisible();
 		const confirmed = (await restOk(martaKey, 'GET', '/games')).games.find(({ title }: { title: string }) => title === names.aiGame);
-		expect(confirmed.estimated).toEqual(['minMinutes', 'maxMinutes', 'complexity', 'tags']);
+		expect(confirmed.estimated).toEqual(['minMinutes', 'maxMinutes', 'complexity', 'categories']);
 	});
 
 	const martaSession = await sessionOf(martaContext);

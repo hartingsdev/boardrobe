@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+	bggText,
+	complexityText,
 	dayText,
+	editionText,
 	gamesText,
 	minutesText,
+	namesText,
 	peopleText,
 	playersText,
 	playsText,
 	ratingText,
 	recommendationText,
-	shortFacts
+	shortFacts,
+	startText,
+	styleText
 } from '#lib/games/format.js';
 
 describe('facts as text', () => {
@@ -21,6 +27,23 @@ describe('facts as text', () => {
 		expect(minutesText(45, 45)).toBe('45 min');
 		expect(minutesText(30, null)).toBe('30+ min');
 		expect(minutesText(null, 45)).toBe('up to 45 min');
+	});
+
+	it('puts the further details into words and leaves out what is unknown', () => {
+		expect(complexityText({ complexity: 'medium', weight: 2.27 })).toBe('Medium, 2.27 of 5');
+		expect(complexityText({ complexity: 'light', weight: null })).toBe('Light');
+		expect(complexityText({ complexity: null, weight: null })).toBe('unknown');
+		expect(styleText({ mode: 'competitive', feel: ['sociable', 'tense'] })).toBe('Competitive, sociable, tense');
+		expect(styleText({ mode: null, feel: ['thinky'] })).toBe('Thinky');
+		expect(styleText({ mode: null, feel: [] })).toBe('');
+		expect(startText({ setupMinutes: 0, explainMinutes: 10 })).toBe('0 min to set up, 10 min to explain');
+		expect(startText({ setupMinutes: null, explainMinutes: null })).toBe('');
+		expect(editionText({ edition: 'Second Edition', year: 2020 })).toBe('Second Edition, 2020');
+		expect(editionText({ edition: null, year: 2020 })).toBe('2020');
+		expect(editionText({ edition: null, year: null })).toBe('');
+		expect(bggText({ bggRating: 7.75, bggRatedOn: '2026-12-01' })).toBe('7.8, December 2026');
+		expect(bggText({ bggRating: null, bggRatedOn: null })).toBe('');
+		expect(namesText(['Anna', 'Ben'])).toBe('Anna and Ben');
 	});
 
 	it('counts games and plays, with the singular for one', () => {

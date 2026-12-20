@@ -16,12 +16,13 @@ test('“More” names all areas in a fixed order, each has its page', async ({ 
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Add game', 'Locations', 'Players', 'Archived games', 'Access for AI and API', 'Export data', 'Sign out'];
+	const names = ['Add game', 'Locations', 'Categories', 'Players', 'Archived games', 'Access for AI and API', 'Export data', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
 	await expect(entries.nth(1)).toContainText('Home is the main location');
-	await expect(entries.nth(2)).toContainText('Nobody added yet');
-	await expect(entries.nth(3)).toContainText('None');
+	await expect(entries.nth(2)).toContainText('8 categories');
+	await expect(entries.nth(3)).toContainText('Nobody added yet');
+	await expect(entries.nth(4)).toContainText('None');
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
@@ -31,11 +32,11 @@ test('“More” names all areas in a fixed order, each has its page', async ({ 
 	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Ben', 'Anna'] }, 201);
 	await restOk(key, 'POST', `/games/${game.id}/archive`);
 	await page.reload();
-	await expect(entries.nth(2)).toContainText('Anna, Ben');
+	await expect(entries.nth(3)).toContainText('Anna, Ben');
 	for (const name of ['Cem', 'Dana', 'Eva']) await restOk(key, 'POST', '/players', { name }, 201);
 	await page.reload();
-	await expect(entries.nth(2)).toContainText('Anna, Ben, Cem and 2 more');
-	await expect(entries.nth(3)).toContainText('1 game');
+	await expect(entries.nth(3)).toContainText('Anna, Ben, Cem and 2 more');
+	await expect(entries.nth(4)).toContainText('1 game');
 });
 
 test('signing out ends the session and deletes drafts', async ({ page }) => {
@@ -368,7 +369,7 @@ test('the export downloads your own data as a file', async ({ page }) => {
 	expect(download.suggestedFilename()).toBe(`boardrobe-${today}.json`);
 	const text = await readFile(await download.path(), 'utf8');
 	expect(JSON.parse(text)).toMatchObject({
-		version: 2,
+		version: 3,
 		locations: [{ name: 'Home' }],
 		players: [{ name: 'Anna' }],
 		games: [{ title: 'Azul' }],
@@ -428,4 +429,50 @@ test('at 320 px everything fits, and every tap target is 44 px high', async ({ p
 		});
 		expect(problems, path).toEqual([]);
 	}
+});
+
+test('categories: added, renamed, merged and deleted, without losing a game', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const one = await newGame(key, home, { title: 'One', categories: ['Koop', 'Family'] });
+	const two = await newGame(key, home, { title: 'Two', categories: ['Co-op', 'Koop'] });
+	const of = async (id: number) => (await restOk(key, 'GET', `/games/${id}`)).categories;
+	const link = (name: string) => page.getByRole('link', { name: new RegExp(`^${name}\\b`) });
+
+	await page.goto('/more');
+	await page.getByRole('link', { name: 'Categories' }).click();
+	await expect(link('Koop')).toContainText('2 games');
+	await page.getByLabel('New category').fill('family');
+	await page.getByRole('button', { name: 'Add category' }).click();
+	await expect(page.getByText('There is already a category called “family”.')).toBeVisible();
+	await page.getByLabel('New category').fill('Puzzle');
+	await page.getByRole('button', { name: 'Add category' }).click();
+	await expect(link('Puzzle')).toContainText('0 games');
+
+	await link('Koop').click();
+	const sheet = page.getByRole('dialog');
+	await sheet.getByLabel('Name').fill('CO-OP');
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(sheet.getByText(/You can merge the two/)).toBeVisible();
+	await sheet.getByLabel('Name').fill('Koop');
+	await expect(sheet.getByRole('button', { name: 'Merge' })).toBeDisabled();
+	await sheet.getByLabel('Merge into').selectOption('Co-op');
+	await sheet.getByRole('button', { name: 'Merge' }).click();
+	await expect(toast(page, '“Koop” has been merged into “Co-op”.')).toBeVisible();
+	await expect(link('Koop')).toHaveCount(0);
+	await expect(link('Co-op')).toContainText('2 games');
+	expect([await of(one.id), await of(two.id)]).toEqual([['Co-op', 'Family'], ['Co-op']]);
+
+	await link('Family').click();
+	await sheet.getByLabel('Name').fill('With children');
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await of(one.id)).toEqual(['Co-op', 'With children']);
+
+	await link('With children').click();
+	await sheet.getByRole('button', { name: 'Delete' }).click();
+	await expect(sheet.getByText('1 game will lose this category. No game is deleted.')).toBeVisible();
+	await sheet.getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, '“With children” has been deleted.')).toBeVisible();
+	expect(await of(one.id)).toEqual(['Co-op']);
 });

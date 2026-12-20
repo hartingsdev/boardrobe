@@ -1,17 +1,19 @@
 // Translates between the form for games and `GameInput`. Also runs in the browser.
 import type { PosterSource } from '#lib/games/poster.js';
 import {
+	complexityOf,
 	ESTIMABLE,
 	type Complexity,
 	type Estimable,
+	type Feel,
 	type Game,
 	type GameInput,
+	type Mode,
 	type MotifName
 } from '#lib/games/types.js';
 
 /**
- * The fields of the form as they are in the browser: text, and for the lists of the recommended
- * player count the chosen numbers.
+ * The fields of the form as they are in the browser: text, and for lists to choose from what is chosen.
  */
 export interface GameFormValues {
 	title: string;
@@ -23,7 +25,20 @@ export interface GameFormValues {
 	minMinutes: string;
 	maxMinutes: string;
 	complexity: string;
-	tags: string;
+	weight: string;
+	categories: string[];
+	mode: string;
+	feel: string[];
+	setupMinutes: string;
+	explainMinutes: string;
+	explainerIds: number[];
+	description: string;
+	edition: string;
+	year: string;
+	minAge: string;
+	bggRating: string;
+	bggUrl: string;
+	rulesUrl: string;
 	note: string;
 	color: string;
 	motif: string;
@@ -40,7 +55,20 @@ const EMPTY: GameFormValues = {
 	minMinutes: '',
 	maxMinutes: '',
 	complexity: '',
-	tags: '',
+	weight: '',
+	categories: [],
+	mode: '',
+	feel: [],
+	setupMinutes: '',
+	explainMinutes: '',
+	explainerIds: [],
+	description: '',
+	edition: '',
+	year: '',
+	minAge: '',
+	bggRating: '',
+	bggUrl: '',
+	rulesUrl: '',
 	note: '',
 	color: '',
 	motif: '',
@@ -134,7 +162,20 @@ export function formValues(game: Game): GameFormValues {
 		minMinutes: optional(game.minMinutes),
 		maxMinutes: optional(game.maxMinutes),
 		complexity: optional(game.complexity),
-		tags: game.tags.join(', '),
+		weight: optional(game.weight),
+		categories: [...game.categories],
+		mode: optional(game.mode),
+		feel: [...game.feel],
+		setupMinutes: optional(game.setupMinutes),
+		explainMinutes: optional(game.explainMinutes),
+		explainerIds: [...game.explainerIds],
+		description: optional(game.description),
+		edition: optional(game.edition),
+		year: optional(game.year),
+		minAge: optional(game.minAge),
+		bggRating: optional(game.bggRating),
+		bggUrl: optional(game.bggUrl),
+		rulesUrl: optional(game.rulesUrl),
 		note: optional(game.note),
 		color: optional(game.color),
 		motif: optional(game.motif),
@@ -149,7 +190,11 @@ const counts = (data: FormData, name: string): number[] => data.getAll(name).map
 export function submittedValues(data?: FormData): GameFormValues {
 	const values = { ...EMPTY };
 	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
-		if (name === 'bestPlayers' || name === 'poorPlayers') {
+		if (name === 'categories' || name === 'feel') {
+			values[name] = data ? data.getAll(name).map(String).filter((entry) => entry.trim()) : [];
+			continue;
+		}
+		if (name === 'bestPlayers' || name === 'poorPlayers' || name === 'explainerIds') {
 			// What is not a whole number cannot be shown; the domain has already rejected it.
 			values[name] = data ? counts(data, name).filter(Number.isFinite) : [];
 			continue;
@@ -167,21 +212,27 @@ function number(text: string): number | null {
 	return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
-/** The tags from the “Tags” field, separated by commas. */
-const tagList = (text: string): string[] =>
-	text
-		.split(',')
-		.map((tag) => tag.trim())
-		.filter(Boolean);
+/** Like `number`, also with decimal places, after a point or a comma. */
+function decimal(text: string): number | null {
+	const value = text.trim().replace(',', '.');
+	if (value === '') return null;
+	return /^\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
+}
+
+/** The complexity that follows from the number in the form; `null` as long as there is no valid one. */
+export function weightComplexity(text: string): Complexity | null {
+	const weight = decimal(text);
+	return weight !== null && weight >= 1 && weight <= 5 ? complexityOf(weight) : null;
+}
 
 /** What determines the poster of a game, as it is in the form right now. */
 export const posterPreview = (
-	values: Pick<GameFormValues, 'title' | 'tags' | 'motif' | 'color'>,
+	values: Pick<GameFormValues, 'title' | 'categories' | 'motif' | 'color'>,
 	id: number
 ): PosterSource => ({
 	id,
 	title: values.title.trim(),
-	tags: tagList(values.tags),
+	categories: values.categories,
 	// A rejected form can contain values that are not on offer.
 	motif: Object.hasOwn(MOTIF_LABELS, values.motif) ? (values.motif as MotifName) : null,
 	color: COLOR_NAMES[Number(values.color) - 1] ? Number(values.color) : null
@@ -202,8 +253,23 @@ export function inputFromForm(data: FormData): GameInput {
 		poorPlayers: counts(data, 'poorPlayers'),
 		minMinutes: number(values.minMinutes),
 		maxMinutes: number(values.maxMinutes),
-		complexity: (values.complexity || null) as Complexity | null,
-		tags: tagList(values.tags),
+		// The number decides; the form then no longer asks for the level.
+		complexity: (weightComplexity(values.weight) ?? (values.complexity || null)) as Complexity | null,
+		weight: decimal(values.weight),
+		categories: values.categories.map((name) => name.trim()).filter(Boolean),
+		mode: (values.mode || null) as Mode | null,
+		feel: values.feel as Feel[],
+		setupMinutes: number(values.setupMinutes),
+		explainMinutes: number(values.explainMinutes),
+		explainerIds: counts(data, 'explainerIds'),
+		description: values.description.replace(/\s+/g, ' ').trim() || null,
+		edition: values.edition.trim() || null,
+		year: number(values.year),
+		minAge: number(values.minAge),
+		// Without the day it was looked up: the domain keeps it for an unchanged rating and takes today for a new one.
+		bggRating: decimal(values.bggRating),
+		bggUrl: values.bggUrl.trim() || null,
+		rulesUrl: values.rulesUrl.trim() || null,
 		// Forms send line breaks as CRLF.
 		note: values.note.replace(/\r\n/g, '\n').trim() || null,
 		color: number(values.color),
@@ -213,15 +279,13 @@ export function inputFromForm(data: FormData): GameInput {
 	return (data.has('locationId') ? { ...input, locationId: number(values.locationId) ?? NaN } : input) as GameInput;
 }
 
-/** Player counts are a set: order and duplicates change nothing. */
+/** Player counts, categories and fixed values are sets: order and duplicates change nothing. */
 const canonical = (value: unknown): unknown =>
-	Array.isArray(value) && value.every((entry) => typeof entry === 'number')
-		? [...new Set(value)].sort((a, b) => a - b)
-		: value;
+	Array.isArray(value) ? [...new Set(value)].sort((a, b) => (a < b ? -1 : 1)) : value;
 
 /** The estimated fields whose value the form does not change; changed ones become the user's own. */
 export function keptEstimates(game: Game, input: Partial<GameInput>): Estimable[] {
-	// Compares as JSON, because tags and player counts are lists.
+	// Compares as JSON, because categories and player counts are lists.
 	const same = (field: Estimable) =>
 		JSON.stringify(canonical(game[field])) === JSON.stringify(canonical(input[field]));
 	return ESTIMABLE.filter((field) => game.estimated.includes(field) && same(field));

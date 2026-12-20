@@ -76,7 +76,7 @@ describe('gameInputSchema', () => {
 			minMinutes: 30,
 			maxMinutes: 45,
 			complexity: 'medium' as const,
-			tags: ['Tile-laying'],
+			categories: ['Tile-laying'],
 			note: 'With expansion',
 			color: 8,
 			motif: 'cauldron' as const,
@@ -138,13 +138,13 @@ describe('gameInputSchema', () => {
 		['poorPlayers', 'many'],
 		['poorPlayers', null],
 		['poorPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
-		['tags', 'Tile-laying'],
-		['tags', Array.from({ length: 21 }, (_, i) => `t${i}`)],
-		['tags', ['x'.repeat(41)]],
-		['tags', ['  ']],
-		['tags', ['Tile-laying, Family']],
-		['tags', ['Tile-laying', 'a,b']],
-		['tags', ['Tile-laying,Family']],
+		['categories', 'Tile-laying'],
+		['categories', Array.from({ length: 21 }, (_, i) => `t${i}`)],
+		['categories', ['x'.repeat(41)]],
+		['categories', ['  ']],
+		['categories', ['Tile-laying, Family']],
+		['categories', ['Tile-laying', 'a,b']],
+		['categories', ['Tile-laying,Family']],
 		['estimated', ['title']],
 		['estimated', ['bestPlayer']]
 	])('rejects %s = %j', (field, value) => {
@@ -161,7 +161,7 @@ describe('gameInputSchema', () => {
 		['color', 8],
 		['motif', 'train'],
 		['motif', null],
-		['tags', Array.from({ length: 20 }, () => 'x'.repeat(40))],
+		['categories', Array.from({ length: 20 }, () => 'x'.repeat(40))],
 		['minPlayers', null],
 		['complexity', null],
 		['note', null],
@@ -176,34 +176,34 @@ describe('gameInputSchema', () => {
 		expect(gameInputSchema.safeParse({ ...minimal, [field]: value }).success).toBe(true);
 	});
 
-	it('rejects a tag with a comma with a message that names the way out, and does not accept it in a patch or an import either', () => {
-		const message = 'A tag can’t contain a comma. Give several tags as separate entries of the list.';
+	it('rejects a category with a comma with a message that names the way out, and does not accept it in a patch or an import either', () => {
+		const message = 'A category can’t contain a comma. Give several categories as separate entries of the list.';
 		for (const result of [
-			gameInputSchema.safeParse({ ...minimal, tags: ['Tile-laying, Family'] }),
-			gameInputPatchSchema.safeParse({ tags: ['Tile-laying, Family'] }),
-			importRowSchema.safeParse({ title: 'Azul', location: 'Home', tags: ['Tile-laying, Family'] })
+			gameInputSchema.safeParse({ ...minimal, categories: ['Tile-laying, Family'] }),
+			gameInputPatchSchema.safeParse({ categories: ['Tile-laying, Family'] }),
+			importRowSchema.safeParse({ title: 'Azul', location: 'Home', categories: ['Tile-laying, Family'] })
 		]) {
 			expect(result.success).toBe(false);
 			expect(result.error?.issues[0].message).toBe(message);
 		}
-		// Separate tags and a tag with other punctuation are fine.
-		expect(gameInputSchema.parse({ ...minimal, tags: ['Tile-laying', 'Family; children'] }).tags).toEqual([
+		// Separate categories and a category with other punctuation are fine.
+		expect(gameInputSchema.parse({ ...minimal, categories: ['Tile-laying', 'Family; children'] }).categories).toEqual([
 			'Tile-laying',
 			'Family; children'
 		]);
 	});
 
 	it('limits the raw list estimated to 50 entries', () => {
-		const entries = (n: number) => Array.from({ length: n }, () => 'tags');
+		const entries = (n: number) => Array.from({ length: n }, () => 'categories');
 		expect(gameInputSchema.safeParse({ ...minimal, estimated: entries(50) }).success).toBe(true);
 		fails({ ...minimal, estimated: entries(51) }, 'estimated');
 		expect(gameInputPatchSchema.safeParse({ estimated: entries(51) }).success).toBe(false);
 	});
 
 	it('drops duplicate entries in estimated before the length counts', () => {
-		const many = Array.from({ length: 50 }, (_, i) => (i % 2 ? 'tags' : 'minPlayers'));
-		expect(gameInputSchema.parse({ ...minimal, estimated: many }).estimated).toEqual(['minPlayers', 'tags']);
-		expect(gameInputPatchSchema.parse({ estimated: ['tags', 'tags'] })).toEqual({ estimated: ['tags'] });
+		const many = Array.from({ length: 50 }, (_, i) => (i % 2 ? 'categories' : 'minPlayers'));
+		expect(gameInputSchema.parse({ ...minimal, estimated: many }).estimated).toEqual(['minPlayers', 'categories']);
+		expect(gameInputPatchSchema.parse({ estimated: ['categories', 'categories'] })).toEqual({ estimated: ['categories'] });
 	});
 
 	it('sorts the lists of recommended player counts ascending and drops duplicates', () => {

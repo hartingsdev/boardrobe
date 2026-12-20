@@ -80,14 +80,14 @@ describe('Creating', () => {
 			minMinutes: 30,
 			maxMinutes: 45,
 			complexity: 'medium',
-			tags: ['Tile-laying', 'tile-laying'],
+			categories: ['Tile-laying', 'tile-laying'],
 			note: 'With expansion',
 			color: 8,
 			motif: 'tiles',
 			playedBefore: false,
 			bestPlayers: [4, 3, 4],
 			poorPlayers: [2],
-			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'tags']
+			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'categories']
 		};
 		const [result] = run([row('  Azul ', ' home ', full)]).rows;
 		expect(result).toMatchObject({ title: 'Azul', status: 'created' });
@@ -100,7 +100,7 @@ describe('Creating', () => {
 		expect(expected).toMatchObject({
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
-			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'tags']
+			estimated: ['maxPlayers', 'bestPlayers', 'poorPlayers', 'categories']
 		});
 	});
 

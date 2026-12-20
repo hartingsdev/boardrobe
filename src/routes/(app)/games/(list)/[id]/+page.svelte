@@ -46,6 +46,7 @@
 			game={data.game}
 			rank={data.rank}
 			plays={data.plays}
+			explainers={data.explainers}
 			locations={data.locations}
 			{query}
 			titleId="{id}-title"

@@ -7,7 +7,14 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { COLOR_NAMES } from '#lib/games/form.js';
-import { gameObjectSchema, importRowSchema, playObjectSchema } from '#lib/games/types.js';
+import {
+	ESTIMABLE,
+	FEELS,
+	MODES,
+	gameObjectSchema,
+	importRowSchema,
+	playObjectSchema
+} from '#lib/games/types.js';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
@@ -24,6 +31,7 @@ import {
 	setPlayedBefore,
 	updateGame
 } from '#lib/server/domain/games.js';
+import { listCategories } from '#lib/server/domain/categories.js';
 import { importGames } from '#lib/server/domain/import.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
@@ -56,6 +64,25 @@ const PLAYER_LISTS =
 	'Example: a game for 2 to 5 players that is best with three or four and not convincing with two has minPlayers 2, maxPlayers 5, bestPlayers [3, 4], poorPlayers [2]. ' +
 	'No number may be in both lists, and all numbers must lie within minPlayers to maxPlayers as far as both are known. ' +
 	'Fill in the two lists only as far as you know the game, and name them in estimated if you estimated them. ';
+
+/** How categories are used; applies to all tools that set them. */
+const CATEGORIES =
+	'categories are names from the user’s own list, several are possible, for the kind of game as well as for what you do in it (for example Family, Strategy, Card game, Drafting). ' +
+	'Call list_categories first and use the existing ones, in their spelling. A name that is not in the list yet is added to it when the game is saved: do that only if none of the existing ones fits, and do not add a second one that means the same in another language. ';
+
+/** What the further details mean, above all the fixed values; stands in full in `create_game` and `import_games`. */
+const DETAILS =
+	'Further details, all optional: edition and year describe the edition in the box; description says in one sentence what the game is about; minAge is the minimum age. ' +
+	'weight is the complexity as a number from 1 to 5, as on BoardGameGeek; complexity then follows from it (light below 2, medium below 3, heavy from 3), so leave complexity out. ' +
+	'bggRating is the rating on BoardGameGeek (1 to 10) and bggRatedOn the day you looked it up (YYYY-MM-DD, today if not given); give a rating only if you looked it up, never from memory. ' +
+	`mode is one of ${MODES.join(', ')} (teams: teams against each other). ` +
+	`feel says what it is like to play, several are possible: ${FEELS.join(', ')} (sociable: people talk and laugh a lot; thinky: needs concentration; relaxed: easy-going, little pressure; tense: exciting to the end). ` +
+	'setupMinutes is the time to set up, explainMinutes the time to explain the rules to new players, explainerIds the players who can explain them (ids from list_players; only if the user told you). ';
+
+/** The rule about links; applies to all tools that set them. */
+const LINKS =
+	'bggUrl is the link to the page of the game on BoardGameGeek, rulesUrl the link to the rules, preferably in the language of the box. ' +
+	'Enter a link only if you found it and opened it and it belongs to this game and edition; never guess or construct one, leave it out instead. ';
 
 /** Request to choose the motif; applies to all tools that set it. */
 const MOTIF =
@@ -112,9 +139,9 @@ const TOOLS: Tool[] = [
 		description:
 			'Searches the games on the shelf, or the archived ones with archived: true. All filters are optional and apply together: ' +
 			'text (part of the title), locationId, players (games that suit this number of players), maxMinutes (at most this long), ' +
-			'complexity (light, medium, heavy) and tag (a whole tag). Filtering by players or maxMinutes leaves out games for which ' +
+			'complexity (light, medium, heavy) and category (the whole name of one). Filtering by players or maxMinutes leaves out games for which ' +
 			'that detail is missing; players goes by the allowed number of players (minPlayers, maxPlayers), not by bestPlayers and poorPlayers. ' +
-			'The answer contains compact games (with bestPlayers, poorPlayers and motif, without note, colour and estimated) and, in total, the number of all matches; ' +
+			'The answer contains compact games (without note, description, edition, rating, links, explainerIds, colour and estimated) and, in total, the number of all matches; ' +
 			`limit caps the list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}). get_game returns everything about a game.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
@@ -131,7 +158,8 @@ const TOOLS: Tool[] = [
 		name: 'get_game',
 		title: 'Get game',
 		description:
-			'Returns all details of a game: location, number of players (minPlayers, maxPlayers), the recommended player counts (bestPlayers, poorPlayers), playing time, complexity, tags, note, colour, motif, ' +
+			'Returns all details of a game: location, number of players (minPlayers, maxPlayers), the recommended player counts (bestPlayers, poorPlayers), playing time, complexity (and as a number in weight), categories, mode, feel, edition, year, description, minAge, ' +
+			'the BoardGameGeek rating with the day it was looked up, links, setupMinutes, explainMinutes, explainerIds (players who can explain the rules, see list_players), note, colour, motif, ' +
 			'playedBefore and, in estimated, the fields that are estimated and do not come from a person.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
@@ -144,9 +172,12 @@ const TOOLS: Tool[] = [
 		description:
 			'Creates a game at a location (locationId from list_locations or create_location). ' +
 			'Only title and locationId are required. Enter only what you know. If you estimated a detail, ' +
-			'name its field in estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags); ' +
+			`name its field in estimated (${ESTIMABLE.join(', ')}); ` +
 			'that way it stays visible what does not come from the box or from the user. ' +
 			PLAYER_LISTS +
+			CATEGORIES +
+			DETAILS +
+			LINKS +
 			MOTIF +
 			COLOR +
 			'playedBefore says whether the game was already played before the app came into use. import_games creates several games at once.',
@@ -161,14 +192,19 @@ const TOOLS: Tool[] = [
 		title: 'Change or move game',
 		description:
 			'Changes the given details of a game; everything else stays. With locationId you move the game to another location. ' +
-			'Setting a field to null empties it (minPlayers, maxPlayers, minMinutes, maxMinutes, complexity, note, color, motif, playedBefore). ' +
-			'Exceptions: title and locationId cannot be emptied, tags, bestPlayers and poorPlayers are emptied with [], and estimated is a list (see below). ' +
+			'Setting a field to null empties it (for example minPlayers, complexity, weight, bggUrl, note). ' +
+			'Exceptions: title and locationId cannot be emptied, lists (categories, bestPlayers, poorPlayers, feel, explainerIds) are emptied with [], and estimated is a list (see below). ' +
 			'The lists bestPlayers (best with) and poorPlayers (not great with) say how well the game works with which number of players, whereas minPlayers and maxPlayers say what the box allows; the example is in create_game. ' +
 			'Fill them in only as far as you know the game. No number may be in both lists, and all must lie within the number of players; if necessary, change the number of players together with the lists. ' +
+			'If you give categories, they are the complete new list. ' +
+			CATEGORIES +
+			'The further details and the fixed values of mode and feel are explained in create_game. While weight is known, complexity follows from it and cannot be changed on its own. ' +
+			'A new bggRating without bggRatedOn counts as looked up today. ' +
+			LINKS +
 			MOTIF +
 			COLOR +
 			'About estimated: name the changed fields there that you estimated, including bestPlayers and poorPlayers. ' +
-			'If the request changes fields that can be estimated (minPlayers, maxPlayers, bestPlayers, poorPlayers, minMinutes, maxMinutes, complexity, tags), estimated applies only to those; ' +
+			`If the request changes fields that can be estimated (${ESTIMABLE.join(', ')}), estimated applies only to those; ` +
 			'the marks on the other fields stay. If it changes none of them, estimated replaces the whole list: ' +
 			'with estimated: [] you confirm all estimates, for example when the user says that they are right. ' +
 			'Archived games cannot be moved; restore them with restore_game and a location.',
@@ -226,8 +262,11 @@ const TOOLS: Tool[] = [
 		description:
 			'Creates up to 200 games at once, for example from a photo of the shelf. Steps: ' +
 			'1. Read the titles from the photo and ask for the location if it is not clear; the location must already exist (list_locations, create_location). ' +
-			'2. Add number of players (minPlayers, maxPlayers), recommended player counts (bestPlayers: best with, poorPlayers: not great with, each a list of player counts within the number of players; an example is in create_game), playing time, complexity and tags only as far as you know them, ' +
+			'2. Add number of players (minPlayers, maxPlayers), recommended player counts (bestPlayers: best with, poorPlayers: not great with, each a list of player counts within the number of players; an example is in create_game), playing time, complexity, categories and the further details only as far as you know them, ' +
 			'and name every field you estimated in estimated of that row. ' +
+			CATEGORIES +
+			DETAILS +
+			LINKS +
 			MOTIF +
 			COLOR +
 			'3. First call the tool as a dry run (dryRun is true by default, nothing is saved) and show the user the list. ' +
@@ -270,6 +309,17 @@ const TOOLS: Tool[] = [
 		write: true,
 		destructive: false,
 		run: ({ name }, { db, accountId }) => addLocation(db, accountId, name)
+	}),
+
+	tool({
+		name: 'list_categories',
+		title: 'List categories',
+		description:
+			'Lists the user’s categories with id, name and gameCount (games that have it, including archived ones), sorted by name. ' +
+			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “More”.',
+		input: strict({}),
+		write: false,
+		run: (_args, { db, accountId }) => ({ categories: listCategories(db, accountId) })
 	}),
 
 	tool({

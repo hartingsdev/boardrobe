@@ -27,6 +27,8 @@ interface Fixture {
 	/** The game with the title without spaces: the hardest case for narrow areas. */
 	long: { id: number; title: string };
 	location: number;
+	/** A game with all further details. */
+	full: number;
 	/** A play and a person in it. */
 	play: number;
 	player: number;
@@ -40,7 +42,7 @@ let fx: Fixture;
 // Every call of `seed` creates accounts of its own (see `freshUser`); the tests run in parallel.
 test.describe.configure({ mode: 'parallel' });
 
-/** 100 games, as a collection has them: all playing times, complexities and tags, long titles, at two locations. */
+/** 100 games, as a collection has them: all playing times, complexities and categories, long titles, at two locations. */
 function collection() {
 	const named = [
 		'Azul',
@@ -58,7 +60,7 @@ function collection() {
 	];
 	const durations = [20, 30, 45, 60, 90, 150, null];
 	const complexities = ['light', 'medium', 'heavy', null] as const;
-	const tags = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
+	const categories = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
 	return Array.from({ length: 100 }, (_, index) => {
 		const minPlayers = 1 + (index % 3);
 		const maxPlayers = minPlayers + 1 + (index % 4);
@@ -70,7 +72,7 @@ function collection() {
 			...(known && index % 2 === 0 ? { bestPlayers: [minPlayers + 1], poorPlayers: maxPlayers > minPlayers + 1 ? [maxPlayers] : [] } : {}),
 			...(durations[index % durations.length] ? { maxMinutes: durations[index % durations.length] } : {}),
 			...(complexities[index % complexities.length] ? { complexity: complexities[index % complexities.length] } : {}),
-			tags: tags[index % tags.length],
+			categories: categories[index % categories.length],
 			...(index % 5 === 0 ? { note: 'A note about the game that also appears in the details and is a little longer.' } : {}),
 			...(index % 4 === 0 && known ? { estimated: ['minPlayers', 'maxPlayers'] } : {})
 		};
@@ -116,7 +118,34 @@ async function seed() {
 	const single = keyFor(empty.game);
 	const shelf: number = (await restOk(single, 'POST', '/locations', { name: 'Home' }, 201)).id;
 	await restOk(single, 'POST', '/games', { title: 'Azul', locationId: shelf }, 201);
-	fx = { play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	const full = games[40].id;
+	const people: { id: number }[] = (await restOk(key, 'GET', '/players')).players;
+	await restOk(key, 'PATCH', `/games/${full}`, {
+		edition: 'Second Edition',
+		year: 2020,
+		description: 'Draft cards and build a wonder of the world over three ages, right beside your neighbours.',
+		minAge: 10,
+		weight: 2.27,
+		bggRating: 7.8,
+		bggRatedOn: '2026-12-01',
+		bggUrl: 'https://example.org/game',
+		rulesUrl: 'https://example.org/rules.pdf',
+		categories: ['Family', 'Strategy', 'Party', 'Thematic', 'Abstract', 'Children', 'War', 'Customizable', 'Nochmallanggeschriebenekategorieohnepaus'],
+		mode: 'competitive',
+		feel: ['sociable', 'thinky', 'relaxed', 'tense'],
+		setupMinutes: 5,
+		explainMinutes: 15,
+		explainerIds: people.map(({ id }) => id),
+		estimated: ['weight', 'categories', 'mode', 'feel', 'setupMinutes', 'explainMinutes', 'minAge', 'year']
+	});
+	fx = { full, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+}
+
+/** Opens the groups of further details in the form for games. */
+async function openGroups(page: Page) {
+	const groups = page.locator('form summary');
+	await expect(groups).toHaveCount(3);
+	for (const group of await groups.all()) await group.click();
 }
 
 interface Area {
@@ -161,6 +190,14 @@ const AREAS: Area[] = [
 	{ name: 'Form: log a play', path: () => '/diary/new', ready: (page) => page.getByRole('dialog', { name: 'Log a play' }), sheet: () => true },
 	{ name: 'Locations', path: () => '/more/locations', ready: heading('Locations') },
 	{ name: 'Edit location', path: () => `/more/locations?edit=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Categories', path: () => '/more/categories', ready: heading('Categories') },
+	{
+		name: 'Edit category',
+		path: () => '/more/categories',
+		prepare: (page) => page.getByRole('link', { name: /^Strategy/ }).click(),
+		ready: (page) => page.getByRole('dialog', { name: 'Strategy' }),
+		sheet: () => true
+	},
 	{ name: 'Players', path: () => '/more/players', ready: heading('Players') },
 	{ name: 'Archived games', path: () => '/more/archive', ready: heading('Archived games') },
 	{ name: 'Access for AI and API', path: () => '/more/access', ready: heading('Access for AI and API') },
@@ -172,6 +209,26 @@ const AREAS: Area[] = [
 	{ name: 'Error page', path: () => '/no-such-page', ready: heading('This page doesn’t exist') },
 	{ name: 'Failed sign-in', path: () => '/auth/callback?code=x&state=y', ready: heading('That didn’t work') },
 	{ name: 'Games without a match', path: () => '/games?q=xyz', ready: (page) => page.getByRole('heading', { name: 'No game fits' }) },
+	{
+		name: 'Details, everything filled in',
+		path: () => `/games/${fx.full}`,
+		ready: (page) => page.getByRole('link', { name: 'BoardGameGeek' }),
+		sheet: () => true
+	},
+	{
+		name: 'Form: edit a game, all groups open',
+		path: () => `/games/${fx.full}/edit`,
+		prepare: openGroups,
+		ready: (page) => page.getByLabel('Link to the rules')
+	},
+	{
+		name: 'Form: suggestions for categories',
+		path: () => `/games/${fx.full}/edit`,
+		prepare: async (page) => {
+			await page.getByRole('combobox', { name: 'Categories' }).pressSequentially('e');
+		},
+		ready: (page) => page.getByRole('option', { name: 'Create “e”' })
+	},
 	{
 		name: 'Form: game with an error',
 		path: () => `/games/${fx.game.id}/edit`,

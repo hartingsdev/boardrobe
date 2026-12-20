@@ -1,8 +1,10 @@
 import { redirect } from '@sveltejs/kit';
 import { inputFromForm, submittedValues } from '#lib/games/form.js';
 import { cutText, TITLE_MAX } from '#lib/games/types.js';
+import { listCategories } from '#lib/server/domain/categories.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
+import { listPlayers } from '#lib/server/domain/players.js';
 import { failed, session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -13,7 +15,12 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	if (locations.length === 0) redirect(303, '/games');
 	// From a search that found nothing (games view). Only a suggestion: saving checks it like any input.
 	const title = cutText((url.searchParams.get('title') ?? '').trim(), TITLE_MAX);
-	return { locations, title };
+	return {
+		locations,
+		title,
+		categories: listCategories(db, accountId).map(({ name }) => name),
+		players: listPlayers(db, accountId)
+	};
 };
 
 export const actions = {

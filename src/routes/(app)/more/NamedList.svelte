@@ -1,5 +1,5 @@
 <!--
-	Manages things that only have a name (locations, players): list, add, and in a sheet rename and
+	Manages things that only have a name (locations, players, categories): list, add, and in a sheet rename and
 	delete. The sheet is in the address as `?edit=<id>`. The page needs the actions
 	`create`, `rename` and `delete`.
 -->
@@ -27,11 +27,13 @@
 		empty: { title: string; text: string; motif: MotifName };
 		/** Facts below the name. */
 		facts?: (item: T) => string;
+		/** What the confirmation of the deletion asks; otherwise only whether. */
+		question?: (item: T) => string;
 		/** Another action in the sheet; the function closes it after success with a message, but asks first if a changed name is in the field. */
 		extra?: Snippet<[T, (message: string) => Promise<void>, Sender]>;
 	}
 
-	let { items, noun, empty, facts, extra }: Props = $props();
+	let { items, noun, empty, facts, question, extra }: Props = $props();
 
 	const editing = $derived(items.find(({ id }) => String(id) === page.url.searchParams.get('edit')));
 	const sender = new Sender();
@@ -100,7 +102,7 @@
 						/>
 						{@render extra?.(item, (message) => finish(close, message, false), sender)}
 						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
-						<Confirm label="Delete" question="Delete “{item.name}”?">
+						<Confirm label="Delete" question={question?.(item) ?? `Delete “${item.name}”?`}>
 							<form
 								method="POST"
 								action="?/delete"
