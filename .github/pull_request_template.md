@@ -10,7 +10,7 @@
 
 - [ ] New behaviour or the fixed bug has a test
 - [ ] Documentation and MCP tool descriptions still match
-- [ ] Needs approval, because it touches sign-in, a migration or privacy (tick only if that applies)
+- [ ] Needs approval by the lead, because it touches sign-in, a migration or privacy (tick only if that applies)
 
 ## For the rollout
 
