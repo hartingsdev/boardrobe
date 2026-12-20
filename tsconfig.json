@@ -7,5 +7,7 @@
 			"node"
 		]
 	},
+	// Lets TypeScript 7 check .svelte files.
+	"contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
 	"include": ["src", "tests", "scripts", "vite.config.ts", "playwright.config.ts"]
 }

@@ -1,0 +1,45 @@
+name: Bug
+description: Something does not work the way it should.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: And what did you expect instead? A screenshot helps. Leave out secrets, tokens and other people's data.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      placeholder: |
+        1. Open “Games”
+        2. Tap …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where?
+      options:
+        - Games
+        - Diary
+        - Stats
+        - More (locations, players, archive, export)
+        - Sign-in
+        - Claude or another AI (MCP)
+        - REST interface
+        - Operations (server, backup)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      placeholder: iPhone 15, Safari
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Tag of the image or the commit, if you know it.

@@ -4,7 +4,7 @@ A small web app for your own board game collection, built for use on a phone. It
 
 You don't fill the collection by hand but with the help of an AI: it reads games from a photo of a shelf and creates them through the API. Sign-in works with any OpenID Connect provider. SvelteKit, SQLite, one container.
 
-The design is in `docs/superpowers/specs/`, operations are covered in [`docs/operations.md`](docs/operations.md).
+The design is in `docs/superpowers/specs/`, operations are covered in [`docs/operations.md`](docs/operations.md). How we work together is in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Developing
 
@@ -57,7 +57,7 @@ For another project, copy `src/lib/ui/` and swap only `theme.css`; after changin
 
 Two ways, both under `<ORIGIN>`, the public address of the app:
 
-- **Claude (web, desktop, phone):** add a custom connector with the address `<ORIGIN>/mcp` and enter the client ID and secret of the OIDC client (requirements in `docs/operations.md`). Sign-in goes through the same provider and the same account as in the browser. After that Claude calls the tool `check_connection`; it reports `ok: true`.
+- **Claude (web, desktop, phone):** add a custom connector with the address `<ORIGIN>/mcp` and enter the client ID of the OIDC client, plus the secret if it has one (requirements in `docs/operations.md`). Sign-in goes through the same provider and the same account as in the browser. After that Claude calls the tool `check_connection`; it reports `ok: true`.
 - **Personal key** for scripts and AI programs: create one under “More” → “Access for AI and API”. It is shown once, can be revoked, and can be created read-only if you like. It goes out as `Authorization: Bearer brb_…` to MCP (`<ORIGIN>/mcp`) and REST (`<ORIGIN>/api/v1/…`), for example `claude mcp add --transport http boardrobe <ORIGIN>/mcp --header "Authorization: Bearer brb_…"`.
 
 **REST requests that write need `Content-Type: application/json`**, even without a body (POST, PATCH, DELETE). Otherwise SvelteKit takes them for a form from another site and answers `403` before the app checks the key.

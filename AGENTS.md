@@ -2,23 +2,23 @@
 
 Boardrobe is a private web app for board game collections, used mostly on a phone: games, locations, play diary and statistics, plus REST and MCP so that an AI can fill in the data. SvelteKit (Svelte 5), TypeScript, SQLite (better-sqlite3), one container.
 
-Setup is in [README.md](README.md), operations in [docs/operations.md](docs/operations.md), the design decisions in [docs/superpowers/specs/](docs/superpowers/specs/).
+Setup is in [README.md](README.md), working together in [CONTRIBUTING.md](CONTRIBUTING.md), operations in [docs/operations.md](docs/operations.md), the design decisions in [docs/superpowers/specs/](docs/superpowers/specs/).
 
 ## Commands
 
-Node 24. Run these before every commit:
+Node 24.
 
 ```sh
-npm run check            # types and Svelte
-npx vitest run           # unit tests
-npx playwright test      # browser tests; needs `npm run test:e2e:setup` once
+npm run check                                  # types and Svelte
+npx vitest run tests/unit/bearer.test.ts       # selected unit tests
+npx playwright test tests/e2e/login.spec.ts    # selected browser tests; needs `npm run test:e2e:setup` once
 ```
 
-- A single unit test: `npx vitest run tests/unit/bearer.test.ts`
-- A single browser test: `npx playwright test tests/e2e/login.spec.ts`
+**Locally, run only the tests the change needs:** `npm run check` for code, plus the test files that cover what you changed. GitHub runs the complete suite on every push, so do not run it locally as a routine. The complete suite makes sense locally only if a change can affect everything and you cannot narrow it down.
+
 - Development: `npm run dev:oidc` (test sign-in service, users “anna” and “ben”) and `npm run dev` in a second terminal.
 
-Changes to documentation alone need no test run.
+Changes to documentation alone need no local test run.
 
 ## Where things are
 
@@ -73,7 +73,9 @@ Changes to documentation alone need no test run.
 ## Git and releases
 
 - More than one person works here. Fetch before you start, work on a branch, and never rewrite history that has been pushed.
-- Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`; a `!` marks a breaking change.
+- Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`, `chore: …`; a `!` marks a breaking change.
+- **Issue first.** Before building a new feature or a larger change, write the agreed proposal down as a GitHub issue (what it is for, what changes, when it is done) and wait for the go-ahead. The pull request links it (“Closes #12”). Small fixes and changes to documentation do not need an issue.
+- The issue and the pull request are in English and follow the templates in `.github/`.
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the other person before the merge. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.

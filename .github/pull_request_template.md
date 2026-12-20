@@ -1,0 +1,17 @@
+## What and why
+
+<!-- What changes for the people who use the app or work on it? Link the issue: “Closes #12”. -->
+
+## How it was checked
+
+<!-- Tests, and for changes to the interface a look at it on a phone or at 390 px. Screenshots help. -->
+
+## Before the merge
+
+- [ ] New behaviour or the fixed bug has a test
+- [ ] Documentation and MCP tool descriptions still match
+- [ ] Needs approval, because it touches sign-in, a migration or privacy (tick only if that applies)
+
+## For the rollout
+
+<!-- New environment variables, a migration, steps in a certain order. Otherwise “nothing”. -->
