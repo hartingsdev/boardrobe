@@ -3,6 +3,7 @@
 	import { filterQuery, parseFilter } from '#lib/games/filter.js';
 	import { formValues } from '#lib/games/form.js';
 	import GameForm from '#lib/games/GameForm.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../nav.js';
 
@@ -13,7 +14,7 @@
 
 <svelte:head><title>Edit {data.game.title} – {appName}</title></svelte:head>
 
-<div class="page-head"><h1>Edit game</h1></div>
+<PageBar title="Edit game" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <GameForm
 	values={form?.values ?? formValues(data.game)}
 	locations={data.locations}

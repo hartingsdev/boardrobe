@@ -38,6 +38,7 @@
 	<FullPage
 		open={closedId !== data.game.id}
 		labelledby="{id}-title"
+		title={data.game.title}
 		back="/games{query}"
 		onclose={close}
 		theme={posterStyle(data.game)}

@@ -176,7 +176,7 @@
 		{#if game.description}<p>{game.description}</p>{/if}
 
 		{#if game.archivedAt}
-			<p class="archived">In the archive, no longer on the shelf.</p>
+			<p class="archived">Put away, no longer on the shelf.</p>
 		{:else}
 			<div class="main">
 				<Button variant="primary" href="/diary/new?game={game.id}{query.replace('?', '&')}">Log a play</Button>
@@ -304,9 +304,9 @@
 						<form
 							method="POST"
 							action={action('archive')}
-							use:enhance={send(`“${game.title}” is now in the archive.`)}
+							use:enhance={send(`“${game.title}” has been put away.`)}
 						>
-							<Button type="submit" disabled={busy}>Archive</Button>
+							<Button type="submit" disabled={busy}>Put away</Button>
 						</form>
 					{/if}
 				</div>
@@ -442,11 +442,11 @@
 		}
 		.picture {
 			position: sticky;
-			top: 0;
-			height: 100dvh;
+			top: var(--bar-height);
+			height: calc(100dvh - var(--bar-height));
 		}
 		.text {
-			padding: 72px 36px 48px;
+			padding: 28px 36px 48px;
 		}
 		h2 {
 			font-size: clamp(2.125rem, 4.5vw, 3.75rem);
@@ -455,7 +455,7 @@
 	@media (min-width: 1100px) {
 		.text {
 			max-width: 680px;
-			padding: 80px 64px 48px;
+			padding: 36px 64px 48px;
 		}
 		.main {
 			justify-items: start;

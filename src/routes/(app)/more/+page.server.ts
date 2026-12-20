@@ -8,9 +8,9 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, accountId } = session(locals);
 	return {
-		main: listLocations(db, accountId).find(({ isMain }) => isMain)?.name ?? null,
+		locations: listLocations(db, accountId).map(({ name, gameCount }) => ({ name, gameCount })),
 		players: listPlayers(db, accountId).map(({ name }) => name),
-		categories: listCategories(db, accountId).length,
+		categories: listCategories(db, accountId).map(({ name }) => name),
 		archived: searchGames(db, accountId, { archived: true }).length
 	};
 };

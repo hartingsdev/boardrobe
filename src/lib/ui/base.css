@@ -126,17 +126,6 @@ textarea {
 	white-space: nowrap;
 }
 
-/* Head of a page: heading on the left, most important action on the right */
-.page-head {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: var(--s3) var(--s2);
-	min-height: var(--control);
-	margin-bottom: var(--s4);
-}
-
 /* While a dialog is open, the page behind it does not scroll. */
 :root:has(dialog[open]) {
 	overflow: hidden;

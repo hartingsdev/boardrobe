@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -11,11 +11,14 @@
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import SubPage from '../SubPage.svelte';
 	import type { PageProps } from './$types';
+	import { appName } from '../../../nav.js';
 
 	let { data }: PageProps = $props();
 
 	let values = $state({ name: '', readOnly: false });
 	let restored = $state(false);
+	/** Open from the start for whoever already has keys. */
+	let developers = $state(untrack(() => data.keys.length > 0));
 	/** The key just created, only here in memory and only until the page is left. */
 	let created = $state.raw<{ name: string; secret: string } | null>(null);
 	let panel = $state<HTMLElement>();
@@ -38,6 +41,7 @@
 		(stored: typeof values) => {
 			values = stored;
 			restored = true;
+			developers = true;
 		}
 	);
 </script>
@@ -45,25 +49,46 @@
 <!-- “Back” from the browser's cache should not show the key again either. -->
 <svelte:window onpagehide={() => (created = null)} />
 
-<SubPage title="Access for AI and API">
-	<section>
-		<h2>Connect Claude</h2>
-		<p>
-			Create a custom connector in Claude with this address and enter the client ID and secret of the sign-in
-			service in the advanced settings. Then sign in there with the same account as
-			here.
-		</p>
-		<p>
-			You get the client ID and secret from the person who runs this app. Without them, you can use a
-			key (see below) if your program can send one along, for example Claude Code.
-		</p>
-		<code>{data.mcpUrl}</code>
-		<CopyButton value={data.mcpUrl} label="Copy address" />
-	</section>
+<SubPage title="Connect Claude">
+	<p>
+		Once connected, you can send Claude a photo of your shelf and it adds the games for you. It can also look things up,
+		log plays and fill in what is missing.
+	</p>
+	<ol>
+		<li>
+			<h2>Add a connector</h2>
+			<p>In Claude, open the settings, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
+			<code>{data.mcpUrl}</code>
+			<CopyButton value={data.mcpUrl} label="Copy address" />
+		</li>
+		<li>
+			{#if data.clientId}
+				<h2>Enter the client ID</h2>
+				<p>Choose your own OAuth client, or open the advanced settings, and paste this ID:</p>
+				<code>{data.clientId}</code>
+				<CopyButton value={data.clientId} label="Copy client ID" />
+				<p>Leave the secret empty, unless the person who runs this app gave you one.</p>
+			{:else}
+				<h2>Enter client ID and secret</h2>
+				<p>You get both from the person who runs this app. They go into the advanced settings of the connector.</p>
+			{/if}
+		</li>
+		<li>
+			<h2>Sign in</h2>
+			<p>
+				Press “Connect” and sign in with the same account as here. Then try it out and write to Claude: “Which games do I
+				have in {appName}?”
+			</p>
+		</li>
+	</ol>
 
-	<section>
-		<h2>Keys</h2>
-		<p>For programs that can’t sign in themselves. Whoever has the key can get at your data.</p>
+	<details bind:open={developers}>
+		<summary><h2>For developers</h2></summary>
+		<div class="keys">
+		<p>
+			Keys are for scripts and programs that can’t sign in themselves, for example Claude Code. Whoever has a key can get
+			at your data.
+		</p>
 		{#if created}
 			<div class="created" tabindex="-1" bind:this={panel}>
 				<h3>Your new key “{created.name}”</h3>
@@ -129,23 +154,81 @@
 				{/each}
 			</ul>
 		{/if}
-	</section>
+		</div>
+	</details>
 </SubPage>
 
 <style>
-	section,
-	section > form,
+	ol {
+		display: grid;
+		gap: var(--s5);
+		padding: 0;
+		counter-reset: step;
+		list-style: none;
+	}
+	ol > li {
+		position: relative;
+		padding-left: 48px;
+		counter-increment: step;
+	}
+	ol > li::before {
+		content: counter(step);
+		position: absolute;
+		left: 0;
+		display: grid;
+		place-items: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 50%;
+		background: var(--brand);
+		color: var(--on-brand);
+		font-weight: 700;
+	}
+	ol > li,
+	.keys,
+	form,
 	.created {
 		display: grid;
 		gap: var(--s3);
 		justify-items: start;
 		min-width: 0;
 	}
-	section + section {
-		margin-top: var(--s4);
+	ol h2,
+	summary h2 {
+		font-size: var(--text-big);
+		line-height: 34px;
 	}
-	section > form,
-	section > form > :global(.field) {
+	details {
+		padding-top: var(--s3);
+		border-top: 1px solid var(--line);
+	}
+	summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		min-height: var(--control);
+		cursor: pointer;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary::after {
+		content: '';
+		width: 10px;
+		height: 10px;
+		margin-right: var(--s2);
+		border: solid currentColor;
+		border-width: 0 2px 2px 0;
+		rotate: 45deg;
+	}
+	details[open] summary::after {
+		rotate: 225deg;
+	}
+	.keys {
+		padding-top: var(--s2);
+	}
+	.keys > form,
+	.keys > form > :global(.field) {
 		width: 100%;
 	}
 	h3 {
@@ -181,12 +264,12 @@
 		padding: 0;
 		list-style: none;
 	}
-	li {
+	ul li {
 		padding: var(--s3) 0;
 		border-bottom: 1px solid var(--line);
 		overflow-wrap: anywhere;
 	}
-	li > p {
+	ul li > p {
 		margin-bottom: var(--s2);
 		color: var(--muted);
 		font-size: var(--text-small);

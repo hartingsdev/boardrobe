@@ -3,6 +3,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
@@ -41,10 +42,9 @@
 		{ href: '/two', label: 'Two', icon: 'M12 4v16' }
 	]}
 >
-	<div class="page-head">
-		<h1>Components</h1>
-		<Button onclick={() => (open = true)}>Open sheet</Button>
-	</div>
+	<PageBar title="Components">
+		{#snippet action()}<Button onclick={() => (open = true)}>Open sheet</Button>{/snippet}
+	</PageBar>
 	<form class="stack" onsubmit={submit}>
 		<Segmented label="Count" name="count" options={counts} bind:value={count} />
 		<Segmented label="Time" name="time" options={times} bind:value={time} />
