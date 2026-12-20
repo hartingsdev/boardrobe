@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import AddTile from '#lib/games/AddTile.svelte';
 	import AskCard from '#lib/games/AskCard.svelte';
 	import {
 		filterQuery,
@@ -113,13 +114,18 @@
 							bind:pressed={() => filter.main, (main) => setFilter({ main })}
 						/>
 					{/if}
+					<!-- For whoever comes with a game in hand; quiet next to “What shall we play?”. -->
+					<a class="add" href="/games/new">
+						<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+						Add game
+					</a>
 				</div>
 			</search>
 		</div>
 
 		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
 		<div class="walls">
-			{#each shelves as shelf (shelf.key)}
+			{#each shelves as shelf, index (shelf.key)}
 				<PosterWall title={shelf.title} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
 						{@const { id, locationId } = game}
@@ -132,6 +138,8 @@
 								: null}
 						/>
 					{/each}
+					<!-- After the last game: quiet, so that “What shall we play?” stays the main action. -->
+					{#if index === shelves.length - 1}<AddTile href="/games/new" />{/if}
 				</PosterWall>
 			{:else}
 				<EmptyState title="No game fits" text="Change the players, time or search.">
@@ -175,6 +183,7 @@
 	}
 	.row {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--s2);
 	}
@@ -190,7 +199,7 @@
 	.text input:placeholder-shown::-webkit-search-cancel-button {
 		display: none;
 	}
-	svg {
+	.text svg {
 		position: absolute;
 		top: calc((var(--control) - 24px) / 2);
 		left: 12px;
@@ -210,6 +219,29 @@
 		/* A long title wraps instead of widening the page. */
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	.add {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		gap: 6px;
+		min-height: var(--tap);
+		padding: 0 var(--s1);
+		border-radius: var(--r-control);
+		color: var(--muted);
+		font-size: var(--text-small);
+		font-weight: 600;
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.add path {
+		stroke-width: 2.2;
+	}
+	@media (hover: hover) {
+		.add:hover {
+			color: var(--ink);
+			text-decoration: underline;
+		}
 	}
 	.walls {
 		display: grid;
