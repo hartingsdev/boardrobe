@@ -383,7 +383,7 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 			for (const client of [jonasClient, jonasOAuth]) {
 				const seen = await viaMcp(client);
 				expect(seen).toMatchObject({ games: [], locations: [], players: [], plays: [] });
-				expect(seen.statistics.totals).toEqual({ mostPlayed: 0, longestAgo: 0, neverPlayed: 0, noPlayYet: 0 });
+				expect(seen.statistics.totals).toEqual({ mostPlayed: 0, longestAgo: 0, neverPlayed: 0, noPlayYet: 0, wins: 0 });
 				expect(JSON.stringify(seen)).not.toContain(run);
 
 				const game = martaRest.games.find(({ title }) => title === names.game);

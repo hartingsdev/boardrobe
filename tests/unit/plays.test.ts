@@ -14,7 +14,7 @@ import {
 	type Play,
 	type PlayInput
 } from '#lib/server/domain/plays.js';
-import { createPlayer, deletePlayer, listPlayers, setRegular } from '#lib/server/domain/players.js';
+import { createPlayer, deletePlayer, listPlayers, renamePlayer, setRegular } from '#lib/server/domain/players.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -114,7 +114,9 @@ describe('createPlay', () => {
 			expansions: [],
 			note: null,
 			outcome: null,
-			outcomeReasons: []
+			outcomeReasons: [],
+			winners: [],
+			won: null
 		});
 		expect(listPlays(fx.db, fx.a, {})).toEqual([created]);
 	});
@@ -733,6 +735,133 @@ describe('how a play went', () => {
 		expectDomainError(() => updatePlay(fx.db, fx.b, id, { outcome: null }, NOW), 'not_found');
 		expect(listPlays(fx.db, fx.b, {})).toEqual([]);
 		expect(listPlays(fx.db, fx.a, {})[0].outcome).toBe('great');
+	});
+});
+
+describe('who won', () => {
+	let pandemic: Game;
+	let anna: number;
+	let ben: number;
+	beforeEach(() => {
+		pandemic = createGame(fx.db, fx.a, { title: 'Pandemic', locationId: home, mode: 'cooperative' });
+		anna = createPlayer(fx.db, fx.a, 'Anna');
+		ben = createPlayer(fx.db, fx.a, 'Ben');
+	});
+	const result = ({ winners, won }: Play) => [winners, won];
+	const change = (id: number, patch: PlayPatch) => result(updatePlay(fx.db, fx.a, id, patch, NOW));
+	const stored = (id: number) => result(listPlays(fx.db, fx.a, {}).find((one) => one.id === id)!);
+
+	it('records one or several people of the play, guests and new players included', () => {
+		expect(result(play({ playerIds: [anna, ben] }))).toEqual([[], null]);
+		expect(result(play({ playerIds: [anna, ben], winners: [' ANNA '] }))).toEqual([['Anna'], null]);
+		const created = play({ playerIds: [ben], newPlayers: ['Cem'], guests: ['Jonas', 'Eva'], winners: ['Jonas', 'cem', 'jonas'] });
+		expect(result(created)).toEqual([['Cem', 'Jonas'], null]);
+		expect(listPlays(fx.db, fx.a, {})).toContainEqual(created);
+	});
+
+	it('takes nobody who is not in the play, and then saves nothing', () => {
+		createPlayer(fx.db, fx.b, 'Zoe');
+		for (const winner of ['Ben', 'Zoe', 'Nobody']) {
+			expectDomainError(() => play({ playerIds: [anna], newPlayers: ['Cem'], winners: [winner] }), 'invalid', 'winners');
+		}
+		expect(count('plays')).toBe(0);
+		expect(playerNames()).toEqual(['Anna', 'Ben']);
+		const { id } = play({ playerIds: [anna, ben], winners: ['Anna'] });
+		expectDomainError(() => change(id, { winners: ['Jonas'] }), 'invalid', 'winners');
+		expectDomainError(() => change(id, { playerIds: [ben], winners: ['Anna'] }), 'invalid', 'winners');
+		expect(stored(id)).toEqual([['Anna'], null]);
+	});
+
+	it('checks the shape', () => {
+		expectDomainError(() => play({ playerIds: [anna], winners: 'Anna' as unknown as [] }), 'invalid', 'winners');
+		expectDomainError(() => play({ playerIds: [anna], winners: [''] }), 'invalid', 'winners');
+		expectDomainError(() => play({ gameId: pandemic.id, won: 'yes' as unknown as true }), 'invalid', 'won');
+	});
+
+	it('can be added, changed and removed later, and stays with every other change', () => {
+		const { id } = play({ playerIds: [anna, ben], guests: ['Jonas'] });
+		expect(change(id, { winners: ['Jonas'] })).toEqual([['Jonas'], null]);
+		expect(change(id, { winners: ['Ben', 'Jonas'] })).toEqual([['Ben', 'Jonas'], null]);
+		for (const patch of [{ note: 'Late' }, { gameId: azul.id }, { won: null }, { newPlayers: ['Cem'], playerIds: [anna, ben] }] as PlayPatch[]) {
+			expect(change(id, patch)).toEqual([['Ben', 'Jonas'], null]);
+		}
+		expect(change(id, { winners: [] })).toEqual([[], null]);
+	});
+
+	it('whoever is taken off the play has not won it either', () => {
+		const { id } = play({ playerIds: [anna, ben], guests: ['Jonas', 'Eva'], winners: ['Anna', 'Ben', 'Jonas'] });
+		expect(change(id, { playerIds: [ben] })).toEqual([['Ben', 'Jonas'], null]);
+		expect(change(id, { guests: ['Eva'] })).toEqual([['Ben'], null]);
+		expect(change(id, { playerIds: [] })).toEqual([[], null]);
+		// They do not win again by coming back.
+		expect(change(id, { playerIds: [anna, ben] })).toEqual([[], null]);
+	});
+
+	it('follows a guest who becomes a player, and a new name', () => {
+		const { id } = play({ guests: ['Jonas'], winners: ['Jonas'] });
+		expect(change(id, { newPlayers: ['Jonas'], guests: [] })).toEqual([['Jonas'], null]);
+		const { players } = listPlays(fx.db, fx.a, {})[0];
+		renamePlayer(fx.db, fx.a, players[0].id, 'Jonathan');
+		expect(stored(id)).toEqual([['Jonathan'], null]);
+	});
+
+	it('a cooperative game is won or lost together, which differs from no answer', () => {
+		const coop = { gameId: pandemic.id, playerIds: [anna, ben] };
+		expect(result(play(coop))).toEqual([[], null]);
+		expect(result(play({ ...coop, won: false, winners: [] }))).toEqual([[], false]);
+		const { id } = play({ ...coop, won: true });
+		expect(change(id, { playerIds: [] })).toEqual([[], true]);
+		expect(change(id, { won: false })).toEqual([[], false]);
+		expect(change(id, { won: null })).toEqual([[], null]);
+	});
+
+	it('names winners only without, and “won” only with a cooperative game', () => {
+		expectDomainError(() => play({ gameId: pandemic.id, playerIds: [anna], winners: ['Anna'] }), 'invalid', 'winners');
+		for (const mode of ['competitive', 'teams', null] as const) {
+			updateGame(fx.db, fx.a, azul.id, { mode });
+			for (const won of [true, false]) expectDomainError(() => play({ won }), 'invalid', 'won');
+		}
+		const { id } = play({ playerIds: [anna] });
+		expectDomainError(() => change(id, { won: true }), 'invalid', 'won');
+		expectDomainError(() => change(id, { gameId: pandemic.id, winners: ['Anna'] }), 'invalid', 'winners');
+	});
+
+	it('keeps what was recorded when only the mode of the game changes, and it can still be corrected', () => {
+		const single = play({ playerIds: [anna, ben], winners: ['Anna'] }).id;
+		const together = play({ gameId: pandemic.id, playerIds: [anna], won: false }).id;
+		const open = play({ playerIds: [anna] }).id;
+		updateGame(fx.db, fx.a, azul.id, { mode: 'cooperative' });
+		updateGame(fx.db, fx.a, pandemic.id, { mode: 'competitive' });
+		expect(stored(single)).toEqual([['Anna'], null]);
+		expect(stored(together)).toEqual([[], false]);
+		expect(change(single, { note: 'Late', gameId: azul.id })).toEqual([['Anna'], null]);
+		expect(change(single, { winners: ['Ben'] })).toEqual([['Ben'], null]);
+		expect(change(together, { won: true })).toEqual([[], true]);
+		// The answer that fits the new mode replaces the old one; a play without one follows the mode.
+		expect(change(single, { won: true })).toEqual([[], true]);
+		expect(change(together, { winners: ['Anna'] })).toEqual([['Anna'], null]);
+		expectDomainError(() => change(open, { winners: ['Anna'] }), 'invalid', 'winners');
+		expect(change(open, { won: false })).toEqual([[], false]);
+	});
+
+	it('a different game keeps the result only if it is won in the same way', () => {
+		const chess = createGame(fx.db, fx.a, { title: 'Chess', locationId: home, mode: 'competitive' });
+		const forbidden = createGame(fx.db, fx.a, { title: 'Forbidden Island', locationId: home, mode: 'cooperative' });
+		const { id } = play({ playerIds: [anna], winners: ['Anna'] });
+		expect(change(id, { gameId: chess.id })).toEqual([['Anna'], null]);
+		expect(change(id, { gameId: pandemic.id })).toEqual([[], null]);
+		expect(change(id, { won: true })).toEqual([[], true]);
+		expect(change(id, { gameId: forbidden.id })).toEqual([[], true]);
+		expect(change(id, { gameId: chess.id })).toEqual([[], null]);
+		expect(change(id, { gameId: forbidden.id })).toEqual([[], null]);
+		expect(change(id, { gameId: chess.id, winners: ['Anna'] })).toEqual([['Anna'], null]);
+	});
+
+	it('cannot be seen or changed by another account', () => {
+		const { id } = play({ playerIds: [anna], winners: ['Anna'] });
+		expectDomainError(() => updatePlay(fx.db, fx.b, id, { winners: [] }, NOW), 'not_found');
+		expect(listPlays(fx.db, fx.b, {})).toEqual([]);
+		expect(stored(id)).toEqual([['Anna'], null]);
 	});
 });
 

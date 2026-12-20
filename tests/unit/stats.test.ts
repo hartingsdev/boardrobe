@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Game, GameInput } from '#lib/games/types.js';
+import type { Game, GameInput, PlayInput } from '#lib/games/types.js';
 import { archiveGame, createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
+import { createPlayer, setRegular } from '#lib/server/domain/players.js';
 import { createPlay, deletePlay } from '#lib/server/domain/plays.js';
 import { gameRank, statistics } from '#lib/server/domain/stats.js';
 import { testDb } from '../support/db.js';
@@ -39,7 +40,8 @@ describe('statistics', () => {
 			mostPlayed: [],
 			longestAgo: [],
 			neverPlayed: [],
-			noPlayYet: []
+			noPlayYet: [],
+			wins: []
 		});
 	});
 
@@ -173,7 +175,7 @@ describe('statistics', () => {
 			archiveGame(fx.db, fx.a, never.id);
 			archiveGame(fx.db, fx.a, unknown.id);
 			const stats = statistics(fx.db, fx.a, TODAY);
-			expect(stats).toEqual({ mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [] });
+			expect(stats).toEqual({ mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [], wins: [] });
 		});
 
 		it('moves a game back into the list after its last play is deleted', () => {
@@ -183,6 +185,36 @@ describe('statistics', () => {
 			const [only] = fx.db.prepare('SELECT id FROM plays').all() as { id: number }[];
 			deletePlay(fx.db, fx.a, only.id);
 			expect(statistics(fx.db, fx.a, TODAY).neverPlayed.map((g) => g.title)).toEqual(['Azul']);
+		});
+	});
+
+	describe('wins', () => {
+		const line = (account = fx.a) => statistics(fx.db, account, TODAY).wins.map(({ player, won, plays }) => [player.name, won, plays]);
+
+		it('counts per regular player the wins and their plays with a result, by name', () => {
+			const azul = make('Azul');
+			const coop = make('Pandemic', { mode: 'cooperative' });
+			const [ben, anna, cem] = ['Ben', 'Anna', 'Cem'].map((name) => createPlayer(fx.db, fx.a, name));
+			const log = (input: Partial<PlayInput>) => createPlay(fx.db, fx.a, { gameId: azul.id, playerIds: [anna, ben], ...input }, NOW);
+			log({});
+			log({ gameId: coop.id });
+			expect(line()).toEqual([]);
+			log({ winners: ['Ben'] });
+			log({ winners: ['Anna', 'Ben'] });
+			log({ playerIds: [ben], guests: ['Jonas'], winners: ['Jonas'] });
+			log({ gameId: coop.id, won: true });
+			log({ gameId: coop.id, won: false });
+			log({ playerIds: [cem] });
+			expect(line()).toEqual([['Anna', 2, 4], ['Ben', 3, 5]]);
+			setRegular(fx.db, fx.a, ben, false);
+			expect(line()).toEqual([['Anna', 2, 4]]);
+		});
+
+		it('shows somebody who never won, and nothing of another account', () => {
+			const theirs = make('Catan', {}, fx.b);
+			createPlay(fx.db, fx.b, { gameId: theirs.id, newPlayers: ['Zoe', 'Yan'], winners: ['Zoe'] }, NOW);
+			expect(line()).toEqual([]);
+			expect(line(fx.b)).toEqual([['Yan', 0, 1], ['Zoe', 1, 1]]);
 		});
 	});
 

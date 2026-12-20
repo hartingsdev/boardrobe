@@ -164,6 +164,103 @@ test('how it was today: one tap, reasons only for “didn’t fit”, changed an
 	expect(await saved()).toEqual([[null, []]]);
 });
 
+const question = (page: Page, name: string) => page.getByRole('dialog').getByRole('group', { name });
+const results = async (key: string) => (await plays(key)).map(({ winners, won }: Record<string, unknown>) => [winners, won]);
+
+test('who won: the people of the play with one tap each, changed and removed later', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
+	const winner = (name: string) => question(page, 'Who won?').getByRole('button', { name, exact: true });
+
+	await page.goto(`/diary/new?game=${game.id}`);
+	// Without people there is nothing to ask.
+	await expect(question(page, 'How was it today?')).toBeVisible();
+	await expect(question(page, 'Who won?')).toHaveCount(0);
+	for (const name of ['Anna', 'Ben', 'Jonas']) await enter(page, name);
+	await expect(question(page, 'Who won?').getByRole('button')).toHaveText(['Anna', 'Ben', 'Jonas']);
+	await winner('Anna').click();
+	// Also with the keyboard.
+	await winner('Jonas').press('Space');
+	await winner('Ben').click();
+	await expect(winner('Ben')).toHaveAttribute('aria-pressed', 'true');
+	// Whoever is taken out has not won either, also after coming back.
+	await seated(page, 'Ben, guest').click();
+	await expect(winner('Ben')).toHaveCount(0);
+	await enter(page, 'Ben');
+	await expect(winner('Ben')).toHaveAttribute('aria-pressed', 'false');
+	await save(page).click();
+	await expect(toast(page, 'Play logged')).toBeVisible();
+	expect(await results(key)).toEqual([[['Anna', 'Jonas'], null]]);
+	await page.getByRole('dialog').getByRole('heading', { name: 'Plays' }).click();
+	await expect(page.getByRole('list', { name: 'Latest plays' })).toContainText('Anna and Jonas won');
+
+	await page.goto('/diary');
+	const entry = page.getByRole('main').getByRole('link', { name: /Azul/ });
+	await expect(entry).toContainText('Anna and Jonas won');
+	await entry.click();
+	await expect(winner('Jonas')).toHaveAttribute('aria-pressed', 'true');
+	await winner('Jonas').click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(entry).toContainText('Anna won');
+	await entry.click();
+	await winner('Anna').click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(entry).not.toContainText('won');
+	expect(await results(key)).toEqual([[[], null]]);
+});
+
+test('a cooperative game asks “Did you win?”; no answer is not the same as lost', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key);
+	const coop = await newGame(key, home, { title: 'Pandemic', mode: 'cooperative' });
+	await newGame(key, home, { title: 'Azul' });
+	const answer = (name: string) => question(page, 'Did you win?').getByRole('button', { name, exact: true });
+	const entry = page.getByRole('main').getByRole('link', { name: /Pandemic/ });
+
+	await page.goto(`/diary/new?game=${coop.id}`);
+	await enter(page, 'Eva');
+	await expect(question(page, 'Who won?')).toHaveCount(0);
+	// The question follows the game.
+	await sheet(page).getByLabel('Game', { exact: true }).selectOption('Azul');
+	await expect(question(page, 'Who won?')).toBeVisible();
+	await expect(question(page, 'Did you win?')).toHaveCount(0);
+	await sheet(page).getByLabel('Game', { exact: true }).selectOption('Pandemic');
+	await save(page).click();
+	await expect(toast(page, 'Play logged')).toBeVisible();
+	expect(await results(key)).toEqual([[[], null]]);
+
+	await page.goto('/diary');
+	await expect(entry).not.toContainText('together');
+	for (const [name, text, won] of [['Yes', 'Won together', true], ['No', 'Lost together', false]] as const) {
+		await entry.click();
+		await answer(name).click();
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(entry).toContainText(text);
+		expect(await results(key)).toEqual([[[], won]]);
+	}
+	await entry.click();
+	await expect(answer('No')).toHaveAttribute('aria-pressed', 'true');
+	await answer('No').click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(entry).not.toContainText('together');
+	expect(await results(key)).toEqual([[[], null]]);
+});
+
+test('saving a play again keeps its winner, even if the game has become cooperative since', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, guests: ['Eva', 'Finn'], winners: ['Eva'] }, 201);
+	await restOk(key, 'PATCH', `/games/${game.id}`, { mode: 'cooperative' });
+	await page.goto(`/diary/${play.id}`);
+	await expect(question(page, 'Who won?')).toBeVisible();
+	await page.getByRole('dialog').getByLabel('Note').fill('Late');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('main').getByRole('link', { name: /Azul/ })).toContainText('Late');
+	expect(await results(key)).toEqual([[['Eva'], null]]);
+});
+
 /** Signs in through the test service. The service's cookies stay, so it recognises the person again. */
 async function signInAtProvider(page: Page, user: string) {
 	await expect(page).toHaveURL(new RegExp(`^${provider}/interaction/`));
@@ -192,6 +289,7 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await sheet(page).getByLabel('Note').fill('Close finish');
 	await person(page, 'Didn’t fit').click();
 	await person(page, 'Wrong mood').click();
+	await question(page, 'Who won?').getByRole('button', { name: 'Eva' }).click();
 	const requestId = await page.locator('input[name=requestId]').inputValue();
 	expect(requestId.length).toBeGreaterThan(8);
 	await endSession(page);
@@ -206,6 +304,7 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await expect(seated(page, 'Eva, guest')).toBeVisible();
 	await expect(sheet(page).getByLabel('Note')).toHaveValue('Close finish');
 	await expect(person(page, 'Wrong mood')).toHaveAttribute('aria-pressed', 'true');
+	await expect(question(page, 'Who won?').getByRole('button', { name: 'Eva' })).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('input[name=requestId]')).toHaveValue(requestId);
 	expect(addresses.join()).not.toContain('Close');
 	await save(page).click();

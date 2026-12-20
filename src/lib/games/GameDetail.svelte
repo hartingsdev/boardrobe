@@ -22,6 +22,7 @@
 		playsText,
 		plusText,
 		recommendationText,
+		resultText,
 		startText,
 		styleText,
 		tableOutcomeText,
@@ -310,6 +311,7 @@
 								<span>
 									{[play.locationName, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}
 								</span>
+								{#if resultText(play)}<p>{resultText(play)}</p>{/if}
 								{#if play.outcome}<p>{tableOutcomeText(play)}</p>{/if}
 							</li>
 						{/each}

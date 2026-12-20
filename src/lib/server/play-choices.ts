@@ -19,6 +19,7 @@ export function playChoices(db: Database, accountId: number, current?: Game, pla
 		games: games.map((game) => ({
 			...posterOf(game),
 			locationId: game.locationId,
+			mode: game.mode,
 			expansions: game.expansions.map(({ id, name }) => ({ id, name }))
 		})),
 		locations: listLocations(db, accountId).map(({ id, name }) => ({ id, name })),

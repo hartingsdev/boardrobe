@@ -6,6 +6,7 @@ import {
 	playInputPatchSchema,
 	playInputSchema,
 	textKey,
+	type Mode,
 	type Outcome,
 	type OutcomeReason,
 	type Play,
@@ -30,11 +31,12 @@ interface PlayRow {
 	outcome: Outcome | null;
 	/** JSON */
 	outcomeReasons: string;
+	won: number | null;
 }
 
 const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS playedOn,
 	p.location_id AS locationId, p.location_name AS locationName, p.note,
-	p.outcome, p.outcome_reasons AS outcomeReasons
+	p.outcome, p.outcome_reasons AS outcomeReasons, p.won
 	FROM plays p JOIN games g ON g.id = p.game_id AND g.account_id = p.account_id`;
 
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
@@ -44,7 +46,7 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
 	const links = db
 		.prepare(
-			`SELECT pp.play_id AS playId, pl.id, pl.name
+			`SELECT pp.play_id AS playId, pl.id, pl.name, pp.won
 			 FROM play_players pp JOIN players pl ON pl.id = pp.player_id AND pl.account_id = ?
 			 WHERE pp.play_id IN (SELECT value FROM json_each(?))`
 		)
@@ -52,16 +54,22 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		playId: number;
 		id: number;
 		name: string;
+		won: number;
 	}[];
-	const byPlay = new Map<number, { id: number; name: string }[]>();
-	for (const { playId, id, name } of links) {
+	const collator = new Intl.Collator('en');
+	links.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+	const byPlay = new Map<number, Play['players']>();
+	const winners = new Map<number, string[]>();
+	const won = (playId: number, name: string) => winners.set(playId, [...(winners.get(playId) ?? []), name]);
+	for (const { playId, id, name, won: winner } of links) {
 		const list = byPlay.get(playId);
 		if (list) list.push({ id, name });
 		else byPlay.set(playId, [{ id, name }]);
+		if (winner) won(playId, name);
 	}
 	const visitors = db
 		.prepare(
-			`SELECT pg.play_id AS playId, pg.id, pg.name
+			`SELECT pg.play_id AS playId, pg.id, pg.name, pg.won
 			 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
 			 WHERE pg.play_id IN (SELECT value FROM json_each(?)) ORDER BY pg.id`
 		)
@@ -69,9 +77,13 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		playId: number;
 		id: number;
 		name: string;
+		won: number;
 	}[];
 	const guests = new Map<number, Play['guests']>();
-	for (const { playId, id, name } of visitors) guests.set(playId, [...(guests.get(playId) ?? []), { id, name }]);
+	for (const { playId, id, name, won: winner } of visitors) {
+		guests.set(playId, [...(guests.get(playId) ?? []), { id, name }]);
+		if (winner) won(playId, name);
+	}
 	const used = db
 		.prepare(
 			`SELECT pe.play_id AS playId, pe.expansion_id AS id, pe.name
@@ -89,21 +101,20 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		if (list) list.push({ id, name });
 		else expansions.set(playId, [{ id, name }]);
 	}
-	const collator = new Intl.Collator('en');
 	return rows.map((row) => ({
 		id: row.id,
 		game: { id: row.gameId, title: row.title },
 		playedOn: row.playedOn,
 		locationId: row.locationId,
 		locationName: row.locationName,
-		players: (byPlay.get(row.id) ?? []).sort(
-			(a, b) => collator.compare(a.name, b.name) || a.id - b.id
-		),
+		players: byPlay.get(row.id) ?? [],
 		guests: guests.get(row.id) ?? [],
 		expansions: (expansions.get(row.id) ?? []).sort((a, b) => collator.compare(a.name, b.name)),
 		note: row.note,
 		outcome: row.outcome,
-		outcomeReasons: JSON.parse(row.outcomeReasons)
+		outcomeReasons: JSON.parse(row.outcomeReasons),
+		winners: winners.get(row.id) ?? [],
+		won: row.won === null ? null : row.won === 1
 	}));
 }
 
@@ -120,10 +131,10 @@ function requireGame(
 	db: Database,
 	accountId: number,
 	id: number
-): { id: number; locationId: number | null } {
+): { id: number; locationId: number | null; mode: Mode | null } {
 	const game = db
-		.prepare('SELECT id, location_id AS locationId FROM games WHERE id = ? AND account_id = ?')
-		.get(id, accountId) as { id: number; locationId: number | null } | undefined;
+		.prepare('SELECT id, location_id AS locationId, mode FROM games WHERE id = ? AND account_id = ?')
+		.get(id, accountId) as { id: number; locationId: number | null; mode: Mode | null } | undefined;
 	if (!game) throw new DomainError('not_found', 'This game doesn’t exist.', 'gameId');
 	return game;
 }
@@ -274,6 +285,68 @@ function assertReasonsFit(outcome: Outcome | null, reasons: OutcomeReason[] = []
 	}
 }
 
+/** The result of a play: either people who won it, or a cooperative game won or lost together. */
+type Result = Pick<Play, 'winners' | 'won'>;
+const NO_RESULT: Result = { winners: [], won: null };
+
+/**
+ * The result after a change. A cooperative game is won or lost together, every other one by the people named.
+ * `before` is what was recorded for the same game: it stays, and can still be corrected in its own way, even if
+ * the mode of the game has changed since. For a different game it only stays if that one is won in the same way.
+ */
+function resolveResult(
+	mode: Mode | null,
+	{ winners, won }: Pick<PlayInput, 'winners' | 'won'>,
+	before: Result = NO_RESULT,
+	otherGame = false
+): Result {
+	const together = mode === 'cooperative';
+	const named = winners !== undefined && winners.length > 0;
+	const answered = won !== undefined && won !== null;
+	if (named && (answered || (together && (otherGame || before.winners.length === 0)))) {
+		throw new DomainError(
+			'invalid',
+			'In a cooperative game everybody wins or loses together. Say whether you won instead of naming winners.',
+			'winners'
+		);
+	}
+	if (answered && !together && (otherGame || before.won === null)) {
+		throw new DomainError(
+			'invalid',
+			'Only a cooperative game is won or lost together. Name the winners instead, or change the mode of the game.',
+			'won'
+		);
+	}
+	if (named) return { winners, won: null };
+	if (answered) return { winners: [], won };
+	const kept = otherGame ? { winners: together ? [] : before.winners, won: together ? before.won : null } : before;
+	return { winners: winners ?? kept.winners, won: won === undefined ? kept.won : won };
+}
+
+/**
+ * Marks who of the people now in the play won it. `named` winners have to be in the play; those from before
+ * who have left it are dropped.
+ */
+function setResult(db: Database, accountId: number, playId: number, { winners, won }: Result, named: boolean): void {
+	const { players, guests } = getPlay(db, accountId, playId);
+	const present = new Set([...players, ...guests].map(({ name }) => textKey(name)));
+	const stranger = named ? winners.find((name) => !present.has(textKey(name))) : undefined;
+	if (stranger !== undefined) {
+		throw new DomainError('invalid', `“${stranger}” is not in this play. Only people who played can win.`, 'winners');
+	}
+	const keys = new Set(winners.map(textKey));
+	const mine = 'play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)';
+	const player = db.prepare(`UPDATE play_players SET won = ? WHERE player_id = ? AND ${mine}`);
+	for (const { id, name } of players) player.run(keys.has(textKey(name)) ? 1 : 0, id, playId, accountId);
+	const guest = db.prepare(`UPDATE play_guests SET won = ? WHERE id = ? AND ${mine}`);
+	for (const { id, name } of guests) guest.run(keys.has(textKey(name)) ? 1 : 0, id, playId, accountId);
+	db.prepare('UPDATE plays SET won = ? WHERE id = ? AND account_id = ?').run(
+		won === null ? null : Number(won),
+		playId,
+		accountId
+	);
+}
+
 /**
  * Logs a play. Without a date it is today (Berlin), without a location it is the game's first one; `null`
  * leaves the location empty, and `locationName` records any other place. The name of the location is recorded and no longer changes when the location is renamed
@@ -295,6 +368,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 			assertNotFuture(playedOn, now);
 			const location = chosenPlace(db, accountId, data) ?? resolveLocation(db, accountId, game.locationId);
 			assertReasonsFit(data.outcome ?? null, data.outcomeReasons);
+			const result = resolveResult(game.mode, data);
 			const { playerIds, guests } = resolveTable(db, accountId, data);
 			assertTableSize(playerIds.length, guests.length);
 
@@ -320,6 +394,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 			);
 			setPlayers(db, accountId, id, playerIds);
 			setGuests(db, accountId, id, guests);
+			setResult(db, accountId, id, result, true);
 			setExpansions(db, accountId, id, game.id, data.expansionIds ?? []);
 			return getPlay(db, accountId, id);
 		})
@@ -441,7 +516,8 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
  * left. A different id records the current name of the new location; the same id leaves the old name as it
  * is. `expansionIds` is the complete new list; a different game without it starts with none.
  * The reasons go away as soon as the outcome is no longer `didnt_fit`; otherwise outcome and reasons stay unless
- * they are given. The `requestId` belongs only to logging a play and cannot be changed.
+ * they are given. `winners` is the complete new list of those who won; whoever leaves the play has not won it either.
+ * The `requestId` belongs only to logging a play and cannot be changed.
  */
 export function updatePlay(
 	db: Database,
@@ -460,8 +536,10 @@ export function updatePlay(
 
 			const set: string[] = [];
 			const params: (string | number | null)[] = [];
+			const gameId = data.gameId ?? current.gameId;
+			const otherGame = gameId !== current.gameId;
+			const { mode } = requireGame(db, accountId, gameId);
 			if (data.gameId !== undefined) {
-				requireGame(db, accountId, data.gameId);
 				set.push('game_id = ?');
 				params.push(data.gameId);
 			}
@@ -491,6 +569,7 @@ export function updatePlay(
 				params.push(JSON.stringify(reasons));
 			}
 			const before = getPlay(db, accountId, id);
+			const result = resolveResult(mode, data, before, otherGame);
 			const table = resolveTable(db, accountId, data, before.players.map((player) => player.id));
 			assertTableSize(table.playerIds.length, data.guests ? table.guests.length : before.guests.length);
 
@@ -503,8 +582,7 @@ export function updatePlay(
 			}
 			setPlayers(db, accountId, id, table.playerIds);
 			if (data.guests) setGuests(db, accountId, id, table.guests);
-			const gameId = data.gameId ?? current.gameId;
-			const otherGame = gameId !== current.gameId;
+			setResult(db, accountId, id, result, data.winners !== undefined);
 			if (otherGame || data.expansionIds !== undefined) {
 				setExpansions(db, accountId, id, gameId, data.expansionIds ?? [], otherGame);
 			}

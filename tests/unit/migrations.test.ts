@@ -687,6 +687,35 @@ describe('Migration 9: guests', () => {
 	});
 });
 
+describe('Migration 10: who won', () => {
+	it('leaves all plays, players and guests as they are, without a winner', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 9));
+		const account = Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid);
+		const game = db
+			.prepare("INSERT INTO games(account_id, title, title_key, mode, archived_at) VALUES (?, 'Pandemic', 'pandemic', 'cooperative', '2026-12-01T10:00:00.000Z')")
+			.run(account).lastInsertRowid;
+		const play = db.prepare("INSERT INTO plays(account_id, game_id, played_on, outcome) VALUES (?, ?, '2026-12-01', 'great')").run(account, game).lastInsertRowid;
+		const player = db.prepare("INSERT INTO players(account_id, name, name_key) VALUES (?, 'Anna', 'anna')").run(account).lastInsertRowid;
+		db.prepare('INSERT INTO play_players(play_id, player_id) VALUES (?, ?)').run(play, player);
+		db.prepare("INSERT INTO play_guests(play_id, name) VALUES (?, 'Jonas')").run(play);
+		const read = () => ['plays', 'play_players', 'play_guests'].map((table) => rows(db, `SELECT * FROM ${table}`) as object[]);
+		const [plays, players, guests] = read();
+		migrate(db, migrations.filter(({ version }) => version <= 10));
+		expect(read()).toEqual([
+			plays.map((row) => ({ ...row, won: null })),
+			players.map((row) => ({ ...row, won: 0 })),
+			guests.map((row) => ({ ...row, won: 0 }))
+		]);
+		expect(newestPlays(newest(db), account)).toMatchObject([{ winners: [], won: null, outcome: 'great' }]);
+		for (const table of ['plays', 'play_players', 'play_guests']) {
+			expect(() => db.prepare(`UPDATE ${table} SET won = 2`).run(), table).toThrow(/CHECK/);
+		}
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+});
+
 it('the newest version accepts exactly the complexities, motifs and modes that the app knows', () => {
 	const db = openDb(':memory:');
 	const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;

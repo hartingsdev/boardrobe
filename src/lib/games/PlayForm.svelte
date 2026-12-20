@@ -13,10 +13,10 @@
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
 	import { OUTCOME_LABELS, REASON_LABELS } from '#lib/games/format.js';
-	import { ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
+	import { asksTogether, ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
-	import { OUTCOME_REASONS, OUTCOMES, type Outcome, type Play } from '#lib/games/types.js';
+	import { OUTCOME_REASONS, OUTCOMES, type Mode, type Outcome, type Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -33,6 +33,7 @@
 			id: number;
 			title: string;
 			locationId: number | null;
+			mode: Mode | null;
 			expansions: { id: number; name: string }[];
 		}[];
 		locations: { id: number; name: string }[];
@@ -86,6 +87,7 @@
 			note: '',
 			outcome: '',
 			outcomeReasons: [],
+			won: '',
 			requestId: ''
 		};
 	};
@@ -116,6 +118,7 @@
 				place: values.place ?? '',
 				outcome: values.outcome ?? '',
 				outcomeReasons: values.outcomeReasons ?? [],
+				won: values.won ?? '',
 				company: reseat(values.company ?? [], players),
 				locationId: placeOption(values.locationId)
 			};
@@ -138,11 +141,16 @@
 		chosen = Number(current.gameId);
 	});
 
+	const game = $derived(games.find(({ id }) => String(id) === current.gameId));
 	/** What the chosen game offers. */
-	const expansions = $derived(games.find(({ id }) => String(id) === current.gameId)?.expansions ?? []);
+	const expansions = $derived(game?.expansions ?? []);
+	const together = $derived(asksTogether(game, play));
+	const asksResult = $derived(together || current.company.length > 0);
 
 	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'guests', 'outcome', 'outcomeReasons', 'note'];
-	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
+	/** Only while their question is there; otherwise the message stands at the top. */
+	const asked = $derived([...(expansions.length ? ['expansionIds'] : []), ...(asksResult ? ['winners', 'won'] : [])]);
+	const general = $derived(sender.problem && !sender.at(...fields, ...asked) ? sender.problem.message : null);
 
 	const companion = (name: string) => current.company.find((other) => other.name === name);
 	/** One answer at most; pressing it again removes it. The reasons belong only to the answer they were given for. */
@@ -150,6 +158,7 @@
 		current.outcome = on ? outcome : '';
 		current.outcomeReasons = [];
 	}
+	const resultError = $derived(sender.at('winners', 'won'));
 	const outcomeError = $derived(sender.at('outcome', 'outcomeReasons'));
 </script>
 
@@ -274,6 +283,29 @@
 		(names) => (current.company = seat(names, current.company, players))}
 		bind:text={current.pending}
 	/>
+
+	{#if asksResult}
+		<fieldset aria-describedby={resultError ? `${uid}-result-error` : undefined}>
+			<legend>{together ? 'Did you win?' : 'Who won?'} <span>(optional)</span></legend>
+			<div class="chips">
+				{#if together}
+					{#each [['yes', 'Yes'], ['no', 'No']] as const as [value, label] (value)}
+						<Toggle
+							{label}
+							name="won"
+							{value}
+							bind:pressed={() => current.won === value, (on) => (current.won = on ? value : '')}
+						/>
+					{/each}
+				{:else}
+					{#each current.company as one (one.name)}
+						<Toggle label={one.name} name="winners" value={one.name} bind:pressed={one.won} />
+					{/each}
+				{/if}
+			</div>
+			{#if resultError}<p class="general" id="{uid}-result-error" role="alert">{resultError}</p>{/if}
+		</fieldset>
+	{/if}
 
 	<fieldset aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
 		<legend>How was it today? <span>(optional)</span></legend>

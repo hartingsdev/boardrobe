@@ -37,7 +37,7 @@ describe('exportAccount', () => {
 		const old = createGame(db, a, { title: 'Monopoly', locationId: away });
 		archiveGame(db, a, old.id);
 		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `No. ${i}` }, NOW);
-		createPlay(db, a, { gameId: azul.id, outcome: 'didnt_fit', outcomeReasons: ['too_long'] }, NOW);
+		createPlay(db, a, { gameId: azul.id, outcome: 'didnt_fit', outcomeReasons: ['too_long'], newPlayers: ['Anna'], guests: ['Jonas'], winners: ['Jonas'] }, NOW);
 
 		const data = exportAccount(db, a, NOW);
 		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'categories', 'tags', 'games', 'plays']);
@@ -68,8 +68,8 @@ describe('exportAccount', () => {
 		});
 		expect(data.games[1]).toMatchObject({ motif: null, bestPlayers: [], poorPlayers: [] });
 		expect(data.plays).toHaveLength(506);
-		expect(data.plays[0]).toMatchObject({ outcome: 'didnt_fit', outcomeReasons: ['too_long'] });
-		expect(data.plays[1]).toMatchObject({ outcome: null, outcomeReasons: [] });
+		expect(data.plays[0]).toMatchObject({ outcome: 'didnt_fit', outcomeReasons: ['too_long'], winners: ['Jonas'], won: null });
+		expect(data.plays[1]).toMatchObject({ winners: [], won: null, outcome: null, outcomeReasons: [] });
 		expect(data.plays).toEqual(newestPlays(db, a));
 	});
 
