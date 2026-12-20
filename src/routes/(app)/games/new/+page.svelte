@@ -13,7 +13,7 @@
 
 <div class="page-head"><h1>Add game</h1></div>
 <GameForm
-	values={form?.values ?? { ...submittedValues(), locationId: String(main.id) }}
+	values={form?.values ?? { ...submittedValues(), title: data.title, locationId: String(main.id) }}
 	locations={data.locations}
 	categories={data.categories}
 	players={data.players}
