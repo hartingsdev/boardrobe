@@ -37,6 +37,37 @@ test.describe('app frame', () => {
 		}
 	});
 
+	test.describe('title bar on a phone', () => {
+		test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 800 } });
+
+		for (const [path, title] of [['/more', 'My stuff'], ['/more/export', 'Save a copy']] as const) {
+			test(`stays at the top of ${path}`, async ({ page }) => {
+				await signIn(page, path);
+				const heading = page.getByRole('heading', { level: 1, name: title });
+				const bar = page.locator('main header');
+				expect(await bar.boundingBox()).toMatchObject({ x: 0, y: 0, width: 390 });
+				await page.evaluate(() => {
+					document.querySelector('main')!.style.minHeight = '3000px';
+					scrollTo(0, 900);
+				});
+				expect((await bar.boundingBox())!.y).toBe(0);
+				await expect(heading).toBeInViewport({ ratio: 1 });
+			});
+		}
+
+		test('covers nothing that gets the focus', async ({ page }) => {
+			await signIn(page, '/more');
+			await page.evaluate(() => {
+				document.querySelector('main')!.style.minHeight = '3000px';
+				scrollTo(0, 900);
+			});
+			const target = page.getByRole('link', { name: /^Connect Claude/ });
+			await target.focus();
+			const bar = (await page.locator('main header').boundingBox())!;
+			expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(bar.height);
+		});
+	});
+
 	for (const width of [720, 768, 1280]) {
 		test(`at ${width} px the navigation is at the top, the name on the left and the sections on the right`, async ({ page }) => {
 			await page.setViewportSize({ width, height: 800 });
@@ -82,9 +113,9 @@ test.describe('app frame', () => {
 			'Games',
 			'Diary',
 			'Stats',
-			'More'
+			'My stuff'
 		]);
-		for (const name of ['Diary', 'Stats', 'More', 'Games']) {
+		for (const name of ['Diary', 'Stats', 'My stuff', 'Games']) {
 			const link = navigation(page).getByRole('link', { name });
 			expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 			await link.click();

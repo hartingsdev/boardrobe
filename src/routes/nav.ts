@@ -1,5 +1,7 @@
 /** Name and sections of the app with their icons, for the frame around pages and the error page. */
 export const appName = 'Boardrobe';
+/** The page under /more: everything that is neither a game nor a play. */
+export const areaName = 'My stuff';
 
 export const nav = [
 	{
@@ -19,7 +21,7 @@ export const nav = [
 	},
 	{
 		href: '/more',
-		label: 'More',
-		icon: 'M4.4 12a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0zM11.4 12a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0zM18.4 12a.6.6 0 1 0 1.2 0a.6.6 0 1 0-1.2 0z'
+		label: areaName,
+		icon: 'M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0zM4.5 20c.4-4 3.5-6 7.5-6s7.1 2 7.5 6'
 	}
 ];

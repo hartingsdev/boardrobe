@@ -8,6 +8,7 @@
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../nav.js';
@@ -30,7 +31,7 @@
 
 <svelte:head><title>Edit {data.game.title} – {appName}</title></svelte:head>
 
-<div class="page-head"><h1>Edit game</h1></div>
+<PageBar title="Edit game" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <GameForm
 	values={form?.values ?? formValues(data.game, data.players)}
 	locations={data.locations}
@@ -50,13 +51,13 @@
 	<div class="remove">
 		{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
 		{#if data.hasPlays}
-			<p>An archived game leaves the shelf. Its plays stay, and you can bring it back under “More”.</p>
+			<p>A game you put away leaves the shelf. Its plays stay, and you can bring it back under “My stuff”.</p>
 			<form
 				method="POST"
 				action={action('archive')}
-				use:enhance={remove(`“${data.game.title}” is now in the archive.`)}
+				use:enhance={remove(`“${data.game.title}” has been put away.`)}
 			>
-				<Button type="submit" disabled={removal.busy}>Archive</Button>
+				<Button type="submit" disabled={removal.busy}>Put away</Button>
 			</form>
 		{:else}
 			<Confirm label="Delete" question="Delete “{data.game.title}” for good?">

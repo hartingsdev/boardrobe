@@ -643,3 +643,7 @@ export const SCENES: Record<MotifName, Scene> = {
 	gem: gems,
 	train
 };
+
+/** A meeple as the path of a filled drawing on 24 x 24, for messages. */
+export const MEEPLE =
+	'M12 2a4 4 0 0 1 3.6 5.7C19 9 22 10.6 22 12.5c0 1.6-2.6 1.8-4.4 1.9L20 21.5h-6L12 17l-2 4.5H4l2.4-7.1C4.6 14.3 2 14.1 2 12.5 2 10.6 5 9 8.4 7.7A4 4 0 0 1 12 2z';

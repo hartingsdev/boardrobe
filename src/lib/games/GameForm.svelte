@@ -558,7 +558,7 @@
 					bind:removing
 					bind:error={pictureError}
 				/>
-				<div class="poster">
+				<div class="drawn">
 					<div class="small" aria-hidden="true" data-testid="preview"><Poster game={preview} /></div>
 					<Field label="Motif" hint="Without a picture of your own, the poster is drawn." error={errorAt('motif')}>
 						{#snippet children(control)}
@@ -628,7 +628,7 @@
 	.preview {
 		display: none;
 	}
-	.poster {
+	.drawn {
 		display: grid;
 		grid-template-columns: 96px minmax(0, 1fr);
 		gap: var(--s4);
@@ -773,7 +773,7 @@
 			max-width: 56rem;
 			padding-right: calc(220px + var(--s6));
 		}
-		.poster {
+		.drawn {
 			grid-template-columns: minmax(0, 1fr);
 		}
 		.small {

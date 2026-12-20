@@ -24,7 +24,7 @@ const detail = (page: Page) => page.getByRole('dialog');
 /** Opens (or closes) a part of the page of a game. */
 const part = (page: Page, title: string) => detail(page).getByRole('heading', { level: 3, name: title }).click();
 const toEdit = (page: Page) => detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
-const close = (page: Page) => detail(page).getByRole('link', { name: 'Close' }).click();
+const close = (page: Page) => detail(page).getByRole('link', { name: 'Back', exact: true }).click();
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 test('empty collection: first a location, then the first game', async ({ page }) => {
@@ -236,11 +236,13 @@ test('a game fills the screen at every width, in the colours of its poster', asy
 		await expect
 			.poll(() => game.boundingBox())
 			.toEqual({ x: 0, y: 0, width: await page.evaluate(() => document.body.getBoundingClientRect().width), height: 800 });
-		// Poster at the top, from 720 px on the left; the title is never on it.
+		// Poster right below the bar with the way back, from 720 px on the left; the title is never on it.
 		const poster = (await game.locator('svg[viewBox="0 0 300 400"]').boundingBox())!;
 		const title = (await game.getByRole('heading', { name: 'Azul' }).boundingBox())!;
 		expect(poster.x).toBe(0);
-		expect(poster.y).toBe(0);
+		const back = (await game.getByRole('link', { name: 'Back', exact: true }).boundingBox())!;
+		expect(poster.y).toBeGreaterThanOrEqual(back.y + back.height);
+		expect(poster.y).toBeLessThan(70);
 		if (width < 720) expect(title.y).toBeGreaterThanOrEqual(poster.y + poster.height);
 		else expect(title.x).toBeGreaterThanOrEqual(poster.x + poster.width);
 
@@ -263,7 +265,7 @@ test('a direct link shows the game; Close leads to its poster in the collection'
 		await expect(page.getByRole('dialog', { name: 'Game 60' })).toBeVisible();
 		// The game is really modal: the collection below cannot be used.
 		await expect(page.locator('dialog:modal')).toHaveCount(1);
-		await expect(detail(page).getByRole('link', { name: 'Close' })).toBeFocused();
+		await expect(detail(page).getByRole('link', { name: 'Back', exact: true })).toBeFocused();
 		await close(page);
 		await expect(page).toHaveURL('/games');
 		await expect(detail(page)).toHaveCount(0);
@@ -314,14 +316,14 @@ test.describe('without JavaScript', () => {
 			const game = page.getByRole('dialog', { name: 'Azul' });
 			// The collection behind it cannot be used: the first tab stop is in the game.
 			await page.keyboard.press('Tab');
-			await expect(game.getByRole('link', { name: 'Close' })).toBeFocused();
+			await expect(game.getByRole('link', { name: 'Back', exact: true })).toBeFocused();
 			expect(await game.boundingBox()).toMatchObject({ x: 0, y: 0, height: 800 });
 			await part(page, 'Location');
 			// On the phone the second place is added, on the computer taken away again.
 			await game.getByRole('button', { name: 'Cellar' }).click();
 			await part(page, 'Location');
 			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', String(size === phone));
-			await page.getByRole('link', { name: 'Close' }).click();
+			await page.getByRole('link', { name: 'Back', exact: true }).click();
 			await expect(page).toHaveURL('/games?minutes=60');
 			await expect(page.getByRole('dialog')).toHaveCount(0);
 		}
@@ -533,17 +535,17 @@ test('with plays a game can be archived, without them deleted only after a confi
 	await page.goto('/games?minutes=60');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	// Not on the page of the game, but below the form.
-	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await expect(detail(page).getByRole('button', { name: 'Put away' })).toHaveCount(0);
 	await toEdit(page);
 	await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Archive' }).click();
-	await expect(toast(page, '“Azul” is now in the archive.')).toBeVisible();
+	await page.getByRole('button', { name: 'Put away' }).click();
+	await expect(toast(page, '“Azul” has been put away.')).toBeVisible();
 	await expect(page).toHaveURL('/games?minutes=60');
 	await expect(titles(page, '30 to 60 min')).toHaveText(['Catan', 'Dominion']);
 
 	await page.getByRole('link', { name: /Catan/ }).click();
 	await toEdit(page);
-	await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Delete' }).click();
 	await page.getByRole('button', { name: 'Cancel' }).click();
 	await expect(page.getByRole('button', { name: 'Delete' })).toBeFocused();
@@ -555,11 +557,11 @@ test('with plays a game can be archived, without them deleted only after a confi
 
 	// An archived game stays reachable through its link, without buttons that do not work.
 	await page.goto(`/games/${played.id}`);
-	await expect(detail(page)).toContainText('In the archive');
-	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await expect(detail(page)).toContainText('Put away, no longer on the shelf');
+	await expect(detail(page).getByRole('button', { name: 'Put away' })).toHaveCount(0);
 	await expect(detail(page).getByRole('heading', { name: 'Location' })).toHaveCount(0);
 	await toEdit(page);
-	await expect(page.getByRole('button', { name: /Archive|Delete/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /Put away|Delete/ })).toHaveCount(0);
 	expect((await page.goto(`/games/${fresh.id}`))!.status()).toBe(404);
 	await expect(page.getByText('This game doesn’t exist.')).toBeVisible();
 });
@@ -1082,7 +1084,7 @@ test('Close keeps the filters and goes back in the history, so that “Back” d
 	await expect(page).toHaveURL('/games?minutes=60');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await expect(page).toHaveURL(/\/games\/\d+\?minutes=60$/);
-	const button = (await detail(page).getByRole('link', { name: 'Close' }).boundingBox())!;
+	const button = (await detail(page).getByRole('link', { name: 'Back', exact: true }).boundingBox())!;
 	expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(44);
 	await close(page);
 	await expect(page).toHaveURL('/games?minutes=60');
@@ -1106,7 +1108,7 @@ test('without a session not even __data.json gives any data', async ({ request }
 	}
 });
 
-test('entry and filters are below each other, from 1100 px beside each other', async ({ page }) => {
+test('the search is in the bar, entry and filters are below each other, from 1100 px beside each other', async ({ page }) => {
 	const key = await account(page);
 	await newGame(key, await newLocation(key), { title: 'Azul' });
 	await page.goto('/games');
@@ -1120,12 +1122,48 @@ test('entry and filters are below each other, from 1100 px beside each other', a
 	};
 	for (const width of [320, 390, 768, 1099]) {
 		const { ask, players, search } = await box(width);
+		expect(ask.y, String(width)).toBeGreaterThanOrEqual(search.y + search.height);
 		expect(players.y, String(width)).toBeGreaterThanOrEqual(ask.y + ask.height);
-		expect(search.y).toBeGreaterThanOrEqual(players.y + players.height);
 	}
 	const { ask, players, search } = await box(1100);
 	expect(players.x).toBeGreaterThanOrEqual(ask.x + ask.width);
-	expect(search.y + search.height).toBeCloseTo(ask.y + ask.height, 0);
+	expect(ask.y).toBeGreaterThanOrEqual(search.y + search.height);
+});
+
+test.describe('on a phone', () => {
+	test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 800 } });
+
+	test('searching works in the middle of a long collection, and the matches start right below the bar', async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Home');
+		const rows = Array.from({ length: 60 }, (_, i) => ({ title: `Game ${i + 10}`, location: 'Home', maxMinutes: 45 }));
+		await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
+		await page.goto('/games');
+		await page.evaluate(() => scrollTo(0, 4000));
+		const search = page.getByRole('searchbox');
+		await expect(search).toBeInViewport({ ratio: 1 });
+		await search.fill('Game 1');
+		const first = page.getByRole('link', { name: /Game 10/ });
+		await expect(page.getByRole('link', { name: /Game 2/ })).toHaveCount(0);
+		await expect(first).toBeInViewport({ ratio: 0.5 });
+		const field = (await search.boundingBox())!;
+		expect((await first.boundingBox())!.y).toBeGreaterThanOrEqual(field.y + field.height);
+	});
+
+	test('the bar of a game names it once its heading has scrolled away', async ({ page }) => {
+		const key = await account(page);
+		const azul = await newGame(key, await newLocation(key), { title: 'Azul', note: 'Long\n'.repeat(60) });
+		await page.goto(`/games/${azul.id}`);
+		const reminder = detail(page).locator('span[aria-hidden]').filter({ hasText: /^Azul$/ });
+		await expect(detail(page).getByRole('heading', { name: 'Azul' })).toBeVisible();
+		await expect(reminder).toBeHidden();
+		await page.mouse.move(200, 500);
+		// The note makes the opened part long enough to scroll past the heading.
+		await part(page, 'About');
+		await detail(page).getByRole('heading', { name: 'Location' }).scrollIntoViewIfNeeded();
+		await expect(reminder).toBeVisible();
+		await expect(detail(page).getByRole('link', { name: 'Back', exact: true })).toBeInViewport({ ratio: 1 });
+	});
 });
 
 test('if the server fails while saving, the inputs stay', async ({ page }) => {

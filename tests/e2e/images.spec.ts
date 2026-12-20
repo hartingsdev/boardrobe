@@ -434,8 +434,8 @@ test('when a game is deleted the files disappear, when it is archived they stay'
 
 	await page.goto(`/games/${kept.game.id}`);
 	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
-	await page.getByRole('button', { name: 'Archive' }).click();
-	await expect(toast(page, '“Archived” is now in the archive.')).toBeVisible();
+	await page.getByRole('button', { name: 'Put away' }).click();
+	await expect(toast(page, '“Archived” has been put away.')).toBeVisible();
 	expect(filesOf(owner)).toHaveLength(2);
 	expect((await page.request.get(`/games/${kept.game.id}/image?v=${kept.imageId}`)).status()).toBe(200);
 });

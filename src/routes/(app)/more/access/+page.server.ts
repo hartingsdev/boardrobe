@@ -13,8 +13,11 @@ const day = (timestamp: string) => dayText(todayInBerlin(new Date(timestamp)));
 
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, accountId } = session(locals);
+	const { config } = getRuntime();
 	return {
-		mcpUrl: new URL('/mcp', getRuntime().config.origin).href,
+		mcpUrl: new URL('/mcp', config.origin).href,
+		/** Only with a separate client for AI programs: the id of the app's own client helps nobody without its secret. */
+		clientId: config.mcpClient?.clientId ?? null,
 		keys: listKeys(db, accountId).map(({ id, name, readOnly, createdAt, lastUsedAt }) => ({
 			id,
 			name,

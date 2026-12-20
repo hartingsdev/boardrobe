@@ -22,7 +22,7 @@
 	<legend>{label}</legend>
 	<div class={['options', plain && 'plain']} style:--count={options.length} style:--half={Math.ceil(options.length / 2)}>
 		{#each options as option (option.value)}
-			<label class:short={option.label.length <= 2}>
+			<label class="gives" class:short={option.label.length <= 2}>
 				<input type="radio" name={name ?? id} value={option.value} bind:group={value} />
 				{option.label}
 			</label>

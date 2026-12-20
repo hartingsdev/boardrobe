@@ -209,3 +209,7 @@ export function featuredPosters<T extends PosterSource>(games: T[]): (T | Poster
 	add(SAMPLES, newScene);
 	return chosen;
 }
+
+/** The picture of the open game and that of a game in the collection, for the motion from one to the other. */
+export const openPicture = () => document.querySelector<HTMLElement>('dialog[open] .poster');
+export const tilePicture = (id: number | string) => document.querySelector<HTMLElement>(`#game-${id} .poster`);

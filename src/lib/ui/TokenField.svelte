@@ -7,6 +7,8 @@
 	Backspace in the empty field removes the last entry.
 -->
 <script lang="ts">
+	import { prefersReducedMotion } from 'svelte/motion';
+	import { scale } from 'svelte/transition';
 	import { tick } from 'svelte';
 	import Field from './Field.svelte';
 	import { adopt, suggest } from './suggestions.js';
@@ -128,7 +130,7 @@
 			{#if value.length}
 				<ul aria-label={label}>
 					{#each value as entry, position (entry)}
-						<li>
+						<li in:scale={{ start: 0.8, duration: prefersReducedMotion.current ? 0 : 180 }}>
 							<button type="button" class="chip" aria-label="Remove {entry}" onclick={() => remove(entry, position)}>
 								<span>{entry}</span>
 								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">

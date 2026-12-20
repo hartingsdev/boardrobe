@@ -6,6 +6,7 @@
 	import { tabStorage, writeDraft } from '#lib/games/drafts.js';
 	import { headerStyle } from '#lib/games/poster.js';
 	import PlayForm, { EDIT_DRAFT } from '#lib/games/PlayForm.svelte';
+	import { MEEPLE } from '#lib/games/scenes.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
@@ -44,7 +45,7 @@
 				// Back should not lead into the form again.
 				await goto(result.location, { replace: true, refreshAll: true });
 				// Only afterwards: the sheet would take the message with it before it has been read out.
-				if (!differs) showToast('Play logged');
+				if (!differs) showToast('Play logged', MEEPLE);
 			}}
 		/>
 	{/snippet}

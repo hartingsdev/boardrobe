@@ -9,7 +9,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<SubPage title="Locations">
+<SubPage title="Where your games are">
 	<p>Places where your games are kept. Games outside the main location show their place below the poster.</p>
 	<NamedList
 		items={data.locations}

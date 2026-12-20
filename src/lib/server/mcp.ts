@@ -382,7 +382,7 @@ const TOOLS: Tool[] = [
 		title: 'List categories',
 		description:
 			'Lists the user’s categories with id, name and gameCount (games that have it, including archived ones), sorted by name. ' +
-			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “More”.',
+			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “My stuff”.',
 		input: strict({}),
 		write: false,
 		run: (_args, { db, accountId }) => ({ categories: listLabels(CATEGORIES, db, accountId) })
@@ -393,7 +393,7 @@ const TOOLS: Tool[] = [
 		title: 'List tags',
 		description:
 			'Lists the user’s tags with id, name and gameCount (games that have it, including archived ones), sorted by name. ' +
-			'Call it before you give a game tags. The user renames, merges and deletes them in the app under “More”.',
+			'Call it before you give a game tags. The user renames, merges and deletes them in the app under “My stuff”.',
 		input: strict({}),
 		write: false,
 		run: (_args, { db, accountId }) => ({ tags: listLabels(TAGS, db, accountId) })

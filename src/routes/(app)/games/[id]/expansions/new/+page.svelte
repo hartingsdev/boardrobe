@@ -3,6 +3,7 @@
 	import { expansionValues } from '#lib/games/expansion-form.js';
 	import ExpansionForm from '#lib/games/ExpansionForm.svelte';
 	import { filterQuery, parseFilter } from '#lib/games/filter.js';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../../nav.js';
 
@@ -13,7 +14,7 @@
 
 <svelte:head><title>Add expansion – {appName}</title></svelte:head>
 
-<div class="page-head"><h1>Add expansion</h1></div>
+<PageBar title="Add expansion" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <p>For {data.game.title}</p>
 <ExpansionForm
 	values={expansionValues()}

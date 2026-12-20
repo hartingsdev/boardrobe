@@ -8,10 +8,12 @@ import type { PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, accountId } = session(locals);
 	return {
-		main: listLocations(db, accountId).find(({ isMain }) => isMain)?.name ?? null,
+		locations: listLocations(db, accountId).map(({ name }) => name),
 		players: listPlayers(db, accountId).map(({ name }) => name),
-		categories: listLabels(CATEGORIES, db, accountId).length,
-		tags: listLabels(TAGS, db, accountId).length,
+		categories: listLabels(CATEGORIES, db, accountId).map(({ name }) => name),
+		tags: listLabels(TAGS, db, accountId).map(({ name }) => name),
+		/** Counted here: a game kept at several locations is in the number of each. */
+		shelved: searchGames(db, accountId, {}).length,
 		archived: searchGames(db, accountId, { archived: true }).length
 	};
 };
