@@ -7,6 +7,11 @@ export interface Player {
 	name: string;
 }
 
+/** A player including those who were taken off the list; they stay in plays and games. */
+export interface KnownPlayer extends Player {
+	regular: boolean;
+}
+
 /** Throws `not_found` if the player does not belong to the account or does not exist. */
 export function requirePlayer(db: Database, accountId: number, id: number, field?: string): void {
 	const found =
@@ -18,21 +23,35 @@ export function requirePlayer(db: Database, accountId: number, id: number, field
 
 function assertNameFree(db: Database, accountId: number, name: string, exceptId: number): void {
 	const taken = db
-		.prepare('SELECT 1 FROM players WHERE account_id = ? AND name_key = ? AND id <> ?')
-		.get(accountId, textKey(name), exceptId);
-	if (taken) throw new DomainError('conflict', `There is already a player called “${name}”.`, 'name');
+		.prepare('SELECT retired_at AS retiredAt FROM players WHERE account_id = ? AND name_key = ? AND id <> ?')
+		.get(accountId, textKey(name), exceptId) as { retiredAt: string | null } | undefined;
+	if (taken) {
+		const where = taken.retiredAt === null ? '' : ' It is no longer on the list, but still in old plays.';
+		throw new DomainError('conflict', `There is already a player called “${name}”.${where}`, 'name');
+	}
 }
 
-/** The players of the account, sorted by name. */
-export function listPlayers(db: Database, accountId: number): Player[] {
+/** Everybody the account knows, also those who were taken off the list, sorted by name. */
+export function allPlayers(db: Database, accountId: number): KnownPlayer[] {
 	const rows = db
-		.prepare('SELECT id, name FROM players WHERE account_id = ?')
-		.all(accountId) as Player[];
+		.prepare('SELECT id, name, retired_at IS NULL AS regular FROM players WHERE account_id = ?')
+		.all(accountId) as (Player & { regular: number })[];
 	const collator = new Intl.Collator('en');
-	return rows.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+	return rows
+		.map((row) => ({ ...row, regular: row.regular === 1 }))
+		.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
 }
 
-/** The players of the account, those who played most recently first, then by name. */
+const only = (players: KnownPlayer[], regular: boolean): Player[] =>
+	players.filter((player) => player.regular === regular).map(({ id, name }) => ({ id, name }));
+
+/** The regular players of the account, sorted by name. */
+export const listPlayers = (db: Database, accountId: number): Player[] => only(allPlayers(db, accountId), true);
+
+/** Those who were taken off the list, sorted by name. */
+export const formerPlayers = (db: Database, accountId: number): Player[] => only(allPlayers(db, accountId), false);
+
+/** The regular players of the account, those who played most recently first, then by name. */
 export function playersByLastPlay(db: Database, accountId: number): Player[] {
 	const rows = db
 		.prepare(
@@ -49,10 +68,19 @@ export function playersByLastPlay(db: Database, accountId: number): Player[] {
 	);
 }
 
+/** Adds a regular player. Whoever was taken off the list under this name comes back to it. */
 export function createPlayer(db: Database, accountId: number, name: string): number {
 	const clean = parseInput(nameSchema, name, 'name');
 	return db
 		.transaction(() => {
+			const former = db
+				.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ? AND retired_at IS NOT NULL')
+				.pluck()
+				.get(accountId, textKey(clean)) as number | undefined;
+			if (former !== undefined) {
+				setRegular(db, accountId, former, true);
+				return former;
+			}
 			assertNameFree(db, accountId, clean, 0);
 			return Number(
 				db
@@ -61,6 +89,28 @@ export function createPlayer(db: Database, accountId: number, name: string): num
 			);
 		})
 		.immediate();
+}
+
+/**
+ * Takes a player off the list or puts them back on it. Plays and games keep the player either way; they are
+ * only no longer offered.
+ */
+export function setRegular(db: Database, accountId: number, id: number, regular: boolean): void {
+	db.transaction(() => {
+		requirePlayer(db, accountId, id);
+		db.prepare(
+			`UPDATE players SET retired_at = ${regular ? 'NULL' : "COALESCE(retired_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"}
+			 WHERE id = ? AND account_id = ?`
+		).run(id, accountId);
+	}).immediate();
+}
+
+/** The player with this name, on the list or not. */
+export function playerByName(db: Database, accountId: number, name: string): number | undefined {
+	return db
+		.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?')
+		.pluck()
+		.get(accountId, textKey(name)) as number | undefined;
 }
 
 /** Both lists of players, of a play or of those who can explain a game, have at most this many entries. */
@@ -84,12 +134,11 @@ export function resolvePlayers(
 		requirePlayer(db, accountId, id, fields.ids);
 		ids.add(id);
 	}
-	const byKey = db.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?');
 	const toCreate = new Map<string, string>();
 	for (const name of newPlayers) {
 		const key = textKey(name);
-		const existing = byKey.get(accountId, key) as { id: number } | undefined;
-		if (existing) ids.add(existing.id);
+		const existing = playerByName(db, accountId, name);
+		if (existing !== undefined) ids.add(existing);
 		else if (!toCreate.has(key)) toCreate.set(key, name);
 	}
 	if (ids.size + toCreate.size > MAX_IN_LIST) throw new DomainError('invalid', fields.tooMany, fields.names);
@@ -124,7 +173,7 @@ export function deletePlayer(db: Database, accountId: number, id: number): void 
 		if (played) {
 			throw new DomainError(
 				'conflict',
-				'This player appears in logged plays. You can rename the player, but not delete them.'
+				'This player appears in logged plays. Take them off the list instead; the plays keep the name.'
 			);
 		}
 		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, accountId);

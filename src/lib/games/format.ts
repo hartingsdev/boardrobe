@@ -128,10 +128,19 @@ export const outcomeText = ({ outcome, outcomeReasons }: Pick<Play, 'outcome' | 
 		? ''
 		: [OUTCOME_LABELS[outcome], ...outcomeReasons.map((reason) => REASON_LABELS[reason].toLowerCase())].join(', ');
 
+/** “Anna, Ben, Jonas and 2 guests”: everybody at the table; empty if nobody is named. */
+export function companyText({ players, guests }: Pick<Play, 'players' | 'guests'>): string {
+	const names = [...players, ...guests].flatMap(({ name }) => (name === null ? [] : [name]));
+	const others = guests.filter(({ name }) => name === null).length;
+	const guestsText = others === 0 ? '' : others === 1 ? '1 guest' : `${others} guests`;
+	if (!names.length || !guestsText) return names.join(', ') || guestsText;
+	return `${names.join(', ')} and ${guestsText}`;
+}
+
 /** “6 players: didn’t fit, too many players”; without players only the answer, empty without an answer. */
-export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' | 'players'>): string {
+export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' | 'players' | 'guests'>): string {
 	const text = outcomeText(play);
-	const count = play.players.length;
+	const count = play.players.length + play.guests.length;
 	if (!text || !count) return text;
 	return `${count} ${count === 1 ? 'player' : 'players'}: ${text.toLowerCase()}`;
 }

@@ -14,7 +14,7 @@ const playId = (value: string) => orNotFound(() => restId(value, NO_PLAY));
 export const load: PageServerLoad = ({ locals, params }) => {
 	const { db, accountId } = session(locals);
 	const play = orNotFound(() => getPlay(db, accountId, playId(params.id)));
-	return { play, ...playChoices(db, accountId, getGame(db, accountId, play.game.id)) };
+	return { play, ...playChoices(db, accountId, getGame(db, accountId, play.game.id), play) };
 };
 
 export const actions = {

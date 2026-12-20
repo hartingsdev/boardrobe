@@ -14,7 +14,7 @@ import {
 	type Play,
 	type PlayInput
 } from '#lib/server/domain/plays.js';
-import { createPlayer, deletePlayer, listPlayers } from '#lib/server/domain/players.js';
+import { createPlayer, deletePlayer, listPlayers, setRegular } from '#lib/server/domain/players.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -42,6 +42,65 @@ const playerNames = (account = fx.a) => listPlayers(fx.db, account).map((player)
 const count = (table: string) =>
 	(fx.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
 
+describe('guests', () => {
+	const guests = (p: Play) => p.guests.map(({ name }) => name);
+
+	it('belong only to their play, with or without a name', () => {
+		const created = play({ newPlayers: ['Anna'], guests: [null, ' Jonas ', null] });
+		expect(names(created)).toEqual(['Anna']);
+		expect(guests(created)).toEqual(['Jonas', null, null]);
+		expect(playerNames()).toEqual(['Anna']);
+		// The same name twice is two people.
+		expect(guests(play({ guests: ['Jonas', 'Jonas'] }))).toEqual(['Jonas', 'Jonas']);
+		expect(listPlays(fx.db, fx.a, {}).map(guests)).toEqual([['Jonas', 'Jonas'], ['Jonas', null, null]]);
+		deletePlay(fx.db, fx.a, created.id);
+		expect(count('play_guests')).toBe(2);
+	});
+
+	it('a name that belongs to a player means that player, also one who is off the list, who stays off it', () => {
+		const [anna, ben] = ['Anna', 'Ben'].map((name) => createPlayer(fx.db, fx.a, name));
+		setRegular(fx.db, fx.a, ben, false);
+		const created = play({ playerIds: [anna], guests: ['ANNA', 'ben', 'Jonas'] });
+		expect(created.players.map(({ id }) => id)).toEqual([anna, ben]);
+		expect(guests(created)).toEqual(['Jonas']);
+		expect(playerNames()).toEqual(['Anna']);
+	});
+
+	it('stay with a change that does not name them, and are replaced as a whole', () => {
+		const created = play({ newPlayers: ['Anna'], guests: ['Jonas', null] });
+		expect(guests(updatePlay(fx.db, fx.a, created.id, { note: 'x', playerIds: [] }, NOW))).toEqual(['Jonas', null]);
+		const changed = updatePlay(fx.db, fx.a, created.id, { guests: ['Eva', 'anna'] }, NOW);
+		expect([names(changed), guests(changed)]).toEqual([['Anna'], ['Eva']]);
+		expect(guests(updatePlay(fx.db, fx.a, created.id, { guests: [] }, NOW))).toEqual([]);
+	});
+
+	it('a guest becomes a regular player, and the play belongs to that player', () => {
+		const created = play({ guests: ['Jonas', 'Eva'] });
+		const changed = updatePlay(fx.db, fx.a, created.id, { playerIds: [], newPlayers: ['Jonas'], guests: ['Eva'] }, NOW);
+		expect([names(changed), guests(changed)]).toEqual([['Jonas'], ['Eva']]);
+		expect(playerNames()).toEqual(['Jonas']);
+	});
+
+	it('naming somebody in newPlayers puts them back on the list', () => {
+		const anna = createPlayer(fx.db, fx.a, 'Anna');
+		setRegular(fx.db, fx.a, anna, false);
+		expect(play({ newPlayers: ['anna'] }).players).toEqual([{ id: anna, name: 'Anna' }]);
+		expect(playerNames()).toEqual(['Anna']);
+	});
+
+	it('count towards the limit of a play, together with the players', () => {
+		const many = (n: number) => Array.from({ length: n }, () => null);
+		expect(play({ newPlayers: ['Anna'], guests: many(49) }).guests).toHaveLength(49);
+		expectDomainError(() => play({ newPlayers: ['Ben'], guests: many(50) }), 'invalid', 'guests');
+		const created = play({ guests: many(50) });
+		expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { newPlayers: ['Cem'] }, NOW), 'invalid', 'guests');
+		for (const wrong of [[''], 'Jonas', [5], many(51)]) {
+			expectDomainError(() => play({ guests: wrong as never }), 'invalid', 'guests');
+		}
+		expect(playerNames()).toEqual(['Anna']);
+	});
+});
+
 describe('createPlay', () => {
 	it('takes today and the location of the game if both are missing', () => {
 		const created = play();
@@ -52,6 +111,7 @@ describe('createPlay', () => {
 			locationId: home,
 			locationName: 'Home',
 			players: [],
+			guests: [],
 			expansions: [],
 			note: null,
 			outcome: null,

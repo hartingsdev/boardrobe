@@ -15,7 +15,7 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
-import { resolvePlayers } from '#lib/server/domain/players.js';
+import { playerByName, resolvePlayers, setRegular } from '#lib/server/domain/players.js';
 
 export type { Play, PlayInput, PlayPatch };
 
@@ -39,7 +39,7 @@ const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS played
 
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
 
-/** Adds the players and the expansions, both sorted by name. */
+/** Adds players and expansions, both sorted by name, and the guests: first those with a name. */
 function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
 	const links = db
@@ -59,6 +59,19 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		if (list) list.push({ id, name });
 		else byPlay.set(playId, [{ id, name }]);
 	}
+	const visitors = db
+		.prepare(
+			`SELECT pg.play_id AS playId, pg.id, pg.name
+			 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
+			 WHERE pg.play_id IN (SELECT value FROM json_each(?)) ORDER BY pg.name IS NULL, pg.id`
+		)
+		.all(accountId, JSON.stringify(rows.map((row) => row.id))) as {
+		playId: number;
+		id: number;
+		name: string | null;
+	}[];
+	const guests = new Map<number, Play['guests']>();
+	for (const { playId, id, name } of visitors) guests.set(playId, [...(guests.get(playId) ?? []), { id, name }]);
 	const used = db
 		.prepare(
 			`SELECT pe.play_id AS playId, pe.expansion_id AS id, pe.name
@@ -86,6 +99,7 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		players: (byPlay.get(row.id) ?? []).sort(
 			(a, b) => collator.compare(a.name, b.name) || a.id - b.id
 		),
+		guests: guests.get(row.id) ?? [],
 		expansions: (expansions.get(row.id) ?? []).sort((a, b) => collator.compare(a.name, b.name)),
 		note: row.note,
 		outcome: row.outcome,
@@ -172,6 +186,45 @@ const PLAYER_FIELDS = {
 	tooMany: `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`
 };
 
+/**
+ * Who was at the table: players by id, from `playerIds`, `newPlayers` and those guests whose name belongs to a
+ * player, and the remaining guests. `kept` are the players the play has so far, for a change that does not
+ * name any. Naming somebody in `newPlayers` puts them on the list again.
+ */
+function resolveTable(
+	db: Database,
+	accountId: number,
+	data: Pick<PlayInput, 'playerIds' | 'newPlayers' | 'guests'>,
+	kept: number[] = []
+): { playerIds: number[]; guests: (string | null)[] } {
+	const named = data.playerIds !== undefined || data.newPlayers !== undefined;
+	const ids = new Set(
+		named ? resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS) : kept
+	);
+	for (const name of data.newPlayers ?? []) setRegular(db, accountId, playerByName(db, accountId, name)!, true);
+	const guests = (data.guests ?? []).filter((name) => {
+		const player = name === null ? undefined : playerByName(db, accountId, name);
+		if (player !== undefined) ids.add(player);
+		return player === undefined;
+	});
+	return { playerIds: [...ids], guests };
+}
+
+function assertTableSize(players: number, guests: number): void {
+	if (players + guests > MAX_PLAYERS_PER_PLAY) {
+		throw new DomainError('invalid', PLAYER_FIELDS.tooMany, 'guests');
+	}
+}
+
+/** Replaces the guests of the play. */
+function setGuests(db: Database, accountId: number, playId: number, guests: (string | null)[]): void {
+	db.prepare(
+		'DELETE FROM play_guests WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
+	).run(playId, accountId);
+	const insert = db.prepare('INSERT INTO play_guests (play_id, name) VALUES (?, ?)');
+	for (const name of guests) insert.run(playId, name);
+}
+
 /** Replaces the players of the play. */
 function setPlayers(db: Database, accountId: number, playId: number, playerIds: number[]): void {
 	db.prepare(
@@ -241,7 +294,8 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 			assertNotFuture(playedOn, now);
 			const location = chosenPlace(db, accountId, data) ?? resolveLocation(db, accountId, game.locationId);
 			assertReasonsFit(data.outcome ?? null, data.outcomeReasons);
-			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS);
+			const { playerIds, guests } = resolveTable(db, accountId, data);
+			assertTableSize(playerIds.length, guests.length);
 
 			const id = Number(
 				db
@@ -264,6 +318,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 					).lastInsertRowid
 			);
 			setPlayers(db, accountId, id, playerIds);
+			setGuests(db, accountId, id, guests);
 			setExpansions(db, accountId, id, game.id, data.expansionIds ?? []);
 			return getPlay(db, accountId, id);
 		})
@@ -380,7 +435,7 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
 
 /**
  * Changes the given details of a play. If the change names `playerIds` or `newPlayers`, the two together
- * are the complete new list of players. Without `locationId`, location and name stay. With
+ * are the complete new list of players; `guests` is the complete new list of guests. Without `locationId`, location and name stay. With
  * `locationId: null` both are emptied, even if the location has already been deleted and only the name was
  * left. A different id records the current name of the new location; the same id leaves the old name as it
  * is. `expansionIds` is the complete new list; a different game without it starts with none.
@@ -434,10 +489,9 @@ export function updatePlay(
 				set.push('outcome_reasons = ?');
 				params.push(JSON.stringify(reasons));
 			}
-			const replacePlayers = data.playerIds !== undefined || data.newPlayers !== undefined;
-			const playerIds = replacePlayers
-				? resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS)
-				: [];
+			const before = getPlay(db, accountId, id);
+			const table = resolveTable(db, accountId, data, before.players.map((player) => player.id));
+			assertTableSize(table.playerIds.length, data.guests ? table.guests.length : before.guests.length);
 
 			if (set.length > 0) {
 				db.prepare(`UPDATE plays SET ${set.join(', ')} WHERE id = ? AND account_id = ?`).run(
@@ -446,7 +500,8 @@ export function updatePlay(
 					accountId
 				);
 			}
-			if (replacePlayers) setPlayers(db, accountId, id, playerIds);
+			setPlayers(db, accountId, id, table.playerIds);
+			if (data.guests) setGuests(db, accountId, id, table.guests);
 			const gameId = data.gameId ?? current.gameId;
 			const otherGame = gameId !== current.gameId;
 			if (otherGame || data.expansionIds !== undefined) {

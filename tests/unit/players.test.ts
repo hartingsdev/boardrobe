@@ -1,15 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
+	allPlayers,
 	createPlayer,
 	deletePlayer,
+	formerPlayers,
 	listPlayers,
 	playersByLastPlay,
 	renamePlayer,
-	requirePlayer
+	requirePlayer,
+	setRegular
 } from '#lib/server/domain/players.js';
-import { createGame } from '#lib/server/domain/games.js';
-import { createPlay } from '#lib/server/domain/plays.js';
+import { createGame, getGame, updateGame } from '#lib/server/domain/games.js';
+import { createPlay, newestPlays } from '#lib/server/domain/plays.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -115,12 +118,49 @@ describe('deletePlayer', () => {
 		const id = createPlayer(db, a, 'Anna');
 		addPlay(a, id);
 		const error = expectDomainError(() => deletePlayer(db, a, id), 'conflict');
-		expect(error.message).toBe('This player appears in logged plays. You can rename the player, but not delete them.');
+		expect(error.message).toBe('This player appears in logged plays. Take them off the list instead; the plays keep the name.');
 		expect(names(listPlayers(db, a))).toEqual(['Anna']);
 	});
 
 	it('does not know unknown players', () => {
 		expectDomainError(() => deletePlayer(fx.db, fx.a, 9999), 'not_found');
+	});
+});
+
+describe('off the list and back', () => {
+	it('loses neither plays nor the knowledge of who can explain a game', () => {
+		const { db, a } = fx;
+		const anna = createPlayer(db, a, 'Anna');
+		const ben = createPlayer(db, a, 'Ben');
+		addPlay(a, anna);
+		const game = createGame(db, a, { title: 'Catan', locationId: listLocations(db, a)[0].id, explainerIds: [anna] });
+		setRegular(db, a, anna, false);
+		setRegular(db, a, anna, false);
+		expect(listPlayers(db, a)).toEqual([{ id: ben, name: 'Ben' }]);
+		expect(playersByLastPlay(db, a)).toEqual([{ id: ben, name: 'Ben' }]);
+		expect(formerPlayers(db, a)).toEqual([{ id: anna, name: 'Anna' }]);
+		expect(allPlayers(db, a)).toEqual([
+			{ id: anna, name: 'Anna', regular: false },
+			{ id: ben, name: 'Ben', regular: true }
+		]);
+		expect(newestPlays(db, a)[0].players).toEqual([{ id: anna, name: 'Anna' }]);
+		// Saving the form of the game sends the names; that does not put anybody back on the list.
+		expect(updateGame(db, a, game.id, { explainerIds: [], newExplainers: ['Anna'] }).explainerIds).toEqual([anna]);
+		expect(getGame(db, a, game.id).explainerIds).toEqual([anna]);
+		expect(names(listPlayers(db, a))).toEqual(['Ben']);
+		setRegular(db, a, anna, true);
+		expect(names(listPlayers(db, a))).toEqual(['Anna', 'Ben']);
+	});
+
+	it('adding the name again brings the same player back; renaming another one to it says why not', () => {
+		const { db, a } = fx;
+		const anna = createPlayer(db, a, 'Anna');
+		const ben = createPlayer(db, a, 'Ben');
+		setRegular(db, a, anna, false);
+		const error = expectDomainError(() => renamePlayer(db, a, ben, 'ANNA'), 'conflict', 'name');
+		expect(error.message).toContain('no longer on the list');
+		expect(createPlayer(db, a, ' anna ')).toBe(anna);
+		expect(listPlayers(db, a)).toContainEqual({ id: anna, name: 'Anna' });
 	});
 });
 
@@ -139,7 +179,8 @@ describe('someone else’s players', () => {
 	type Call = (db: typeof fx.db, account: number, id: number) => void;
 	const calls: [string, Call][] = [
 		['renamePlayer', (db, account, id) => renamePlayer(db, account, id, 'New')],
-		['deletePlayer', (db, account, id) => deletePlayer(db, account, id)]
+		['deletePlayer', (db, account, id) => deletePlayer(db, account, id)],
+		['setRegular', (db, account, id) => setRegular(db, account, id, false)]
 	];
 
 	it.each(calls)('give not_found for %s and change nothing', (_name, call) => {

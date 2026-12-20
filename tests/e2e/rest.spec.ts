@@ -889,3 +889,16 @@ test('expansions: added, changed, used in a play and deleted', async () => {
 	expect((await restOk(key, 'GET', '/plays')).plays[0].expansions).toEqual([{ id: null, name: 'Leaders' }]);
 	expect((await rest(key, 'DELETE', `/expansions/${added.id}`)).status).toBe(404);
 });
+
+test('guests over REST: in the play and the export of nobody else, never in the list of players', async () => {
+	const key = keyFor(freshUser('rest-guests'));
+	const game = await newGame(key, await newLocation(key));
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, guests: ['Jonas', null] }, 201);
+	expect(play.guests).toEqual([{ id: expect.any(Number), name: 'Jonas' }, { id: expect.any(Number), name: null }]);
+	expect(await restOk(key, 'GET', '/players')).toEqual({ players: [], former: [] });
+	const changed = await restOk(key, 'PATCH', `/plays/${play.id}`, { guests: [], newPlayers: ['Jonas'] });
+	expect(changed).toMatchObject({ players: [{ name: 'Jonas' }], guests: [] });
+	const wrong = await rest(key, 'PATCH', `/plays/${play.id}`, { guests: 'Jonas' });
+	expect([wrong.status, wrong.body.error.field]).toEqual([400, 'guests']);
+	expect((await rest(fx.b, 'PATCH', `/plays/${play.id}`, { guests: ['X'] })).status).toBe(404);
+});

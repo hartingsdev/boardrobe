@@ -6,9 +6,12 @@ export const KEEP = 'keep';
 /** The option for a place that is not one of the locations; its name is in a field of its own. */
 export const ELSEWHERE = 'elsewhere';
 
-export interface NewPlayer {
+/** Somebody with a name who is not on the list of players. */
+export interface NamedGuest {
 	name: string;
 	on: boolean;
+	/** Becomes a regular player on saving. */
+	regular: boolean;
 }
 
 /** What is in the form. */
@@ -20,10 +23,12 @@ export interface PlayFormValues {
 	/** The place for `ELSEWHERE`. */
 	place: string;
 	playerIds: number[];
-	newPlayers: NewPlayer[];
+	named: NamedGuest[];
+	/** Number of guests without a name. */
+	guests: number;
 	/** The expansions used; they belong to the chosen game. */
 	expansionIds: number[];
-	/** Name in the field for new players, not added yet. */
+	/** Name in the field for guests, not added yet. */
 	pending: string;
 	note: string;
 	/** How the play went; empty for no answer. */
@@ -42,7 +47,8 @@ export function playValues(play: Play): PlayFormValues {
 		locationId: play.locationId === null && play.locationName === null ? '' : KEEP,
 		place: '',
 		playerIds: play.players.map(({ id }) => id),
-		newPlayers: [],
+		named: play.guests.flatMap(({ name }) => (name === null ? [] : [{ name, on: true, regular: false }])),
+		guests: play.guests.filter(({ name }) => name === null).length,
 		// One that has been deleted since can no longer be chosen; the play keeps its name.
 		expansionIds: play.expansions.flatMap(({ id }) => (id === null ? [] : [id])),
 		pending: '',
@@ -70,6 +76,13 @@ export function playFromForm(data: FormData): PlayInput {
 			.getAll('newPlayers')
 			.map((name) => String(name).trim())
 			.filter(Boolean),
+		guests: [
+			...data
+				.getAll('guests')
+				.map((name) => String(name).trim())
+				.filter(Boolean),
+			...Array.from({ length: Math.min(number(text('guestCount') || '0') || 0, 99) }, () => null)
+		],
 		expansionIds: data.getAll('expansionIds').map(number),
 		// Forms send line breaks as CRLF.
 		note: text('note').replace(/\r\n/g, '\n').trim() || null,
@@ -85,12 +98,18 @@ export function playFromForm(data: FormData): PlayInput {
  */
 export function isStoredAs(play: Play, input: PlayInput): boolean {
 	const ids = new Set(input.playerIds);
-	const names = new Set((input.newPlayers ?? []).map(textKey));
+	// A guest whose name belongs to a player is stored as that player.
+	const guests = input.guests ?? [];
+	const names = new Set([...(input.newPlayers ?? []), ...guests.filter((name) => name !== null)].map(textKey));
+	const nameless = (list: (string | null)[]) => list.filter((name) => name === null).length;
 	const expansions = new Set(input.expansionIds);
 	const storedExpansions = new Set(play.expansions.flatMap(({ id }) => (id === null ? [] : [id])));
 	const reasons = new Set(input.outcomeReasons);
 	const storedIds = new Set(play.players.map(({ id }) => id));
-	const storedNames = new Set(play.players.map(({ name }) => textKey(name)));
+	const storedGuests = play.guests.map(({ name }) => name);
+	const storedNames = new Set(
+		[...play.players.map(({ name }) => name), ...storedGuests.filter((name) => name !== null)].map(textKey)
+	);
 	return (
 		play.game.id === input.gameId &&
 		(input.playedOn === undefined || play.playedOn === input.playedOn) &&
@@ -101,6 +120,8 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 		reasons.size === play.outcomeReasons.length &&
 		play.outcomeReasons.every((reason) => reasons.has(reason)) &&
 		play.players.every(({ id, name }) => ids.has(id) || names.has(textKey(name))) &&
+		nameless(storedGuests) === nameless(guests) &&
+		storedGuests.every((name) => name === null || names.has(textKey(name))) &&
 		[...ids].every((id) => storedIds.has(id)) &&
 		[...names].every((name) => storedNames.has(name)) &&
 		expansions.size === storedExpansions.size &&
@@ -109,25 +130,29 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 }
 
 /**
- * Takes names into the selection: known players are selected, others are kept as new, each name
- * once. New ones that exist by now become known ones too.
+ * Takes names into the selection: known players are selected, others are kept as guests, each name
+ * once. Guests who are on the list by now become players too.
  */
 export function adoptNames(
-	values: Pick<PlayFormValues, 'playerIds' | 'newPlayers'>,
+	values: Pick<PlayFormValues, 'playerIds' | 'named'>,
 	names: string[],
 	players: { id: number; name: string }[]
-): Pick<PlayFormValues, 'playerIds' | 'newPlayers'> {
+): Pick<PlayFormValues, 'playerIds' | 'named'> {
 	const known = new Map(players.map(({ id, name }) => [textKey(name), id]));
 	const ids = new Set(values.playerIds);
-	const added = new Map<string, NewPlayer>();
-	for (const entry of [...values.newPlayers, ...names.map((name) => ({ name: name.trim(), on: true }))]) {
+	const added = new Map<string, NamedGuest>();
+	for (const entry of [
+		...values.named,
+		...names.map((name) => ({ name: name.trim(), on: true, regular: false }))
+	]) {
 		const key = textKey(entry.name);
 		const id = known.get(key);
 		if (id === undefined) {
-			if (key) added.set(key, { name: added.get(key)?.name ?? entry.name, on: entry.on });
+			const before = added.get(key);
+			if (key) added.set(key, { ...entry, name: before?.name ?? entry.name, regular: before?.regular ?? entry.regular });
 		} else if (entry.on) ids.add(id);
 	}
-	return { playerIds: [...ids], newPlayers: [...added.values()] };
+	return { playerIds: [...ids], named: [...added.values()] };
 }
 
 /** Is the form still the same? The request id and deselected new names do not count. */
@@ -139,7 +164,8 @@ export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): bo
 			form.locationId,
 			form.locationId === ELSEWHERE ? form.place.trim() : '',
 			[...form.playerIds].sort((a, b) => a - b),
-			form.newPlayers.filter(({ on }) => on).map(({ name }) => name),
+			form.named.filter(({ on }) => on).map(({ name, regular }) => [name, regular]),
+			form.guests,
 			[...form.expansionIds].sort((a, b) => a - b),
 			form.pending.trim(),
 			form.note,

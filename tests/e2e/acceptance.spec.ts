@@ -176,8 +176,9 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 		// The location of the play is the current one of the game.
 		await expect(sheet.getByLabel('Location').locator('option:checked')).toHaveText(names.cellar);
 		const group = sheet.getByRole('group', { name: 'Who played?' });
-		await group.getByLabel('New player').fill(names.player);
+		await group.getByLabel('Guest with a name').fill(names.player);
 		await group.getByRole('button', { name: 'Add' }).click();
+		await group.getByRole('checkbox', { name: `${names.player} plays regularly` }).check();
 		await sheet.getByLabel('Note (optional)').fill(names.playNote);
 		await sheet.getByRole('button', { name: 'Log a play' }).click();
 		await expect(toast(marta, 'Play logged')).toBeVisible();

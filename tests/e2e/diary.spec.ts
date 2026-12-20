@@ -75,7 +75,7 @@ test('without a game the form says what is missing; the location follows the gam
 	expect(await plays(key)).toMatchObject([{ game: { title: 'Catan' }, locationName: null }]);
 });
 
-test('players: the most recent ones first, new ones can be added and are selected', async ({ page }) => {
+test('players: the most recent ones first; whoever is added is a guest of this play only', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 	for (const name of ['Anna', 'Ben']) await restOk(key, 'POST', '/players', { name }, 201);
@@ -84,7 +84,7 @@ test('players: the most recent ones first, new ones can be added and are selecte
 	const group = sheet(page).getByRole('group', { name: 'Who played?' });
 	await expect(group.locator('[aria-pressed]')).toHaveText(['Cem', 'Anna', 'Ben']);
 
-	const field = group.getByLabel('New player');
+	const field = group.getByLabel('Guest with a name');
 	await field.fill('Eva');
 	await group.getByRole('button', { name: 'Add' }).click();
 	await expect(person(page, 'Eva')).toHaveAttribute('aria-pressed', 'true');
@@ -98,8 +98,9 @@ test('players: the most recent ones first, new ones can be added and are selecte
 	await field.fill('Finn');
 	await save(page).click();
 	await expect(toast(page, 'Play logged')).toBeVisible();
-	const names = (await plays(key))[0].players.map((player: { name: string }) => player.name);
-	expect(names).toEqual(['Anna', 'Eva', 'Finn']);
+	expect((await plays(key))[0]).toMatchObject({ players: [{ name: 'Anna' }], guests: [{ name: 'Eva' }, { name: 'Finn' }] });
+	const list = (await restOk(key, 'GET', '/players')).players.map(({ name }: { name: string }) => name);
+	expect(list).toEqual(['Anna', 'Ben', 'Cem']);
 });
 
 test('how it was today: one tap, reasons only for “didn’t fit”, changed and removed later', async ({ page }) => {
@@ -112,7 +113,7 @@ test('how it was today: one tap, reasons only for “didn’t fit”, changed an
 
 	await page.goto(`/diary/new?game=${game.id}`);
 	for (const name of ['Anna', 'Ben']) {
-		await sheet(page).getByLabel('New player').fill(name);
+		await sheet(page).getByLabel('Guest with a name').fill(name);
 		await sheet(page).getByRole('button', { name: 'Add' }).click();
 	}
 	await answer('Great').click();
@@ -173,7 +174,7 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await signInAtProvider(page, 'anna');
 	await sheet(page).getByLabel('Date').fill('2026-11-30');
 	await person(page, player).click();
-	await sheet(page).getByLabel('New player').fill('Eva');
+	await sheet(page).getByLabel('Guest with a name').fill('Eva');
 	await sheet(page).getByRole('button', { name: 'Add' }).click();
 	await sheet(page).getByLabel('Note').fill('Close finish');
 	await person(page, 'Didn’t fit').click();
@@ -293,7 +294,7 @@ test('a change after a lost response leads to the saved play', async ({ page }) 
 	await save(page).click();
 	await expect(sheet(page).getByRole('alert')).toBeVisible();
 	await sheet(page).getByLabel('Note').fill('Second version');
-	await sheet(page).getByLabel('New player').fill('Eva');
+	await sheet(page).getByLabel('Guest with a name').fill('Eva');
 	await save(page).click();
 	const edit = sheet(page, 'Edit play');
 	await expect(edit.getByText('This play was already saved')).toBeVisible();
@@ -306,7 +307,7 @@ test('a change after a lost response leads to the saved play', async ({ page }) 
 	await expect(edit.getByLabel('Note')).toHaveValue('Second version');
 	await edit.getByRole('button', { name: 'Save' }).click();
 	await expect(page).toHaveURL(`/games/${game.id}`);
-	expect(await plays(key)).toMatchObject([{ note: 'Second version', locationName: place, players: [{ name: 'Eva' }] }]);
+	expect(await plays(key)).toMatchObject([{ note: 'Second version', locationName: place, guests: [{ name: 'Eva' }] }]);
 });
 
 test('closing with entries asks first, without entries it does not', async ({ page }) => {
@@ -608,3 +609,71 @@ test('a game taken along: any place can be given, and is suggested next time', a
 	await expect(form.locator('datalist option')).toHaveAttribute('value', 'At Alex’s');
 });
 
+test('guests: counted with one tap each, shown in the diary, and one of them becomes a regular player', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
+	await page.goto(`/diary/new?game=${game.id}`);
+	const more = sheet(page).getByRole('button', { name: 'One guest more' });
+	const fewer = sheet(page).getByRole('button', { name: 'One guest fewer' });
+	await expect(fewer).toBeDisabled();
+	for (let tap = 0; tap < 3; tap += 1) await more.click();
+	await fewer.click();
+	await expect(sheet(page).getByLabel('Guests without a name')).toHaveText('2');
+	await person(page, 'Anna').click();
+	await sheet(page).getByLabel('Guest with a name').fill('Jonas');
+	await sheet(page).getByRole('button', { name: 'Add' }).click();
+	await sheet(page).getByRole('group', { name: 'How was it today?' }).getByRole('button', { name: 'Great' }).click();
+	await save(page).click();
+	await expect(toast(page, 'Play logged')).toBeVisible();
+	// Guests count as players.
+	await page.getByRole('dialog').getByRole('heading', { name: 'Plays' }).click();
+	const latest = page.getByRole('list', { name: 'Latest plays' });
+	await expect(latest).toContainText('with Anna, Jonas and 2 guests');
+	await expect(latest).toContainText('4 players: great');
+	await page.goto('/diary');
+	await expect(page.getByRole('main')).toContainText('with Anna, Jonas and 2 guests');
+
+	const [play] = await plays(key);
+	await page.goto(`/diary/${play.id}`);
+	const edit = sheet(page, 'Edit play');
+	await expect(edit.getByLabel('Guests without a name')).toHaveText('2');
+	await edit.getByRole('button', { name: 'One guest fewer' }).click();
+	await edit.getByRole('checkbox', { name: 'Jonas plays regularly' }).check();
+	await edit.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect((await plays(key))[0]).toMatchObject({ players: [{ name: 'Anna' }, { name: 'Jonas' }], guests: [{ name: null }] });
+	expect((await restOk(key, 'GET', '/players')).players).toHaveLength(2);
+});
+
+test('a play with only guests, and a player who is off the list stays in it when it is changed', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.goto(`/diary/new?game=${game.id}`);
+	await sheet(page).getByRole('button', { name: 'One guest more' }).click();
+	await save(page).click();
+	await expect(toast(page, 'Play logged')).toBeVisible();
+	expect((await plays(key))[0]).toMatchObject({ players: [], guests: [{ name: null }] });
+
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: '2026-11-01', newPlayers: ['Anna'] }, 201);
+	await page.goto('/more/players');
+	await page.getByRole('link', { name: /^Anna/ }).click();
+	await page.getByRole('button', { name: 'Take off the list' }).click();
+	await expect(toast(page, '“Anna” is no longer on the list.')).toBeVisible();
+	await page.goto('/diary/new');
+	await expect(sheet(page).getByRole('group', { name: 'Who played?' })).toBeVisible();
+	await expect(person(page, 'Anna')).toHaveCount(0);
+	await page.goto(`/diary/${play.id}`);
+	const edit = sheet(page, 'Edit play');
+	await expect(edit.getByRole('button', { name: 'Anna' })).toHaveAttribute('aria-pressed', 'true');
+	await edit.getByLabel('Note').fill('Rematch');
+	await edit.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect((await plays(key)).find(({ id }: { id: number }) => id === play.id)).toMatchObject({ note: 'Rematch', players: [{ name: 'Anna' }] });
+
+	await page.goto('/more/players');
+	await page.getByRole('button', { name: 'Put back: Anna' }).click();
+	await expect(toast(page, '“Anna” is back on the list.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'No longer on the list' })).toHaveCount(0);
+});

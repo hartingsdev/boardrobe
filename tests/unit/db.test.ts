@@ -40,6 +40,7 @@ describe('openDb', () => {
 				'games',
 				'locations',
 				'play_expansions',
+				'play_guests',
 				'play_players',
 				'players',
 				'plays',

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, migrations, openDb, type Database } from '#lib/server/db.js';
+import { allPlayers } from '#lib/server/domain/players.js';
+import { newestPlays } from '#lib/server/domain/plays.js';
 import { getGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
@@ -660,6 +662,27 @@ describe('Migration 7: how a play went', () => {
 		expect(set('didnt_fit', '["too_long"]')).not.toThrow();
 		expect(set('didnt_fit', 'no JSON')).toThrow(/CHECK|JSON/);
 		for (const outcome of ['great', 'okay', null]) expect(set(outcome, '["too_long"]')).toThrow(/CHECK/);
+		db.close();
+	});
+});
+
+describe('Migration 9: guests', () => {
+	it('leaves all plays as they are, and all players are regular ones', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 8));
+		const account = Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid);
+		const game = db
+			.prepare("INSERT INTO games(account_id, title, title_key, archived_at) VALUES (?, 'Azul', 'azul', '2026-12-01T10:00:00.000Z')")
+			.run(account).lastInsertRowid;
+		const play = db.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')").run(account, game).lastInsertRowid;
+		const player = Number(db.prepare("INSERT INTO players(account_id, name, name_key) VALUES (?, 'Anna', 'anna')").run(account).lastInsertRowid);
+		db.prepare('INSERT INTO play_players(play_id, player_id) VALUES (?, ?)').run(play, player);
+		const before = ['plays', 'play_players'].map((table) => rows(db, `SELECT * FROM ${table}`));
+		migrate(db, migrations.filter(({ version }) => version <= 9));
+		expect(['plays', 'play_players'].map((table) => rows(db, `SELECT * FROM ${table}`))).toEqual(before);
+		newest(db);
+		expect(allPlayers(db, account)).toEqual([{ id: player, name: 'Anna', regular: true }]);
+		expect(newestPlays(db, account)).toMatchObject([{ players: [{ id: player, name: 'Anna' }], guests: [] }]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
 		db.close();
 	});
 });

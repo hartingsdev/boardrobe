@@ -80,7 +80,8 @@
 			locationId: locationOf(id),
 			place: '',
 			playerIds: [],
-			newPlayers: [],
+			named: [],
+			guests: 0,
 			expansionIds: [],
 			pending: '',
 			note: '',
@@ -117,7 +118,8 @@
 				place: values.place ?? '',
 				outcome: values.outcome ?? '',
 				outcomeReasons: values.outcomeReasons ?? [],
-				...adoptNames(values, [], players),
+				guests: values.guests ?? 0,
+				...adoptNames({ ...values, named: values.named ?? [] }, [], players),
 				locationId: placeOption(values.locationId)
 			};
 			placeChosen = own;
@@ -142,16 +144,17 @@
 	/** What the chosen game offers. */
 	const expansions = $derived(games.find(({ id }) => String(id) === current.gameId)?.expansions ?? []);
 
-	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'outcome', 'outcomeReasons', 'note'];
+	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'guests', 'outcome', 'outcomeReasons', 'note'];
 	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
 
-	function addPlayer() {
+	function addGuest() {
 		const name = current.pending.trim();
 		if (!name) return;
 		Object.assign(current, adoptNames(current, [name], players));
 		current.pending = '';
 		announcement = `${name} added.`;
 	}
+	const count = (step: number) => (current.guests = Math.max(0, current.guests + step));
 	const choose = (id: number, on: boolean) =>
 		(current.playerIds = on ? [...current.playerIds, id] : current.playerIds.filter((other) => other !== id));
 	/** One answer at most; pressing it again removes it. The reasons belong only to the answer they were given for. */
@@ -254,7 +257,7 @@
 
 	<fieldset>
 		<legend>Who played? <span>(optional)</span></legend>
-		{#if players.length || current.newPlayers.length}
+		{#if players.length}
 			<div class="chips">
 				{#each players as { id, name } (id)}
 					<Toggle
@@ -264,31 +267,58 @@
 						bind:pressed={() => current.playerIds.includes(id), (on) => choose(id, on)}
 					/>
 				{/each}
-				{#each current.newPlayers as player (player.name)}
-					<Toggle label={player.name} name="newPlayers" value={player.name} bind:pressed={player.on} />
-				{/each}
 			</div>
 		{/if}
 		<p class="visually-hidden" aria-live="polite">{announcement}</p>
-		<div class="add">
-			<!-- A name still in the field goes along too. -->
-			<Field label="New player" error={sender.at('playerIds', 'newPlayers')}>
-				{#snippet children(control)}
-					<input
-						name="newPlayers"
-						autocomplete="off"
-						maxlength="200"
-						bind:value={current.pending}
-						onkeydown={(event) => {
-							if (event.key !== 'Enter' || event.isComposing || !current.pending.trim()) return;
-							event.preventDefault();
-							addPlayer();
-						}}
-						{...control}
-					/>
-				{/snippet}
-			</Field>
-			<Button onclick={addPlayer}>Add</Button>
+
+		<div class="guests" role="group" aria-labelledby="{uid}-guests">
+			<div class="stepper">
+				<span id="{uid}-guests">Guests <small>only for this play</small></span>
+				<Button aria-label="One guest fewer" disabled={current.guests === 0} onclick={() => count(-1)}>−</Button>
+				<output aria-live="polite" aria-label="Guests without a name">{current.guests}</output>
+				<Button aria-label="One guest more" disabled={current.guests >= 49} onclick={() => count(1)}>+</Button>
+				<input type="hidden" name="guestCount" value={current.guests} />
+			</div>
+			{#if current.named.length}
+				<ul>
+					{#each current.named as guest (guest.name)}
+						<li>
+							<Toggle
+								label={guest.name}
+								name={guest.regular ? 'newPlayers' : 'guests'}
+								value={guest.name}
+								bind:pressed={guest.on}
+							/>
+							{#if guest.on}
+								<label>
+									<input type="checkbox" aria-label="{guest.name} plays regularly" bind:checked={guest.regular} />
+									Plays regularly
+								</label>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<div class="add">
+				<!-- A name still in the field goes along too. -->
+				<Field label="Guest with a name" error={sender.at('playerIds', 'newPlayers', 'guests')}>
+					{#snippet children(control)}
+						<input
+							name="guests"
+							autocomplete="off"
+							maxlength="200"
+							bind:value={current.pending}
+							onkeydown={(event) => {
+								if (event.key !== 'Enter' || event.isComposing || !current.pending.trim()) return;
+								event.preventDefault();
+								addGuest();
+							}}
+							{...control}
+						/>
+					{/snippet}
+				</Field>
+				<Button onclick={addGuest}>Add</Button>
+			</div>
 		</div>
 	</fieldset>
 
@@ -390,6 +420,51 @@
 	}
 	.buttons > :global([type='submit']) {
 		flex: 1;
+	}
+	.guests {
+		display: grid;
+		gap: var(--s3);
+	}
+	.stepper {
+		display: flex;
+		align-items: center;
+		gap: var(--s2);
+	}
+	.stepper span {
+		flex: 1;
+		min-width: 0;
+		font-weight: 650;
+	}
+	.stepper small {
+		display: block;
+		color: var(--muted);
+		font-size: var(--text-small);
+		font-weight: 400;
+	}
+	.stepper > :global(.button) {
+		width: var(--control);
+		padding: 0;
+		font-size: var(--text-big);
+		line-height: 1;
+	}
+	output {
+		min-width: 2ch;
+		font-size: var(--text-strong);
+		font-weight: 650;
+		font-variant-numeric: tabular-nums;
+		text-align: center;
+	}
+	ul {
+		display: grid;
+		gap: var(--s2);
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 var(--s4);
 	}
 	.add {
 		display: grid;
