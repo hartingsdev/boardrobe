@@ -4,18 +4,28 @@
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import { appName, areaName } from '../../nav.js';
 
-	let { title, children }: { title: string; children: Snippet } = $props();
+	interface Props {
+		title: string;
+		/** For pages with two columns. */
+		wide?: boolean;
+		children: Snippet;
+	}
+
+	let { title, wide = false, children }: Props = $props();
 </script>
 
 <svelte:head><title>{title} – {appName}</title></svelte:head>
 
 <PageBar {title} back={{ href: '/more', label: areaName }} />
-<div class="content">{@render children()}</div>
+<div class="content" class:wide>{@render children()}</div>
 
 <style>
 	.content {
 		display: grid;
 		gap: var(--s5);
 		max-width: 35rem;
+	}
+	.wide {
+		max-width: 64rem;
 	}
 </style>

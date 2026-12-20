@@ -179,7 +179,6 @@ test('a key appears exactly once and ends when it is revoked', async ({ page, co
 	await page.getByRole('button', { name: 'Copy address' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app}/mcp`);
 	await expect(page.getByRole('heading', { name: 'Send the key along' })).toBeVisible();
-	// Whoever has keys finds them without searching; everybody else opens the section (tests/e2e/acceptance.spec.ts).
 	await expect(page.getByLabel('What is the key for?')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Create key' }).click();
@@ -496,13 +495,25 @@ test('each agent has its own instructions, and they lead to the form for a key',
 	await expect(main).toContainText('bearer_token_env_var = "BOARDROBE_KEY"');
 	await page.getByRole('radio', { name: 'Other' }).check();
 	await expect(main).toContainText('Authorization: Bearer YOUR_KEY');
-	// Open from the start, because the account already has the key of these tests.
-	await page.getByRole('heading', { name: 'Your keys' }).click();
-	await expect(page.getByLabel('What is the key for?')).toBeHidden();
 	await page.getByRole('button', { name: 'Create a key' }).click();
 	await expect(page.getByLabel('What is the key for?')).toBeFocused();
 	for (const agent of ['Claude', 'Codex', 'Other']) {
 		await page.getByRole('radio', { name: agent }).check();
 		await expect(main).not.toContainText(/client secret|and secret/i);
+	}
+});
+
+test('the keys stand to the left of the instructions, on a phone below them', async ({ page }) => {
+	await account(page);
+	for (const width of [390, 720, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto('/more/access');
+		const keys = (await page.getByRole('region', { name: 'Your keys' }).boundingBox())!;
+		const guide = (await page.getByRole('group', { name: 'Which agent do you use?' }).boundingBox())!;
+		if (width < 720) expect(keys.y).toBeGreaterThan(guide.y + guide.height);
+		else {
+			expect(keys.x + keys.width).toBeLessThan(guide.x);
+			expect(Math.abs(keys.y - guide.y)).toBeLessThan(8);
+		}
 	}
 });
