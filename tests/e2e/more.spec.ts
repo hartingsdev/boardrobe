@@ -16,7 +16,7 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Where your games are', 'Categories', 'Tags', 'Put away', 'Who you play with', 'Connect Claude', 'Save a copy', 'Sign out'];
+	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'Who you play with', 'Connect Claude', 'Save a copy', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
 	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Your people', 'Your account']);
@@ -162,7 +162,7 @@ test('archive: restoring asks only without a location, deleting only without pla
 	await entry(page, 'Risk').getByRole('button', { name: /Delete/ }).click();
 	await entry(page, 'Risk').getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“Risk” has been deleted.')).toBeVisible();
-	await expect(page.getByText('Nothing put away')).toBeVisible();
+	await expect(page.getByText('The archive is empty')).toBeVisible();
 	const { games } = await restOk(key, 'GET', '/games');
 	expect(games.map((game: any) => [game.title, game.locationId])).toEqual([['Azul', home], ['Catan', home]]);
 });

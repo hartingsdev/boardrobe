@@ -226,12 +226,12 @@ const AREAS: Area[] = [
 		sheet: () => true
 	},
 	{ name: 'Players', path: () => '/more/players', ready: heading('Who you play with') },
-	{ name: 'Put away', path: () => '/more/archive', ready: heading('Put away') },
+	{ name: 'Archive', path: () => '/more/archive', ready: heading('Archive') },
 	{ name: 'Connect Claude', path: () => '/more/access', ready: heading('Connect Claude') },
 	{ name: 'Stats, all ranks', path: () => '/stats?list=most', ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Form: edit a play', path: () => `/diary/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Edit play' }), sheet: () => true },
 	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
-	{ name: 'Details, archived game', path: () => `/games/${fx.archived}`, ready: (page) => page.getByText('Put away, no longer on the shelf.'), sheet: () => true },
+	{ name: 'Details, archived game', path: () => `/games/${fx.archived}`, ready: (page) => page.getByText('In the archive, no longer on the shelf.'), sheet: () => true },
 	{ name: 'Save a copy', path: () => '/more/export', ready: heading('Save a copy') },
 	{ name: 'Error page', path: () => '/no-such-page', ready: heading('This page doesn’t exist') },
 	{ name: 'Failed sign-in', path: () => '/auth/callback?code=x&state=y', ready: heading('That didn’t work') },
@@ -307,7 +307,7 @@ const AREAS: Area[] = [
 	{ name: 'Empty: stats without plays', user: () => fx.empty.game, path: () => '/stats', ready: (page) => page.getByText('Log your first play') },
 	{ name: 'Empty: locations', user: () => fx.empty.nothing, path: () => '/more/locations', ready: (page) => page.getByText('No location yet') },
 	{ name: 'Empty: players', user: () => fx.empty.nothing, path: () => '/more/players', ready: (page) => page.getByText('Nobody added yet') },
-	{ name: 'Empty: archive', user: () => fx.empty.nothing, path: () => '/more/archive', ready: (page) => page.getByText('Nothing put away') }
+	{ name: 'Empty: archive', user: () => fx.empty.nothing, path: () => '/more/archive', ready: (page) => page.getByText('The archive is empty') }
 ];
 
 /** Runs in the browser: everything the checks want to know about the page. */

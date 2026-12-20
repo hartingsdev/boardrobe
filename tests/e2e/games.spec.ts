@@ -535,17 +535,17 @@ test('with plays a game can be archived, without them deleted only after a confi
 	await page.goto('/games?minutes=60');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	// Not on the page of the game, but below the form.
-	await expect(detail(page).getByRole('button', { name: 'Put away' })).toHaveCount(0);
+	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
 	await toEdit(page);
 	await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Put away' }).click();
-	await expect(toast(page, '“Azul” has been put away.')).toBeVisible();
+	await page.getByRole('button', { name: 'Archive' }).click();
+	await expect(toast(page, '“Azul” is now in the archive.')).toBeVisible();
 	await expect(page).toHaveURL('/games?minutes=60');
 	await expect(titles(page, '30 to 60 min')).toHaveText(['Catan', 'Dominion']);
 
 	await page.getByRole('link', { name: /Catan/ }).click();
 	await toEdit(page);
-	await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Delete' }).click();
 	await page.getByRole('button', { name: 'Cancel' }).click();
 	await expect(page.getByRole('button', { name: 'Delete' })).toBeFocused();
@@ -557,11 +557,11 @@ test('with plays a game can be archived, without them deleted only after a confi
 
 	// An archived game stays reachable through its link, without buttons that do not work.
 	await page.goto(`/games/${played.id}`);
-	await expect(detail(page)).toContainText('Put away, no longer on the shelf');
-	await expect(detail(page).getByRole('button', { name: 'Put away' })).toHaveCount(0);
+	await expect(detail(page)).toContainText('In the archive, no longer on the shelf');
+	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
 	await expect(detail(page).getByRole('heading', { name: 'Location' })).toHaveCount(0);
 	await toEdit(page);
-	await expect(page.getByRole('button', { name: /Put away|Delete/ })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: /Archive|Delete/ })).toHaveCount(0);
 	expect((await page.goto(`/games/${fresh.id}`))!.status()).toBe(404);
 	await expect(page.getByText('This game doesn’t exist.')).toBeVisible();
 });

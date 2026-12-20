@@ -54,7 +54,7 @@
 				},
 				{
 					href: '/more/archive',
-					label: 'Put away',
+					label: 'Archive',
 					text: data.archived ? `${gamesText(data.archived)} no longer on your shelf` : 'Games that left your shelf',
 					icon: 'M3.5 5h17v4h-17zM5 9v11h14V9M10 13h4',
 					palette: 8

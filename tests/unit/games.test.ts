@@ -1296,7 +1296,7 @@ describe('deleteGame', () => {
 		const game = make('Azul');
 		addPlay(game.id);
 		const error = expectDomainError(() => deleteGame(fx.db, noImages, fx.a, game.id), 'conflict');
-		expect(error.message).toBe('This game has plays. Put it away (archive it) instead.');
+		expect(error.message).toBe('This game has plays. Archive it instead.');
 		expect(getGame(fx.db, fx.a, game.id)).toEqual(game);
 	});
 });

@@ -214,7 +214,7 @@
 		<h2 id={titleId} class:long lang={long ? 'de' : undefined}>{game.title}</h2>
 		{#if game.description}<p>{game.description}</p>{/if}
 
-		{#if game.archivedAt}<p class="archived">Put away, no longer on the shelf.</p>{/if}
+		{#if game.archivedAt}<p class="archived">In the archive, no longer on the shelf.</p>{/if}
 		<div class="main">
 			{#if !game.archivedAt}
 				<Button variant="primary" href="/diary/new?game={game.id}{query.replace('?', '&')}">Log a play</Button>

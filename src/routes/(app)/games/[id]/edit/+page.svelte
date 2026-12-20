@@ -51,13 +51,13 @@
 	<div class="remove">
 		{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
 		{#if data.hasPlays}
-			<p>A game you put away leaves the shelf. Its plays stay, and you can bring it back under “My stuff”.</p>
+			<p>An archived game leaves the shelf. Its plays stay, and you can bring it back under “My stuff”.</p>
 			<form
 				method="POST"
 				action={action('archive')}
-				use:enhance={remove(`“${data.game.title}” has been put away.`)}
+				use:enhance={remove(`“${data.game.title}” is now in the archive.`)}
 			>
-				<Button type="submit" disabled={removal.busy}>Put away</Button>
+				<Button type="submit" disabled={removal.busy}>Archive</Button>
 			</form>
 		{:else}
 			<Confirm label="Delete" question="Delete “{data.game.title}” for good?">
