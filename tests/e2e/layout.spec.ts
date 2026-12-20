@@ -281,11 +281,11 @@ const AREAS: Area[] = [
 	{ name: 'Players', path: () => '/more/players', ready: heading('People') },
 	{ name: 'Archive', path: () => '/more/archive', ready: heading('Archive') },
 	{ name: 'Connect agent', path: () => '/more/access', ready: heading('Connect agent') },
-	...['Codex', 'Other'].map((agent) => ({
+	...['Claude Code', 'Codex', 'Other'].map((agent) => ({
 		name: `Connect agent, ${agent}`,
 		path: () => '/more/access',
 		prepare: (page: Page) => page.getByRole('radio', { name: agent }).check(),
-		ready: (page: Page) => page.getByRole('heading', { name: 'Add the server' })
+		ready: (page: Page) => page.getByRole('radio', { name: agent, checked: true })
 	})),
 	{
 		name: 'Connect agent, rotating a key',

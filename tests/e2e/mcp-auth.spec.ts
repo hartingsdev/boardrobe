@@ -62,7 +62,8 @@ for (const path of ['', '/mcp']) {
 		expect(response.headers()['access-control-allow-origin']).toBe('*');
 		expect(await response.json()).toMatchObject({
 			resource: `${app}/mcp`,
-			authorization_servers: [provider]
+			// Agents sign in with the separate client, which has an issuer of its own.
+			authorization_servers: ['http://127.0.0.1:4177']
 		});
 	});
 }

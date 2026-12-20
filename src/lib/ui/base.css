@@ -88,6 +88,30 @@ a {
 	background: var(--bg);
 }
 
+/*
+ * The arrow of the browser sits right at the edge, in the rounded end of the field. This one, of two strokes, keeps the
+ * same distance from the edge as the text on the left.
+ */
+select {
+	--stroke: transparent 42%, var(--ink) 42% 58%, transparent 58%;
+	padding-right: calc(var(--s4) + 24px);
+	appearance: none;
+	background-image: linear-gradient(45deg, var(--stroke)), linear-gradient(135deg, var(--stroke));
+	background-position:
+		right calc(var(--s4) + 6px) center,
+		right var(--s4) center;
+	background-size: 7px 7px;
+	background-repeat: no-repeat;
+	cursor: pointer;
+}
+@media (forced-colors: active) {
+	select {
+		padding-right: var(--s4);
+		appearance: auto;
+		background-image: none;
+	}
+}
+
 textarea {
 	border-radius: var(--r-sheet);
 	padding-block: var(--s3);

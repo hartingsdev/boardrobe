@@ -28,7 +28,7 @@ npx vitest run           # unit tests
 npx playwright test      # browser tests; builds the app and starts it, together with the test service, on fresh data
 ```
 
-`npm test` runs the unit tests and the browser tests one after the other. The browser tests use ports 4173, 4174 and 4176. Two files cover acceptance: `tests/e2e/acceptance.spec.ts` (the whole journey, REST and MCP, two separate accounts, a server log with nothing confidential in it) and `tests/e2e/layout.spec.ts` (all pages, sheets and forms with 100 games, plus empty states, messages on fields and error pages at 320, 390, 768 and 1280 px, light and dark: no sideways scrolling, tap targets of at least 44 px, no axe violations of WCAG 2.1 A and AA). `LAYOUT_SCREENSHOTS=<folder>` also saves screenshots.
+`npm test` runs the unit tests and the browser tests one after the other. The browser tests use ports 4173, 4174, 4176 and 4177. Two files cover acceptance: `tests/e2e/acceptance.spec.ts` (the whole journey, REST and MCP, two separate accounts, a server log with nothing confidential in it) and `tests/e2e/layout.spec.ts` (all pages, sheets and forms with 100 games, plus empty states, messages on fields and error pages at 320, 390, 768 and 1280 px, light and dark: no sideways scrolling, tap targets of at least 44 px, no axe violations of WCAG 2.1 A and AA). `LAYOUT_SCREENSHOTS=<folder>` also saves screenshots.
 
 ## Building and running
 

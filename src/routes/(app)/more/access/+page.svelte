@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -19,7 +19,7 @@
 
 	let { data }: PageProps = $props();
 
-	let agent = $state<'claude' | 'codex' | 'other'>('claude');
+	let agent = $state<'claude' | 'claude-code' | 'codex' | 'other'>(untrack(() => (data.clientId ? 'claude' : 'claude-code')));
 	/** Name of the server in the settings of programs, and the variable for its key. */
 	const slug = appName.toLowerCase();
 	const variable = `${appName.toUpperCase()}_KEY`;
@@ -29,6 +29,8 @@
 	let restored = $state(false);
 	/** The key just created or rotated, only here in memory and only until the page is left. */
 	let created = $state.raw<{ name: string; secret: string } | null>(null);
+	/** What the texts to copy contain: the new key as long as it is shown. */
+	const key = $derived(created?.secret ?? 'YOUR_KEY');
 	let panel = $state<HTMLElement>();
 	let nameField = $state<HTMLInputElement>();
 	/** Only once the form can be sent in the background; the server rejects it otherwise. */
@@ -65,22 +67,20 @@
 <svelte:window onpagehide={() => (created = null)} />
 
 {#snippet copy(value: string, label: string)}
-	<code>{value}</code>
-	<CopyButton {value} {label} />
+	<div class="copy">
+		<code>{value}</code>
+		<CopyButton {value} {label} />
+	</div>
 {/snippet}
 
 {#snippet keyStep()}
 	<li>
-		<h2>Create a key</h2>
-		<p>The key signs the agent in as you. It is shown only once, so keep the page open until you are done.</p>
-		<Button onclick={toKeys}>Create a key</Button>
-	</li>
-{/snippet}
-
-{#snippet tryStep()}
-	<li>
-		<h2>Try it out</h2>
-		<p>Ask: “Which games do I have in {appName}?”</p>
+		{#if created}
+			<p>Your new key is already in the text below. Copy everything before you press “Done”.</p>
+		{:else}
+			<p>Create a key. It is shown only once, so keep the page open until you are done.</p>
+			<Button onclick={toKeys}>Create a key</Button>
+		{/if}
 	</li>
 {/snippet}
 
@@ -95,79 +95,70 @@
 				label="Which agent do you use?"
 				options={[
 					{ value: 'claude', label: 'Claude' },
+					{ value: 'claude-code', label: 'Claude Code' },
 					{ value: 'codex', label: 'Codex' },
 					{ value: 'other', label: 'Other' }
 				]}
 				bind:value={agent}
 			/>
-
-			{#if agent === 'claude'}
-				{#if data.clientId}
-					<p>For Claude in the browser, on your computer and on your phone.</p>
-					<ol>
+			{#if agent === 'claude' && !data.clientId}
+				<p>
+					Claude in the browser and on your phone can’t sign in to this app yet. Whoever runs it can set that up. Claude
+					Code already works, with a key.
+				</p>
+			{:else}
+				<ol>
+					{#if agent === 'claude'}
 						<li>
-							<h2>Add a connector</h2>
-							<p>In Claude, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
+							<p>In Claude, go to “Connectors” and add a custom connector with this address:</p>
 							{@render copy(data.mcpUrl, 'Copy address')}
 						</li>
 						<li>
-							<h2>Enter the client ID</h2>
-							<p>As the sign-in method, choose OAuth with your own OAuth client, and paste this ID. Leave the secret empty.</p>
-							{@render copy(data.clientId, 'Copy client ID')}
+							<p>Enter this client ID. Leave the secret empty.</p>
+							{@render copy(data.clientId ?? '', 'Copy client ID')}
 						</li>
 						<li>
-							<h2>Sign in</h2>
-							<p>Press “Connect” and sign in with the same account as here.</p>
+							<p>Press “Connect” and sign in with the same account as here. You don’t need a key.</p>
 						</li>
-						{@render tryStep()}
-					</ol>
-				{:else}
-					<p class="note">
-						Claude in the browser and on your phone can’t connect to this app yet: whoever runs it has to set that up first.
-						Claude Code already works, with a key.
-					</p>
-				{/if}
-				<section class="more">
-					<h2>Claude Code</h2>
-					<p>In the terminal it works with a key. Create one under “Your keys” and put it into this command:</p>
-					{@render copy(
-						`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer YOUR_KEY"`,
-						'Copy command'
-					)}
-				</section>
-			{:else if agent === 'codex'}
-				<ol>
-					{@render keyStep()}
+					{:else if agent === 'claude-code'}
+						{@render keyStep()}
+						<li>
+							<p>Run this command in the terminal:</p>
+							{@render copy(
+								`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer ${key}"`,
+								'Copy command'
+							)}
+						</li>
+					{:else if agent === 'codex'}
+						{@render keyStep()}
+						<li>
+							<p>
+								Put this line into the profile of your shell and open a new terminal. Codex needs the variable every time it
+								starts:
+							</p>
+							{@render copy(`export ${variable}="${key}"`, 'Copy line')}
+						</li>
+						<li>
+							<p>Run this command there:</p>
+							{@render copy(
+								`codex mcp add ${slug} --url ${data.mcpUrl} --bearer-token-env-var ${variable}`,
+								'Copy command'
+							)}
+						</li>
+					{:else}
+						{@render keyStep()}
+						<li>
+							<p>Add a remote MCP server (“Streamable HTTP”) with this address:</p>
+							{@render copy(data.mcpUrl, 'Copy address')}
+						</li>
+						<li>
+							<p>Set this header. Some programs ask only for the key and call it “bearer token”.</p>
+							{@render copy(`Authorization: Bearer ${key}`, 'Copy header')}
+						</li>
+					{/if}
 					<li>
-						<h2>Store the key</h2>
-						<p>Put it into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
-						{@render copy(`export ${variable}="YOUR_KEY"`, 'Copy line')}
+						<p>Try it out. Ask: “Which games do I have in {appName}?”</p>
 					</li>
-					<li>
-						<h2>Add the server</h2>
-						<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
-						{@render copy(
-							`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
-							'Copy lines'
-						)}
-					</li>
-					{@render tryStep()}
-				</ol>
-			{:else}
-				<p>Any agent works that can use a remote MCP server (“Streamable HTTP”) and send a header of your choice.</p>
-				<ol>
-					{@render keyStep()}
-					<li>
-						<h2>Add the server</h2>
-						<p>Enter this address as a remote MCP server:</p>
-						{@render copy(data.mcpUrl, 'Copy address')}
-					</li>
-					<li>
-						<h2>Send the key along</h2>
-						<p>Set this header, with your key in it. Some programs ask only for the key and call it “bearer token”.</p>
-						{@render copy('Authorization: Bearer YOUR_KEY', 'Copy header')}
-					</li>
-					{@render tryStep()}
 				</ol>
 			{/if}
 		</div>
@@ -255,19 +246,22 @@
 <style>
 	ol {
 		display: grid;
-		gap: var(--s5);
+		gap: var(--s4);
+		width: 100%;
 		padding: 0;
 		counter-reset: step;
 		list-style: none;
 	}
 	ol > li {
 		position: relative;
-		padding-left: 48px;
+		min-height: 34px;
+		padding: 4px 0 0 48px;
 		counter-increment: step;
 	}
 	ol > li::before {
 		content: counter(step);
 		position: absolute;
+		top: 0;
 		left: 0;
 		display: grid;
 		place-items: center;
@@ -279,7 +273,6 @@
 		font-weight: 700;
 	}
 	ol > li,
-	.more,
 	.keys,
 	form,
 	.created {
@@ -288,8 +281,6 @@
 		justify-items: start;
 		min-width: 0;
 	}
-	ol h2,
-	.more h2,
 	.keys h2 {
 		font-size: var(--text-big);
 		line-height: 34px;
@@ -352,10 +343,12 @@
 		flex-wrap: wrap;
 		gap: var(--s2);
 	}
-	.note {
-		padding: var(--s4);
-		border-radius: var(--r-card);
-		background: var(--surface);
+	.copy {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+		align-items: center;
+		max-width: 100%;
 	}
 	.soon,
 	.expired {
