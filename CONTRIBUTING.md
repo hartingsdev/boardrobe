@@ -6,7 +6,7 @@ The local setup is in the [README](README.md#developing). The rules for code, in
 
 1. **Issue.** Write down bugs and ideas as an issue. Assign yourself before you start, so that nobody does the same work twice. Small things do not need an issue.
 2. **Branch.** Start from the current `main`, with a short name such as `fix-diary-date`.
-3. **Pull request.** Open it early as a draft if you want to talk about it. The tests run on every push and take about ten minutes.
+3. **Pull request.** Open it early as a draft if you want to talk about it. The tests run on every push and take about four minutes.
 4. **Merge** once the tests are green. Changes to sign-in, database migrations or privacy need the approval of the other person first; everything else you may merge yourself. Small changes to documentation may go straight to `main`.
 5. **Rollout.** A build of `main` creates an image, but nothing goes live by itself. Whoever runs the server decides when. Say in the pull request if something has to be observed.
 

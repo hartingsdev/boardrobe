@@ -450,6 +450,7 @@ test('shows the latest 100 and older ones on request', async ({ page }) => {
 	await expect(august.getByText('31 plays', { exact: true })).toBeVisible();
 	await expect(entries.nth(100).getByRole('link')).toBeFocused();
 	await entries.nth(120).getByRole('link').click();
+	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL('/diary?count=200');
 	await expect(entries).toHaveCount(130);
@@ -471,6 +472,7 @@ test('closing leads back to where you came from', async ({ page }) => {
 	await page.getByRole('link', { name: 'Diary' }).click();
 	const opener = page.getByRole('main').getByRole('link', { name: 'Log a play' }).first();
 	await opener.click();
+	await expect(page.getByRole('dialog')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL('/diary');
 	await expect(opener).toBeFocused();
