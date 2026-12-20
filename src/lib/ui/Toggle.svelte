@@ -4,6 +4,8 @@
 	`value`. `disabled` locks it; a locked, pressed button is still submitted.
 -->
 <script lang="ts">
+	import { pop } from './motion.js';
+
 	interface Props {
 		label: string;
 		pressed: boolean;
@@ -29,14 +31,17 @@
 {#snippet content()}{#if slider}<span class="track"></span><span class="text">{label}</span>{:else}{label}{/if}{/snippet}
 
 {#if type === 'submit'}
-	<button class:slider {name} {value} aria-pressed={pressed} {disabled}>{@render content()}</button>
+	<button class={['gives', slider && 'slider']} {name} {value} aria-pressed={pressed} {disabled}>{@render content()}</button>
 {:else}
 	<button
-		class:slider
+		class={['gives', slider && 'slider']}
 		type="button"
 		aria-pressed={pressed}
 		{disabled}
-		onclick={() => (pressed = !pressed)}>{@render content()}</button
+		onclick={(event) => {
+			pressed = !pressed;
+			if (pressed && !slider) pop(event.currentTarget);
+		}}>{@render content()}</button
 	>
 	{#if name && pressed}<input type="hidden" {name} {value} />{/if}
 {/if}

@@ -16,9 +16,9 @@
 </script>
 
 {#if rest.href !== undefined}
-	<a {...rest} class={['button', variant]}>{@render children()}</a>
+	<a {...rest} class={['button', 'gives', variant]}>{@render children()}</a>
 {:else}
-	<button type="button" {...rest} class={['button', variant]}>{@render children()}</button>
+	<button type="button" {...rest} class={['button', 'gives', variant]}>{@render children()}</button>
 {/if}
 
 <style>

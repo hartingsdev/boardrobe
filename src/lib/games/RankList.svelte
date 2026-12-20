@@ -28,7 +28,7 @@
 				<GameRow {game} href="/games/{game.id}">
 					{#if value}
 						<span class="value">{value}</span>
-						<span class="bar" data-testid="bar"><span style:width="{share}%"></span></span>
+						<span class="bar" data-testid="bar"><span style:width="{share}%" style:--turn={Math.min(index, 8)}></span></span>
 					{/if}
 				</GameRow>
 			</li>
@@ -79,6 +79,17 @@
 		height: var(--s2);
 		border-radius: inherit;
 		background: var(--brand);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.bar span {
+			transform-origin: left;
+			animation: grow 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) calc(var(--turn) * 45ms) backwards;
+		}
+		@keyframes grow {
+			from {
+				transform: scaleX(0);
+			}
+		}
 	}
 	.winner {
 		display: grid;

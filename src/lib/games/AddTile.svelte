@@ -38,6 +38,7 @@
 		color: var(--muted);
 		transition:
 			transform 0.25s,
+			scale 0.16s,
 			border-color 0.25s;
 	}
 	.mark {
@@ -62,6 +63,11 @@
 		color: var(--muted);
 		font-size: var(--text-small);
 		line-height: 1.35;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		a:active .picture {
+			scale: 0.965;
+		}
 	}
 	@media (hover: hover) {
 		a:hover .picture {

@@ -8,6 +8,7 @@
 -->
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
+	import { isMorphing } from './motion.js';
 	import Toast from './Toast.svelte';
 
 	interface Props {
@@ -28,6 +29,7 @@
 	const server = typeof document === 'undefined';
 	/** Delivered by the server and already visible: then nothing should slide in any more. */
 	const served = server || document.getElementById(id) !== null;
+	const still = served || isMorphing();
 	let dialog: HTMLDialogElement;
 	let closer = $state<HTMLElement>();
 	let bar = $state<HTMLElement>();
@@ -93,7 +95,7 @@
 <dialog
 	{id}
 	bind:this={dialog}
-	class:enter={!served}
+	class:enter={!still}
 	open={untrack(() => served && open)}
 	aria-labelledby={labelledby}
 	style={theme}
