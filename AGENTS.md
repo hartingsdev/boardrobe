@@ -16,7 +16,7 @@ npx playwright test tests/e2e/login.spec.ts    # selected browser tests; needs `
 
 **Locally, run only the tests the change needs:** `npm run check` for code, plus the test files that cover what you changed. GitHub runs the complete suite on every push, so do not run it locally as a routine. The complete suite makes sense locally only if a change can affect everything and you cannot narrow it down.
 
-- Development: `npm run dev:oidc` (test sign-in service, users “anna” and “ben”) and `npm run dev` in a second terminal.
+- Development: `npm run dev:all` starts the app on http://localhost:5173 together with the test sign-in service (users “anna” and “ben”).
 
 Changes to documentation alone need no local test run.
 
