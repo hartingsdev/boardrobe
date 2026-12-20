@@ -15,7 +15,7 @@ const desktop = { width: 1280, height: 800 };
 
 const shelf = (page: Page, name: string) => page.getByRole('region', { name });
 const titles = (page: Page, name: string) => shelf(page, name).getByRole('link').locator('b');
-/** The games of a section, without the tile for adding one that starts the first section. */
+/** The games of a section, without the tile for adding one that ends the last section. */
 const gameTiles = (page: Page, name: string) => shelf(page, name).locator('a[id^="game-"]');
 const choose = (page: Page, group: string, option: string) =>
 	page.getByRole('group', { name: group }).getByText(option, { exact: true }).click();
@@ -44,7 +44,7 @@ test('empty collection: first a location, then the first game', async ({ page })
 	await expect(detail(page)).not.toContainText(/\bnull\b|\b0\b/);
 });
 
-test('with games on the shelf, a quiet tile at the start of the collection adds a game', async ({ page }) => {
+test('with games on the shelf, a quiet tile at the end of the collection adds a game', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Home');
 	await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
@@ -53,10 +53,11 @@ test('with games on the shelf, a quiet tile at the start of the collection adds 
 		await page.setViewportSize(size);
 		await page.goto('/games');
 		const tile = page.getByRole('link', { name: 'Add a new game' });
-		// Once, in the first section, before the games; not a button competing with “What shall we play?”.
+		// Once, after the last game; not a button competing with “What shall we play?”.
 		await expect(tile).toHaveCount(1);
-		await expect(shelf(page, '30 to 60 min').getByRole('link').first()).toHaveAccessibleName(/^Add a new game/);
-		await expect(titles(page, '30 to 60 min')).toHaveText(['Azul']);
+		await expect(shelf(page, 'Over 1 hour').getByRole('link').last()).toHaveAccessibleName(/^Add a new game/);
+		await expect(titles(page, 'Over 1 hour')).toHaveText(['Catan']);
+		await expect(shelf(page, '30 to 60 min').getByRole('link', { name: 'Add a new game' })).toHaveCount(0);
 		await expect(page.getByRole('button', { name: 'Add game' })).toHaveCount(0);
 		await tile.click();
 		await expect(page).toHaveURL('/games/new');

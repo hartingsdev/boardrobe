@@ -121,8 +121,6 @@
 		<div class="walls">
 			{#each shelves as shelf, index (shelf.key)}
 				<PosterWall title={shelf.title} count={shelf.games.length}>
-					<!-- First in the collection, so that it is found without scrolling, but quiet. -->
-					{#if index === 0}<AddTile href="/games/new" />{/if}
 					{#each shelf.games as game (game.id)}
 						{@const { id, locationId } = game}
 						<PosterTile
@@ -134,6 +132,8 @@
 								: null}
 						/>
 					{/each}
+					<!-- After the last game: quiet, so that “What shall we play?” stays the main action. -->
+					{#if index === shelves.length - 1}<AddTile href="/games/new" />{/if}
 				</PosterWall>
 			{:else}
 				<EmptyState title="No game fits" text="Change the players, time or search.">
