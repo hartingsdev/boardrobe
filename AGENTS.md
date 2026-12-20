@@ -74,7 +74,9 @@ Changes to documentation alone need no test run.
 
 - More than one person works here. Fetch before you start, work on a branch, and never rewrite history that has been pushed.
 - Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`; a `!` marks a breaking change.
-- Do not push or merge into `main` unless the person you work for has said so.
+- Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
+- Changes to sign-in, database migrations or privacy need the approval of the other person before the merge. Everything else its author may merge.
+- As an agent, do not push to `main` or merge unless the person you work for has said so.
 - Every push runs the tests and builds the image (`.github/workflows/image.yml`). Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
 - The repository uses Git's SHA-256 object format; some tools cannot read it yet.
 
