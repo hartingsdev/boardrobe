@@ -130,8 +130,29 @@ export interface GameInput {
 	estimated?: Estimable[];
 }
 
+export interface ExpansionInput {
+	name: string;
+	year?: number | null;
+	/** Link to the rules, only `http` and `https`. */
+	rulesUrl?: string | null;
+	/** Number of players and playing time with this expansion; empty: as without it, or unknown. */
+	minPlayers?: number | null;
+	maxPlayers?: number | null;
+	minMinutes?: number | null;
+	maxMinutes?: number | null;
+}
+
+export interface Expansion extends Required<ExpansionInput> {
+	id: number;
+}
+
+/** A game to be created; its expansions can come along. Afterwards they are changed one by one. */
+export type NewGameInput = GameInput & { expansions?: ExpansionInput[] };
+
 export interface Game extends Required<Omit<GameInput, 'locationId'>> {
 	id: number;
+	/** By year, then by name. */
+	expansions: Expansion[];
 	/** `null` only for archived games whose location was deleted. */
 	locationId: number | null;
 	imageId: string | null;
@@ -356,24 +377,56 @@ const gameObject = z.strictObject(
 	}
 );
 
+const expansionObject = z.strictObject(
+	{
+		name: nameSchema,
+		year: gameObject.shape.year,
+		rulesUrl: gameObject.shape.rulesUrl,
+		minPlayers: gameObject.shape.minPlayers,
+		maxPlayers: gameObject.shape.maxPlayers,
+		minMinutes: gameObject.shape.minMinutes,
+		maxMinutes: gameObject.shape.maxMinutes
+	},
+	{
+		error: (issue) =>
+			issue.code === 'unrecognized_keys'
+				? `Unknown field: ${issue.keys.join(', ')}.`
+				: 'The expansion must be given as an object.'
+	}
+);
+
+/** Shape and limits of an expansion, shared by form, REST and MCP. */
+export const expansionInputSchema: z.ZodType<ExpansionInput> = expansionObject;
+export const expansionInputPatchSchema: z.ZodType<Partial<ExpansionInput>> = expansionObject.partial();
+/** The object schema behind `expansionInputSchema`, so that other schemas can extend it (MCP tools). */
+export const expansionObjectSchema = expansionObject;
+
+const newGameObject = gameObject.extend({
+	expansions: z
+		.array(expansionObject, { error: 'The expansions must be given as a list.' })
+		.max(50, 'You can give at most 50 expansions.')
+		.optional()
+});
+
 /**
  * Shape and limits of a game, shared by form, REST, MCP and import. Unknown fields are rejected, title
  * and tags are trimmed. Rules that need stored values or other records (ranges across patches, location
  * within the account) are checked by the domain.
  */
-export const gameInputSchema: z.ZodType<GameInput> = gameObject;
+export const gameInputSchema: z.ZodType<NewGameInput> = newGameObject;
 
 /** The object schema behind `gameInputSchema`, so that other schemas can extend it (MCP tools). */
 export const gameObjectSchema = gameObject;
+export const newGameObjectSchema = newGameObject;
 
-/** Like `gameInputSchema`, but with all fields optional, for changes. */
+/** Like `gameInputSchema`, but with all fields optional and without the expansions, for changes. */
 export const gameInputPatchSchema: z.ZodType<Partial<GameInput>> = gameObject.partial();
 
 /** One row of the bulk import: like a game, but with the name of the location instead of its id. */
-export type ImportRow = Omit<GameInput, 'locationId'> & { location: string };
+export type ImportRow = Omit<NewGameInput, 'locationId'> & { location: string };
 
 /** Like `gameInputSchema`, with `location` (name, matched through `textKey`) instead of `locationId`. */
-export const importRowSchema: z.ZodType<ImportRow> = gameObject
+export const importRowSchema: z.ZodType<ImportRow> = newGameObject
 	.omit({ locationId: true })
 	.extend({ location: text('location', 200, 'Give the name of the location.') });
 
@@ -386,6 +439,8 @@ export interface PlayInput {
 	playerIds?: number[];
 	/** Names that match existing players or are created. */
 	newPlayers?: string[];
+	/** The expansions of the game that were used. */
+	expansionIds?: number[];
 	note?: string | null;
 	/** Identifier chosen by the client: the same identifier yields the same play. */
 	requestId?: string;
@@ -400,12 +455,16 @@ export interface Play {
 	/** Name of the location when the play was logged; stays even if the location is renamed or deleted. */
 	locationName: string | null;
 	players: { id: number; name: string }[];
+	/** The expansions that were used; `id` is `null` for one that has been deleted since, its name stays. */
+	expansions: { id: number | null; name: string }[];
 	note: string | null;
 }
 
 /** A play has at most this many players. */
 export const MAX_PLAYERS_PER_PLAY = 50;
 const PLAYERS_MESSAGE = `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`;
+
+const EXPANSIONS_MESSAGE = 'The expansions must be given as a list of ids.';
 
 const playObject = z.strictObject(
 	{
@@ -433,6 +492,12 @@ const playObject = z.strictObject(
 		newPlayers: z
 			.array(nameSchema, { error: 'The new players must be given as a list of names.' })
 			.max(MAX_PLAYERS_PER_PLAY, PLAYERS_MESSAGE)
+			.optional(),
+		expansionIds: z
+			.array(z.number({ error: EXPANSIONS_MESSAGE }).int(EXPANSIONS_MESSAGE).positive(EXPANSIONS_MESSAGE), {
+				error: EXPANSIONS_MESSAGE
+			})
+			.max(50, 'A play can have at most 50 expansions.')
 			.optional(),
 		note: noteSchema,
 		requestId: z

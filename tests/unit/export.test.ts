@@ -29,7 +29,8 @@ describe('exportAccount', () => {
 			tags: ['Tile-laying'],
 			categories: ['abstract'],
 			rulesUrl: 'https://example.org/rules',
-			explainerIds: [anna]
+			explainerIds: [anna],
+			expansions: [{ name: 'Crystal Mosaic', year: 2020 }]
 		});
 		const old = createGame(db, a, { title: 'Monopoly', locationId: away });
 		archiveGame(db, a, old.id);
@@ -55,6 +56,7 @@ describe('exportAccount', () => {
 			categories: ['abstract'],
 			rulesUrl: 'https://example.org/rules',
 			explainerIds: [anna],
+			expansions: [{ name: 'Crystal Mosaic', year: 2020 }],
 			estimated: ['bestPlayers', 'poorPlayers', 'tags']
 		});
 		expect(data.games[1]).toMatchObject({ motif: null, bestPlayers: [], poorPlayers: [] });

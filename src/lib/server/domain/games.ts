@@ -12,12 +12,15 @@ import {
 	type Complexity,
 	type Estimable,
 	type Game,
-	type GameInput
+	type GameInput,
+	type NewGameInput
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
+import { EXPANSIONS_JSON, insertExpansion, sortExpansions } from '#lib/server/domain/expansions.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 import { requirePlayer } from '#lib/server/domain/players.js';
+import { checkRanges } from '#lib/server/domain/ranges.js';
 import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
@@ -27,11 +30,12 @@ const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers
 	rules_url AS rulesUrl, categories, mode, feel, setup_minutes AS setupMinutes,
 	explain_minutes AS explainMinutes,
 	(SELECT json_group_array(player_id) FROM game_explainers WHERE game_id = games.id) AS explainerIds,
+	${EXPANSIONS_JSON} AS expansions,
 	estimated, note, color, motif, played_before AS playedBefore, image_id AS imageId,
 	archived_at AS archivedAt`;
 
 /** Details stored as a JSON array. */
-type JsonList = 'bestPlayers' | 'poorPlayers' | 'tags' | 'categories' | 'feel' | 'explainerIds' | 'estimated';
+type JsonList = 'bestPlayers' | 'poorPlayers' | 'tags' | 'categories' | 'feel' | 'explainerIds' | 'expansions' | 'estimated';
 type GameRow = Omit<Game, JsonList | 'playedBefore'> &
 	Record<JsonList, string> & { playedBefore: number | null };
 
@@ -44,6 +48,7 @@ function toGame(row: GameRow): Game {
 		categories: JSON.parse(row.categories) as Game['categories'],
 		feel: JSON.parse(row.feel) as Game['feel'],
 		explainerIds: (JSON.parse(row.explainerIds) as number[]).sort((a, b) => a - b),
+		expansions: sortExpansions(JSON.parse(row.expansions) as Game['expansions']),
 		estimated: JSON.parse(row.estimated) as Estimable[],
 		playedBefore: row.playedBefore === null ? null : row.playedBefore === 1
 	};
@@ -115,25 +120,6 @@ function setExplainers(db: Database, accountId: number, gameId: number, playerId
 	).run(gameId, accountId);
 	const insert = db.prepare('INSERT INTO game_explainers (game_id, player_id) VALUES (?, ?)');
 	for (const id of playerIds) insert.run(gameId, id);
-}
-
-/** The upper limit of a range must not be below the lower one. */
-function checkRanges(game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'minMinutes' | 'maxMinutes'>): void {
-	const { minPlayers, maxPlayers, minMinutes, maxMinutes } = game;
-	if (minPlayers !== null && maxPlayers !== null && maxPlayers < minPlayers) {
-		throw new DomainError(
-			'invalid',
-			`The maximum number of players (${maxPlayers}) can’t be below the minimum (${minPlayers}).`,
-			'maxPlayers'
-		);
-	}
-	if (minMinutes !== null && maxMinutes !== null && maxMinutes < minMinutes) {
-		throw new DomainError(
-			'invalid',
-			`The longest playing time (${maxMinutes} min) can’t be below the shortest (${minMinutes} min).`,
-			'maxMinutes'
-		);
-	}
 }
 
 type PlayerFields = Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>;
@@ -214,7 +200,7 @@ export function getGame(db: Database, accountId: number, id: number): Game {
 }
 
 /** The columns with the details of a game and their values, the same for creating and changing. */
-const details = (game: Omit<Game, 'id' | 'imageId' | 'archivedAt'>) => ({
+const details = (game: Omit<Game, 'id' | 'expansions' | 'imageId' | 'archivedAt'>) => ({
 	title: game.title,
 	title_key: textKey(game.title),
 	location_id: game.locationId,
@@ -251,7 +237,7 @@ const details = (game: Omit<Game, 'id' | 'imageId' | 'archivedAt'>) => ({
 export function createGame(
 	db: Database,
 	accountId: number,
-	input: GameInput,
+	input: NewGameInput,
 	now: Date = new Date()
 ): Game {
 	const data = parseInput(gameInputSchema, input);
@@ -304,6 +290,9 @@ export function createGame(
 					.run(row).lastInsertRowid
 			);
 			setExplainers(db, accountId, id, game.explainerIds);
+			for (const expansion of data.expansions ?? []) {
+				insertExpansion(db, accountId, id, expansion, 'expansions');
+			}
 			return getGame(db, accountId, id);
 		})
 		.immediate();

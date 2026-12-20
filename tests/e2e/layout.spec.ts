@@ -29,6 +29,7 @@ interface Fixture {
 	location: number;
 	/** A game with all further details. */
 	full: number;
+	expansion: number;
 	/** A play and a person in it. */
 	play: number;
 	player: number;
@@ -138,7 +139,16 @@ async function seed() {
 		explainerIds: people.map(({ id }) => id),
 		estimated: ['weight', 'categories', 'mode', 'feel', 'setupMinutes', 'explainMinutes', 'minAge', 'year']
 	});
-	fx = { full, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	// The last one has a name without spaces: the hardest case for narrow areas.
+	const added: { id: number }[] = [];
+	for (const body of [
+		{ name: 'Leaders', year: 2021, minPlayers: 3, maxPlayers: 7, maxMinutes: 60, rulesUrl: 'https://example.org/leaders.pdf' },
+		{ name: 'Nochmallangeraneinandergeschriebenererweiterungsname' }
+	]) {
+		added.push(await restOk(key, 'POST', `/games/${full}/expansions`, body, 201));
+	}
+	await restOk(key, 'POST', '/plays', { gameId: full, expansionIds: added.map(({ id }) => id) }, 201);
+	fx = { full, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 /** Opens the groups of further details in the form for games. */
@@ -212,6 +222,22 @@ const AREAS: Area[] = [
 		path: () => `/games/${fx.full}/edit`,
 		prepare: openGroups,
 		ready: (page) => page.getByLabel('Link to the rules')
+	},
+	{ name: 'Form: add an expansion', path: () => `/games/${fx.full}/expansions/new`, ready: heading('Add expansion') },
+	{
+		name: 'Form: expansion with an error',
+		path: () => `/games/${fx.full}/expansions/${fx.expansion}`,
+		prepare: async (page) => {
+			await page.getByLabel('Link to the rules').fill('example.org');
+			await page.getByRole('button', { name: 'Save' }).click();
+		},
+		ready: (page) => page.locator('input[aria-invalid=true]')
+	},
+	{
+		name: 'Form: log a play with expansions',
+		path: () => `/diary/new?game=${fx.full}`,
+		ready: (page) => page.getByRole('group', { name: 'Which expansions?' }),
+		sheet: () => true
 	},
 	{
 		name: 'Form: game with an error',

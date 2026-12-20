@@ -217,6 +217,7 @@ describe('createGame', () => {
 			setupMinutes: null,
 			explainMinutes: null,
 			explainerIds: [],
+			expansions: [],
 			estimated: [],
 			note: null,
 			color: null,
@@ -264,9 +265,10 @@ describe('createGame', () => {
 			poorPlayers: [2],
 			estimated: ['maxPlayers', 'bestPlayers', 'weight', 'mode']
 		};
-		const { id, imageId, archivedAt, ...stored } = createGame(fx.db, fx.a, input) as Game;
+		const { id, imageId, archivedAt, expansions, ...stored } = createGame(fx.db, fx.a, input) as Game;
 		expect(stored).toEqual(input);
 		expect(imageId).toBeNull();
+		expect(expansions).toEqual([]);
 		expect(archivedAt).toBeNull();
 		expect(id).toBeGreaterThan(0);
 	});

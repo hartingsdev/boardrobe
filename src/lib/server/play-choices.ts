@@ -14,7 +14,11 @@ export function playChoices(db: Database, accountId: number, current?: Game) {
 	const shelf = searchGames(db, accountId, {});
 	const games = current && !shelf.some(({ id }) => id === current.id) ? [current, ...shelf] : shelf;
 	return {
-		games: games.map((game) => ({ ...posterOf(game), locationId: game.locationId })),
+		games: games.map((game) => ({
+			...posterOf(game),
+			locationId: game.locationId,
+			expansions: game.expansions.map(({ id, name }) => ({ id, name }))
+		})),
 		locations: listLocations(db, accountId).map(({ id, name }) => ({ id, name })),
 		players: playersByLastPlay(db, accountId),
 		today: todayInBerlin(new Date())

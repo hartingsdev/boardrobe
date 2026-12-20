@@ -4,7 +4,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { byMonth, diaryHref, longDay, monthOf, PLAYS_STEP, shownPlays } from '#lib/games/diary.js';
-	import { playsText } from '#lib/games/format.js';
+	import { playsText, plusText } from '#lib/games/format.js';
 	import GameRow from '#lib/games/GameRow.svelte';
 	import MonthCalendar from '#lib/games/MonthCalendar.svelte';
 	import Poster from '#lib/games/Poster.svelte';
@@ -72,6 +72,7 @@
 										: ''}
 								</span>
 								{#if play.players.length}<span>with {play.players.map(({ name }) => name).join(', ')}</span>{/if}
+								{#if play.expansions.length}<span>{plusText(play)}</span>{/if}
 								{#if play.note}<span class="note">{play.note}</span>{/if}
 							</GameRow>
 						</li>
