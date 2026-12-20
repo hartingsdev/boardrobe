@@ -38,7 +38,7 @@ import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { createExpansion, deleteExpansion, updateExpansion } from '#lib/server/domain/expansions.js';
 import { importGames } from '#lib/server/domain/import.js';
 import { listLocations } from '#lib/server/domain/locations.js';
-import { listPlayers } from '#lib/server/domain/players.js';
+import { formerPlayers, listPlayers } from '#lib/server/domain/players.js';
 import { createPlay, deletePlay, playListSchema, updatePlay } from '#lib/server/domain/plays.js';
 import {
 	LIST_LIMIT,
@@ -110,6 +110,11 @@ const MOTIF =
 /** What the colour numbers mean; applies to the same tools. */
 const COLOR =
 	`color is the colour set of the poster: ${COLOR_NAMES.map((name, index) => `${index + 1} ${name}`).join(', ')}. Without color the app chooses one that suits the motif. `;
+
+/** How people who are not regular players are named; applies to both tools for plays. */
+const GUESTS =
+	'Everybody else belongs in guests: a list of names, for example ["Jonas"]. For somebody whose name you don’t know, use a description such as “Friend of Ben”. Guests belong only to this play and count as players; a name that belongs to a known player means that player. ' +
+	'Use newPlayers (names) only if the user wants somebody to become a regular player: it adds them to the list. ';
 
 interface ToolContext {
 	db: Database;
@@ -403,18 +408,23 @@ const TOOLS: Tool[] = [
 	tool({
 		name: 'list_players',
 		title: 'List players',
-		description: 'Lists the players (people) with id and name, sorted by name.',
+		description: 
+			'Lists the regular players (people) with id and name, sorted by name. former are those who were taken off the list in the app but still appear in plays or can explain a game; do not offer them for new plays. ' +
+			'Guests of a single play are only in that play.',
 		input: strict({}),
 		write: false,
-		run: (_args, { db, accountId }) => ({ players: listPlayers(db, accountId) })
+		run: (_args, { db, accountId }) => ({
+			players: listPlayers(db, accountId),
+			former: formerPlayers(db, accountId)
+		})
 	}),
 
 	tool({
 		name: 'create_player',
 		title: 'Create player',
 		description:
-			'Creates a player (a person). If the name already exists (regardless of upper and lower case), that is an error. ' +
-			'New players can also be created while logging a play, with newPlayers.',
+			'Creates a regular player (a person who plays often). If the name is already on the list (regardless of upper and lower case), that is an error; somebody who was taken off the list comes back to it. ' +
+			'For people who only joined one play, use guests in log_play instead.',
 		input: nameBodySchema,
 		write: true,
 		destructive: false,
@@ -426,7 +436,7 @@ const TOOLS: Tool[] = [
 		title: 'List plays',
 		description:
 			'Lists plays (games that were played on a certain day), newest first. Filters (all optional): gameId, from and to (days YYYY-MM-DD, inclusive) and limit ' +
-			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, expansions that were used (id is null for one deleted since), note, outcome and outcomeReasons. ' +
+			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, guests (people who only joined this play; they count as players), expansions that were used (id is null for one deleted since), note, outcome and outcomeReasons. ' +
 			OUTCOME +
 			'outcome is null if nobody answered, which says nothing about the play. ' +
 			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',
@@ -440,8 +450,9 @@ const TOOLS: Tool[] = [
 		title: 'Log a play',
 		description:
 			'Logs a play. Only gameId is required. playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
-			'locationId the first location of the game if not given (null: none). If the game was played somewhere else, for example taken along to friends, give the place as locationName instead. Name the players with playerIds (known ones) and newPlayers (names; matching ' +
-			'known ones are used, unknown ones are created), and the expansions that were used with expansionIds (ids from the game). ' +
+			'locationId the first location of the game if not given (null: none). If the game was played somewhere else, for example taken along to friends, give the place as locationName instead. Name the regular players with playerIds. ' +
+			GUESTS +
+			'Name the expansions that were used with expansionIds (ids from the game). ' +
 			OUTCOME +
 			OUTCOME_ONLY_TOLD +
 			'Always send a requestId (8 to 100 characters, for example a random UUID): ' +
@@ -457,9 +468,10 @@ const TOOLS: Tool[] = [
 		name: 'update_play',
 		title: 'Change play',
 		description:
-			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, expansionIds, note, outcome, outcomeReasons); everything else stays. ' +
+			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, guests, expansionIds, note, outcome, outcomeReasons); everything else stays. ' +
 			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
-			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. ' +
+			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. guests is the complete new list of guests. ' +
+			GUESTS +
 			'expansionIds is the complete new list of expansions and has to fit the game; if you change the game without it, the play has none. ' +
 			'note: null empties the note. ' +
 			OUTCOME +

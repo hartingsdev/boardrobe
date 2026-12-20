@@ -33,7 +33,7 @@
 
 <PageBar title="Edit game" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <GameForm
-	values={form?.values ?? formValues(data.game, data.players)}
+	values={form?.values ?? formValues(data.game, data.everybody)}
 	locations={data.locations}
 	categories={data.categories}
 	tags={data.tags}

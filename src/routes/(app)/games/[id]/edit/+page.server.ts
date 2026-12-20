@@ -3,7 +3,7 @@ import { inputFromForm, keptEstimates, submittedValues } from '#lib/games/form.j
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { getGame, updateGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
-import { listPlayers } from '#lib/server/domain/players.js';
+import { allPlayers, listPlayers } from '#lib/server/domain/players.js';
 import { gameRank } from '#lib/server/domain/stats.js';
 import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -19,7 +19,9 @@ export const load: PageServerLoad = ({ locals, params }) => {
 		locations: game.archivedAt ? [] : listLocations(db, accountId),
 		categories: listLabels(CATEGORIES, db, accountId).map(({ name }) => name),
 		tags: listLabels(TAGS, db, accountId).map(({ name }) => name),
-		players: listPlayers(db, accountId)
+		players: listPlayers(db, accountId),
+		/** Also those who were taken off the list: they can still explain the game. */
+		everybody: allPlayers(db, accountId)
 	};
 };
 

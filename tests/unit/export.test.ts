@@ -46,7 +46,7 @@ describe('exportAccount', () => {
 			{ id: home, name: 'Home', isMain: true },
 			{ id: away, name: 'Holiday home', isMain: false }
 		]);
-		expect(data.players).toEqual([{ id: anna, name: 'Anna' }]);
+		expect(data.players).toEqual([{ id: anna, name: 'Anna', regular: true }]);
 		expect(data.categories).toEqual([
 			{ id: expect.any(Number), name: 'Tile-laying' },
 			{ id: unused, name: 'Unused' }
@@ -93,7 +93,7 @@ describe('exportAccount', () => {
 		const { db, a, b } = testDb();
 		const home = createLocation(db, b, 'SecretPlace');
 		const game = createGame(db, b, { title: 'SecretGame', locationId: home, bestPlayers: [7] });
-		createPlay(db, b, { gameId: game.id, newPlayers: ['SecretPerson'], note: 'SecretNote', outcome: 'didnt_fit' }, NOW);
+		createPlay(db, b, { gameId: game.id, newPlayers: ['SecretPerson'], guests: ['SecretGuest'], note: 'SecretNote', outcome: 'didnt_fit' }, NOW);
 		const mine = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Home') });
 		const key = createKey(db, a, 'KeyName', false);
 		const session = createSession(db, a, NOW);

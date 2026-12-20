@@ -325,6 +325,22 @@ describe('Expansions', () => {
 	});
 });
 
+describe('Guests', () => {
+	it('go in and out with a play, and the descriptions keep strangers off the list of players', async () => {
+		const client = await connect(fixture.a);
+		const target = game(place(), 'Azul');
+		const logged = await ok(client, 'log_play', { gameId: target.id, guests: ['Jonas', 'Eva'] });
+		expect(logged.guests).toMatchObject([{ name: 'Jonas' }, { name: 'Eva' }]);
+		expect(await ok(client, 'list_players')).toEqual({ players: [], former: [] });
+		expect((await ok(client, 'update_play', { id: logged.id, guests: ['Eva'] })).guests).toHaveLength(1);
+		const { tools } = await client.listTools();
+		for (const name of ['log_play', 'update_play']) {
+			const { description } = tools.find((tool) => tool.name === name)!;
+			expect(description, name).toMatch(/Everybody else belongs in guests[^]*newPlayers[^]*only if the user wants/);
+		}
+	});
+});
+
 describe('Categories', () => {
 	it('lists them and asks to use existing ones first', async () => {
 		const client = await connect(fixture.a);
@@ -491,7 +507,7 @@ describe('Accounts', () => {
 		];
 		expect(lists[0]).toEqual({ total: 0, games: [] });
 		expect(lists[1]).toEqual({ locations: [] });
-		expect(lists[2]).toEqual({ players: [] });
+		expect(lists[2]).toEqual({ players: [], former: [] });
 		expect(lists[3]).toEqual({ plays: [], total: 0 });
 		expect(lists[4]).toMatchObject({ mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [] });
 
@@ -802,7 +818,7 @@ describe('Locations, players, plays and statistics', () => {
 		expect(await ok(client, 'list_locations')).toEqual({ locations: [shelf] });
 		const zoe = await ok(client, 'create_player', { name: 'Zoe' });
 		expect(zoe).toEqual({ id: expect.any(Number), name: 'Zoe' });
-		expect(await ok(client, 'list_players')).toEqual({ players: [zoe] });
+		expect(await ok(client, 'list_players')).toEqual({ players: [zoe], former: [] });
 		expect((await call(client, 'create_player', { name: 'zoe' })).isError).toBe(true);
 	});
 

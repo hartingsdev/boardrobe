@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { ESTIMABLE, type Estimable } from '#lib/games/types.js';
 import { archiveGame, deleteGame, getGame, updateGame } from '#lib/server/domain/games.js';
-import { listPlayers } from '#lib/server/domain/players.js';
+import { allPlayers } from '#lib/server/domain/players.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { gameRank } from '#lib/server/domain/stats.js';
 import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/server/pages.js';
@@ -15,7 +15,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
 		const game = getGame(db, accountId, id);
 		return {
 			game,
-			explainers: listPlayers(db, accountId)
+			explainers: allPlayers(db, accountId)
 				.filter((player) => game.explainerIds.includes(player.id))
 				.map(({ name }) => name),
 			rank: gameRank(db, accountId, id),
