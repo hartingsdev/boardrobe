@@ -257,8 +257,9 @@ test('even after opening a game directly, the message lies on top of the game an
 	await newLocation(key, 'Cellar');
 	const game = await newGame(key, home, { title: 'Azul' });
 	await page.goto(`/games/${game.id}`);
-	// Stays open for the second round.
+	// Stays open for the second round, once it has been remembered.
 	await part(page, 'Location');
+	await expect.poll(() => page.evaluate(() => localStorage.getItem('game-sections'))).toContain('true');
 	// Pressing a place adds it, pressing it again takes it away.
 	for (const [size, text] of [[phone, 'now'], [desktop, 'no longer']] as const) {
 		await page.setViewportSize(size);
@@ -1048,6 +1049,64 @@ test('if the game is gone in the meantime, the form says so and keeps the inputs
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByRole('alert')).toHaveText('This game doesn’t exist.');
 	await expect(page.getByLabel('Title')).toHaveValue('Azul Mini');
+});
+
+test('the way back leads to where the game was opened: Stats, its full list and the archive', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	for (let index = 1; index <= 7; index += 1) {
+		const game = await newGame(key, home, { title: `Game ${index}`, maxMinutes: 45 });
+		await restOk(key, 'POST', '/plays', { gameId: game.id }, 201);
+		if (index === 7) await restOk(key, 'POST', `/games/${game.id}/archive`);
+	}
+	const ways: [string, (page: Page) => Promise<unknown>][] = [
+		['arrow', close],
+		['Escape', (page) => page.keyboard.press('Escape')],
+		['history', (page) => page.goBack()]
+	];
+	for (const [start, title] of [['/stats', 'Game 1'], ['/stats?list=most', 'Game 2'], ['/more/archive', 'Game 7']] as const) {
+		for (const [name, leave] of ways) {
+			await page.goto('/diary');
+			await page.goto(start);
+			const scope = start.includes('?') ? page.getByRole('dialog') : page.getByRole('main');
+			await scope.getByRole('link', { name: new RegExp(title) }).first().click();
+			await expect(detail(page).getByRole('heading', { name: title })).toBeVisible();
+			await leave(page);
+			await expect(page, `${start} by ${name}`).toHaveURL(start);
+			await expect(page.getByRole('heading', { name: title, level: 2 })).toHaveCount(0);
+			// One step back leaves it: nothing has been added to the history.
+			await page.goBack();
+			await expect(page, `${start} by ${name}`).toHaveURL('/diary');
+		}
+	}
+});
+
+test('the way back survives editing the game, and a reload leads to the collection', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	await restOk(key, 'POST', '/plays', { gameId: game.id }, 201);
+	const open = async () => {
+		await page.goto('/stats');
+		await page.getByRole('main').getByRole('link', { name: /Azul/ }).first().click();
+		await expect(detail(page)).toBeVisible();
+	};
+	await open();
+	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(detail(page)).toBeVisible();
+	await close(page);
+	await expect(page).toHaveURL('/stats');
+
+	await open();
+	await page.reload();
+	await close(page);
+	await expect(page).toHaveURL('/games');
+
+	// Opened from the collection afterwards, Stats is forgotten.
+	await page.getByRole('link', { name: /Azul/ }).first().click();
+	await expect(detail(page)).toBeVisible();
+	await close(page);
+	await expect(page).toHaveURL('/games');
 });
 
 test('Close keeps the filters and goes back in the history, so that “Back” does not seem to do nothing afterwards', async ({ page }) => {
