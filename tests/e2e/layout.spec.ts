@@ -225,9 +225,15 @@ const AREAS: Area[] = [
 		ready: (page) => page.getByRole('dialog', { name: 'Strategy' }),
 		sheet: () => true
 	},
-	{ name: 'Players', path: () => '/more/players', ready: heading('Who you play with') },
+	{ name: 'Players', path: () => '/more/players', ready: heading('People') },
 	{ name: 'Archive', path: () => '/more/archive', ready: heading('Archive') },
-	{ name: 'Connect Claude', path: () => '/more/access', ready: heading('Connect Claude') },
+	{ name: 'Connect agent', path: () => '/more/access', ready: heading('Connect agent') },
+	...['Codex', 'Other'].map((agent) => ({
+		name: `Connect agent, ${agent}`,
+		path: () => '/more/access',
+		prepare: (page: Page) => page.getByRole('radio', { name: agent }).check(),
+		ready: (page: Page) => page.getByRole('heading', { name: 'Add the server' })
+	})),
 	{ name: 'Stats, all ranks', path: () => '/stats?list=most', ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Form: edit a play', path: () => `/diary/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Edit play' }), sheet: () => true },
 	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },

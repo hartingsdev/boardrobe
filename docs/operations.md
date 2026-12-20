@@ -257,7 +257,7 @@ The app knows no particular provider. Any service that meets these points will d
 
 **Note on the ID token:** The app tells access tokens from ID tokens by `typ: at+jwt` (RFC 9068) and by the absence of `at_hash`. It rejects an ID token with `at_hash`. An ID token without `at_hash` that carries the same recipient as allowed (usually the client ID) cannot be told apart from an access token and is accepted as well. The ID token from a sign-in then also opens `/mcp`. If your provider allows it, issue access tokens with a recipient of their own, for example `<ORIGIN>/mcp`, and set `MCP_AUDIENCES` to just that. That replaces both default values (client ID and `<ORIGIN>/mcp`); after that an ID token with the client ID as recipient no longer counts, but neither does any access token with the client ID as recipient.
 
-If your provider does not meet point 7, sign-in in the browser still works. AI programs then access the app with personal keys (created under “My stuff” → “Connect Claude”) instead of through Claude's sign-in.
+If your provider does not meet point 7, sign-in in the browser still works. AI programs then access the app with personal keys (created under “My stuff” → “Connect agent”) instead of through Claude's sign-in.
 
 In Claude you add a custom connector with the address `<ORIGIN>/mcp` and enter the client ID in the advanced settings, plus the secret if the client has one. After that Claude calls the tool `check_connection`. It must report `ok: true`, and for the same account as in the browser.
 
@@ -307,7 +307,7 @@ MCP_OIDC_CLIENT_ID=<Client ID of the second provider>
 
 ## Access for scripts and AI programs
 
-Under “My stuff” → “Connect Claude” → “For developers”, each person creates keys (`brb_…`); they are shown once, can be revoked, and can be created read-only if you like. With a key, scripts reach the REST interface at `<ORIGIN>/api/v1/…` and AI programs the MCP access `<ORIGIN>/mcp`, both with the header `Authorization: Bearer brb_…`. The session cookie of the web interface never suffices there.
+Under “My stuff” → “Connect agent” → “Your keys”, each person creates keys (`brb_…`); they are shown once, can be revoked, and can be created read-only if you like. With a key, scripts reach the REST interface at `<ORIGIN>/api/v1/…` and AI programs the MCP access `<ORIGIN>/mcp`, both with the header `Authorization: Bearer brb_…`. The session cookie of the web interface never suffices there.
 
 **REST requests that write need `Content-Type: application/json`, even without a body.** For POST, PUT, PATCH and DELETE without this header (or with a form type such as `application/x-www-form-urlencoded`), SvelteKit answers `403` with the text `Cross-site POST form submissions are forbidden`, before the app checks the key: that is its protection against forms from other sites, and a request without a content type looks like a form to it. It is not the key's fault. Example:
 

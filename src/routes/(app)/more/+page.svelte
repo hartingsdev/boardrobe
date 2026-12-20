@@ -62,11 +62,11 @@
 			]
 		},
 		{
-			title: 'Your people',
+			title: 'Who you play with',
 			entries: [
 				{
 					href: '/more/players',
-					label: 'Who you play with',
+					label: 'People',
 					text: some(data.players) || 'Nobody added yet',
 					icon: 'M5.5 7.5a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.2a3.5 3.5 0 0 1 0 6.6M18 14.2c2.5.8 3.5 3 3.5 5.800',
 					palette: 6
@@ -78,7 +78,7 @@
 			entries: [
 				{
 					href: '/more/access',
-					label: 'Connect Claude',
+					label: 'Connect agent',
 					text: 'Add games from a photo or by chatting',
 					icon: 'M4 5h16v11H10l-5 4v-4H4z',
 					palette: 3

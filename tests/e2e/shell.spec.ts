@@ -61,7 +61,7 @@ test.describe('app frame', () => {
 				document.querySelector('main')!.style.minHeight = '3000px';
 				scrollTo(0, 900);
 			});
-			const target = page.getByRole('link', { name: /^Connect Claude/ });
+			const target = page.getByRole('link', { name: /^Connect agent/ });
 			await target.focus();
 			const bar = (await page.locator('main header').boundingBox())!;
 			expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(bar.height);

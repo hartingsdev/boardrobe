@@ -48,10 +48,10 @@ const nav = (page: Page, name: string) =>
 /** Creates a key under “My stuff”, exactly like a human, and returns it. */
 async function createKey(page: Page, name: string): Promise<string> {
 	await nav(page, 'My stuff').click();
-	await page.getByRole('main').getByRole('link', { name: 'Connect Claude' }).click();
+	await page.getByRole('main').getByRole('link', { name: 'Connect agent' }).click();
 	const field = page.getByLabel('What is the key for?');
 	// Already open for whoever has keys.
-	if (!(await field.isVisible())) await page.getByText('For developers').click();
+	if (!(await field.isVisible())) await page.getByRole('heading', { name: 'Your keys' }).click();
 	await field.fill(name);
 	await page.getByRole('button', { name: 'Create key' }).click();
 	const shown = page.getByText(/^brb_[\w-]{43}$/);

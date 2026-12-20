@@ -58,7 +58,7 @@ For another project, copy `src/lib/ui/` and swap only `theme.css`; after changin
 Two ways, both under `<ORIGIN>`, the public address of the app:
 
 - **Claude (web, desktop, phone):** add a custom connector with the address `<ORIGIN>/mcp` and enter the client ID of the OIDC client, plus the secret if it has one (requirements in `docs/operations.md`). Sign-in goes through the same provider and the same account as in the browser. After that Claude calls the tool `check_connection`; it reports `ok: true`.
-- **Personal key** for scripts and AI programs: create one under “My stuff” → “Connect Claude” → “For developers”. It is shown once, can be revoked, and can be created read-only if you like. It goes out as `Authorization: Bearer brb_…` to MCP (`<ORIGIN>/mcp`) and REST (`<ORIGIN>/api/v1/…`), for example `claude mcp add --transport http boardrobe <ORIGIN>/mcp --header "Authorization: Bearer brb_…"`.
+- **Personal key** for scripts and AI programs: create one under “My stuff” → “Connect agent” → “Your keys”. It is shown once, can be revoked, and can be created read-only if you like. It goes out as `Authorization: Bearer brb_…` to MCP (`<ORIGIN>/mcp`) and REST (`<ORIGIN>/api/v1/…`), for example `claude mcp add --transport http boardrobe <ORIGIN>/mcp --header "Authorization: Bearer brb_…"`.
 
 **REST requests that write need `Content-Type: application/json`**, even without a body (POST, PATCH, DELETE). Otherwise SvelteKit takes them for a form from another site and answers `403` before the app checks the key.
 

@@ -9,7 +9,7 @@ import { load } from '../../src/routes/(app)/more/access/+page.server';
 
 afterEach(() => void vi.restoreAllMocks());
 
-/** What the page “Connect Claude” gets with these additional variables. */
+/** What the page “Connect agent” gets with these additional variables. */
 function page(env: Record<string, string> = {}) {
 	const { db, a } = testDb();
 	const config = loadConfig({
@@ -26,7 +26,7 @@ function page(env: Record<string, string> = {}) {
 	return load({ locals: { accountId: a } } as unknown as Parameters<typeof load>[0]);
 }
 
-describe('the page “Connect Claude”', () => {
+describe('the page “Connect agent”', () => {
 	it('names the client id of the separate client for AI programs', async () => {
 		const data = await page({ MCP_OIDC_ISSUER: 'https://id.example.org/ai/', MCP_OIDC_CLIENT_ID: 'ai-client' });
 		expect(data).toMatchObject({ mcpUrl: 'https://games.example.org/mcp', clientId: 'ai-client' });

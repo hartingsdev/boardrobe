@@ -8,12 +8,18 @@
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import CopyButton from '#lib/ui/CopyButton.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import SubPage from '../SubPage.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../nav.js';
 
 	let { data }: PageProps = $props();
+
+	let agent = $state<'claude' | 'codex' | 'other'>('claude');
+	/** Name of the server in the settings of programs, and the variable for its key. */
+	const slug = appName.toLowerCase();
+	const variable = `${appName.toUpperCase()}_KEY`;
 
 	let values = $state({ name: '', readOnly: false });
 	let restored = $state(false);
@@ -27,6 +33,12 @@
 	let ready = $state(false);
 	onMount(() => void (ready = true));
 
+	/** Opens the part with the keys and leads to the form there. */
+	async function openKeys() {
+		developers = true;
+		await tick();
+		(panel ?? nameField)?.focus();
+	}
 	async function finish() {
 		created = null;
 		await tick();
@@ -49,45 +61,117 @@
 <!-- “Back” from the browser's cache should not show the key again either. -->
 <svelte:window onpagehide={() => (created = null)} />
 
-<SubPage title="Connect Claude">
+{#snippet copy(value: string, label: string)}
+	<code>{value}</code>
+	<CopyButton {value} {label} />
+{/snippet}
+
+{#snippet keyStep()}
+	<li>
+		<h2>Create a key</h2>
+		<p>The key signs the agent in as you. It is shown only once, so keep the page open until you are done.</p>
+		<Button onclick={openKeys}>Create a key</Button>
+	</li>
+{/snippet}
+
+{#snippet tryStep()}
+	<li>
+		<h2>Try it out</h2>
+		<p>Ask: “Which games do I have in {appName}?”</p>
+	</li>
+{/snippet}
+
+<SubPage title="Connect agent">
 	<p>
-		Once connected, you can send Claude a photo of your shelf and it adds the games for you. It can also look things up,
-		log plays and fill in what is missing.
+		Once connected, your AI agent can add games from a photo of your shelf. It can also look things up, log plays and fill
+		in what is missing.
 	</p>
-	<ol>
-		<li>
-			<h2>Add a connector</h2>
-			<p>In Claude, open the settings, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
-			<code>{data.mcpUrl}</code>
-			<CopyButton value={data.mcpUrl} label="Copy address" />
-		</li>
-		<li>
-			{#if data.clientId}
-				<h2>Enter the client ID</h2>
-				<p>Choose your own OAuth client, or open the advanced settings, and paste this ID:</p>
-				<code>{data.clientId}</code>
-				<CopyButton value={data.clientId} label="Copy client ID" />
-				<p>Leave the secret empty, unless the person who runs this app gave you one.</p>
-			{:else}
-				<h2>Enter client ID and secret</h2>
-				<p>You get both from the person who runs this app. They go into the advanced settings of the connector.</p>
-			{/if}
-		</li>
-		<li>
-			<h2>Sign in</h2>
-			<p>
-				Press “Connect” and sign in with the same account as here. Then try it out and write to Claude: “Which games do I
-				have in {appName}?”
+	<Segmented
+		label="Which agent do you use?"
+		options={[
+			{ value: 'claude', label: 'Claude' },
+			{ value: 'codex', label: 'Codex' },
+			{ value: 'other', label: 'Other' }
+		]}
+		bind:value={agent}
+	/>
+
+	{#if agent === 'claude'}
+		{#if data.clientId}
+			<p>For Claude in the browser, on your computer and on your phone.</p>
+			<ol>
+				<li>
+					<h2>Add a connector</h2>
+					<p>In Claude, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
+					{@render copy(data.mcpUrl, 'Copy address')}
+				</li>
+				<li>
+					<h2>Enter the client ID</h2>
+					<p>As the sign-in method, choose OAuth with your own OAuth client, and paste this ID. Leave the secret empty.</p>
+					{@render copy(data.clientId, 'Copy client ID')}
+				</li>
+				<li>
+					<h2>Sign in</h2>
+					<p>Press “Connect” and sign in with the same account as here.</p>
+				</li>
+				{@render tryStep()}
+			</ol>
+		{:else}
+			<p class="note">
+				Signing in from Claude isn’t set up here yet. The person who runs this app can do that. Until then, Claude Code
+				works with a key.
 			</p>
-		</li>
-	</ol>
+		{/if}
+		<section class="more">
+			<h2>Claude Code</h2>
+			<p>In the terminal it works with a key. Create one below and put it into this command:</p>
+			{@render copy(
+				`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer YOUR_KEY"`,
+				'Copy command'
+			)}
+		</section>
+	{:else if agent === 'codex'}
+		<ol>
+			{@render keyStep()}
+			<li>
+				<h2>Store the key</h2>
+				<p>Put it into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
+				{@render copy(`export ${variable}="YOUR_KEY"`, 'Copy line')}
+			</li>
+			<li>
+				<h2>Add the server</h2>
+				<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
+				{@render copy(
+					`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
+					'Copy lines'
+				)}
+			</li>
+			{@render tryStep()}
+		</ol>
+	{:else}
+		<p>Any agent works that can use a remote MCP server (“Streamable HTTP”) and send a header of your choice.</p>
+		<ol>
+			{@render keyStep()}
+			<li>
+				<h2>Add the server</h2>
+				<p>Enter this address as a remote MCP server:</p>
+				{@render copy(data.mcpUrl, 'Copy address')}
+			</li>
+			<li>
+				<h2>Send the key along</h2>
+				<p>Set this header, with your key in it. Some programs ask only for the key and call it “bearer token”.</p>
+				{@render copy('Authorization: Bearer YOUR_KEY', 'Copy header')}
+			</li>
+			{@render tryStep()}
+		</ol>
+	{/if}
 
 	<details bind:open={developers}>
-		<summary><h2>For developers</h2></summary>
+		<summary><h2>Your keys</h2></summary>
 		<div class="keys">
 		<p>
-			Keys are for scripts and programs that can’t sign in themselves, for example Claude Code. Whoever has a key can get
-			at your data.
+			Keys are for agents and scripts that can’t sign in themselves. Whoever has a key can get at your data, so make one
+			for each program. You can revoke it at any time.
 		</p>
 		{#if created}
 			<div class="created" tabindex="-1" bind:this={panel}>
@@ -185,6 +269,7 @@
 		font-weight: 700;
 	}
 	ol > li,
+	.more,
 	.keys,
 	form,
 	.created {
@@ -194,6 +279,7 @@
 		min-width: 0;
 	}
 	ol h2,
+	.more h2,
 	summary h2 {
 		font-size: var(--text-big);
 		line-height: 34px;
@@ -243,6 +329,7 @@
 		background: var(--surface);
 		font-size: var(--text-small);
 		overflow-wrap: anywhere;
+		white-space: pre-wrap;
 		user-select: all;
 	}
 	.created {
@@ -254,6 +341,11 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: var(--s2);
+	}
+	.note {
+		padding: var(--s4);
+		border-radius: var(--r-card);
+		background: var(--surface);
 	}
 	.problem {
 		color: var(--danger);
