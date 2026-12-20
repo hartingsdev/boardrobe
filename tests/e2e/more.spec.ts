@@ -267,8 +267,15 @@ test('a key gets an end and can be rotated, which ends the old one at once', asy
 	const rotate = item.getByRole('button', { name: 'Rotate: My agent' });
 	await rotate.click();
 	await expect(item.getByLabel('How long should it work?')).toBeFocused();
+	// Each question stands alone: the other button would be beside its answers.
+	const revoke = item.getByRole('button', { name: 'Revoke: My agent' });
+	await expect(revoke).toHaveCount(0);
 	await item.getByRole('button', { name: 'Cancel' }).click();
 	await expect(rotate).toBeFocused();
+	await revoke.click();
+	await expect(rotate).toHaveCount(0);
+	await item.getByRole('button', { name: 'Cancel' }).click();
+	await expect(revoke).toBeFocused();
 	await rotate.click();
 	await item.getByLabel('How long should it work?').selectOption('1 year');
 	await item.getByRole('button', { name: 'Yes, rotate' }).click();

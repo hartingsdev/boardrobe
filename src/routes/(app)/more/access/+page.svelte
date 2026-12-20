@@ -51,6 +51,10 @@
 		nameField?.focus();
 	}
 
+	/** The one question that is open in the list, so that its buttons are the only ones of the key. */
+	let asked = $state.raw<{ id: number; what: 'rotate' | 'revoke' } | null>(null);
+	const isAsked = (id: number, what: 'rotate' | 'revoke') => asked?.id === id && asked.what === what;
+
 	const creating = new Sender();
 	const revoking = new Sender();
 	const draft = keepDraft(
@@ -217,23 +221,37 @@
 							</p>
 							<div class="buttons">
 								<!-- Not while a new key is shown: it would disappear before it has been copied. -->
-								{#if !created}
-									<RotateKey {id} {name} {lifetime} today={data.today} onrotated={show} />
+								{#if !created && !isAsked(id, 'revoke')}
+									<RotateKey
+										{id}
+										{name}
+										{lifetime}
+										today={data.today}
+										bind:asking={() => isAsked(id, 'rotate'), (open) => (asked = open ? { id, what: 'rotate' } : null)}
+										onrotated={show}
+									/>
 								{/if}
-								<Confirm label="Revoke" description="Revoke: {name}" question="Revoke “{name}”? Programs with this key lose access immediately.">
-									<form
-										method="POST"
-										action="?/revoke"
-										use:enhance={revoking.send(async () => {
-											document.getElementById('content')?.focus({ preventScroll: true });
-											await refreshAll();
-											showToast(`“${name}” has been revoked.`);
-										})}
+								{#if !isAsked(id, 'rotate')}
+									<Confirm
+										label="Revoke"
+										description="Revoke: {name}"
+										question="Revoke “{name}”? Programs with this key lose access immediately."
+										bind:asking={() => isAsked(id, 'revoke'), (open) => (asked = open ? { id, what: 'revoke' } : null)}
 									>
-										<input type="hidden" name="id" value={id} />
-										<Button type="submit" variant="danger" disabled={revoking.busy}>Yes, revoke</Button>
-									</form>
-								</Confirm>
+										<form
+											method="POST"
+											action="?/revoke"
+											use:enhance={revoking.send(async () => {
+												document.getElementById('content')?.focus({ preventScroll: true });
+												await refreshAll();
+												showToast(`“${name}” has been revoked.`);
+											})}
+										>
+											<input type="hidden" name="id" value={id} />
+											<Button type="submit" variant="danger" disabled={revoking.busy}>Yes, revoke</Button>
+										</form>
+									</Confirm>
+								{/if}
 							</div>
 						</li>
 					{/each}

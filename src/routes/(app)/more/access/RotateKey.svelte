@@ -13,14 +13,15 @@
 		/** The template the key has so far. */
 		lifetime: Lifetime;
 		today: string;
+		/** Whether it is asking right now. */
+		asking: boolean;
 		/** Gets the new key, which exists only here. */
 		onrotated: (key: { name: string; secret: string }) => Promise<void>;
 	}
 
-	let { id, name, lifetime, today, onrotated }: Props = $props();
+	let { id, name, lifetime, today, asking = $bindable(), onrotated }: Props = $props();
 
 	let root: HTMLElement;
-	let asking = $state(false);
 	let values = $state(untrack(() => ({ lifetime, until: '' })));
 	const sender = new Sender();
 

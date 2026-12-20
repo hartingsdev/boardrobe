@@ -15,12 +15,13 @@
 		/** More precise name of the button for screen readers, when several share the same label. */
 		description?: string;
 		question: string;
+		/** Whether it is asking right now. */
+		asking?: boolean;
 		children: Snippet;
 	}
 
-	let { label, description, question, children }: Props = $props();
+	let { label, description, question, asking = $bindable(false), children }: Props = $props();
 
-	let asking = $state(false);
 	let root: HTMLElement;
 
 	async function ask(value: boolean) {
