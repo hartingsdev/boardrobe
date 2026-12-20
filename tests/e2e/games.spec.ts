@@ -21,6 +21,9 @@ const choose = (page: Page, group: string, option: string) =>
 	page.getByRole('group', { name: group }).getByText(option, { exact: true }).click();
 /** The open game: a full page on top of the collection. */
 const detail = (page: Page) => page.getByRole('dialog');
+/** Opens (or closes) a part of the page of a game. */
+const part = (page: Page, title: string) => detail(page).getByRole('heading', { level: 3, name: title }).click();
+const toEdit = (page: Page) => detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
 const close = (page: Page) => detail(page).getByRole('link', { name: 'Close' }).click();
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
@@ -275,6 +278,9 @@ test('even after opening a game directly, the message lies on top of the game an
 	const home = await newLocation(key, 'Home');
 	await newLocation(key, 'Cellar');
 	const game = await newGame(key, home, { title: 'Azul' });
+	await page.goto(`/games/${game.id}`);
+	// Stays open for the second round.
+	await part(page, 'Location');
 	for (const [size, target] of [[phone, 'Cellar'], [desktop, 'Home']] as const) {
 		await page.setViewportSize(size);
 		await page.goto(`/games/${game.id}`);
@@ -309,7 +315,9 @@ test.describe('without JavaScript', () => {
 			await page.keyboard.press('Tab');
 			await expect(game.getByRole('link', { name: 'Close' })).toBeFocused();
 			expect(await game.boundingBox()).toMatchObject({ x: 0, y: 0, height: 800 });
+			await part(page, 'Location');
 			await game.getByRole('button', { name: 'Cellar' }).click();
+			await part(page, 'Location');
 			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
 			await page.getByRole('link', { name: 'Close' }).click();
 			await expect(page).toHaveURL('/games?minutes=60');
@@ -324,7 +332,7 @@ test('from the game, “Edit” leads to the form and not back to the list', asy
 	await page.setViewportSize(phone);
 	await page.goto('/games');
 	await page.getByRole('link', { name: /Azul/ }).click();
-	await page.getByRole('dialog').getByRole('link', { name: 'Edit' }).click();
+	await page.getByRole('dialog').getByRole('link', { name: 'Edit', exact: true }).click();
 	await expect(page.getByLabel('Title')).toHaveValue('Azul');
 	// A late `close` of the removed dialog used to lead back.
 	await page.waitForTimeout(300);
@@ -359,7 +367,7 @@ for (const [name, leave] of [
 	});
 }
 
-test('moving with one tap', async ({ page }) => {
+test('moving in the opened part “Location”', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Home');
 	await newLocation(key, 'Cellar');
@@ -367,6 +375,10 @@ test('moving with one tap', async ({ page }) => {
 	await page.setViewportSize(phone);
 	await page.goto(`/games/${game.id}?minutes=60`);
 	const sheet = page.getByRole('dialog', { name: 'Azul' });
+	// What is folded away is not there for screen readers either; the heading names the place.
+	await expect(sheet.getByRole('button', { name: 'Home' })).toHaveCount(0);
+	await expect(sheet.getByText('Home').first()).toBeVisible();
+	await part(page, 'Location');
 	await expect(sheet.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-pressed', 'true');
 	await sheet.getByRole('button', { name: 'Cellar' }).click();
 	await expect(toast(page, '“Azul” moved to Cellar')).toBeVisible();
@@ -386,19 +398,25 @@ test('estimates are marked and can be confirmed', async ({ page }) => {
 		bestPlayers: [3, 4],
 		poorPlayers: [2],
 		maxMinutes: 45,
-		estimated: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers', 'maxMinutes']
+		categories: ['Family'],
+		mode: 'teams',
+		estimated: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers', 'maxMinutes', 'categories', 'mode']
 	});
 	await page.goto(`/games/${game.id}`);
 	const confirm = detail(page).getByRole('button', { name: /Looks right/ });
-	// The player count and both lists of the recommendation are in one line and are confirmed together.
-	await expect(detail(page)).toContainText('2–4, best with 3 or 4, not great with 2');
+	// One line for everything that is visible together; what is folded away has one of its own.
+	await expect(detail(page)).toContainText('Best with 3 or 4, not great with 2');
+	await expect(confirm).toHaveCount(1);
+	await part(page, 'About');
 	await expect(confirm).toHaveCount(2);
-	await expect(detail(page).getByText('estimated', { exact: true })).toHaveCount(2);
-	await detail(page).getByRole('button', { name: 'Looks right: Players' }).click();
-	await expect(toast(page, 'Players: now counts as your own entry.')).toBeVisible();
+	await expect(detail(page).getByText('* estimated', { exact: true })).toHaveCount(2);
+	// Every marked value says so to screen readers.
+	await expect(detail(page).getByText('(estimated)')).toHaveCount(5);
+	await confirm.first().click();
+	await expect(toast(page, 'Players, Playing time, Recommended player count: confirmed.')).toBeVisible();
 	await expect(confirm).toHaveCount(1);
 	await expect(confirm).toBeFocused();
-	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual(['maxMinutes']);
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual(['categories', 'mode']);
 	await page.keyboard.press('Enter');
 	await expect(confirm).toHaveCount(0);
 	await expect(detail(page).getByRole('link', { name: 'Log a play' })).toBeFocused();
@@ -408,9 +426,8 @@ test('a recommendation without a known player count appears in the details witho
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul', bestPlayers: [3], poorPlayers: [1] });
 	await page.goto(`/games/${game.id}`);
-	const people = detail(page).getByRole('term').filter({ hasText: 'Players' });
-	await expect(people).toHaveCount(1);
-	await expect(detail(page).getByRole('definition').first()).toHaveText('best with 3, not great with 1');
+	await expect(detail(page).getByText('Best with 3, not great with 1')).toBeVisible();
+	await expect(detail(page).getByRole('term').filter({ hasText: 'Players' })).toHaveCount(0);
 	// Where really nothing is known, it stays “unknown”.
 	const bare = await newGame(key, await newLocation(key, 'Cellar'), { title: 'Catan' });
 	await page.goto(`/games/${bare.id}`);
@@ -423,13 +440,14 @@ test('if “Looks right” fails, the focus stays on the pressed button and does
 		title: 'Azul',
 		minPlayers: 2,
 		maxPlayers: 4,
-		complexity: 'medium',
-		estimated: ['minPlayers', 'maxPlayers', 'complexity']
+		mode: 'teams',
+		estimated: ['minPlayers', 'maxPlayers', 'mode']
 	});
 	await page.goto(`/games/${game.id}`);
+	await part(page, 'About');
 	await expect(detail(page).getByRole('button', { name: /Looks right/ })).toHaveCount(2);
 	await page.route(/\/games\/\d+\?\/confirm/, (route) => route.abort());
-	const second = detail(page).getByRole('button', { name: 'Looks right: Complexity' });
+	const second = detail(page).getByRole('button', { name: 'Looks right: How it plays' });
 	await second.click();
 	await expect(toast(page, 'That didn’t work. Try again.')).toBeVisible();
 	await expect(detail(page).getByRole('button', { name: /Looks right/ })).toHaveCount(2);
@@ -462,12 +480,14 @@ test('details name the recommended player count, rank and the latest plays', asy
 
 	await page.goto(`/games/${game.id}`);
 	const column = detail(page);
-	await expect(column).toContainText('2–4, best with 3 or 4, not great with 2');
+	await expect(column).toContainText('Best with 3 or 4, not great with 2');
+	await expect(column).toContainText('2–4');
 	await expect(column).not.toContainText('estimated');
 	await expect(column).toContainText('Medium');
 	await expect(column).toContainText('Tile-laying, Family');
 	await expect(column).toContainText('<b>Tiles</b>');
 	await expect(column).toContainText('6 plays, rank 1 of 2');
+	await part(page, 'Plays');
 	const plays = column.getByRole('list', { name: 'Latest plays' }).getByRole('listitem');
 	await expect(plays).toHaveCount(5);
 	await expect(plays.first()).toContainText('6 Nov 2026');
@@ -480,7 +500,15 @@ test('details name the recommended player count, rank and the latest plays', asy
 	await close(page);
 	await page.getByRole('link', { name: /Catan/ }).click();
 	await expect(column.getByRole('heading', { name: 'Catan' })).toBeVisible();
-	await expect(column).not.toContainText('best with');
+	await expect(column).not.toContainText('Best with');
+	// What is open applies to every game and survives a reload.
+	await expect(column).toContainText('1 play, rank 2 of 2');
+	const list = column.getByRole('list', { name: 'Latest plays' });
+	await expect(list).toBeVisible();
+	await page.reload();
+	await expect(list).toBeVisible();
+	await part(page, 'Plays');
+	await expect(list).toBeHidden();
 });
 
 test('with plays a game can be archived, without them deleted only after a confirmation', async ({
@@ -495,19 +523,23 @@ test('with plays a game can be archived, without them deleted only after a confi
 
 	await page.goto('/games?minutes=60');
 	await page.getByRole('link', { name: /Azul/ }).click();
-	await expect(detail(page).getByRole('button', { name: 'Delete' })).toHaveCount(0);
-	await detail(page).getByRole('button', { name: 'Archive' }).click();
+	// Not on the page of the game, but below the form.
+	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await toEdit(page);
+	await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Archive' }).click();
 	await expect(toast(page, '“Azul” is now in the archive.')).toBeVisible();
 	await expect(page).toHaveURL('/games?minutes=60');
 	await expect(titles(page, '30 to 60 min')).toHaveText(['Catan', 'Dominion']);
 
 	await page.getByRole('link', { name: /Catan/ }).click();
-	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
-	await detail(page).getByRole('button', { name: 'Delete' }).click();
-	await detail(page).getByRole('button', { name: 'Cancel' }).click();
-	await expect(detail(page).getByRole('button', { name: 'Delete' })).toBeFocused();
-	await detail(page).getByRole('button', { name: 'Delete' }).click();
-	await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+	await toEdit(page);
+	await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page.getByRole('button', { name: 'Delete' })).toBeFocused();
+	await page.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“Catan” has been deleted.')).toBeVisible();
 	await expect(titles(page, '30 to 60 min')).toHaveText(['Dominion']);
 	expect((await restOk(key, 'GET', '/games')).games).toHaveLength(1);
@@ -516,7 +548,9 @@ test('with plays a game can be archived, without them deleted only after a confi
 	await page.goto(`/games/${played.id}`);
 	await expect(detail(page)).toContainText('In the archive');
 	await expect(detail(page).getByRole('button', { name: 'Archive' })).toHaveCount(0);
-	await expect(detail(page).getByRole('button', { name: 'Home' })).toHaveCount(0);
+	await expect(detail(page).getByRole('heading', { name: 'Location' })).toHaveCount(0);
+	await toEdit(page);
+	await expect(page.getByRole('button', { name: /Archive|Delete/ })).toHaveCount(0);
 	expect((await page.goto(`/games/${fresh.id}`))!.status()).toBe(404);
 	await expect(page.getByText('This game doesn’t exist.')).toBeVisible();
 });
@@ -533,7 +567,7 @@ test('editing: errors at the field, inputs stay, only what was changed becomes y
 		estimated: ['minPlayers', 'maxPlayers', 'categories']
 	});
 	await page.goto(`/games/${game.id}?minutes=60`);
-	await detail(page).getByRole('link', { name: 'Edit' }).click();
+	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
 	await expect(page).toHaveURL(`/games/${game.id}/edit?minutes=60`);
 	const max = page.getByLabel('Maximum players');
 	await expect(max).toHaveValue('4');
@@ -579,13 +613,14 @@ test('editing: errors at the field, inputs stay, only what was changed becomes y
 
 for (const [name, leave, target] of [
 	['Back', (page: Page) => page.goBack(), /\/games$/],
-	['Edit', (page: Page) => detail(page).getByRole('link', { name: 'Edit' }).click(), /\/games\/\d+\/edit$/],
+	['Edit', (page: Page) => detail(page).getByRole('link', { name: 'Edit', exact: true }).click(), /\/games\/\d+\/edit$/],
 	['Log a play', (page: Page) => detail(page).getByRole('link', { name: 'Log a play' }).click(), /\/diary\/new\?game=\d+$/],
 	[
 		'Delete',
 		async (page: Page) => {
-			await detail(page).getByRole('button', { name: 'Delete' }).click();
-			await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+			await toEdit(page);
+			await page.getByRole('button', { name: 'Delete' }).click();
+			await page.getByRole('button', { name: 'Yes, delete' }).click();
 		},
 		/\/games$/
 	]
@@ -610,26 +645,6 @@ for (const [name, leave, target] of [
 	});
 }
 
-test('after deleting, the collection stays in its position, the focus goes to the heading', async ({ page }) => {
-	const key = await account(page);
-	await newLocation(key, 'Home');
-	const rows = Array.from({ length: 100 }, (_, i) => ({ title: `Game ${i + 100}`, location: 'Home', maxMinutes: 45 }));
-	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
-	await page.setViewportSize(phone);
-	await page.goto('/games');
-	const link = page.getByRole('link', { name: /Game 150/ });
-	await link.scrollIntoViewIfNeeded();
-	const before = await page.evaluate(() => scrollY);
-	expect(before).toBeGreaterThan(500);
-	await link.click();
-	await detail(page).getByRole('button', { name: 'Delete' }).click();
-	await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
-	await expect(toast(page, '“Game 150” has been deleted.')).toBeVisible();
-	await expect(link).toHaveCount(0);
-	await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeFocused();
-	expect(await page.evaluate(() => scrollY)).toBe(before);
-});
-
 test('if a moved game no longer matches the filter, the focus goes to the heading on closing', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Home');
@@ -638,6 +653,7 @@ test('if a moved game no longer matches the filter, the focus goes to the headin
 	await newGame(key, home, { title: 'Catan' });
 	await page.goto('/games?location=main');
 	await page.getByRole('link', { name: /Azul/ }).click();
+	await part(page, 'Location');
 	await detail(page).getByRole('button', { name: 'Cellar' }).click();
 	await expect(detail(page).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
 	await close(page);
@@ -861,7 +877,7 @@ test('the form changes both lists of the recommended player count; a number is i
 		poorPlayers: [2, 3],
 		estimated: ['minPlayers']
 	});
-	await expect(detail(page)).toContainText('2–4, best with 4, not great with 2 or 3');
+	await expect(detail(page)).toContainText('Best with 4, not great with 2 or 3');
 });
 
 test('a new game takes the lists of the recommended player count from the form', async ({ page }) => {
@@ -883,7 +899,7 @@ test('a new game takes the lists of the recommended player count from the form',
 	await expect(page).toHaveURL(/\/games\/\d+$/);
 	const [created] = (await restOk(key, 'GET', '/games?text=Wingspan')).games;
 	expect(created).toMatchObject({ minPlayers: 1, maxPlayers: 5, bestPlayers: [4], poorPlayers: [1, 5] });
-	await expect(detail(page)).toContainText('1–5, best with 4, not great with 1 or 5');
+	await expect(detail(page)).toContainText('Best with 4, not great with 1 or 5');
 	expect((await restOk(key, 'GET', `/games/${created.id}`)).estimated).toEqual([]);
 });
 
@@ -1249,10 +1265,12 @@ test('further details: filled in through the form, shown on the page of the game
 	await page.getByLabel('Link to the rules').fill('https://example.org/rules.pdf');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(toast(page, 'Saved.')).toBeVisible();
+	await part(page, 'About');
 
 	for (const text of [
 		'Build a wonder of the world.',
-		'Medium, 2.27 of 5',
+		'Medium',
+		'2.27 of 5',
 		'Competitive, thinky',
 		'5 min to set up, 10 min to explain',
 		'From 10',
@@ -1288,6 +1306,7 @@ test('estimated further details can be confirmed like the others', async ({ page
 	const home = await newLocation(key, 'Home');
 	const game = await newGame(key, home, { title: 'Wonders', mode: 'teams', feel: ['tense'], estimated: ['mode', 'feel'] });
 	await page.goto(`/games/${game.id}`);
+	await part(page, 'About');
 	await detail(page).getByRole('button', { name: 'Looks right: How it plays' }).click();
 	await expect(detail(page).getByText('estimated')).toHaveCount(0);
 	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual([]);
@@ -1300,6 +1319,7 @@ test('expansions: added, changed, used in a play and deleted', async ({ page }) 
 	const game = await newGame(key, home, { title: 'Wonders', maxMinutes: 45 });
 	await newGame(key, home, { title: 'Azul' });
 	await page.goto(`/games/${game.id}?minutes=60`);
+	await part(page, 'Expansions');
 	await detail(page).getByRole('link', { name: 'Add expansion' }).click();
 	await page.getByRole('button', { name: 'Add expansion' }).click();
 	await expect(page.getByText('Enter a name.')).toBeVisible();

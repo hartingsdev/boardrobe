@@ -162,6 +162,7 @@
 	.body {
 		min-height: 0;
 		overflow-y: auto;
+		scrollbar-width: thin;
 		overscroll-behavior: contain;
 		/* On focus there is room for the label above and a sticky row of buttons below. */
 		scroll-padding: var(--s6) 0 calc(var(--control) + var(--s6));

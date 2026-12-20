@@ -58,16 +58,6 @@ export function recommendationText({ bestPlayers, poorPlayers }: Pick<Game, 'bes
 		.join(', ');
 }
 
-/**
- * The “Players” line in the details: the player count on the box and the recommendation. “unknown” only
- * appears if both are missing; with a known recommendation but no player count it would be misleading beside it.
- */
-export function peopleText(
-	game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>
-): string {
-	return [range(game.minPlayers, game.maxPlayers), recommendationText(game)].filter(Boolean).join(', ') || UNKNOWN;
-}
-
 export const COMPLEXITY_LABELS: Record<Complexity, string> = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
 export const MODE_LABELS: Record<Mode, string> = {
 	competitive: 'Competitive',
@@ -81,13 +71,7 @@ export const FEEL_LABELS: Record<Feel, string> = {
 	tense: 'Tense'
 };
 
-/** “Medium, 2.27 of 5”; without the number only the level. */
-export function complexityText({ complexity, weight }: Pick<Game, 'complexity' | 'weight'>): string {
-	if (complexity === null) return UNKNOWN;
-	return COMPLEXITY_LABELS[complexity] + (weight === null ? '' : `, ${weight} of 5`);
-}
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+export const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // The following are empty if nothing is known: the details then leave the line out.
 

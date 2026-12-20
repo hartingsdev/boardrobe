@@ -247,6 +247,7 @@
 		max-height: calc(5.5 * var(--tap));
 		padding: var(--s1);
 		overflow-y: auto;
+		scrollbar-width: thin;
 		overscroll-behavior: contain;
 		/* Scrolled into view, it stays clear of the navigation at the bottom. */
 		scroll-margin-bottom: calc(var(--nav-height) + var(--s4));

@@ -421,13 +421,15 @@ test('when a game is deleted the files disappear, when it is archived they stay'
 	expect(filesOf(owner)).toHaveLength(4);
 
 	await page.goto(`/games/${gone.game.id}`);
-	await detail(page).getByRole('button', { name: 'Delete' }).click();
-	await detail(page).getByRole('button', { name: 'Yes, delete' }).click();
+	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“Deleted” has been deleted.')).toBeVisible();
 	expect(filesOf(owner)).toEqual([`${kept.imageId}-large.webp`, `${kept.imageId}-small.webp`]);
 
 	await page.goto(`/games/${kept.game.id}`);
-	await detail(page).getByRole('button', { name: 'Archive' }).click();
+	await detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
+	await page.getByRole('button', { name: 'Archive' }).click();
 	await expect(toast(page, '“Archived” is now in the archive.')).toBeVisible();
 	expect(filesOf(owner)).toHaveLength(2);
 	expect((await page.request.get(`/games/${kept.game.id}/image?v=${kept.imageId}`)).status()).toBe(200);

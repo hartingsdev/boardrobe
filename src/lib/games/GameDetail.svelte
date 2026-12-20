@@ -10,20 +10,23 @@
 	import type { SubmitFunction } from '$app/forms';
 	import {
 		bggText,
-		complexityText,
+		capital,
+		COMPLEXITY_LABELS,
 		dayText,
 		editionText,
 		expansionFacts,
 		minutesText,
 		namesText,
-		peopleText,
+		playersText,
 		playsText,
 		plusText,
+		recommendationText,
 		startText,
 		styleText,
 		UNKNOWN
 	} from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
+	import Section from '#lib/games/Section.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game, Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -51,33 +54,54 @@
 		value: string;
 		fields: Estimable[];
 	}
-	const more = $derived<Fact[]>([
-		{ label: 'How it plays', value: styleText(game), fields: ['mode', 'feel'] },
-		{ label: 'Getting started', value: startText(game), fields: ['setupMinutes', 'explainMinutes'] },
-		{ label: 'Age', value: game.minAge === null ? '' : `From ${game.minAge}`, fields: ['minAge'] },
-		{ label: 'Edition', value: editionText(game), fields: ['year'] },
-		{ label: 'BGG rating', value: bggText(game), fields: [] }
-	]);
-	/** The first four are always there, even unknown; the others only if something is known. */
-	const facts = $derived<Fact[]>([
-		{
-			label: 'Players',
-			value: peopleText(game),
-			fields: ['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']
-		},
-		{
-			label: 'Playing time',
-			value: minutesText(game.minMinutes, game.maxMinutes),
-			fields: ['minMinutes', 'maxMinutes']
-		},
-		{
-			label: 'Complexity',
-			value: complexityText(game),
-			fields: ['complexity', 'weight']
-		},
-		{ label: 'Categories', value: game.categories.join(', ') || UNKNOWN, fields: ['categories'] },
-		...more.filter(({ value }) => value)
-	]);
+	/** The three facts everybody asks first, side by side. */
+	const basics = $derived<(Fact & { extra?: string })[]>(
+		[
+			{
+				label: 'Players',
+				value: playersText(game.minPlayers, game.maxPlayers),
+				fields: ['minPlayers', 'maxPlayers'] as Estimable[]
+			},
+			{
+				label: 'Playing time',
+				value: minutesText(game.minMinutes, game.maxMinutes),
+				fields: ['minMinutes', 'maxMinutes'] as Estimable[]
+			},
+			{
+				label: 'Complexity',
+				value: game.complexity ? COMPLEXITY_LABELS[game.complexity] : UNKNOWN,
+				extra: game.weight === null ? undefined : `${game.weight} of 5`,
+				fields: ['complexity', 'weight'] as Estimable[]
+			}
+		]
+			// With a known recommendation, “unknown” beside it would be misleading.
+			.filter(({ label, value }) => label !== 'Players' || value !== UNKNOWN || !recommended.value)
+	);
+	const recommended = $derived<Fact>({
+		label: 'Recommended player count',
+		value: capital(recommendationText(game)),
+		fields: ['bestPlayers', 'poorPlayers']
+	});
+	const about = $derived<Fact[]>(
+		[
+			{ label: 'Categories', value: game.categories.join(', '), fields: ['categories'] as Estimable[] },
+			{ label: 'How it plays', value: styleText(game), fields: ['mode', 'feel'] as Estimable[] },
+			{
+				label: 'Getting started',
+				value: startText(game),
+				fields: ['setupMinutes', 'explainMinutes'] as Estimable[]
+			},
+			{ label: 'Explained by', value: namesText(explainers), fields: [] },
+			{
+				label: 'Age',
+				value: game.minAge === null ? '' : `From ${game.minAge}`,
+				fields: ['minAge'] as Estimable[]
+			},
+			{ label: 'Edition', value: editionText(game), fields: ['year'] as Estimable[] },
+			{ label: 'BGG rating', value: bggText(game), fields: [] }
+		].filter(({ value }) => value)
+	);
+	const isEstimated = ({ fields }: Fact) => fields.some((field) => game.estimated.includes(field));
 	const links = $derived(
 		[
 			{ label: 'BoardGameGeek', href: game.bggUrl },
@@ -97,8 +121,8 @@
 	/** The title has a word that may be too long for one line. */
 	const long = $derived(/\p{L}{14}/u.test(game.title));
 
-	/** Number of the game for which the confirmation of the deletion is open. */
-	let asking = $state<number | null>(null);
+	const place = $derived(locations.find(({ id }) => id === game.locationId)?.name ?? '');
+
 	let busy = $state(false);
 	let root: HTMLElement;
 
@@ -145,26 +169,37 @@
 		(label: string): SubmitFunction =>
 		async (input) => {
 			const pressed = input.submitter;
-			const finish = await send(`${label}: now counts as your own entry.`)(input);
+			const finish = await send(`${label}: confirmed.`)(input);
 			if (!finish) return;
 			return async (response) => {
 				await finish(response);
 				await tick();
 				// Without focus it is the page or the dialog around everything.
 				if (!document.activeElement?.contains(root)) return;
-				const next = pressed?.isConnected ? pressed : root.querySelector<HTMLElement>('.confirm');
+				const next = pressed?.isConnected ? pressed : [...root.querySelectorAll<HTMLElement>('.confirm')].find((button) => button.checkVisibility());
 				(next ?? root.querySelector<HTMLElement>('a, button'))?.focus();
 			};
 		};
-
-	async function keep() {
-		asking = null;
-		await tick();
-		root.querySelector<HTMLElement>('.actions button')?.focus();
-	}
-
-	const focus = (node: HTMLElement) => node.querySelector('button')?.focus();
 </script>
+
+{#snippet mark(fact: Fact)}
+	{#if isEstimated(fact)}<span aria-hidden="true">*</span><span class="visually-hidden"> (estimated)</span>{/if}
+{/snippet}
+
+<!-- One line for all marked facts above it, instead of one for each. -->
+{#snippet footnote(facts: Fact[])}
+	{@const estimated = facts.filter(isEstimated)}
+	{#if estimated.length}
+		{@const label = estimated.map((fact) => fact.label).join(', ')}
+		<form class="footnote" method="POST" action={action('confirm')} use:enhance={confirm(label)}>
+			{#each estimated.flatMap(({ fields }) => fields).filter((field) => game.estimated.includes(field)) as field (field)}
+				<input type="hidden" name="field" value={field} />
+			{/each}
+			<span aria-hidden="true">* estimated</span>
+			<button class="confirm" aria-label="Looks right: {label}" disabled={busy}>Looks right</button>
+		</form>
+	{/if}
+{/snippet}
 
 <article>
 	<div class="picture"><Poster {game} size="large" alt="Your picture of “{game.title}”" fill /></div>
@@ -174,140 +209,117 @@
 		<h2 id={titleId} class:long lang={long ? 'de' : undefined}>{game.title}</h2>
 		{#if game.description}<p>{game.description}</p>{/if}
 
-		{#if game.archivedAt}
-			<p class="archived">In the archive, no longer on the shelf.</p>
-		{:else}
-			<div class="main">
+		{#if game.archivedAt}<p class="archived">In the archive, no longer on the shelf.</p>{/if}
+		<div class="main">
+			{#if !game.archivedAt}
 				<Button variant="primary" href="/diary/new?game={game.id}{query.replace('?', '&')}">Log a play</Button>
-			</div>
-		{/if}
-
-		<dl>
-			{#each facts as { label, value, fields } (label)}
-				{@const estimated = fields.filter((field) => game.estimated.includes(field))}
-				<div>
-					<dt>{label}</dt>
-					<dd>
-						<span class:unknown={value === UNKNOWN}>{value}</span>
-						{#if estimated.length}
-							<div class="origin">
-								<small>estimated</small>
-								<form method="POST" action={action('confirm')} use:enhance={confirm(label)}>
-									{#each estimated as field (field)}<input type="hidden" name="field" value={field} />{/each}
-									<button class="confirm" aria-label="Looks right: {label}" disabled={busy}>Looks right</button>
-								</form>
-							</div>
-						{/if}
-					</dd>
-				</div>
-			{/each}
-			{#if explainers.length}
-				<div>
-					<dt>Explained by</dt>
-					<dd>{namesText(explainers)}</dd>
-				</div>
 			{/if}
-			{#if links.length}
-				<div>
-					<dt>Links</dt>
-					<dd class="links">
-						{#each links as { label, href } (label)}
-							<a {href} target="_blank" rel="noopener noreferrer">{label}</a>
-						{/each}
-					</dd>
-				</div>
-			{/if}
-			<div>
-				<dt>Played</dt>
-				<dd>{played}</dd>
-			</div>
-		</dl>
-		{#if game.note}<p class="note">{game.note}</p>{/if}
+			<a class="quiet" href="/games/{game.id}/edit{query}">Edit</a>
+		</div>
 
-		<section>
-			<h3 id="expansions-{game.id}">Expansions</h3>
-			{#if game.expansions.length}
-				<ul class="expansions" aria-labelledby="expansions-{game.id}">
-					{#each game.expansions as expansion (expansion.id)}
-						{@const facts = expansionFacts(expansion)}
-						<li>
-							<div>
-								<b>{expansion.name}</b>
-								{#if facts}<span>{facts}</span>{/if}
-							</div>
-							<div class="links">
-								{#if expansion.rulesUrl}
-									<a
-										href={expansion.rulesUrl}
-										target="_blank"
-										rel="noopener noreferrer"
-										aria-label="Rules: {expansion.name}">Rules</a
-									>
-								{/if}
-								<a href="/games/{game.id}/expansions/{expansion.id}{query}" aria-label="Edit: {expansion.name}">Edit</a>
-							</div>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-			<a class="add" href="/games/{game.id}/expansions/new{query}">Add expansion</a>
-		</section>
+		<div>
+			<dl class="basics">
+				{#each basics as fact (fact.label)}
+					<div>
+						<dt>{fact.label}</dt>
+						<dd class="value" class:unknown={fact.value === UNKNOWN}>{fact.value}{@render mark(fact)}</dd>
+						{#if fact.extra}<dd class="extra">{fact.extra}</dd>{/if}
+					</div>
+				{/each}
+			</dl>
+			{#if recommended.value}<p class="recommended">{recommended.value}{@render mark(recommended)}</p>{/if}
+			{@render footnote([...basics, recommended])}
+		</div>
 
-		{#if !game.archivedAt}
-			<section>
-				<h3>Location</h3>
-				<form class="chips" method="POST" action={action('move')} use:enhance={move}>
-					{#each locations as { id, name } (id)}
-						<Toggle type="submit" label={name} name="locationId" value={id} pressed={game.locationId === id} />
-					{/each}
-				</form>
-			</section>
-		{/if}
-
-		{#if plays.length}
-			<section>
-				<h3 id="plays-{game.id}">Latest plays</h3>
-				<ul aria-labelledby="plays-{game.id}">
-					{#each plays as play (play.id)}
-						{@const place = play.locationName ?? ''}
-						{@const people = play.players.map(({ name }) => name).join(', ')}
-						<li>
-							<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
-							<span>{[place, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}</span>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{/if}
-
-		<div class="actions">
-			{#if asking === game.id}
-				<p>Delete “{game.title}” for good?</p>
-				<div class="chips" {@attach focus}>
-					<Button onclick={keep}>Cancel</Button>
-					<form
-						method="POST"
-						action={action('delete')}
-						use:enhance={send(`“${game.title}” has been deleted.`)}
-					>
-						<Button type="submit" variant="danger" disabled={busy}>Yes, delete</Button>
-					</form>
-				</div>
-			{:else}
-				<div class="chips">
-					<Button href="/games/{game.id}/edit{query}">Edit</Button>
-					{#if !rank}
-						<Button variant="danger" onclick={() => (asking = game.id)}>Delete</Button>
-					{:else if !game.archivedAt}
-						<form
-							method="POST"
-							action={action('archive')}
-							use:enhance={send(`“${game.title}” is now in the archive.`)}
-						>
-							<Button type="submit" disabled={busy}>Archive</Button>
-						</form>
+		<div class="sections">
+			{#if about.length || links.length || game.note}
+				<Section name="about" title="About" fact={game.categories.join(', ')}>
+					{#if about.length || links.length}
+						<dl class="about">
+							{#each about as fact (fact.label)}
+								<div>
+									<dt>{fact.label}</dt>
+									<dd>{fact.value}{@render mark(fact)}</dd>
+								</div>
+							{/each}
+							{#if links.length}
+								<div>
+									<dt>Links</dt>
+									<dd class="links">
+										{#each links as { label, href } (label)}
+											<a {href} target="_blank" rel="noopener noreferrer">{label}</a>
+										{/each}
+									</dd>
+								</div>
+							{/if}
+						</dl>
 					{/if}
-				</div>
+					{@render footnote(about)}
+					{#if game.note}<p class="note">{game.note}</p>{/if}
+				</Section>
+			{/if}
+
+			<Section
+				name="expansions"
+				title="Expansions"
+				fact={game.expansions.length ? String(game.expansions.length) : 'None'}
+			>
+				{#if game.expansions.length}
+					<ul class="expansions" aria-label="Expansions">
+						{#each game.expansions as expansion (expansion.id)}
+							{@const facts = expansionFacts(expansion)}
+							<li>
+								<div>
+									<b>{expansion.name}</b>
+									{#if facts}<span>{facts}</span>{/if}
+								</div>
+								<div class="links">
+									{#if expansion.rulesUrl}
+										<a
+											href={expansion.rulesUrl}
+											target="_blank"
+											rel="noopener noreferrer"
+											aria-label="Rules: {expansion.name}">Rules</a
+										>
+									{/if}
+									<a href="/games/{game.id}/expansions/{expansion.id}{query}" aria-label="Edit: {expansion.name}">
+										Edit
+									</a>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+				<a class="quiet" href="/games/{game.id}/expansions/new{query}">Add expansion</a>
+			</Section>
+
+			{#if plays.length}
+				<Section name="plays" title="Plays" fact={played}>
+					<p>{played}</p>
+					<ul aria-label="Latest plays">
+						{#each plays as play (play.id)}
+							{@const people = play.players.map(({ name }) => name).join(', ')}
+							<li>
+								<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
+								<span>
+									{[play.locationName, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}
+								</span>
+							</li>
+						{/each}
+					</ul>
+				</Section>
+			{:else}
+				<Section name="plays" title="Plays" fact={played} />
+			{/if}
+
+			{#if !game.archivedAt}
+				<Section name="location" title="Location" fact={place}>
+					<form class="chips" method="POST" action={action('move')} use:enhance={move}>
+						{#each locations as { id, name } (id)}
+							<Toggle type="submit" label={name} name="locationId" value={id} pressed={game.locationId === id} />
+						{/each}
+					</form>
+				</Section>
 			{/if}
 		</div>
 	</div>
@@ -337,62 +349,90 @@
 		hyphenate-limit-chars: 14 4 4;
 	}
 	.main {
-		display: grid;
+		display: flex;
+		align-items: center;
+		gap: var(--s5);
 	}
 	.main > :global(.button) {
+		flex: 1;
 		min-height: 52px;
 	}
-	h3 {
-		margin-bottom: var(--s2);
+	.quiet,
+	.links a {
+		display: inline-flex;
+		align-items: center;
+		justify-self: start;
+		min-height: var(--tap);
 	}
-	dl > div {
+	.basics {
 		display: grid;
-		grid-template-columns: 108px minmax(0, 1fr);
+		grid-auto-columns: minmax(0, 1fr);
+		grid-auto-flow: column;
 		gap: var(--s3);
-		padding: 9px 0;
-		border-bottom: 1px solid var(--line);
+	}
+	/* The value stands above its name, but is read after it. */
+	.basics > div {
+		display: flex;
+		flex-direction: column;
 	}
 	dt,
-	small,
+	.extra,
 	.unknown,
 	li span {
 		color: var(--muted);
 	}
+	.basics dt,
+	.recommended,
+	.footnote,
+	.extra {
+		font-size: var(--text-small);
+	}
 	dd {
 		font-weight: 650;
 	}
-	.origin {
+	.basics .value {
+		order: -1;
+		font-size: var(--text-strong);
+		line-height: 1.25;
+	}
+	.basics .extra,
+	.basics .unknown {
+		font-weight: 400;
+	}
+	.recommended {
+		margin-top: var(--s3);
+	}
+	.about > div {
+		display: grid;
+		grid-template-columns: 108px minmax(0, 1fr);
+		gap: var(--s3);
+		padding: 5px 0;
+	}
+	.about .links {
+		margin-block: calc((1.45em - var(--tap)) / 2);
+	}
+	.footnote {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0 var(--s3);
-	}
-	small {
-		font-size: var(--text-small);
-		font-weight: 400;
-	}
-	.unknown {
-		font-weight: 400;
+		color: var(--muted);
 	}
 	.confirm {
 		min-height: var(--tap);
 		padding: 0;
 		border: 0;
 		background: none;
-		font-weight: 500;
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+	.sections {
+		border-bottom: 1px solid var(--line);
 	}
 	.links {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0 var(--s4);
-	}
-	.links a,
-	.add {
-		display: inline-flex;
-		align-items: center;
-		min-height: var(--tap);
 	}
 	.archived {
 		font-weight: 650;
@@ -428,10 +468,6 @@
 	.expansions span {
 		display: block;
 	}
-	.actions {
-		display: grid;
-		gap: var(--s2);
-	}
 
 	@media (min-width: 720px) {
 		article {
@@ -455,10 +491,8 @@
 			max-width: 680px;
 			padding: 80px 64px 48px;
 		}
-		.main {
-			justify-items: start;
-		}
 		.main > :global(.button) {
+			flex: none;
 			padding-inline: 36px;
 		}
 	}

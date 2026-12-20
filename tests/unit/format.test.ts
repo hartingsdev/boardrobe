@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
 	bggText,
-	complexityText,
 	dayText,
 	editionText,
 	expansionFacts,
 	gamesText,
 	minutesText,
 	namesText,
-	peopleText,
 	playersText,
 	playsText,
 	plusText,
@@ -32,9 +30,6 @@ describe('facts as text', () => {
 	});
 
 	it('puts the further details into words and leaves out what is unknown', () => {
-		expect(complexityText({ complexity: 'medium', weight: 2.27 })).toBe('Medium, 2.27 of 5');
-		expect(complexityText({ complexity: 'light', weight: null })).toBe('Light');
-		expect(complexityText({ complexity: null, weight: null })).toBe('unknown');
 		expect(styleText({ mode: 'competitive', feel: ['sociable', 'tense'] })).toBe('Competitive, sociable, tense');
 		expect(styleText({ mode: null, feel: ['thinky'] })).toBe('Thinky');
 		expect(styleText({ mode: null, feel: [] })).toBe('');
@@ -119,26 +114,6 @@ describe('facts as text', () => {
 		});
 	});
 
-	describe('players in the details', () => {
-		const people = (min: number | null, max: number | null, bestPlayers: number[] = [], poorPlayers: number[] = []) =>
-			peopleText({ minPlayers: min, maxPlayers: max, bestPlayers, poorPlayers });
-
-		it('names player count and recommendation together', () => {
-			expect(people(2, 4, [3, 4], [2])).toBe('2–4, best with 3 or 4, not great with 2');
-			expect(people(2, 4)).toBe('2–4');
-			expect(people(2, null, [3])).toBe('2+, best with 3');
-		});
-
-		it('writes “unknown” only if nothing at all is known about the players', () => {
-			expect(people(null, null)).toBe('unknown');
-		});
-
-		it('leaves out “unknown” if there is a recommendation, even without a player count', () => {
-			expect(people(null, null, [3])).toBe('best with 3');
-			expect(people(null, null, [], [1, 2])).toBe('not great with 1 or 2');
-			expect(people(null, null, [3, 4], [2])).toBe('best with 3 or 4, not great with 2');
-		});
-	});
 
 	it('writes days in British English and independently of the time zone', () => {
 		expect(dayText('2026-12-01')).toBe('1 Dec 2026');

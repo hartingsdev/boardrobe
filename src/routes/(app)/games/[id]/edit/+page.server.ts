@@ -4,6 +4,7 @@ import { listCategories } from '#lib/server/domain/categories.js';
 import { getGame, updateGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
+import { gameRank } from '#lib/server/domain/stats.js';
 import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -13,6 +14,8 @@ export const load: PageServerLoad = ({ locals, params }) => {
 	// An archived game cannot be moved, so the form does not ask for it.
 	return {
 		game,
+		/** With plays it can only be archived, without them deleted. */
+		hasPlays: gameRank(db, accountId, game.id) !== null,
 		locations: game.archivedAt ? [] : listLocations(db, accountId),
 		categories: listCategories(db, accountId).map(({ name }) => name),
 		players: listPlayers(db, accountId)

@@ -222,6 +222,11 @@ const AREAS: Area[] = [
 	{
 		name: 'Details, everything filled in',
 		path: () => `/games/${fx.full}`,
+		prepare: async (page) => {
+			const parts = page.getByRole('dialog').locator('summary');
+			await expect(parts).toHaveCount(4);
+			for (const part of await parts.all()) await part.click();
+		},
 		ready: (page) => page.getByRole('link', { name: 'BoardGameGeek' }),
 		sheet: () => true
 	},

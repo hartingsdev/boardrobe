@@ -123,6 +123,8 @@
 	.scroll {
 		height: 100%;
 		overflow: hidden auto;
+		scrollbar-width: thin;
+		scrollbar-color: color-mix(in srgb, var(--ink) 55%, transparent) transparent;
 		overscroll-behavior: contain;
 	}
 	.enter[open] {
@@ -148,6 +150,13 @@
 		color: var(--on-action);
 		/* Sets it apart from everything it covers while scrolling, including buttons of the same colour. */
 		box-shadow: 0 0 0 3px var(--bg);
+	}
+	@media (min-width: 720px) {
+		/* Clear of the scrollbar. */
+		.close {
+			top: var(--s5);
+			right: var(--s5);
+		}
 	}
 	path {
 		fill: none;
