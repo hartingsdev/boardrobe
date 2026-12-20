@@ -8,6 +8,7 @@
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../../nav.js';
@@ -27,7 +28,7 @@
 
 <svelte:head><title>Edit {data.expansion.name} – {appName}</title></svelte:head>
 
-<div class="page-head"><h1>Edit expansion</h1></div>
+<PageBar title="Edit expansion" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <p class="game">For {data.game.title}</p>
 {#key data.expansion.id}
 	<ExpansionForm

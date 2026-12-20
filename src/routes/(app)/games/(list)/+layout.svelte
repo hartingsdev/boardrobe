@@ -17,6 +17,7 @@
 	import { buildShelves } from '#lib/games/shelves.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -32,6 +33,7 @@
 	let filter = $state.raw(parseFilter(page.url.searchParams));
 	let asking = $state(false);
 	let heading = $state<HTMLElement>();
+	let walls = $state<HTMLElement>();
 	/** Like `covered` in ../../+layout.svelte: only until the open game is a dialog. */
 	let ready = $state(false);
 	onMount(() => void (ready = true));
@@ -39,6 +41,12 @@
 	function setFilter(change: Partial<GameFilter>) {
 		filter = { ...filter, ...change };
 		void goto(page.url.pathname + filterQuery(filter), { replace: true, reset: false });
+	}
+
+	/** The field stays in view while scrolling; the matches should then start right below it. */
+	function search(text: string) {
+		setFilter({ text });
+		if (walls && walls.getBoundingClientRect().top < 0) walls.scrollIntoView();
 	}
 
 	function reset() {
@@ -78,7 +86,23 @@
 
 <div inert={!ready && page.params.id !== undefined}>
 	{#if data.games.length}
-		<h1 class="visually-hidden" tabindex="-1" bind:this={heading}>Games</h1>
+		<PageBar title="Games" bind:heading>
+			{#snippet below()}
+				<div class="text">
+					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+						<path d="M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0zM15.5 15.5L20 20" />
+					</svg>
+					<input
+						type="search"
+						aria-label="Search games"
+						placeholder="Search"
+						autocomplete="off"
+						value={filter.text}
+						oninput={(event) => search(event.currentTarget.value)}
+					/>
+				</div>
+			{/snippet}
+		</PageBar>
 		<div class="start">
 			<AskCard games={data.games} onclick={() => (asking = true)} />
 			<search>
@@ -94,19 +118,6 @@
 					bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
 				/>
 				<div class="row">
-					<div class="text">
-						<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-							<path d="M4 10.5a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0zM15.5 15.5L20 20" />
-						</svg>
-						<input
-							type="search"
-							aria-label="Search games"
-							placeholder="Search"
-							autocomplete="off"
-							value={filter.text}
-							oninput={(event) => setFilter({ text: event.currentTarget.value })}
-						/>
-					</div>
 					{#if several && main}
 						<Toggle
 							slider
@@ -124,7 +135,7 @@
 		</div>
 
 		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
-		<div class="walls">
+		<div class="walls" bind:this={walls}>
 			{#each shelves as shelf, index (shelf.key)}
 				<PosterWall title={shelf.title} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
@@ -158,7 +169,7 @@
 			{/each}
 		</div>
 	{:else}
-		<div class="page-head"><h1 tabindex="-1" bind:this={heading}>Games</h1></div>
+		<PageBar title="Games" bind:heading />
 	{/if}
 </div>
 
@@ -189,8 +200,6 @@
 	}
 	.text {
 		position: relative;
-		flex: 1;
-		min-width: 108px;
 	}
 	.text input {
 		padding: 0 var(--s1) 0 42px;

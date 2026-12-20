@@ -12,17 +12,18 @@ async function account(page: Page) {
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 const entry = (page: Page, name: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: name });
 
-test('“More” names all areas in a fixed order, each has its page', async ({ page }) => {
+test('“My stuff” names all areas in a fixed order, each has its page', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Add game', 'Locations', 'Categories', 'Players', 'Archived games', 'Access for AI and API', 'Export data', 'Sign out'];
+	const names = ['Where your games are', 'Categories', 'Put away', 'Who you play with', 'Connect Claude', 'Save a copy', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
-	await expect(entries.nth(1)).toContainText('Home is the main location');
-	await expect(entries.nth(2)).toContainText('8 categories');
+	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Your people', 'Your account']);
+	await expect(entries.nth(0)).toContainText('Home: 1 game');
+	await expect(entries.nth(1)).toContainText('and 5 more');
+	await expect(entries.nth(2)).toContainText('Games that left your shelf');
 	await expect(entries.nth(3)).toContainText('Nobody added yet');
-	await expect(entries.nth(4)).toContainText('None');
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
@@ -36,7 +37,7 @@ test('“More” names all areas in a fixed order, each has its page', async ({ 
 	for (const name of ['Cem', 'Dana', 'Eva']) await restOk(key, 'POST', '/players', { name }, 201);
 	await page.reload();
 	await expect(entries.nth(3)).toContainText('Anna, Ben, Cem and 2 more');
-	await expect(entries.nth(4)).toContainText('1 game');
+	await expect(entries.nth(2)).toContainText('1 game no longer on your shelf');
 });
 
 test('signing out ends the session and deletes drafts', async ({ page }) => {
@@ -160,7 +161,7 @@ test('archive: restoring asks only without a location, deleting only without pla
 	await entry(page, 'Risk').getByRole('button', { name: /Delete/ }).click();
 	await entry(page, 'Risk').getByRole('button', { name: 'Yes, delete' }).click();
 	await expect(toast(page, '“Risk” has been deleted.')).toBeVisible();
-	await expect(page.getByText('The archive is empty')).toBeVisible();
+	await expect(page.getByText('Nothing put away')).toBeVisible();
 	const { games } = await restOk(key, 'GET', '/games');
 	expect(games.map((game: any) => [game.title, game.locationId])).toEqual([['Azul', home], ['Catan', home]]);
 });
@@ -174,6 +175,10 @@ test('a key appears exactly once and ends when it is revoked', async ({ page, co
 	await expect(page.getByText(`${app}/mcp`, { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: 'Copy address' }).click();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${app}/mcp`);
+	// Here, AI programs use the client of the app itself: its id is no help without the secret.
+	await expect(page.getByRole('heading', { name: 'Enter client ID and secret' })).toBeVisible();
+	// Whoever has keys finds them without searching; everybody else opens the section (tests/e2e/acceptance.spec.ts).
+	await expect(page.getByLabel('What is the key for?')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Create key' }).click();
 	await expect(page.getByLabel('What is the key for?')).toHaveAccessibleDescription(/Enter a name\./);
@@ -253,8 +258,8 @@ test('a change of account in another tab is noticed on the next change of page',
 	await page.goto('/games');
 	await expect(page.getByRole('link', { name: /Game of A/ })).toBeVisible();
 	await signInAs(page.context(), 'switch-b');
-	await page.getByRole('link', { name: 'More' }).click();
-	await page.getByRole('link', { name: 'Players' }).click();
+	await page.getByRole('link', { name: 'My stuff' }).click();
+	await page.getByRole('link', { name: 'Who you play with' }).click();
 	await page.getByLabel('New player').fill('Zoë');
 	await page.context().clearCookies({ name: 'brb_session' });
 	await page.route('**/auth/login**', (route) => route.fulfill({ status: 204 }));
@@ -383,7 +388,7 @@ test('the export downloads your own data as a file', async ({ page }) => {
 	expect(anonymous.status()).toBe(303);
 });
 
-test('what belongs to others cannot be changed under “More”', async ({ page }) => {
+test('what belongs to others cannot be changed under “My stuff”', async ({ page }) => {
 	const foreign = keyFor('more-foreign-2');
 	const place = await newLocation(foreign, 'Secret place');
 	const player = (await restOk(foreign, 'POST', '/players', { name: 'Secret person' }, 201)).id;

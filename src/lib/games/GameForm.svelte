@@ -490,7 +490,7 @@
 							{/each}
 						</div>
 					{:else}
-						<p class="hint">Add players under “More” first, then you can choose them here.</p>
+						<p class="hint">Add people under “My stuff” first, then you can choose them here.</p>
 					{/if}
 					{#if errorAt('explainerIds')}
 						<p class="error" id="{id}-explainers-error">{errorAt('explainerIds')}</p>

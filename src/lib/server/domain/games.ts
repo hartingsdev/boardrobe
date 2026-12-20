@@ -533,7 +533,7 @@ export function deleteGame(db: Database, config: ImageConfig, accountId: number,
 				.prepare('SELECT 1 FROM plays WHERE account_id = ? AND game_id = ? LIMIT 1')
 				.get(accountId, id);
 			if (played) {
-				throw new DomainError('conflict', 'This game has plays. Archive it instead.');
+				throw new DomainError('conflict', 'This game has plays. Put it away (archive it) instead.');
 			}
 			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, accountId);
 			return game.imageId;

@@ -135,10 +135,15 @@
 			gap: var(--s1);
 			max-width: var(--page-width);
 			min-height: calc(var(--nav-height) + var(--s1));
-			margin: 0 auto;
+			margin: 0 auto var(--s3);
 			padding: env(safe-area-inset-top) calc(var(--gutter) + env(safe-area-inset-right)) 0
 				calc(var(--gutter) + env(safe-area-inset-left));
 			border: 0;
+			/* Reaches from edge to edge, although its content keeps to the width of the page. */
+			background: var(--bar);
+			color: var(--on-bar);
+			box-shadow: 0 0 0 100vmax var(--bar);
+			clip-path: inset(0 -100vmax);
 		}
 		nav a {
 			display: flex;
@@ -147,9 +152,11 @@
 			min-height: var(--tap);
 			padding: 0 var(--s4);
 			border-radius: var(--r-control);
+			color: var(--bar-muted);
 			font-size: var(--text);
 		}
 		nav a:focus-visible {
+			outline-color: var(--on-bar);
 			outline-offset: 2px;
 		}
 		nav a[aria-current] {

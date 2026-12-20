@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { submittedValues } from '#lib/games/form.js';
 	import GameForm from '#lib/games/GameForm.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../nav.js';
 
@@ -11,7 +12,7 @@
 
 <svelte:head><title>Add game – {appName}</title></svelte:head>
 
-<div class="page-head"><h1>Add game</h1></div>
+<PageBar title="Add game" back={{ href: '/games', label: 'Games' }} />
 <GameForm
 	values={form?.values ?? { ...submittedValues(), title: data.title, locationId: String(main.id) }}
 	locations={data.locations}

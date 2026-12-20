@@ -381,7 +381,7 @@ const TOOLS: Tool[] = [
 		title: 'List categories',
 		description:
 			'Lists the user’s categories with id, name and gameCount (games that have it, including archived ones), sorted by name. ' +
-			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “More”.',
+			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “My stuff”.',
 		input: strict({}),
 		write: false,
 		run: (_args, { db, accountId }) => ({ categories: listCategories(db, accountId) })

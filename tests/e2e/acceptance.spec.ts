@@ -45,11 +45,14 @@ async function signIn(page: Page, user: string, path: string) {
 const nav = (page: Page, name: string) =>
 	page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name });
 
-/** Creates a key under “More”, exactly like a human, and returns it. */
+/** Creates a key under “My stuff”, exactly like a human, and returns it. */
 async function createKey(page: Page, name: string): Promise<string> {
-	await nav(page, 'More').click();
-	await page.getByRole('main').getByRole('link', { name: 'Access for AI and API' }).click();
-	await page.getByLabel('What is the key for?').fill(name);
+	await nav(page, 'My stuff').click();
+	await page.getByRole('main').getByRole('link', { name: 'Connect Claude' }).click();
+	const field = page.getByLabel('What is the key for?');
+	// Already open for whoever has keys.
+	if (!(await field.isVisible())) await page.getByText('For developers').click();
+	await field.fill(name);
 	await page.getByRole('button', { name: 'Create key' }).click();
 	const shown = page.getByText(/^brb_[\w-]{43}$/);
 	await expect(shown).toBeVisible();
@@ -149,8 +152,8 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 
 	await test.step('add a second location and move the game', async () => {
 		await marta.keyboard.press('Escape');
-		await nav(marta, 'More').click();
-		await marta.getByRole('main').getByRole('link', { name: 'Locations' }).click();
+		await nav(marta, 'My stuff').click();
+		await marta.getByRole('main').getByRole('link', { name: 'Where your games are' }).click();
 		await marta.getByLabel('New location').fill(names.cellar);
 		await marta.getByRole('button', { name: 'Add location' }).click();
 		await expect(toast(marta, `“${names.cellar}” has been added.`)).toBeVisible();

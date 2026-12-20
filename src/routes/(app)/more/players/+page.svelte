@@ -6,7 +6,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<SubPage title="Players">
+<SubPage title="Who you play with">
 	<p>The people at your table. You can also add new names directly when logging a play.</p>
 	<NamedList
 		items={data.players}

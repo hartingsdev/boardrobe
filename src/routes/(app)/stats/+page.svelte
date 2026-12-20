@@ -13,6 +13,7 @@
 	import { keepDraft } from '#lib/games/submit.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
@@ -100,7 +101,7 @@
 	/>
 {/snippet}
 
-<div class="page-head"><h1>Stats</h1></div>
+<PageBar title="Stats" />
 
 {#if !hasGames}
 	<EmptyState title="Nothing to count yet" text="Add a game first, then log your first play.">

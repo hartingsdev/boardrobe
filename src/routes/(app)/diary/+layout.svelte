@@ -11,6 +11,7 @@
 	import { samplePoster } from '#lib/games/poster.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import PageBar from '#lib/ui/PageBar.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -39,12 +40,13 @@
 	});
 </script>
 
-<div class="page-head">
-	<h1>Diary</h1>
-	{#if data.plays.length}
-		<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false">Log a play</Button>
-	{/if}
-</div>
+<PageBar title="Diary">
+	{#snippet action()}
+		{#if data.plays.length}
+			<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false">Log a play</Button>
+		{/if}
+	{/snippet}
+</PageBar>
 
 {#if data.plays.length}
 	<div class="months" bind:this={list}>

@@ -9,7 +9,7 @@
 	let { data }: PageProps = $props();
 </script>
 
-<SubPage title="Archived games">
+<SubPage title="Put away">
 	{#if data.games.length}
 		<p>These games are no longer on the shelf. Their plays stay in the diary.</p>
 		<ul>
@@ -19,8 +19,8 @@
 		</ul>
 	{:else}
 		<EmptyState
-			title="The archive is empty"
-			text="When you give away a game you have already played, you can archive it on its page."
+			title="Nothing put away"
+			text="When you give away a game you have already played, you can put it away on its page."
 		>
 			{#snippet picture()}<Poster game={samplePoster('moon')} />{/snippet}
 		</EmptyState>
