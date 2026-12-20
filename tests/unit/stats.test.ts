@@ -65,7 +65,7 @@ describe('statistics', () => {
 		});
 
 		it('includes the whole game and only games with at least one play', () => {
-			const played = make('Azul', { minPlayers: 2, tags: ['Tile-laying'] });
+			const played = make('Azul', { minPlayers: 2, categories: ['Tile-laying'] });
 			make('Catan');
 			plays(played);
 			const [entry] = statistics(fx.db, fx.a, TODAY).mostPlayed;
@@ -161,7 +161,7 @@ describe('statistics', () => {
 		});
 
 		it('lists whole games and sorts by title, umlauts next to their base letter', () => {
-			const zug = make('Zug um Zug', { playedBefore: false, tags: ['Route'] });
+			const zug = make('Zug um Zug', { playedBefore: false, categories: ['Route'] });
 			const aelter = make('Älter', { playedBefore: false });
 			const stats = statistics(fx.db, fx.a, TODAY);
 			expect(stats.neverPlayed).toEqual([getGame(fx.db, fx.a, aelter.id), getGame(fx.db, fx.a, zug.id)]);

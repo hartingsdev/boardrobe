@@ -16,6 +16,7 @@ const READING = [
 	'search_games',
 	'get_game',
 	'list_locations',
+	'list_categories',
 	'list_players',
 	'list_plays',
 	'get_stats'
@@ -75,7 +76,7 @@ test.beforeAll(async () => {
 	const user = freshUser('mcp-a');
 	const a = keyFor(user);
 	const location = await newLocation(a, 'Living room');
-	const game = await newGame(a, location, { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
+	const game = await newGame(a, location, { title: 'Azul', minPlayers: 2, maxPlayers: 4, categories: ['Tile-laying'] });
 	const play = await restOk(a, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-15', newPlayers: ['Ben'] }, 201);
 	fx = { a, aReadOnly: keyFor(user, true), b: keyFor(freshUser('mcp-b')), location, game: game.id, play: play.id };
 	snapshot = await seen(a);
@@ -139,6 +140,7 @@ const ROWS: Row[] = [
 		write: true,
 		foreign: (o) => expect(o.isError).toBe(false)
 	},
+	{ tool: 'list_categories', args: () => ({}), write: false, foreign: (o) => expect(JSON.stringify(o.data)).not.toContain('Tile-laying') },
 	{ tool: 'list_players', args: () => ({}), write: false, foreign: empty('players') },
 	{
 		tool: 'create_player',
@@ -330,7 +332,6 @@ test('search_games returns compact games with total and limit', async () => {
 		'playedBefore',
 		'poorPlayers',
 		'setupMinutes',
-		'tags',
 		'title',
 		'weight'
 	]);

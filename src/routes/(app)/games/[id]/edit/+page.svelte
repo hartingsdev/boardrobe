@@ -17,6 +17,7 @@
 <GameForm
 	values={form?.values ?? formValues(data.game)}
 	locations={data.locations}
+	categories={data.categories}
 	players={data.players}
 	estimated={data.game.estimated}
 	ratedOn={data.game.bggRatedOn}

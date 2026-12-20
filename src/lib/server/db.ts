@@ -1,4 +1,5 @@
 import BetterSqlite3 from 'better-sqlite3';
+import { textKey } from '#lib/games/types.js';
 
 export type Database = BetterSqlite3.Database;
 
@@ -46,6 +47,8 @@ export function openDb(path: string, available: Migration[] = migrations): Datab
  * a newer version of the app has already migrated the database further: this one does not know its shape.
  */
 export function migrate(db: Database, available: Migration[]): void {
+	// SQLite itself only lowers the case of ASCII letters; migrations have to build the same keys as the app.
+	db.function('text_key', { deterministic: true }, (text) => textKey(String(text)));
 	const ordered = [...available].sort((a, b) => a.version - b.version);
 	ordered.forEach((migration, index) => {
 		if (!Number.isInteger(migration.version) || migration.version < 1) {

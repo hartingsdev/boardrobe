@@ -41,7 +41,6 @@ describe('form for games', () => {
 			minMinutes: null,
 			maxMinutes: null,
 			complexity: null,
-			tags: [],
 			edition: null,
 			year: null,
 			description: null,
@@ -76,7 +75,7 @@ describe('form for games', () => {
 					minMinutes: '30',
 					maxMinutes: '45',
 					complexity: 'light',
-					tags: 'Tile-laying, , Family ,',
+					categories: ['Tile-laying', ' ', ' Family ', ''],
 					note: 'Line 1\r\nLine 2',
 					color: '4',
 					motif: 'cauldron',
@@ -91,7 +90,7 @@ describe('form for games', () => {
 			minMinutes: 30,
 			maxMinutes: 45,
 			complexity: 'light',
-			tags: ['Tile-laying', 'Family'],
+			categories: ['Tile-laying', 'Family'],
 			note: 'Line 1\nLine 2',
 			color: 4,
 			motif: 'cauldron',
@@ -106,7 +105,6 @@ describe('form for games', () => {
 				locationId: '3',
 				weight: '2,27',
 				bggRating: '7.8',
-				categories: ['family', 'war'],
 				mode: 'teams',
 				feel: ['tense'],
 				setupMinutes: '0',
@@ -124,7 +122,6 @@ describe('form for games', () => {
 			weight: 2.27,
 			complexity: 'medium',
 			bggRating: 7.8,
-			categories: ['family', 'war'],
 			mode: 'teams',
 			feel: ['tense'],
 			setupMinutes: 0,
@@ -150,7 +147,7 @@ describe('form for games', () => {
 			weight: 1.8,
 			bggRating: 7.8,
 			bggRatedOn: '2026-01-05',
-			categories: ['family', 'abstract'],
+			categories: ['Family', 'Abstract'],
 			feel: ['sociable', 'tense'],
 			mode: 'competitive',
 			explainMinutes: 5,
@@ -179,7 +176,7 @@ describe('form for games', () => {
 		expectDomainError(create({ bggRating: '7.8.1' }), 'invalid', 'bggRating');
 		expectDomainError(create({ year: '20.5' }), 'invalid', 'year');
 		expectDomainError(create({ rulesUrl: 'example.org' }), 'invalid', 'rulesUrl');
-		expectDomainError(create({ categories: ['other'] }), 'invalid', 'categories');
+		expectDomainError(create({ categories: ['a,b'] }), 'invalid', 'categories');
 	});
 
 	it('keeps “estimated” only for fields that come back unchanged', () => {
@@ -190,20 +187,20 @@ describe('form for games', () => {
 			locationId,
 			minPlayers: 2,
 			maxPlayers: 4,
-			tags: ['Tile-laying', 'Family'],
+			categories: ['Tile-laying', 'Family'],
 			playedBefore: true,
 			color: 2,
 			motif: 'tiles',
-			estimated: ['minPlayers', 'maxPlayers', 'tags']
+			estimated: ['minPlayers', 'maxPlayers', 'categories']
 		});
-		const save = (changes: Record<string, string>) => {
+		const save = (changes: Record<string, string | string[]>) => {
 			const input = inputFromForm(data({ ...formValues(game), ...changes }));
 			return updateGame(db, a, game.id, { ...input, estimated: keptEstimates(game, input) });
 		};
 		expect(save({ title: 'Azul Mini' })).toEqual({ ...game, title: 'Azul Mini' });
-		expect(save({ maxPlayers: '5' }).estimated).toEqual(['minPlayers', 'tags']);
-		expect(save({ tags: 'Tile-laying' }).estimated).toEqual(['minPlayers', 'maxPlayers']);
-		expect(save({ minPlayers: '' }).estimated).toEqual(['maxPlayers', 'tags']);
+		expect(save({ maxPlayers: '5' }).estimated).toEqual(['minPlayers', 'categories']);
+		expect(save({ categories: ['Tile-laying'] }).estimated).toEqual(['minPlayers', 'maxPlayers']);
+		expect(save({ minPlayers: '' }).estimated).toEqual(['maxPlayers', 'categories']);
 	});
 
 	it('lets the domain reject lists that do not go together', () => {
@@ -283,8 +280,8 @@ describe('motif and colour in the form', () => {
 
 describe('posterPreview', () => {
 	it.each([
-		{ title: '  The  Game ', tags: 'Family, Dice game' },
-		{ title: 'Azul', tags: ' ,Tile-laying,', motif: 'train' },
+		{ title: '  The  Game ', categories: ['Family', 'Dice game'] },
+		{ title: 'Azul', categories: ['Tile-laying'], motif: 'train' },
 		{ title: 'Azul', color: '4' },
 		{ title: 'Azul' }
 	])('shows the poster that will be saved while you are still typing: %j', (changes) => {
@@ -305,7 +302,7 @@ describe('posterPreview', () => {
 	);
 
 	it('copes with an empty form', () => {
-		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', tags: [], motif: null, color: null });
+		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', categories: [], motif: null, color: null });
 	});
 });
 

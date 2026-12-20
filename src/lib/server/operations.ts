@@ -58,7 +58,6 @@ export interface CompactGame {
 	maxMinutes: number | null;
 	complexity: Game['complexity'];
 	weight: number | null;
-	tags: string[];
 	categories: Game['categories'];
 	mode: Game['mode'];
 	feel: Game['feel'];
@@ -82,7 +81,6 @@ export function compactGame(game: Game): CompactGame {
 		maxMinutes: game.maxMinutes,
 		complexity: game.complexity,
 		weight: game.weight,
-		tags: game.tags,
 		categories: game.categories,
 		mode: game.mode,
 		feel: game.feel,

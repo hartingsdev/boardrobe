@@ -3,7 +3,6 @@ import type { PosterSource } from '#lib/games/poster.js';
 import {
 	complexityOf,
 	ESTIMABLE,
-	type Category,
 	type Complexity,
 	type Estimable,
 	type Feel,
@@ -27,7 +26,6 @@ export interface GameFormValues {
 	maxMinutes: string;
 	complexity: string;
 	weight: string;
-	tags: string;
 	categories: string[];
 	mode: string;
 	feel: string[];
@@ -58,7 +56,6 @@ const EMPTY: GameFormValues = {
 	maxMinutes: '',
 	complexity: '',
 	weight: '',
-	tags: '',
 	categories: [],
 	mode: '',
 	feel: [],
@@ -166,7 +163,6 @@ export function formValues(game: Game): GameFormValues {
 		maxMinutes: optional(game.maxMinutes),
 		complexity: optional(game.complexity),
 		weight: optional(game.weight),
-		tags: game.tags.join(', '),
 		categories: [...game.categories],
 		mode: optional(game.mode),
 		feel: [...game.feel],
@@ -195,7 +191,7 @@ export function submittedValues(data?: FormData): GameFormValues {
 	const values = { ...EMPTY };
 	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
 		if (name === 'categories' || name === 'feel') {
-			values[name] = data ? data.getAll(name).map(String) : [];
+			values[name] = data ? data.getAll(name).map(String).filter((entry) => entry.trim()) : [];
 			continue;
 		}
 		if (name === 'bestPlayers' || name === 'poorPlayers' || name === 'explainerIds') {
@@ -229,21 +225,14 @@ export function weightComplexity(text: string): Complexity | null {
 	return weight !== null && weight >= 1 && weight <= 5 ? complexityOf(weight) : null;
 }
 
-/** The tags from the “Tags” field, separated by commas. */
-const tagList = (text: string): string[] =>
-	text
-		.split(',')
-		.map((tag) => tag.trim())
-		.filter(Boolean);
-
 /** What determines the poster of a game, as it is in the form right now. */
 export const posterPreview = (
-	values: Pick<GameFormValues, 'title' | 'tags' | 'motif' | 'color'>,
+	values: Pick<GameFormValues, 'title' | 'categories' | 'motif' | 'color'>,
 	id: number
 ): PosterSource => ({
 	id,
 	title: values.title.trim(),
-	tags: tagList(values.tags),
+	categories: values.categories,
 	// A rejected form can contain values that are not on offer.
 	motif: Object.hasOwn(MOTIF_LABELS, values.motif) ? (values.motif as MotifName) : null,
 	color: COLOR_NAMES[Number(values.color) - 1] ? Number(values.color) : null
@@ -267,8 +256,7 @@ export function inputFromForm(data: FormData): GameInput {
 		// The number decides; the form then no longer asks for the level.
 		complexity: (weightComplexity(values.weight) ?? (values.complexity || null)) as Complexity | null,
 		weight: decimal(values.weight),
-		tags: tagList(values.tags),
-		categories: values.categories as Category[],
+		categories: values.categories.map((name) => name.trim()).filter(Boolean),
 		mode: (values.mode || null) as Mode | null,
 		feel: values.feel as Feel[],
 		setupMinutes: number(values.setupMinutes),
@@ -291,14 +279,14 @@ export function inputFromForm(data: FormData): GameInput {
 	return (data.has('locationId') ? { ...input, locationId: number(values.locationId) ?? NaN } : input) as GameInput;
 }
 
-/** Player counts and fixed values are sets: order and duplicates change nothing. */
-const canonical = (field: Estimable, value: unknown): unknown =>
-	Array.isArray(value) && field !== 'tags' ? [...new Set(value)].sort((a, b) => (a < b ? -1 : 1)) : value;
+/** Player counts, categories and fixed values are sets: order and duplicates change nothing. */
+const canonical = (value: unknown): unknown =>
+	Array.isArray(value) ? [...new Set(value)].sort((a, b) => (a < b ? -1 : 1)) : value;
 
 /** The estimated fields whose value the form does not change; changed ones become the user's own. */
 export function keptEstimates(game: Game, input: Partial<GameInput>): Estimable[] {
-	// Compares as JSON, because tags and player counts are lists.
+	// Compares as JSON, because categories and player counts are lists.
 	const same = (field: Estimable) =>
-		JSON.stringify(canonical(field, game[field])) === JSON.stringify(canonical(field, input[field]));
+		JSON.stringify(canonical(game[field])) === JSON.stringify(canonical(input[field]));
 	return ESTIMABLE.filter((field) => game.estimated.includes(field) && same(field));
 }

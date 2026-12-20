@@ -31,6 +31,8 @@ describe('openDb', () => {
 			[
 				'accounts',
 				'api_keys',
+				'categories',
+				'game_categories',
 				'game_explainers',
 				'games',
 				'locations',
@@ -308,11 +310,11 @@ describe('Schema', () => {
 		expect(() => game(a, 'X', loc, 'color=0')).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'color=9')).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, 'played_before=2')).toThrow(/CHECK/);
-		expect(() => game(a, 'X', loc, "tags='not json'")).toThrow(/CHECK/);
+		expect(() => game(a, 'X', loc, "estimated='not json'")).toThrow(/CHECK/);
 		expect(() => game(a, 'X', loc, "motif='dragon'")).toThrow(/CHECK/);
 		const id = game(a, 'Valid', loc, "complexity='medium'");
-		const row = db.prepare('SELECT tags, estimated, color, motif, played_before FROM games WHERE id = ?').get(id);
-		expect(row).toEqual({ tags: '[]', estimated: '[]', color: null, motif: null, played_before: null });
+		const row = db.prepare('SELECT feel, estimated, color, motif, played_before FROM games WHERE id = ?').get(id);
+		expect(row).toEqual({ feel: '[]', estimated: '[]', color: null, motif: null, played_before: null });
 	});
 
 	it('forbids deleting a location that has a game', () => {

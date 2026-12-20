@@ -19,6 +19,11 @@
 			label: 'Locations',
 			text: data.main ? `${data.main} is the main location` : 'No location yet'
 		},
+		{
+			href: '/more/categories',
+			label: 'Categories',
+			text: data.categories === 0 ? 'None' : data.categories === 1 ? '1 category' : `${data.categories} categories`
+		},
 		{ href: '/more/players', label: 'Players', text: people || 'Nobody added yet' },
 		{
 			href: '/more/archive',

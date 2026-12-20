@@ -1,6 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating } from '#lib/games/rating.js';
-import type { Category, Complexity, Feel, Game, Mode } from '#lib/games/types.js';
+import type { Complexity, Feel, Game, Mode } from '#lib/games/types.js';
 
 export const UNKNOWN = 'unknown';
 
@@ -69,16 +69,6 @@ export function peopleText(
 }
 
 export const COMPLEXITY_LABELS: Record<Complexity, string> = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
-export const CATEGORY_LABELS: Record<Category, string> = {
-	family: 'Family',
-	strategy: 'Strategy',
-	party: 'Party',
-	thematic: 'Thematic',
-	abstract: 'Abstract',
-	children: 'Children',
-	war: 'War',
-	customizable: 'Customizable'
-};
 export const MODE_LABELS: Record<Mode, string> = {
 	competitive: 'Competitive',
 	cooperative: 'Cooperative',

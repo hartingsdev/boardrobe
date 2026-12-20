@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createKey } from '#lib/server/auth/keys.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { exportAccount } from '#lib/server/domain/export.js';
+import { createCategory } from '#lib/server/domain/categories.js';
 import { archiveGame, createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer } from '#lib/server/domain/players.js';
@@ -16,6 +17,7 @@ describe('exportAccount', () => {
 		const home = createLocation(db, a, 'Home');
 		const away = createLocation(db, a, 'Holiday home');
 		const anna = createPlayer(db, a, 'Anna');
+		const unused = createCategory(db, a, 'Unused');
 		const azul = createGame(db, a, {
 			title: 'Azul',
 			locationId: home,
@@ -25,9 +27,8 @@ describe('exportAccount', () => {
 			maxPlayers: 4,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
-			estimated: ['tags', 'bestPlayers', 'poorPlayers'],
-			tags: ['Tile-laying'],
-			categories: ['abstract'],
+			estimated: ['categories', 'bestPlayers', 'poorPlayers'],
+			categories: ['Tile-laying'],
 			rulesUrl: 'https://example.org/rules',
 			explainerIds: [anna]
 		});
@@ -36,13 +37,17 @@ describe('exportAccount', () => {
 		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `No. ${i}` }, NOW);
 
 		const data = exportAccount(db, a, NOW);
-		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'games', 'plays']);
-		expect(data).toMatchObject({ version: 2, exportedAt: '2026-12-18T12:00:00.000Z' });
+		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'categories', 'games', 'plays']);
+		expect(data).toMatchObject({ version: 3, exportedAt: '2026-12-18T12:00:00.000Z' });
 		expect(data.locations).toEqual([
 			{ id: home, name: 'Home', isMain: true },
 			{ id: away, name: 'Holiday home', isMain: false }
 		]);
 		expect(data.players).toEqual([{ id: anna, name: 'Anna' }]);
+		expect(data.categories).toEqual([
+			{ id: expect.any(Number), name: 'Tile-laying' },
+			{ id: unused, name: 'Unused' }
+		]);
 		const exported = (id: number) => {
 			const { imageId, ...rest } = getGame(db, a, id);
 			return { ...rest, hasImage: imageId !== null };
@@ -52,10 +57,9 @@ describe('exportAccount', () => {
 			motif: 'cauldron',
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
-			categories: ['abstract'],
 			rulesUrl: 'https://example.org/rules',
 			explainerIds: [anna],
-			estimated: ['bestPlayers', 'poorPlayers', 'tags']
+			estimated: ['bestPlayers', 'poorPlayers', 'categories']
 		});
 		expect(data.games[1]).toMatchObject({ motif: null, bestPlayers: [], poorPlayers: [] });
 		expect(data.plays).toHaveLength(505);

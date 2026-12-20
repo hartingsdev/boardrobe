@@ -14,18 +14,6 @@ export type Complexity = (typeof COMPLEXITIES)[number];
 export const complexityOf = (weight: number): Complexity =>
 	weight < 2 ? 'light' : weight < 3 ? 'medium' : 'heavy';
 
-export const CATEGORIES = [
-	'family',
-	'strategy',
-	'party',
-	'thematic',
-	'abstract',
-	'children',
-	'war',
-	'customizable'
-] as const;
-export type Category = (typeof CATEGORIES)[number];
-
 /** Who plays against whom. The database allows exactly these (migrations/0005). */
 export const MODES = ['competitive', 'cooperative', 'teams'] as const;
 export type Mode = (typeof MODES)[number];
@@ -69,11 +57,10 @@ export const ESTIMABLE = [
 	'minMinutes',
 	'maxMinutes',
 	'complexity',
-	'tags',
+	'categories',
 	'year',
 	'minAge',
 	'weight',
-	'categories',
 	'mode',
 	'feel',
 	'setupMinutes',
@@ -98,7 +85,8 @@ export interface GameInput {
 	maxMinutes?: number | null;
 	/** Follows from `weight` as long as that is known. */
 	complexity?: Complexity | null;
-	tags?: string[];
+	/** Names from the list of the account, in the order given; unknown ones are added to the list on saving. */
+	categories?: string[];
 	edition?: string | null;
 	/** The year this edition came out. */
 	year?: number | null;
@@ -113,7 +101,6 @@ export interface GameInput {
 	/** Links, only `http` and `https`. */
 	bggUrl?: string | null;
 	rulesUrl?: string | null;
-	categories?: Category[];
 	mode?: Mode | null;
 	feel?: Feel[];
 	setupMinutes?: number | null;
@@ -178,16 +165,16 @@ export const complexitySchema = z.enum(COMPLEXITIES, {
 	error: 'The complexity must be light, medium or heavy.'
 });
 
-const tagSchema = z
-	.string({ error: 'A tag must be text.' })
+/** Name of a category: trimmed, 1 to 40 characters. */
+export const categoryNameSchema = z
+	.string({ error: 'A category must be text.' })
 	.trim()
-	.min(1, 'A tag can’t be empty.')
-	.max(40, 'A tag can have at most 40 characters.')
-	// The form shows tags separated by commas; a tag with a comma in it would silently become two the next
-	// time the form is saved.
+	.min(1, 'A category can’t be empty.')
+	.max(40, 'A category can have at most 40 characters.')
+	// Everywhere several categories are listed with commas between them; one with a comma would look like two.
 	.refine(
-		(tag) => !tag.includes(','),
-		'A tag can’t contain a comma. Give several tags as separate entries of the list.'
+		(name) => !name.includes(','),
+		'A category can’t contain a comma. Give several categories as separate entries of the list.'
 	);
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -292,9 +279,9 @@ const gameObject = z.strictObject(
 		minMinutes: minutesSchema.nullable().optional(),
 		maxMinutes: minutesSchema.nullable().optional(),
 		complexity: complexitySchema.nullable().optional(),
-		tags: z
-			.array(tagSchema, { error: 'The tags must be a list.' })
-			.max(20, 'You can give at most 20 tags.')
+		categories: z
+			.array(categoryNameSchema, { error: 'The categories must be a list.' })
+			.max(20, 'A game can have at most 20 categories.')
 			.optional(),
 		edition: optionalText('edition', 100),
 		year: whole('The year must be a whole number from 1000 to 2100.', 1000, 2100).nullable().optional(),
@@ -307,7 +294,6 @@ const gameObject = z.strictObject(
 		bggRatedOn: dateSchema.nullable().optional(),
 		bggUrl: linkSchema('BoardGameGeek link'),
 		rulesUrl: linkSchema('link to the rules'),
-		categories: choices('categories', CATEGORIES),
 		mode: z
 			.enum(MODES, { error: `The mode must be one of these: ${MODES.join(', ')}.` })
 			.nullable()
@@ -358,7 +344,7 @@ const gameObject = z.strictObject(
 
 /**
  * Shape and limits of a game, shared by form, REST, MCP and import. Unknown fields are rejected, title
- * and tags are trimmed. Rules that need stored values or other records (ranges across patches, location
+ * and categories are trimmed. Rules that need stored values or other records (ranges across patches, location
  * within the account) are checked by the domain.
  */
 export const gameInputSchema: z.ZodType<GameInput> = gameObject;

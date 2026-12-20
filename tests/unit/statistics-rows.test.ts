@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { keepListed, statisticsRows } from '#lib/games/statistics-rows.js';
 import type { Game } from '#lib/games/types.js';
 
-const look = (id: number) => ({ id, title: `Game ${id}`, motif: null, tags: ['Co-op'], color: 1, imageId: 'picture' });
+const look = (id: number) => ({ id, title: `Game ${id}`, motif: null, categories: ['Co-op'], color: 1, imageId: 'picture' });
 const game = (id: number, extra: Partial<Game> = {}) => ({ ...look(id), note: 'secret', playedBefore: null, ...extra }) as Game;
 
 describe('statisticsRows', () => {
