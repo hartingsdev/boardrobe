@@ -197,6 +197,12 @@ describe('List of tools', () => {
 		expect(text('update_play')).toMatch(/locationId[^]*leave it out/);
 		expect(text('update_play')).toContain('null');
 		expect(text('log_play')).toContain('requestId');
+		// The answer belongs to the one play, and only a person can give it.
+		for (const name of ['log_play', 'update_play']) {
+			expect(text(name), name).toMatch(/outcome[^]*this one play[^]*not[^]*the game/);
+			expect(text(name), name).toMatch(/only if the user told you/i);
+		}
+		expect(text('list_plays')).toMatch(/outcome[^]*this one play[^]*not[^]*the game/);
 		expect(text('search_games')).toMatch(/limit/);
 		expect(text('get_stats')).toContain('mostPlayed');
 	});
@@ -843,6 +849,22 @@ describe('Locations, players, plays and statistics', () => {
 		expect(await ok(client, 'delete_play', { id: created.id })).toEqual({ deleted: true, id: created.id });
 		expect((await call(client, 'delete_play', { id: created.id })).text).toBe('This play doesn’t exist.');
 		expect((await ok(client, 'list_plays')).plays).toHaveLength(1);
+	});
+
+	it('note, change and remove how a play went, and explain what does not work', async () => {
+		const client = await connect(fixture.a);
+		const target = game(place(), 'Azul');
+		const { id, ...logged } = await ok(client, 'log_play', { gameId: target.id, outcome: 'didnt_fit', outcomeReasons: ['too_many_players'] });
+		expect(logged).toMatchObject({ outcome: 'didnt_fit', outcomeReasons: ['too_many_players'] });
+		expect((await ok(client, 'list_plays')).plays).toMatchObject([{ id, outcome: 'didnt_fit', outcomeReasons: ['too_many_players'] }]);
+		expect(await ok(client, 'update_play', { id, outcome: 'okay' })).toMatchObject({ outcome: 'okay', outcomeReasons: [] });
+		expect((await call(client, 'update_play', { id, outcomeReasons: ['too_long'] })).text).toContain('Reasons only go with');
+		expect((await call(client, 'update_play', { id, outcome: 'bad' })).text).toContain('great, okay, didnt_fit');
+		expect((await call(client, 'update_play', { id, outcomeReasons: ['boring'] })).text).toContain('wrong_group');
+		expect(await ok(client, 'update_play', { id, outcome: null })).toMatchObject({ outcome: null, outcomeReasons: [] });
+		expect(await ok(client, 'log_play', { gameId: target.id })).toMatchObject({ outcome: null, outcomeReasons: [] });
+		// Not even the details of a game or the statistics turn it into a verdict.
+		expect(JSON.stringify([await ok(client, 'get_game', { id: target.id }), await ok(client, 'get_stats')])).not.toContain('outcome');
 	});
 
 	it('list_plays shortens as stated and gives in total the number of all matching plays', async () => {

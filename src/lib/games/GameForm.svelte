@@ -150,12 +150,18 @@
 	const holds = (group: Group, field: string | null | undefined) =>
 		// The domain calls the names of the players differently from the form.
 		(groups[group] as string[]).includes(field === 'newExplainers' ? 'explainers' : (field ?? ''));
+	/** Already opened by hand before the page was ready. */
+	const opened = (group: Group) => {
+		if (typeof document === 'undefined') return false;
+		const served = document.getElementById(`${id}-${group}`);
+		return served instanceof HTMLDetailsElement && served.open;
+	};
 	let open = $state<Record<Group, boolean>>(
 		untrack(() => ({
-			style: holds('style', error?.field),
-			start: holds('start', error?.field),
-			about: holds('about', error?.field),
-			picture: holds('picture', error?.field)
+			style: holds('style', error?.field) || opened('style'),
+			start: holds('start', error?.field) || opened('start'),
+			about: holds('about', error?.field) || opened('about'),
+			picture: holds('picture', error?.field) || opened('picture')
 		}))
 	);
 	// A rejected detail must be visible, and only then can it take the focus.
@@ -467,7 +473,7 @@
 	{/snippet}
 
 	<div class="groups">
-		<details bind:open={open.style}>
+		<details id="{id}-style" bind:open={open.style}>
 			{@render summary('style', 'How it plays')}
 			<div class="group">
 				<Field label="Mode" hint={hint('mode')} error={errorAt('mode')}>
@@ -504,7 +510,7 @@
 			</div>
 		</details>
 
-		<details bind:open={open.start}>
+		<details id="{id}-start" bind:open={open.start}>
 			{@render summary('start', 'Getting started')}
 			<div class="group">
 				<div class="pair">
@@ -524,7 +530,7 @@
 			</div>
 		</details>
 
-		<details bind:open={open.about}>
+		<details id="{id}-about" bind:open={open.about}>
 			{@render summary('about', 'Description, edition and links')}
 			<div class="group">
 				<Field label="Description" hint="One sentence: what is the game about?" error={errorAt('description')}>
@@ -543,7 +549,7 @@
 			</div>
 		</details>
 
-		<details bind:open={open.picture}>
+		<details id="{id}-picture" bind:open={open.picture}>
 			{@render summary('picture', 'Picture and poster')}
 			<div class="group">
 				<PictureField

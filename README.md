@@ -1,6 +1,6 @@
 # Boardrobe
 
-A small web app for your own board game collection, built for use on a phone. It keeps track of which games you have and where they are kept, shows each one as a drawn poster grouped by playing time, and knows the number of players, the complexity and the recommended player count. A play takes a few taps to log (Diary), and the Stats page shows what was played often, what has not been played for a long time and what has never reached the table. Every person has their own account; nobody else's data is visible anywhere.
+A small web app for your own board game collection, built for use on a phone. It keeps track of which games you have and where they are kept, shows each one as a drawn poster grouped by playing time, and knows the number of players, the complexity and the recommended player count. A play takes a few taps to log (Diary), one more notes how it went (great, okay or didn't fit, about that one play and not the game), and the Stats page shows what was played often, what has not been played for a long time and what has never reached the table. Every person has their own account; nobody else's data is visible anywhere.
 
 You don't fill the collection by hand but with the help of an AI: it reads games from a photo of a shelf and creates them through the API. Sign-in works with any OpenID Connect provider. SvelteKit, SQLite, one container.
 

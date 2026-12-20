@@ -140,6 +140,23 @@ test('a second location, colour and “Played before” chosen early are saved w
 	expect((await restOk(key, 'GET', `/games/${row.id}`)).locationIds).toEqual([first, basement]);
 });
 
+test('a part opened before the page is ready stays open, in the form and on the page of a game', async ({ page }) => {
+	const { key } = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	const form = await openWithoutScripts(page, `/games/${game.id}/edit`);
+	await page.getByText('Picture and poster').click();
+	await expect(page.getByLabel('Motif')).toBeVisible();
+	await form.release();
+	await page.getByRole('radio', { name: 'Orange' }).check();
+	await expect(page.getByLabel('Motif')).toBeVisible();
+
+	const detail = await openWithoutScripts(page, `/games/${game.id}`);
+	await page.getByRole('heading', { name: 'Location' }).click();
+	await detail.release();
+	await page.getByRole('button', { name: 'Home' }).click();
+	await expect(page.getByText('A game needs at least one location.')).toBeVisible();
+});
+
 test('an early press on a number button counts, even with two presses on the same one', async ({ page }) => {
 	const { key } = await account(page);
 	await newLocation(key, 'Home');

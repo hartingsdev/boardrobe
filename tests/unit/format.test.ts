@@ -7,6 +7,7 @@ import {
 	gamesText,
 	minutesText,
 	namesText,
+	outcomeText,
 	playersText,
 	playsText,
 	plusText,
@@ -14,7 +15,8 @@ import {
 	recommendationText,
 	shortFacts,
 	startText,
-	styleText
+	styleText,
+	tableOutcomeText
 } from '#lib/games/format.js';
 
 describe('facts as text', () => {
@@ -52,6 +54,19 @@ describe('facts as text', () => {
 		expect(expansionFacts({ ...none, minPlayers: 1, maxPlayers: 1 })).toBe('1 player');
 		expect(plusText({ expansions: [] })).toBe('');
 		expect(plusText({ expansions: [{ id: 1, name: 'Cities' }, { id: null, name: 'Leaders' }] })).toBe('plus Cities and Leaders');
+	});
+
+	it('says in words how a play went, with the number of players if it is known', () => {
+		const players = (count: number) => Array.from({ length: count }, (_, id) => ({ id, name: `P${id}` }));
+		const none = { outcome: null, outcomeReasons: [] };
+		expect(outcomeText(none)).toBe('');
+		expect(outcomeText({ outcome: 'great', outcomeReasons: [] })).toBe('Great');
+		const unfit = { outcome: 'didnt_fit', outcomeReasons: ['too_many_players', 'too_long'] } as const;
+		expect(outcomeText({ ...unfit, outcomeReasons: [...unfit.outcomeReasons] })).toBe('Didn’t fit, too many players, too long');
+		expect(tableOutcomeText({ ...none, players: players(4) })).toBe('');
+		expect(tableOutcomeText({ outcome: 'great', outcomeReasons: [], players: players(4) })).toBe('4 players: great');
+		expect(tableOutcomeText({ outcome: 'okay', outcomeReasons: [], players: players(1) })).toBe('1 player: okay');
+		expect(tableOutcomeText({ outcome: 'didnt_fit', outcomeReasons: ['wrong_mood'], players: [] })).toBe('Didn’t fit, wrong mood');
 	});
 
 	it('counts games and plays, with the singular for one', () => {

@@ -53,7 +53,9 @@ describe('createPlay', () => {
 			locationName: 'Home',
 			players: [],
 			expansions: [],
-			note: null
+			note: null,
+			outcome: null,
+			outcomeReasons: []
 		});
 		expect(listPlays(fx.db, fx.a, {})).toEqual([created]);
 	});
@@ -612,6 +614,66 @@ describe('updatePlay', () => {
 		fx.db.exec('DROP TRIGGER fail_play_players');
 		expect(listPlays(fx.db, fx.a, {})).toEqual([created]);
 		expect(playerNames()).toEqual(['Anna']);
+	});
+});
+
+describe('how a play went', () => {
+	const went = ({ outcome, outcomeReasons }: Play) => [outcome, outcomeReasons];
+
+	it('stores the answer, and reasons once and in a fixed order', () => {
+		expect(went(play({ outcome: 'great' }))).toEqual(['great', []]);
+		expect(went(play({ outcome: 'didnt_fit' }))).toEqual(['didnt_fit', []]);
+		const created = play({ outcome: 'didnt_fit', outcomeReasons: ['too_long', 'too_many_players', 'too_long'] });
+		expect(went(created)).toEqual(['didnt_fit', ['too_many_players', 'too_long']]);
+		expect(listPlays(fx.db, fx.a, {})).toContainEqual(created);
+	});
+
+	it('accepts only the fixed values', () => {
+		expectDomainError(() => play({ outcome: 'bad' as 'great' }), 'invalid', 'outcome');
+		expectDomainError(() => play({ outcome: 'didnt_fit', outcomeReasons: ['boring' as 'too_long'] }), 'invalid', 'outcomeReasons');
+		expectDomainError(() => play({ outcome: 'didnt_fit', outcomeReasons: 'too_long' as unknown as [] }), 'invalid', 'outcomeReasons');
+		expect(count('plays')).toBe(0);
+	});
+
+	it('accepts reasons only with “didn’t fit”', () => {
+		for (const outcome of ['great', 'okay', null, undefined] as const) {
+			expectDomainError(() => play({ outcome, outcomeReasons: ['too_long'] }), 'invalid', 'outcomeReasons');
+		}
+		expect(count('plays')).toBe(0);
+		const { id } = play({ outcome: 'okay' });
+		expectDomainError(() => updatePlay(fx.db, fx.a, id, { outcomeReasons: ['too_long'] }, NOW), 'invalid', 'outcomeReasons');
+		expect(went(listPlays(fx.db, fx.a, {})[0])).toEqual(['okay', []]);
+	});
+
+	it('can be added, changed and removed later', () => {
+		const { id } = play();
+		const change = (patch: PlayPatch) => went(updatePlay(fx.db, fx.a, id, patch, NOW));
+		expect(change({ outcome: 'great' })).toEqual(['great', []]);
+		expect(change({ outcome: 'didnt_fit', outcomeReasons: ['wrong_group'] })).toEqual(['didnt_fit', ['wrong_group']]);
+		expect(change({ outcomeReasons: ['wrong_mood', 'too_complicated'] })).toEqual(['didnt_fit', ['too_complicated', 'wrong_mood']]);
+		expect(change({ outcomeReasons: [] })).toEqual(['didnt_fit', []]);
+		expect(change({ outcome: null })).toEqual([null, []]);
+	});
+
+	it.each(['great', 'okay', null] as const)('drops the reasons when the answer changes to %s', (outcome) => {
+		const { id } = play({ outcome: 'didnt_fit', outcomeReasons: ['too_long'] });
+		expect(went(updatePlay(fx.db, fx.a, id, { outcome }, NOW))).toEqual([outcome, []]);
+		// They do not come back either.
+		expect(went(updatePlay(fx.db, fx.a, id, { outcome: 'didnt_fit' }, NOW))).toEqual(['didnt_fit', []]);
+	});
+
+	it('stays as it is if something else changes or the same answer is given again', () => {
+		const { id } = play({ outcome: 'didnt_fit', outcomeReasons: ['too_long'] });
+		for (const patch of [{ note: 'Late' }, { gameId: azul.id, playerIds: [] }, { outcome: 'didnt_fit' }] as PlayPatch[]) {
+			expect(went(updatePlay(fx.db, fx.a, id, patch, NOW))).toEqual(['didnt_fit', ['too_long']]);
+		}
+	});
+
+	it('cannot be seen or changed by another account', () => {
+		const { id } = play({ outcome: 'great' });
+		expectDomainError(() => updatePlay(fx.db, fx.b, id, { outcome: null }, NOW), 'not_found');
+		expect(listPlays(fx.db, fx.b, {})).toEqual([]);
+		expect(listPlays(fx.db, fx.a, {})[0].outcome).toBe('great');
 	});
 });
 

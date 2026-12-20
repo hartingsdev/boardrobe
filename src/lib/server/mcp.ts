@@ -11,6 +11,7 @@ import {
 	ESTIMABLE,
 	FEELS,
 	MODES,
+	OUTCOME_REASONS,
 	expansionObjectSchema,
 	gameObjectSchema,
 	importRowSchema,
@@ -57,6 +58,13 @@ import {
 
 // The inputs of the tools have the same field names as the body of the REST API and come from the same
 // schemas.
+
+/** What the answer to “How was it today?” means; part of the descriptions of the tools for plays. */
+const OUTCOME =
+	'outcome says how this one play went, one answer for the whole table (great, okay or didnt_fit); it is not a rating of the game, which may go well with another group or number of players. ' +
+	`outcomeReasons says why it did not fit, several are possible and only together with didnt_fit: ${OUTCOME_REASONS.join(', ')}. `;
+const OUTCOME_ONLY_TOLD =
+	'Enter outcome and outcomeReasons only if the user told you how it went; never conclude them from the note or anything else, otherwise leave them out. ';
 
 /**
  * What `minPlayers`/`maxPlayers` and the two lists of recommended player counts mean; it is part of the
@@ -417,7 +425,9 @@ const TOOLS: Tool[] = [
 		title: 'List plays',
 		description:
 			'Lists plays (games that were played on a certain day), newest first. Filters (all optional): gameId, from and to (days YYYY-MM-DD, inclusive) and limit ' +
-			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, expansions that were used (id is null for one deleted since) and note. ' +
+			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, expansions that were used (id is null for one deleted since), note, outcome and outcomeReasons. ' +
+			OUTCOME +
+			'outcome is null if nobody answered, which says nothing about the play. ' +
 			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',
 		input: playListSchema,
 		write: false,
@@ -430,7 +440,10 @@ const TOOLS: Tool[] = [
 		description:
 			'Logs a play. Only gameId is required. playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
 			'locationId the first location of the game if not given (null: none). If the game was played somewhere else, for example taken along to friends, give the place as locationName instead. Name the players with playerIds (known ones) and newPlayers (names; matching ' +
-			'known ones are used, unknown ones are created), and the expansions that were used with expansionIds (ids from the game). Always send a requestId (8 to 100 characters, for example a random UUID): ' +
+			'known ones are used, unknown ones are created), and the expansions that were used with expansionIds (ids from the game). ' +
+			OUTCOME +
+			OUTCOME_ONLY_TOLD +
+			'Always send a requestId (8 to 100 characters, for example a random UUID): ' +
 			'if you repeat the call with the same requestId, for example after the connection broke off, it returns the same play ' +
 			'instead of logging a second one.',
 		input: playObjectSchema,
@@ -443,11 +456,14 @@ const TOOLS: Tool[] = [
 		name: 'update_play',
 		title: 'Change play',
 		description:
-			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, expansionIds, note); everything else stays. ' +
+			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, expansionIds, note, outcome, outcomeReasons); everything else stays. ' +
 			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
 			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. ' +
 			'expansionIds is the complete new list of expansions and has to fit the game; if you change the game without it, the play has none. ' +
-			'note: null empties the note.',
+			'note: null empties the note. ' +
+			OUTCOME +
+			OUTCOME_ONLY_TOLD +
+			'outcomeReasons is the complete new list; outcome: null removes the answer, and the reasons go away as soon as outcome is no longer didnt_fit.',
 		input: playObjectSchema.omit({ requestId: true }).partial().extend({ id: playIdSchema }),
 		write: true,
 		destructive: true,

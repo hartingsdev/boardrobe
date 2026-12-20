@@ -12,10 +12,11 @@
 	import { onMount, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
+	import { OUTCOME_LABELS, REASON_LABELS } from '#lib/games/format.js';
 	import { adoptNames, ELSEWHERE, isUnchanged, KEEP, playValues } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
-	import type { Play } from '#lib/games/types.js';
+	import { OUTCOME_REASONS, OUTCOMES, type Outcome, type Play } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -83,6 +84,8 @@
 			expansionIds: [],
 			pending: '',
 			note: '',
+			outcome: '',
+			outcomeReasons: [],
 			requestId: ''
 		};
 	};
@@ -107,8 +110,16 @@
 		untrack(() => (play ? EDIT_DRAFT : 'play')),
 		snapshot,
 		({ placeChosen: own, ...values }: PlayDraft) => {
-			// A draft from an older version does not know the expansions.
-			current = { ...values, expansionIds: values.expansionIds ?? [], place: values.place ?? '', ...adoptNames(values, [], players), locationId: placeOption(values.locationId) };
+			current = {
+				...values,
+				// A draft from an older version does not know these.
+				expansionIds: values.expansionIds ?? [],
+				place: values.place ?? '',
+				outcome: values.outcome ?? '',
+				outcomeReasons: values.outcomeReasons ?? [],
+				...adoptNames(values, [], players),
+				locationId: placeOption(values.locationId)
+			};
 			placeChosen = own;
 			restored = true;
 		}
@@ -131,7 +142,7 @@
 	/** What the chosen game offers. */
 	const expansions = $derived(games.find(({ id }) => String(id) === current.gameId)?.expansions ?? []);
 
-	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'note'];
+	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'outcome', 'outcomeReasons', 'note'];
 	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
 
 	function addPlayer() {
@@ -143,6 +154,12 @@
 	}
 	const choose = (id: number, on: boolean) =>
 		(current.playerIds = on ? [...current.playerIds, id] : current.playerIds.filter((other) => other !== id));
+	/** One answer at most; pressing it again removes it. The reasons belong only to the answer they were given for. */
+	function answer(outcome: Outcome, on: boolean) {
+		current.outcome = on ? outcome : '';
+		current.outcomeReasons = [];
+	}
+	const outcomeError = $derived(sender.at('outcome', 'outcomeReasons'));
 </script>
 
 <form
@@ -273,6 +290,40 @@
 			</Field>
 			<Button onclick={addPlayer}>Add</Button>
 		</div>
+	</fieldset>
+
+	<fieldset aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
+		<legend>How was it today? <span>(optional)</span></legend>
+		<div class="chips">
+			{#each OUTCOMES as outcome (outcome)}
+				<Toggle
+					label={OUTCOME_LABELS[outcome]}
+					name="outcome"
+					value={outcome}
+					bind:pressed={() => current.outcome === outcome, (on) => answer(outcome, on)}
+				/>
+			{/each}
+		</div>
+		{#if current.outcome === 'didnt_fit'}
+			<fieldset>
+				<legend>What was it? <span>(optional)</span></legend>
+				<div class="chips">
+					{#each OUTCOME_REASONS as reason (reason)}
+						<Toggle
+							label={REASON_LABELS[reason]}
+							name="outcomeReasons"
+							value={reason}
+							bind:pressed={() => current.outcomeReasons.includes(reason),
+							(on) =>
+								(current.outcomeReasons = on
+									? [...current.outcomeReasons, reason]
+									: current.outcomeReasons.filter((other) => other !== reason))}
+						/>
+					{/each}
+				</div>
+			</fieldset>
+		{/if}
+		{#if outcomeError}<p class="general" id="{uid}-outcome-error" role="alert">{outcomeError}</p>{/if}
 	</fieldset>
 
 	<Field label="Note (optional)" error={sender.at('note')}>

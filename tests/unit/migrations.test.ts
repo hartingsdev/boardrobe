@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, migrations, openDb, type Database } from '#lib/server/db.js';
 import { getGame } from '#lib/server/domain/games.js';
+import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
-import { COMPLEXITIES, MODES, MOTIFS } from '#lib/games/types.js';
+import { COMPLEXITIES, MODES, MOTIFS, OUTCOMES } from '#lib/games/types.js';
 
 const names = (db: Database, sql: string, ...params: unknown[]) =>
 	db.prepare(sql).pluck().all(...params) as string[];
@@ -615,6 +616,50 @@ describe('Migration 8: tags again, several locations', () => {
 		expect(lists('categories')).toEqual([START_CATEGORIES, START_CATEGORIES]);
 		expect(lists('tags')).toEqual([['Würfel', 'Drafting'], ['Drafting']]);
 		expect(db.pragma('foreign_key_check')).toEqual([]);
+		db.close();
+	});
+});
+
+describe('Migration 7: how a play went', () => {
+	const before7 = () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 6));
+		const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;
+		const game = db
+			.prepare("INSERT INTO games(account_id, title, title_key, archived_at) VALUES (?, 'Azul', 'azul', '2026-12-01T10:00:00.000Z')")
+			.run(account).lastInsertRowid;
+		for (const [day, note] of [['2026-12-01', 'Close'], ['2026-12-02', null]]) {
+			db.prepare('INSERT INTO plays(account_id, game_id, played_on, note) VALUES (?, ?, ?, ?)').run(account, game, day, note);
+		}
+		return { db, account: Number(account) };
+	};
+
+	it('leaves existing plays as they are, without an answer', () => {
+		const { db, account } = before7();
+		const others = tables(db).filter((table) => table !== 'plays');
+		const everything = () => others.map((table) => rows(db, `SELECT * FROM ${table}`));
+		const [plays, rest] = [rows(db, 'SELECT * FROM plays') as object[], everything()];
+		migrate(db, migrations.filter(({ version }) => version <= 7));
+		expect(rows(db, 'SELECT * FROM plays')).toEqual(plays.map((play) => ({ ...play, outcome: null, outcome_reasons: '[]' })));
+		expect(everything()).toEqual(rest);
+		expect(listPlays(newest(db), account, {})).toMatchObject([
+			{ playedOn: '2026-12-02', note: null, outcome: null, outcomeReasons: [] },
+			{ playedOn: '2026-12-01', note: 'Close', outcome: null, outcomeReasons: [] }
+		]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+
+	it('accepts exactly the answers that the app knows, and reasons only with “didn’t fit”', () => {
+		const { db } = before7();
+		newest(db);
+		const set = (outcome: string | null, reasons = '[]') => () =>
+			db.prepare('UPDATE plays SET outcome = ?, outcome_reasons = ?').run(outcome, reasons);
+		for (const outcome of [...OUTCOMES, null]) expect(set(outcome)).not.toThrow();
+		expect(set('bad')).toThrow(/CHECK/);
+		expect(set('didnt_fit', '["too_long"]')).not.toThrow();
+		expect(set('didnt_fit', 'no JSON')).toThrow(/CHECK|JSON/);
+		for (const outcome of ['great', 'okay', null]) expect(set(outcome, '["too_long"]')).toThrow(/CHECK/);
 		db.close();
 	});
 });

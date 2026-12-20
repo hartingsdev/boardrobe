@@ -23,6 +23,7 @@
 		recommendationText,
 		startText,
 		styleText,
+		tableOutcomeText,
 		UNKNOWN
 	} from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
@@ -308,6 +309,7 @@
 								<span>
 									{[play.locationName, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}
 								</span>
+								{#if play.outcome}<p>{tableOutcomeText(play)}</p>{/if}
 							</li>
 						{/each}
 					</ul>

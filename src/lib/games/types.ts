@@ -22,6 +22,21 @@ export type Mode = (typeof MODES)[number];
 export const FEELS = ['sociable', 'thinky', 'relaxed', 'tense'] as const;
 export type Feel = (typeof FEELS)[number];
 
+/** How a play went, for the whole table. The database allows exactly these (migrations/0007). */
+export const OUTCOMES = ['great', 'okay', 'didnt_fit'] as const;
+export type Outcome = (typeof OUTCOMES)[number];
+
+/** Why a play didn’t fit; only together with that answer. */
+export const OUTCOME_REASONS = [
+	'wrong_group',
+	'too_many_players',
+	'too_few_players',
+	'too_long',
+	'too_complicated',
+	'wrong_mood'
+] as const;
+export type OutcomeReason = (typeof OUTCOME_REASONS)[number];
+
 /** The scenes the poster of a game can show. The database allows exactly these (migrations/0004). */
 export const MOTIFS = [
 	'mountains',
@@ -461,6 +476,10 @@ export interface PlayInput {
 	/** The expansions of the game that were used. */
 	expansionIds?: number[];
 	note?: string | null;
+	/** How this one play went, no rating of the game; `null` for no answer. */
+	outcome?: Outcome | null;
+	/** Only with the outcome `didnt_fit`. */
+	outcomeReasons?: OutcomeReason[];
 	/** Identifier chosen by the client: the same identifier yields the same play. */
 	requestId?: string;
 }
@@ -477,6 +496,10 @@ export interface Play {
 	/** The expansions that were used; `id` is `null` for one that has been deleted since, its name stays. */
 	expansions: { id: number | null; name: string }[];
 	note: string | null;
+	/** How this one play went; `null` without an answer. */
+	outcome: Outcome | null;
+	/** Empty unless the outcome is `didnt_fit`. */
+	outcomeReasons: OutcomeReason[];
 }
 
 /** A play has at most this many players. */
@@ -520,6 +543,11 @@ const playObject = z.strictObject(
 			.max(50, 'A play can have at most 50 expansions.')
 			.optional(),
 		note: noteSchema,
+		outcome: z
+			.enum(OUTCOMES, { error: `The outcome must be one of these: ${OUTCOMES.join(', ')}.` })
+			.nullable()
+			.optional(),
+		outcomeReasons: choices('outcome reasons', OUTCOME_REASONS),
 		requestId: z
 			.string({ error: 'The request id must be text with 8 to 100 characters.' })
 			.min(8, 'The request id must be text with 8 to 100 characters.')

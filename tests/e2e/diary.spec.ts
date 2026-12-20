@@ -102,6 +102,53 @@ test('players: the most recent ones first, new ones can be added and are selecte
 	expect(names).toEqual(['Anna', 'Eva', 'Finn']);
 });
 
+test('how it was today: one tap, reasons only for “didn’t fit”, changed and removed later', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const answer = (name: string) => page.getByRole('group', { name: 'How was it today?' }).getByRole('button', { name, exact: true });
+	const reasons = page.getByRole('group', { name: 'What was it?' });
+	const saved = async () => (await plays(key)).map(({ outcome, outcomeReasons }: Record<string, unknown>) => [outcome, outcomeReasons]);
+
+	await page.goto(`/diary/new?game=${game.id}`);
+	for (const name of ['Anna', 'Ben']) {
+		await sheet(page).getByLabel('New player').fill(name);
+		await sheet(page).getByRole('button', { name: 'Add' }).click();
+	}
+	await answer('Great').click();
+	await expect(reasons).toBeHidden();
+	await answer('Didn’t fit').click();
+	await expect(answer('Great')).toHaveAttribute('aria-pressed', 'false');
+	for (const name of ['Too long', 'Too few players']) await reasons.getByRole('button', { name }).click();
+	await save(page).click();
+	await expect(toast(page, 'Play logged')).toBeVisible();
+	expect(await saved()).toEqual([['didnt_fit', ['too_few_players', 'too_long']]]);
+	await page.getByRole('dialog').getByRole('heading', { name: 'Plays' }).click();
+	await expect(page.getByRole('list', { name: 'Latest plays' })).toContainText('2 players: didn’t fit, too few players, too long');
+
+	await page.goto('/diary');
+	const entry = page.getByRole('main').getByRole('link', { name: /Azul/ });
+	await expect(entry).toContainText('Didn’t fit, too few players, too long');
+	await entry.click();
+	await expect(reasons.getByRole('button', { name: 'Too long' })).toHaveAttribute('aria-pressed', 'true');
+	// Another answer drops the reasons, also when going back to the first one.
+	await answer('Okay').click();
+	await expect(reasons).toBeHidden();
+	await answer('Didn’t fit').click();
+	await expect(reasons.locator('[aria-pressed=true]')).toHaveCount(0);
+	await answer('Okay').click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(entry).toContainText('Okay');
+	expect(await saved()).toEqual([['okay', []]]);
+
+	// Pressing the answer once more removes it.
+	await entry.click();
+	await answer('Okay').click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(entry).not.toContainText('Okay');
+	expect(await saved()).toEqual([[null, []]]);
+});
+
 /** Signs in through the test service. The service's cookies stay, so it recognises the person again. */
 async function signInAtProvider(page: Page, user: string) {
 	await expect(page).toHaveURL(new RegExp(`^${provider}/interaction/`));
@@ -129,6 +176,8 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await sheet(page).getByLabel('New player').fill('Eva');
 	await sheet(page).getByRole('button', { name: 'Add' }).click();
 	await sheet(page).getByLabel('Note').fill('Close finish');
+	await person(page, 'Didn’t fit').click();
+	await person(page, 'Wrong mood').click();
 	const requestId = await page.locator('input[name=requestId]').inputValue();
 	expect(requestId.length).toBeGreaterThan(8);
 	await endSession(page);
@@ -142,6 +191,7 @@ test('expired sign-in: after signing in everything is back and is saved once', a
 	await expect(person(page, player)).toHaveAttribute('aria-pressed', 'true');
 	await expect(person(page, 'Eva')).toHaveAttribute('aria-pressed', 'true');
 	await expect(sheet(page).getByLabel('Note')).toHaveValue('Close finish');
+	await expect(person(page, 'Wrong mood')).toHaveAttribute('aria-pressed', 'true');
 	await expect(page.locator('input[name=requestId]')).toHaveValue(requestId);
 	expect(addresses.join()).not.toContain('Close');
 	await save(page).click();

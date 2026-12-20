@@ -30,7 +30,7 @@
 </script>
 
 <script lang="ts">
-	import { onMount, type Snippet } from 'svelte';
+	import { untrack, type Snippet } from 'svelte';
 
 	interface Props {
 		/** Name under which the state is remembered. */
@@ -44,11 +44,17 @@
 
 	let { name, title, fact, children }: Props = $props();
 
-	onMount(load);
+	const id = $props.id();
+	// Now and not only after mounting: whoever opened it before the page was ready keeps it open.
+	if (typeof document !== 'undefined') {
+		load();
+		const served = document.getElementById(id);
+		if (served instanceof HTMLDetailsElement && served.open) untrack(() => remember(name, true));
+	}
 </script>
 
 {#if children}
-	<details bind:open={() => !!open[name], (value) => remember(name, value)}>
+	<details {id} bind:open={() => !!open[name], (value) => remember(name, value)}>
 		<summary>
 			<h3>{title}</h3>
 			<span class="fact">{fact}</span>
