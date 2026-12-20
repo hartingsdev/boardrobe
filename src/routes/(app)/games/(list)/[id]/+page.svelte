@@ -1,3 +1,13 @@
+<script module lang="ts">
+	/**
+	 * Where the open game was opened from, so that the arrow leads back there: the collection, but also Stats or the
+	 * archive. Outlives this page, because editing a game leaves it for a while. A reload forgets it, then the
+	 * collection is the way back.
+	 */
+	let origin: { game: string; href: string; list: boolean; /** Directly before the game in the history. */ direct: boolean } | null =
+		null;
+</script>
+
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
@@ -17,13 +27,24 @@
 
 	/** The game closes immediately, back into its poster in the collection; the address follows. */
 	let closedId = $state<number | null>(null);
-	/** If the list is directly before it in the history, the button closes with “Back” too. */
-	let cameFromList = false;
+	/** The page the arrow leads to, if it is not the collection. */
+	let elsewhere = $state<string | null>(null);
 
 	afterNavigate((navigation) => {
-		if (navigation.from?.route.id !== '/(app)/games/(list)') return;
-		cameFromList =
-			navigation.type === 'link' || (navigation.type === 'popstate' && navigation.delta > 0);
+		const { from, to, type } = navigation;
+		const game = to?.params?.id ?? '';
+		const list = from?.route.id === '/(app)/games/(list)';
+		const opened = type === 'link' || (type === 'popstate' && navigation.delta > 0);
+		// Pages of the game itself, for editing it, are no place to go back to.
+		if (opened && from?.url && (list || !from.route.id?.startsWith('/(app)/games/'))) {
+			origin = { game, href: from.url.pathname + from.url.search, list, direct: true };
+		} else if (origin?.game !== game) {
+			origin = null;
+		} else if (type !== 'popstate') {
+			// Back from editing: other entries are in between now.
+			origin.direct = false;
+		}
+		elsewhere = origin && !origin.list ? origin.href : null;
 	});
 
 	let closingId: number | null = null;
@@ -31,6 +52,12 @@
 		const { id } = data.game;
 		if (closingId === id) return;
 		closingId = id;
+		// The page it came from appears by itself; the collection below would only flash up in between.
+		if (elsewhere !== null) {
+			if (origin?.direct) history.back();
+			else void goto(elsewhere, { replace: true });
+			return;
+		}
 		await morph(
 			openPicture,
 			async () => {
@@ -39,7 +66,7 @@
 			},
 			() => tilePicture(id)
 		);
-		if (cameFromList) history.back();
+		if (origin?.direct) history.back();
 		else void goto(`/games${query}`, { replace: true, reset: false });
 	}
 </script>
@@ -51,7 +78,7 @@
 		open={closedId !== data.game.id}
 		labelledby="{id}-title"
 		title={data.game.title}
-		back="/games{query}"
+		back={elsewhere ?? `/games${query}`}
 		onclose={close}
 		theme={posterStyle(data.game)}
 	>
