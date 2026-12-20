@@ -13,10 +13,12 @@
 		complexityText,
 		dayText,
 		editionText,
+		expansionFacts,
 		minutesText,
 		namesText,
 		peopleText,
 		playsText,
+		plusText,
 		startText,
 		styleText,
 		UNKNOWN
@@ -222,6 +224,35 @@
 		</dl>
 		{#if game.note}<p class="note">{game.note}</p>{/if}
 
+		<section>
+			<h3 id="expansions-{game.id}">Expansions</h3>
+			{#if game.expansions.length}
+				<ul class="expansions" aria-labelledby="expansions-{game.id}">
+					{#each game.expansions as expansion (expansion.id)}
+						{@const facts = expansionFacts(expansion)}
+						<li>
+							<div>
+								<b>{expansion.name}</b>
+								{#if facts}<span>{facts}</span>{/if}
+							</div>
+							<div class="links">
+								{#if expansion.rulesUrl}
+									<a
+										href={expansion.rulesUrl}
+										target="_blank"
+										rel="noopener noreferrer"
+										aria-label="Rules: {expansion.name}">Rules</a
+									>
+								{/if}
+								<a href="/games/{game.id}/expansions/{expansion.id}{query}" aria-label="Edit: {expansion.name}">Edit</a>
+							</div>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<a class="add" href="/games/{game.id}/expansions/new{query}">Add expansion</a>
+		</section>
+
 		{#if !game.archivedAt}
 			<section>
 				<h3>Location</h3>
@@ -242,7 +273,7 @@
 						{@const people = play.players.map(({ name }) => name).join(', ')}
 						<li>
 							<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
-							<span>{[place, people && `with ${people}`].filter(Boolean).join(', ')}</span>
+							<span>{[place, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}</span>
 						</li>
 					{/each}
 				</ul>
@@ -357,7 +388,8 @@
 		flex-wrap: wrap;
 		gap: 0 var(--s4);
 	}
-	.links a {
+	.links a,
+	.add {
 		display: inline-flex;
 		align-items: center;
 		min-height: var(--tap);
@@ -383,6 +415,18 @@
 	time {
 		font-weight: 650;
 		font-variant-numeric: tabular-nums;
+	}
+	.expansions li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0 var(--s3);
+		border-bottom: 1px solid var(--line);
+	}
+	.expansions b,
+	.expansions span {
+		display: block;
 	}
 	.actions {
 		display: grid;

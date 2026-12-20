@@ -33,8 +33,8 @@ const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS played
 
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
 
-/** Adds the players, sorted by name. */
-function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
+/** Adds the players and the expansions, both sorted by name. */
+function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
 	const links = db
 		.prepare(
@@ -53,6 +53,23 @@ function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		if (list) list.push({ id, name });
 		else byPlay.set(playId, [{ id, name }]);
 	}
+	const used = db
+		.prepare(
+			`SELECT pe.play_id AS playId, pe.expansion_id AS id, pe.name
+			 FROM play_expansions pe JOIN plays p ON p.id = pe.play_id AND p.account_id = ?
+			 WHERE pe.play_id IN (SELECT value FROM json_each(?)) ORDER BY pe.id`
+		)
+		.all(accountId, JSON.stringify(rows.map((row) => row.id))) as {
+		playId: number;
+		id: number | null;
+		name: string;
+	}[];
+	const expansions = new Map<number, Play['expansions']>();
+	for (const { playId, id, name } of used) {
+		const list = expansions.get(playId);
+		if (list) list.push({ id, name });
+		else expansions.set(playId, [{ id, name }]);
+	}
 	const collator = new Intl.Collator('en');
 	return rows.map((row) => ({
 		id: row.id,
@@ -63,6 +80,7 @@ function withPlayers(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		players: (byPlay.get(row.id) ?? []).sort(
 			(a, b) => collator.compare(a.name, b.name) || a.id - b.id
 		),
+		expansions: (expansions.get(row.id) ?? []).sort((a, b) => collator.compare(a.name, b.name)),
 		note: row.note
 	}));
 }
@@ -73,7 +91,7 @@ export function getPlay(db: Database, accountId: number, id: number): Play {
 		| PlayRow
 		| undefined;
 	if (!row) throw new DomainError('not_found', 'This play doesn’t exist.');
-	return withPlayers(db, accountId, [row])[0];
+	return withDetails(db, accountId, [row])[0];
 }
 
 function requireGame(
@@ -153,6 +171,34 @@ function setPlayers(db: Database, accountId: number, playId: number, playerIds: 
 }
 
 /**
+ * Sets the expansions used in the play; all of them have to belong to its game. Names of expansions that
+ * have been deleted stay unless `clear` is set: nobody can choose them again.
+ */
+function setExpansions(
+	db: Database,
+	accountId: number,
+	playId: number,
+	gameId: number,
+	expansionIds: number[],
+	clear = false
+): void {
+	const find = db.prepare('SELECT name FROM expansions WHERE id = ? AND game_id = ? AND account_id = ?');
+	const used = [...new Set(expansionIds)].map((id) => {
+		const expansion = find.get(id, gameId, accountId) as { name: string } | undefined;
+		if (!expansion) {
+			throw new DomainError('not_found', 'This expansion doesn’t exist for this game.', 'expansionIds');
+		}
+		return { id, name: expansion.name };
+	});
+	db.prepare(
+		`DELETE FROM play_expansions WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)
+		 ${clear ? '' : 'AND expansion_id IS NOT NULL'}`
+	).run(playId, accountId);
+	const insert = db.prepare('INSERT INTO play_expansions (play_id, expansion_id, name) VALUES (?, ?, ?)');
+	for (const { id, name } of used) insert.run(playId, id, name);
+}
+
+/**
  * Logs a play. Without a date it is today (Berlin), without a location it is the game's; `null` leaves the
  * location empty. The name of the location is recorded and no longer changes when the location is renamed
  * or deleted. The same `requestId` returns the stored play without changing anything. All or nothing: if
@@ -197,6 +243,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 					).lastInsertRowid
 			);
 			setPlayers(db, accountId, id, playerIds);
+			setExpansions(db, accountId, id, game.id, data.expansionIds ?? []);
 			return getPlay(db, accountId, id);
 		})
 		.immediate();
@@ -268,7 +315,7 @@ export function listPlays(db: Database, accountId: number, query: PlayQuery): Pl
 			`${SELECT} WHERE ${where} ${NEWEST_FIRST} LIMIT ?`
 		)
 		.all(...params, limit ?? 100) as PlayRow[];
-	return withPlayers(db, accountId, rows);
+	return withDetails(db, accountId, rows);
 }
 
 /** The newest plays of the account in the order of `listPlays`, all of them without `limit`. */
@@ -277,7 +324,7 @@ export function newestPlays(db: Database, accountId: number, limit?: number): Pl
 		.prepare(`${SELECT} WHERE p.account_id = ? ${NEWEST_FIRST} LIMIT ?`)
 		// In SQLite a negative limit means: none.
 		.all(accountId, limit ?? -1) as PlayRow[];
-	return withPlayers(db, accountId, rows);
+	return withDetails(db, accountId, rows);
 }
 
 /** A day with plays: how many, and the game of the newest one. */
@@ -315,7 +362,7 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
  * are the complete new list of players. Without `locationId`, location and name stay. With
  * `locationId: null` both are emptied, even if the location has already been deleted and only the name was
  * left. A different id records the current name of the new location; the same id leaves the old name as it
- * is. The `requestId` belongs only to logging a play and cannot be changed.
+ * is. `expansionIds` is the complete new list; a different game without it starts with none. The `requestId` belongs only to logging a play and cannot be changed.
  */
 export function updatePlay(
 	db: Database,
@@ -327,8 +374,8 @@ export function updatePlay(
 	return db
 		.transaction(() => {
 			const current = db
-				.prepare('SELECT location_id AS locationId FROM plays WHERE id = ? AND account_id = ?')
-				.get(id, accountId) as { locationId: number | null } | undefined;
+				.prepare('SELECT location_id AS locationId, game_id AS gameId FROM plays WHERE id = ? AND account_id = ?')
+				.get(id, accountId) as { locationId: number | null; gameId: number } | undefined;
 			if (!current) throw new DomainError('not_found', 'This play doesn’t exist.');
 			const data = parseInput(playInputPatchSchema, patch);
 
@@ -367,6 +414,11 @@ export function updatePlay(
 				);
 			}
 			if (replacePlayers) setPlayers(db, accountId, id, playerIds);
+			const gameId = data.gameId ?? current.gameId;
+			const otherGame = gameId !== current.gameId;
+			if (otherGame || data.expansionIds !== undefined) {
+				setExpansions(db, accountId, id, gameId, data.expansionIds ?? [], otherGame);
+			}
 			return getPlay(db, accountId, id);
 		})
 		.immediate();

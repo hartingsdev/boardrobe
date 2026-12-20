@@ -16,6 +16,7 @@ const recordId = (message: string) => z.number({ error: message }).int(message).
 
 export const gameIdSchema = recordId('Choose a game.');
 export const playIdSchema = recordId('Choose a play.');
+export const expansionIdSchema = recordId('Choose an expansion.');
 export const locationIdSchema = recordId('Choose a location.');
 
 /** Body of `POST /locations` and `POST /players`. */
@@ -33,6 +34,7 @@ export const importBodySchema = strict({ dryRun: z.unknown().optional(), rows: z
 
 /** What the domain logic reports for an id that does not exist in the account. */
 export const NO_GAME = 'This game doesn’t exist.';
+export const NO_EXPANSION = 'This expansion doesn’t exist.';
 export const NO_PLAY = 'This play doesn’t exist.';
 
 /** Lists that set no other limit return this many games: default and maximum. */
@@ -64,6 +66,7 @@ export interface CompactGame {
 	minAge: number | null;
 	setupMinutes: number | null;
 	explainMinutes: number | null;
+	expansions: { id: number; name: string }[];
 	motif: Game['motif'];
 	playedBefore: boolean | null;
 }
@@ -87,6 +90,7 @@ export function compactGame(game: Game): CompactGame {
 		minAge: game.minAge,
 		setupMinutes: game.setupMinutes,
 		explainMinutes: game.explainMinutes,
+		expansions: game.expansions.map(({ id, name }) => ({ id, name })),
 		motif: game.motif,
 		playedBefore: game.playedBefore
 	};

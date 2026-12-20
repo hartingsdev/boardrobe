@@ -564,6 +564,26 @@ describe('Migration 5: further details of a game', () => {
 	});
 });
 
+describe('Migration 6: expansions', () => {
+	it('adds two empty tables and leaves everything else as it is', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 5));
+		const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;
+		const game = db
+			.prepare("INSERT INTO games(account_id, title, title_key, note, archived_at) VALUES (?, 'Azul', 'azul', 'Note', '2026-12-01T10:00:00.000Z')")
+			.run(account).lastInsertRowid;
+		db.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')").run(account, game);
+		const old = tables(db);
+		const everything = () => old.map((table) => rows(db, `SELECT * FROM ${table}`));
+		const before = everything();
+		migrate(db, migrations.filter(({ version }) => version <= 6));
+		expect(everything()).toEqual(before);
+		expect(tables(db).filter((table) => !old.includes(table))).toEqual(['expansions', 'play_expansions']);
+		expect(getGame(db, Number(account), Number(game)).expansions).toEqual([]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		db.close();
+	});
+});
+
 it('the newest version accepts exactly the complexities, motifs and modes that the app knows', () => {
 	const db = openDb(':memory:');
 	const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;

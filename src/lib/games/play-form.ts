@@ -17,6 +17,8 @@ export interface PlayFormValues {
 	locationId: string;
 	playerIds: number[];
 	newPlayers: NewPlayer[];
+	/** The expansions used; they belong to the chosen game. */
+	expansionIds: number[];
 	/** Name in the field for new players, not added yet. */
 	pending: string;
 	note: string;
@@ -32,6 +34,8 @@ export function playValues(play: Play): PlayFormValues {
 		locationId: play.locationId === null && play.locationName === null ? '' : KEEP,
 		playerIds: play.players.map(({ id }) => id),
 		newPlayers: [],
+		// One that has been deleted since can no longer be chosen; the play keeps its name.
+		expansionIds: play.expansions.flatMap(({ id }) => (id === null ? [] : [id])),
 		pending: '',
 		note: play.note ?? '',
 		requestId: ''
@@ -53,6 +57,7 @@ export function playFromForm(data: FormData): PlayInput {
 			.getAll('newPlayers')
 			.map((name) => String(name).trim())
 			.filter(Boolean),
+		expansionIds: data.getAll('expansionIds').map(number),
 		// Forms send line breaks as CRLF.
 		note: text('note').replace(/\r\n/g, '\n').trim() || null,
 		...(requestId && { requestId })
@@ -66,6 +71,8 @@ export function playFromForm(data: FormData): PlayInput {
 export function isStoredAs(play: Play, input: PlayInput): boolean {
 	const ids = new Set(input.playerIds);
 	const names = new Set((input.newPlayers ?? []).map(textKey));
+	const expansions = new Set(input.expansionIds);
+	const storedExpansions = new Set(play.expansions.flatMap(({ id }) => (id === null ? [] : [id])));
 	const storedIds = new Set(play.players.map(({ id }) => id));
 	const storedNames = new Set(play.players.map(({ name }) => textKey(name)));
 	return (
@@ -75,7 +82,9 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 		play.note === (input.note ?? null) &&
 		play.players.every(({ id, name }) => ids.has(id) || names.has(textKey(name))) &&
 		[...ids].every((id) => storedIds.has(id)) &&
-		[...names].every((name) => storedNames.has(name))
+		[...names].every((name) => storedNames.has(name)) &&
+		expansions.size === storedExpansions.size &&
+		[...expansions].every((id) => storedExpansions.has(id))
 	);
 }
 
@@ -110,6 +119,7 @@ export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): bo
 			form.locationId,
 			[...form.playerIds].sort((a, b) => a - b),
 			form.newPlayers.filter(({ on }) => on).map(({ name }) => name),
+			[...form.expansionIds].sort((a, b) => a - b),
 			form.pending.trim(),
 			form.note
 		]);

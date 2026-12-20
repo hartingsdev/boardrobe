@@ -1293,6 +1293,88 @@ test('estimated further details can be confirmed like the others', async ({ page
 	expect((await restOk(key, 'GET', `/games/${game.id}`)).estimated).toEqual([]);
 });
 
+test('expansions: added, changed, used in a play and deleted', async ({ page }) => {
+	await page.setViewportSize(phone);
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, { title: 'Wonders', maxMinutes: 45 });
+	await newGame(key, home, { title: 'Azul' });
+	await page.goto(`/games/${game.id}?minutes=60`);
+	await detail(page).getByRole('link', { name: 'Add expansion' }).click();
+	await page.getByRole('button', { name: 'Add expansion' }).click();
+	await expect(page.getByText('Enter a name.')).toBeVisible();
+	await expect(page.getByLabel('Name')).toBeFocused();
+	await page.getByLabel('Name').fill('Leaders');
+	await page.getByLabel('Maximum players').fill('8');
+	await page.getByRole('button', { name: 'Add expansion' }).click();
+	await expect(toast(page, '“Leaders” added.')).toBeVisible();
+	await expect(page).toHaveURL(`/games/${game.id}?minutes=60`);
+	const list = detail(page).getByRole('list', { name: 'Expansions' });
+	await expect(list).toContainText('up to 8 players');
+
+	await list.getByRole('link', { name: 'Edit: Leaders' }).click();
+	await page.getByLabel('Year').fill('2021');
+	await page.getByLabel('Link to the rules').fill('https://example.org/rules');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(list).toContainText('2021, up to 8 players');
+	await expect(list.getByRole('link', { name: 'Rules: Leaders' })).toHaveAttribute('href', 'https://example.org/rules');
+
+	await detail(page).getByRole('link', { name: 'Log a play' }).click();
+	const sheet = page.getByRole('dialog', { name: 'Log a play' });
+	const used = sheet.getByRole('group', { name: 'Which expansions?' });
+	await used.getByRole('button', { name: 'Leaders' }).click();
+	// Another game does not offer them, and the choice does not come back by itself.
+	await sheet.getByLabel('Game').selectOption('Azul');
+	await expect(used).toHaveCount(0);
+	await sheet.getByLabel('Game').selectOption('Wonders');
+	await expect(used.getByRole('button', { name: 'Leaders' })).toHaveAttribute('aria-pressed', 'false');
+	await used.getByRole('button', { name: 'Leaders' }).click();
+	await sheet.getByRole('button', { name: 'Log a play' }).click();
+	await expect(toast(page, 'Play logged')).toBeVisible();
+	const [play] = (await restOk(key, 'GET', '/plays')).plays;
+	expect(play.expansions).toMatchObject([{ name: 'Leaders' }]);
+
+	await page.goto(`/diary/${play.id}`);
+	const edit = page.getByRole('dialog', { name: 'Edit play' });
+	await expect(edit.getByRole('button', { name: 'Leaders' })).toHaveAttribute('aria-pressed', 'true');
+	await edit.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page.getByText('plus Leaders')).toBeVisible();
+
+	await page.goto(`/games/${game.id}`);
+	await expect(detail(page)).toContainText('plus Leaders');
+	await list.getByRole('link', { name: 'Edit: Leaders' }).click();
+	await page.getByRole('button', { name: 'Delete' }).click();
+	await page.getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, '“Leaders” has been deleted.')).toBeVisible();
+	await expect(list).toHaveCount(0);
+	await expect(detail(page)).toContainText('plus Leaders');
+});
+
+test('other people’s expansions do not exist, and neither do those of another game', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const mine = await newGame(key, home, { title: 'Mine' });
+	const other = await newGame(key, home, { title: 'Other', expansions: [{ name: 'Leaders' }] });
+	const strange = keyFor(unique('games-strange').replace(' ', '-'));
+	const foreign = await newGame(strange, await newLocation(strange), { expansions: [{ name: 'Secret' }] });
+	for (const path of [
+		`/games/${mine.id}/expansions/${other.expansions[0].id}`,
+		`/games/${mine.id}/expansions/${foreign.expansions[0].id}`,
+		`/games/${foreign.id}/expansions/${foreign.expansions[0].id}`,
+		`/games/${foreign.id}/expansions/new`
+	]) {
+		expect((await page.goto(path))?.status(), path).toBe(404);
+		await expect(page.getByText('Secret')).toHaveCount(0);
+		const posted = await page.request.post(`${path}${path.endsWith('new') ? '' : '?/delete'}`, {
+			headers: { origin: new URL(page.url()).origin },
+			form: { name: 'X' }
+		});
+		expect(posted.status(), path).toBe(404);
+	}
+	expect((await restOk(strange, 'GET', `/games/${foreign.id}`)).expansions).toHaveLength(1);
+	expect((await restOk(key, 'GET', `/games/${other.id}`)).expansions).toHaveLength(1);
+});
+
 const field = (page: Page) => page.getByRole('combobox', { name: 'Categories' });
 /** A suggestion; the lists of the other fields have options too. */
 const option = (page: Page, filter: { name?: string } = {}) =>

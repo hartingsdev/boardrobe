@@ -123,7 +123,7 @@ export function countChoices(...selections: number[][]): number[] {
 
 /** The limit from a player count field; an empty or unreadable field means: unknown. */
 function bound(text: string): number | null {
-	const value = number(text);
+	const value = wholeNumber(text);
 	return value === null || Number.isNaN(value) ? null : value;
 }
 
@@ -183,8 +183,8 @@ export function formValues(game: Game): GameFormValues {
 	};
 }
 
-/** Like `number`, but for several values under one name; whatever is not a whole number becomes `NaN`. */
-const counts = (data: FormData, name: string): number[] => data.getAll(name).map((value) => number(String(value)) ?? NaN);
+/** Like `wholeNumber`, but for several values under one name; whatever is not a whole number becomes `NaN`. */
+const counts = (data: FormData, name: string): number[] => data.getAll(name).map((value) => wholeNumber(String(value)) ?? NaN);
 
 /** What was submitted, to fill the form again after an error; empty without data. */
 export function submittedValues(data?: FormData): GameFormValues {
@@ -206,13 +206,13 @@ export function submittedValues(data?: FormData): GameFormValues {
 }
 
 /** Empty is unknown; whatever is not a whole number becomes `NaN`, and the domain rejects it with a message. */
-function number(text: string): number | null {
+export function wholeNumber(text: string): number | null {
 	const value = text.trim();
 	if (value === '') return null;
 	return /^\d+$/.test(value) ? Number(value) : NaN;
 }
 
-/** Like `number`, also with decimal places, after a point or a comma. */
+/** Like `wholeNumber`, also with decimal places, after a point or a comma. */
 function decimal(text: string): number | null {
 	const value = text.trim().replace(',', '.');
 	if (value === '') return null;
@@ -247,36 +247,36 @@ export function inputFromForm(data: FormData): GameInput {
 	const values = submittedValues(data);
 	const input = {
 		title: values.title,
-		minPlayers: number(values.minPlayers),
-		maxPlayers: number(values.maxPlayers),
+		minPlayers: wholeNumber(values.minPlayers),
+		maxPlayers: wholeNumber(values.maxPlayers),
 		bestPlayers: counts(data, 'bestPlayers'),
 		poorPlayers: counts(data, 'poorPlayers'),
-		minMinutes: number(values.minMinutes),
-		maxMinutes: number(values.maxMinutes),
+		minMinutes: wholeNumber(values.minMinutes),
+		maxMinutes: wholeNumber(values.maxMinutes),
 		// The number decides; the form then no longer asks for the level.
 		complexity: (weightComplexity(values.weight) ?? (values.complexity || null)) as Complexity | null,
 		weight: decimal(values.weight),
 		categories: values.categories.map((name) => name.trim()).filter(Boolean),
 		mode: (values.mode || null) as Mode | null,
 		feel: values.feel as Feel[],
-		setupMinutes: number(values.setupMinutes),
-		explainMinutes: number(values.explainMinutes),
+		setupMinutes: wholeNumber(values.setupMinutes),
+		explainMinutes: wholeNumber(values.explainMinutes),
 		explainerIds: counts(data, 'explainerIds'),
 		description: values.description.replace(/\s+/g, ' ').trim() || null,
 		edition: values.edition.trim() || null,
-		year: number(values.year),
-		minAge: number(values.minAge),
+		year: wholeNumber(values.year),
+		minAge: wholeNumber(values.minAge),
 		// Without the day it was looked up: the domain keeps it for an unchanged rating and takes today for a new one.
 		bggRating: decimal(values.bggRating),
 		bggUrl: values.bggUrl.trim() || null,
 		rulesUrl: values.rulesUrl.trim() || null,
 		// Forms send line breaks as CRLF.
 		note: values.note.replace(/\r\n/g, '\n').trim() || null,
-		color: number(values.color),
+		color: wholeNumber(values.color),
 		motif: (values.motif || null) as MotifName | null,
 		playedBefore: values.playedBefore === '' ? null : values.playedBefore === 'yes'
 	};
-	return (data.has('locationId') ? { ...input, locationId: number(values.locationId) ?? NaN } : input) as GameInput;
+	return (data.has('locationId') ? { ...input, locationId: wholeNumber(values.locationId) ?? NaN } : input) as GameInput;
 }
 
 /** Player counts, categories and fixed values are sets: order and duplicates change nothing. */

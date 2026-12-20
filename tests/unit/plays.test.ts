@@ -51,6 +51,7 @@ describe('createPlay', () => {
 			locationId: home,
 			locationName: 'Home',
 			players: [],
+			expansions: [],
 			note: null
 		});
 		expect(listPlays(fx.db, fx.a, {})).toEqual([created]);

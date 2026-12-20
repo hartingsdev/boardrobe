@@ -56,6 +56,7 @@ interface Fixture {
 	b: string;
 	location: number;
 	game: number;
+	expansion: number;
 	play: number;
 }
 
@@ -76,9 +77,15 @@ test.beforeAll(async () => {
 	const user = freshUser('mcp-a');
 	const a = keyFor(user);
 	const location = await newLocation(a, 'Living room');
-	const game = await newGame(a, location, { title: 'Azul', minPlayers: 2, maxPlayers: 4, categories: ['Tile-laying'] });
+	const game = await newGame(a, location, {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		categories: ['Tile-laying'],
+		expansions: [{ name: 'Crystal Mosaic' }]
+	});
 	const play = await restOk(a, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-15', newPlayers: ['Ben'] }, 201);
-	fx = { a, aReadOnly: keyFor(user, true), b: keyFor(freshUser('mcp-b')), location, game: game.id, play: play.id };
+	fx = { a, aReadOnly: keyFor(user, true), b: keyFor(freshUser('mcp-b')), location, game: game.id, expansion: game.expansions[0].id, play: play.id };
 	snapshot = await seen(a);
 });
 
@@ -110,6 +117,9 @@ const ROWS: Row[] = [
 		foreign: notThere
 	},
 	{ tool: 'update_game', args: (f) => ({ id: f.game, note: 'foreign' }), write: true, foreign: notThere },
+	{ tool: 'add_expansion', args: (f) => ({ gameId: f.game, name: 'Foreign' }), write: true, foreign: notThere },
+	{ tool: 'update_expansion', args: (f) => ({ id: f.expansion, name: 'Foreign' }), write: true, foreign: notThere },
+	{ tool: 'delete_expansion', args: (f) => ({ id: f.expansion }), write: true, foreign: notThere },
 	{ tool: 'archive_game', args: (f) => ({ id: f.game }), write: true, foreign: notThere },
 	{
 		tool: 'restore_game',
@@ -217,6 +227,8 @@ test.describe('access per tool', () => {
 // These overwrite or delete data; only creating, importing and restoring do not.
 const DESTRUCTIVE = [
 	'update_game',
+	'update_expansion',
+	'delete_expansion',
 	'archive_game',
 	'set_played_before',
 	'update_play',
@@ -318,6 +330,7 @@ test('search_games returns compact games with total and limit', async () => {
 		'bestPlayers',
 		'categories',
 		'complexity',
+		'expansions',
 		'explainMinutes',
 		'feel',
 		'id',

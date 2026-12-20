@@ -3,7 +3,8 @@ import { adoptNames, isStoredAs, isUnchanged, KEEP, playFromForm, playValues } f
 import type { PlayInput } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
-import { createPlay, updatePlay } from '#lib/server/domain/plays.js';
+import { createExpansion, deleteExpansion } from '#lib/server/domain/expansions.js';
+import { createPlay, listPlays, updatePlay } from '#lib/server/domain/plays.js';
 import { expectDomainError } from '../support/domain';
 import { testDb } from '../support/db';
 
@@ -27,6 +28,8 @@ describe('playFromForm', () => {
 					['playerIds', '2'],
 					['newPlayers', ' Eva '],
 					['newPlayers', ''],
+					['expansionIds', '4'],
+					['expansionIds', '5'],
 					['note', ' Line 1\r\nLine 2 '],
 					['requestId', 'abcdefgh']
 				)
@@ -37,6 +40,7 @@ describe('playFromForm', () => {
 			locationId: 3,
 			playerIds: [1, 2],
 			newPlayers: ['Eva'],
+			expansionIds: [4, 5],
 			note: 'Line 1\nLine 2',
 			requestId: 'abcdefgh'
 		});
@@ -73,6 +77,18 @@ describe('with the domain logic', () => {
 		deleteLocation(fx.db, fx.a, away);
 		const { requestId: _, ...patch } = playFromForm(data(['gameId', String(game)], ['playedOn', '2026-12-17'], ['locationId', KEEP]));
 		expect(updatePlay(fx.db, fx.a, play.id, patch, NOW)).toMatchObject({ playedOn: '2026-12-17', locationName: 'Cabin' });
+	});
+
+	it('fills in the expansions still there and recognises whether the saved ones match', () => {
+		const [one, two] = ['One', 'Two'].map((name) => createExpansion(fx.db, fx.a, game, { name }).id);
+		const input = { gameId: game, expansionIds: [one, two] };
+		createPlay(fx.db, fx.a, input, NOW);
+		const play = listPlays(fx.db, fx.a, {})[0];
+		expect(isStoredAs(play, { gameId: game, expansionIds: [two, one] })).toBe(true);
+		expect(isStoredAs(play, { gameId: game, expansionIds: [one] })).toBe(false);
+		expect(isStoredAs(play, { gameId: game })).toBe(false);
+		deleteExpansion(fx.db, fx.a, one);
+		expect(playValues(listPlays(fx.db, fx.a, {})[0]).expansionIds).toEqual([two]);
 	});
 
 	it('recognises whether the saved play matches the input', () => {
@@ -114,6 +130,7 @@ describe('with the domain logic', () => {
 			locationId: KEEP,
 			playerIds: [play.players[0].id],
 			newPlayers: [],
+			expansionIds: [],
 			pending: '',
 			note: 'Close',
 			requestId: ''
@@ -150,15 +167,15 @@ describe('adoptNames', () => {
 
 describe('isUnchanged', () => {
 	const base = {
-		gameId: '1', playedOn: '2026-12-18', locationId: '2', playerIds: [1, 2], newPlayers: [], pending: '', note: '', requestId: ''
+		gameId: '1', playedOn: '2026-12-18', locationId: '2', playerIds: [1, 2], newPlayers: [], expansionIds: [3, 4], pending: '', note: '', requestId: ''
 	};
 	it('overlooks request id, order, deselected names and whitespace', () => {
-		const same = { ...base, requestId: 'abcdefgh', playerIds: [2, 1], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
+		const same = { ...base, requestId: 'abcdefgh', playerIds: [2, 1], expansionIds: [4, 3], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
 		expect(isUnchanged(same, base)).toBe(true);
 	});
 	it.each([
 		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ playerIds: [1] }],
-		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }]
+		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }]
 	])('recognises %o', (change) => {
 		expect(isUnchanged({ ...base, ...change }, base)).toBe(false);
 	});

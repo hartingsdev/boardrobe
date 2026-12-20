@@ -11,8 +11,10 @@ import {
 	ESTIMABLE,
 	FEELS,
 	MODES,
+	expansionObjectSchema,
 	gameObjectSchema,
 	importRowSchema,
+	newGameObjectSchema,
 	playObjectSchema
 } from '#lib/games/types.js';
 import type { Caller } from '#lib/server/auth/bearer.js';
@@ -32,6 +34,7 @@ import {
 	updateGame
 } from '#lib/server/domain/games.js';
 import { listCategories } from '#lib/server/domain/categories.js';
+import { createExpansion, deleteExpansion, updateExpansion } from '#lib/server/domain/expansions.js';
 import { importGames } from '#lib/server/domain/import.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
@@ -42,6 +45,7 @@ import {
 	addPlayer,
 	briefGame,
 	compactGame,
+	expansionIdSchema,
 	gameIdSchema,
 	limitSchema,
 	nameBodySchema,
@@ -83,6 +87,12 @@ const DETAILS =
 const LINKS =
 	'bggUrl is the link to the page of the game on BoardGameGeek, rulesUrl the link to the rules, preferably in the language of the box. ' +
 	'Enter a link only if you found it and opened it and it belongs to this game and edition; never guess or construct one, leave it out instead. ';
+
+/** What belongs in an expansion; applies to all tools that set one. */
+const EXPANSIONS =
+	'Expansions are entries of their own at their game, not games and not text in the note. Each has name (without the title of the game), year, rulesUrl (link to its rules) and what it changes: ' +
+	'minPlayers, maxPlayers, minMinutes and maxMinutes are the number of players and the playing time with this expansion; leave them out if nothing changes or you do not know. ' +
+	'Enter only expansions the user owns. ';
 
 /** Request to choose the motif; applies to all tools that set it. */
 const MOTIF =
@@ -140,8 +150,8 @@ const TOOLS: Tool[] = [
 			'Searches the games on the shelf, or the archived ones with archived: true. All filters are optional and apply together: ' +
 			'text (part of the title), locationId, players (games that suit this number of players), maxMinutes (at most this long), ' +
 			'complexity (light, medium, heavy) and category (the whole name of one). Filtering by players or maxMinutes leaves out games for which ' +
-			'that detail is missing; players goes by the allowed number of players (minPlayers, maxPlayers), not by bestPlayers and poorPlayers. ' +
-			'The answer contains compact games (without note, description, edition, rating, links, explainerIds, colour and estimated) and, in total, the number of all matches; ' +
+			'that detail is missing; players goes by the allowed number of players of the game itself (minPlayers, maxPlayers), not by expansions and not by bestPlayers and poorPlayers. ' +
+			'The answer contains compact games (of the expansions only id and name, without note, description, edition, rating, links, explainerIds, colour and estimated) and, in total, the number of all matches; ' +
 			`limit caps the list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}). get_game returns everything about a game.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
@@ -159,7 +169,7 @@ const TOOLS: Tool[] = [
 		title: 'Get game',
 		description:
 			'Returns all details of a game: location, number of players (minPlayers, maxPlayers), the recommended player counts (bestPlayers, poorPlayers), playing time, complexity (and as a number in weight), categories, mode, feel, edition, year, description, minAge, ' +
-			'the BoardGameGeek rating with the day it was looked up, links, setupMinutes, explainMinutes, explainerIds (players who can explain the rules, see list_players), note, colour, motif, ' +
+			'the BoardGameGeek rating with the day it was looked up, links, setupMinutes, explainMinutes, explainerIds (players who can explain the rules, see list_players), expansions with what they change, note, colour, motif, ' +
 			'playedBefore and, in estimated, the fields that are estimated and do not come from a person.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
@@ -178,10 +188,12 @@ const TOOLS: Tool[] = [
 			CATEGORIES +
 			DETAILS +
 			LINKS +
+			EXPANSIONS +
+			'Give them in expansions. ' +
 			MOTIF +
 			COLOR +
 			'playedBefore says whether the game was already played before the app came into use. import_games creates several games at once.',
-		input: gameObjectSchema,
+		input: newGameObjectSchema,
 		write: true,
 		destructive: false,
 		run: (args, { db, accountId }) => publicGame(createGame(db, accountId, args))
@@ -207,11 +219,54 @@ const TOOLS: Tool[] = [
 			`If the request changes fields that can be estimated (${ESTIMABLE.join(', ')}), estimated applies only to those; ` +
 			'the marks on the other fields stay. If it changes none of them, estimated replaces the whole list: ' +
 			'with estimated: [] you confirm all estimates, for example when the user says that they are right. ' +
+			'Expansions are changed with add_expansion, update_expansion and delete_expansion. ' +
 			'Archived games cannot be moved; restore them with restore_game and a location.',
 		input: gameObjectSchema.partial().extend({ id: gameIdSchema }),
 		write: true,
 		destructive: true,
 		run: ({ id, ...patch }, { db, accountId }) => publicGame(updateGame(db, accountId, id, patch))
+	}),
+
+	tool({
+		name: 'add_expansion',
+		title: 'Add expansion',
+		description:
+			'Adds an expansion to a game (gameId from search_games). Only gameId and name are required; a name exists only once per game. ' +
+			EXPANSIONS +
+			'Enter a link only if you found it and opened it and it belongs to this expansion; never guess or construct one, leave it out instead.',
+		input: expansionObjectSchema.extend({ gameId: gameIdSchema }),
+		write: true,
+		destructive: false,
+		run: ({ gameId, ...input }, { db, accountId }) => createExpansion(db, accountId, gameId, input)
+	}),
+
+	tool({
+		name: 'update_expansion',
+		title: 'Change expansion',
+		description:
+			'Changes the given details of an expansion (id from get_game); everything else stays, and null empties a field except name. ' +
+			'A new name also applies to the plays in which the expansion was used. ' +
+			EXPANSIONS +
+			'Enter a link only if you found it and opened it; never guess or construct one.',
+		input: expansionObjectSchema.partial().extend({ id: expansionIdSchema }),
+		write: true,
+		destructive: true,
+		run: ({ id, ...patch }, { db, accountId }) => updateExpansion(db, accountId, id, patch)
+	}),
+
+	tool({
+		name: 'delete_expansion',
+		title: 'Delete expansion',
+		description:
+			'Deletes an expansion from its game for good; plays in which it was used keep its name. ' +
+			'This cannot be undone; ask the user first unless they have explicitly requested it.',
+		input: strict({ id: expansionIdSchema }),
+		write: true,
+		destructive: true,
+		run: ({ id }, { db, accountId }) => {
+			deleteExpansion(db, accountId, id);
+			return { deleted: true, id };
+		}
 	}),
 
 	tool({
@@ -267,6 +322,8 @@ const TOOLS: Tool[] = [
 			CATEGORIES +
 			DETAILS +
 			LINKS +
+			EXPANSIONS +
+			'An expansion on the photo belongs in expansions of the row of its game; if the game is already in the app, use add_expansion instead. ' +
 			MOTIF +
 			COLOR +
 			'3. First call the tool as a dry run (dryRun is true by default, nothing is saved) and show the user the list. ' +
@@ -348,7 +405,7 @@ const TOOLS: Tool[] = [
 		title: 'List plays',
 		description:
 			'Lists plays (games that were played on a certain day), newest first. Filters (all optional): gameId, from and to (days YYYY-MM-DD, inclusive) and limit ' +
-			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players and note. ' +
+			'(default 100, at most 500). Every play gives game, day, location (locationId and locationName, recorded when the play was logged), players, expansions that were used (id is null for one deleted since) and note. ' +
 			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',
 		input: playListSchema,
 		write: false,
@@ -361,7 +418,7 @@ const TOOLS: Tool[] = [
 		description:
 			'Logs a play. Only gameId is required. playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
 			'locationId the location of the game if not given (null: none). Name the players with playerIds (known ones) and newPlayers (names; matching ' +
-			'known ones are used, unknown ones are created). Always send a requestId (8 to 100 characters, for example a random UUID): ' +
+			'known ones are used, unknown ones are created), and the expansions that were used with expansionIds (ids from the game). Always send a requestId (8 to 100 characters, for example a random UUID): ' +
 			'if you repeat the call with the same requestId, for example after the connection broke off, it returns the same play ' +
 			'instead of logging a second one.',
 		input: playObjectSchema,
@@ -374,9 +431,10 @@ const TOOLS: Tool[] = [
 		name: 'update_play',
 		title: 'Change play',
 		description:
-			'Changes the given details of a play (gameId, playedOn, locationId, playerIds, newPlayers, note); everything else stays. ' +
+			'Changes the given details of a play (gameId, playedOn, locationId, playerIds, newPlayers, expansionIds, note); everything else stays. ' +
 			'Give locationId only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
 			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. ' +
+			'expansionIds is the complete new list of expansions and has to fit the game; if you change the game without it, the play has none. ' +
 			'note: null empties the note.',
 		input: playObjectSchema.omit({ requestId: true }).partial().extend({ id: playIdSchema }),
 		write: true,

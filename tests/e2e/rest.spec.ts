@@ -25,6 +25,7 @@ const GAME_FIELDS = [
 	'description',
 	'edition',
 	'estimated',
+	'expansions',
 	'explainMinutes',
 	'explainerIds',
 	'feel',
@@ -54,6 +55,7 @@ interface Fixture {
 	b: string;
 	location: number;
 	game: number;
+	expansion: number;
 	play: number;
 }
 
@@ -82,7 +84,8 @@ test.beforeAll(async () => {
 		minMinutes: 30,
 		maxMinutes: 45,
 		complexity: 'medium',
-		categories: ['tile-laying']
+		categories: ['tile-laying'],
+		expansions: [{ name: 'Crystal Mosaic' }]
 	});
 	const player = await restOk(a, 'POST', '/players', { name: 'Ben' }, 201);
 	const play = await restOk(
@@ -98,6 +101,7 @@ test.beforeAll(async () => {
 		b: keyFor(freshUser('rest-b')),
 		location,
 		game: game.id,
+		expansion: game.expansions[0].id,
 		play: play.id
 	};
 	snapshot = await seen(a);
@@ -154,6 +158,29 @@ const ROWS: Row[] = [
 		method: 'POST',
 		path: (f) => `/games/${f.game}/restore`,
 		body: (f) => ({ locationId: f.location }),
+		write: true,
+		foreign: notFound
+	},
+	{
+		name: 'POST /games/:id/expansions',
+		method: 'POST',
+		path: (f) => `/games/${f.game}/expansions`,
+		body: () => ({ name: 'Foreign' }),
+		write: true,
+		foreign: notFound
+	},
+	{
+		name: 'PATCH /expansions/:id',
+		method: 'PATCH',
+		path: (f) => `/expansions/${f.expansion}`,
+		body: () => ({ name: 'Foreign' }),
+		write: true,
+		foreign: notFound
+	},
+	{
+		name: 'DELETE /expansions/:id',
+		method: 'DELETE',
+		path: (f) => `/expansions/${f.expansion}`,
 		write: true,
 		foreign: notFound
 	},
@@ -824,4 +851,18 @@ test.describe('locations, players and plays', () => {
 		expect(stats.neverPlayed.map((g: { id: number }) => g.id)).toEqual([never.id]);
 		expect(stats.noPlayYet.map((g: { id: number }) => g.id)).toEqual([unknown.id]);
 	});
+});
+
+test('expansions: added, changed, used in a play and deleted', async () => {
+	const key = keyFor(freshUser('rest-expansions'));
+	const game = await newGame(key, await newLocation(key));
+	const added = await restOk(key, 'POST', `/games/${game.id}/expansions`, { name: 'Leaders', year: 2021 }, 201);
+	expect(added).toMatchObject({ gameId: game.id, name: 'Leaders', year: 2021, rulesUrl: null });
+	await restOk(key, 'PATCH', `/expansions/${added.id}`, { maxPlayers: 8 });
+	const { gameId: _, ...expansion } = { ...added, maxPlayers: 8 };
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).expansions).toEqual([expansion]);
+	await restOk(key, 'POST', '/plays', { gameId: game.id, expansionIds: [added.id] }, 201);
+	await restOk(key, 'DELETE', `/expansions/${added.id}`, undefined, 204);
+	expect((await restOk(key, 'GET', '/plays')).plays[0].expansions).toEqual([{ id: null, name: 'Leaders' }]);
+	expect((await rest(key, 'DELETE', `/expansions/${added.id}`)).status).toBe(404);
 });

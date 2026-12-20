@@ -35,6 +35,8 @@ const READING = [
 // Overwrite or delete data; only creating, importing and restoring do not.
 const DESTRUCTIVE = [
 	'update_game',
+	'update_expansion',
+	'delete_expansion',
 	'archive_game',
 	'set_played_before',
 	'update_play',
@@ -43,6 +45,9 @@ const DESTRUCTIVE = [
 const WRITING = [
 	'create_game',
 	'update_game',
+	'add_expansion',
+	'update_expansion',
+	'delete_expansion',
 	'archive_game',
 	'restore_game',
 	'set_played_before',
@@ -149,7 +154,7 @@ describe('List of tools', () => {
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
 		expect(schema('create_game').required?.sort()).toEqual(['locationId', 'title']);
 		expect(Object.keys(schema('create_game').properties).sort()).toEqual(
-			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(schema('update_game').required).toEqual(['id']);
 		expect(schema('update_game').properties).toHaveProperty('locationId');
@@ -274,6 +279,42 @@ describe('Further details', () => {
 		const rejected = await call(client, 'update_game', { id: created.id, bggUrl: 'example.org' });
 		expect(rejected.isError).toBe(true);
 		expect(rejected.text).toMatch(/https:\/\/[^]*Field: bggUrl/);
+	});
+});
+
+describe('Expansions', () => {
+	it('come along with a new game, are changed one by one and can be named when logging a play', async () => {
+		const client = await connect(fixture.a);
+		const created = await ok(client, 'create_game', {
+			title: '7 Wonders',
+			locationId: place('Shelf'),
+			expansions: [{ name: 'Leaders', year: 2021 }]
+		});
+		expect(created.expansions).toMatchObject([{ name: 'Leaders', year: 2021, rulesUrl: null }]);
+		const cities = await ok(client, 'add_expansion', { gameId: created.id, name: 'Cities', maxPlayers: 8 });
+		expect(cities).toMatchObject({ gameId: created.id, name: 'Cities', maxPlayers: 8 });
+		expect(await ok(client, 'update_expansion', { id: cities.id, year: 2021 })).toMatchObject({ maxPlayers: 8, year: 2021 });
+		const [found] = (await ok(client, 'search_games')).games;
+		expect(found.expansions.map(({ name }: { name: string }) => name)).toEqual(['Cities', 'Leaders']);
+		const logged = await ok(client, 'log_play', { gameId: created.id, expansionIds: [cities.id] });
+		expect(logged.expansions).toEqual([{ id: cities.id, name: 'Cities' }]);
+		expect(await ok(client, 'delete_expansion', { id: cities.id })).toEqual({ deleted: true, id: cities.id });
+		expect((await ok(client, 'list_plays')).plays[0].expansions).toEqual([{ id: null, name: 'Cities' }]);
+		expect((await call(client, 'update_game', { id: created.id, expansions: [] })).text).toContain('Unknown field: expansions');
+	});
+
+	it('come along with the import; a wrong one fails only its row', async () => {
+		const client = await connect(fixture.a);
+		place('Shelf');
+		const { rows } = await ok(client, 'import_games', {
+			dryRun: false,
+			rows: [
+				{ title: 'Catan', location: 'Shelf', expansions: [{ name: 'Seafarers' }] },
+				{ title: 'Azul', location: 'Shelf', expansions: [{ name: 'A' }, { name: 'a' }] }
+			]
+		});
+		expect(rows.map(({ status }: { status: string }) => status)).toEqual(['created', 'error']);
+		expect((await ok(client, 'search_games')).games).toMatchObject([{ title: 'Catan', expansions: [{ name: 'Seafarers' }] }]);
 	});
 });
 
@@ -499,6 +540,7 @@ describe('Games', () => {
 				minAge: null,
 				setupMinutes: null,
 				explainMinutes: null,
+				expansions: [],
 				motif: 'tiles',
 				playedBefore: true
 			},
@@ -572,7 +614,7 @@ describe('Games', () => {
 		const { imageId, ...shown } = target;
 		expect(read).toEqual({ ...shown, hasImage: false });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'My note' });
 	});

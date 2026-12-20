@@ -27,7 +27,12 @@
 		chosen?: number;
 		/** The play being changed. */
 		play?: Play;
-		games: { id: number; title: string; locationId: number | null }[];
+		games: {
+			id: number;
+			title: string;
+			locationId: number | null;
+			expansions: { id: number; name: string }[];
+		}[];
 		locations: { id: number; name: string }[];
 		/** In the order in which they are offered. */
 		players: { id: number; name: string }[];
@@ -71,12 +76,14 @@
 			locationId: locationOf(id),
 			playerIds: [],
 			newPlayers: [],
+			expansionIds: [],
 			pending: '',
 			note: '',
 			requestId: ''
 		};
 	};
 
+	const uid = $props.id();
 	let current = $state(untrack(initial));
 	/** Until it is chosen by hand, the location follows the game. */
 	let placeChosen = $state(untrack(() => play !== undefined));
@@ -96,7 +103,8 @@
 		untrack(() => (play ? EDIT_DRAFT : 'play')),
 		snapshot,
 		({ placeChosen: own, ...values }: PlayDraft) => {
-			current = { ...values, ...adoptNames(values, [], players), locationId: placeOption(values.locationId) };
+			// A draft from an older version does not know the expansions.
+			current = { ...values, expansionIds: values.expansionIds ?? [], ...adoptNames(values, [], players), locationId: placeOption(values.locationId) };
 			placeChosen = own;
 			restored = true;
 		}
@@ -116,8 +124,11 @@
 		chosen = Number(current.gameId);
 	});
 
+	/** What the chosen game offers. */
+	const expansions = $derived(games.find(({ id }) => String(id) === current.gameId)?.expansions ?? []);
+
 	const fields = ['gameId', 'playedOn', 'locationId', 'playerIds', 'newPlayers', 'note'];
-	const general = $derived(sender.problem && !sender.at(...fields) ? sender.problem.message : null);
+	const general = $derived(sender.problem && !sender.at(...fields, ...(expansions.length ? ['expansionIds'] : [])) ? sender.problem.message : null);
 
 	function addPlayer() {
 		const name = current.pending.trim();
@@ -148,6 +159,7 @@
 				name="gameId"
 				bind:value={current.gameId}
 				onchange={() => {
+					current.expansionIds = [];
 					if (!placeChosen) current.locationId = locationOf(current.gameId);
 				}}
 				{...control}
@@ -157,6 +169,29 @@
 			</select>
 		{/snippet}
 	</Field>
+
+	{#if expansions.length}
+		<fieldset aria-describedby={sender.at('expansionIds') ? `${uid}-expansions-error` : undefined}>
+			<legend>Which expansions? <span>(optional)</span></legend>
+			<div class="chips">
+				{#each expansions as { id, name } (id)}
+					<Toggle
+						label={name}
+						name="expansionIds"
+						value={id}
+						bind:pressed={() => current.expansionIds.includes(id),
+						(on) =>
+							(current.expansionIds = on
+								? [...current.expansionIds, id]
+								: current.expansionIds.filter((other) => other !== id))}
+					/>
+				{/each}
+			</div>
+			{#if sender.at('expansionIds')}
+				<p class="general" id="{uid}-expansions-error" role="alert">{sender.at('expansionIds')}</p>
+			{/if}
+		</fieldset>
+	{/if}
 
 	<div class="pair">
 		<Field label="Date" error={sender.at('playedOn')}>

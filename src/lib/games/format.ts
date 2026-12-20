@@ -1,6 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating } from '#lib/games/rating.js';
-import type { Complexity, Feel, Game, Mode } from '#lib/games/types.js';
+import type { Complexity, Expansion, Feel, Game, Mode, Play } from '#lib/games/types.js';
 
 export const UNKNOWN = 'unknown';
 
@@ -110,6 +110,23 @@ export const editionText = ({ edition, year }: Pick<Game, 'edition' | 'year'>): 
 
 const and = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 export const namesText = (names: string[]): string => and.format(names);
+
+/** “2021, 3–8 players, up to 60 min”: year and what the expansion changes; empty if nothing is known. */
+export function expansionFacts(expansion: Omit<Expansion, 'id' | 'name' | 'rulesUrl'>): string {
+	const players = range(expansion.minPlayers, expansion.maxPlayers);
+	const minutes = range(expansion.minMinutes, expansion.maxMinutes);
+	return [
+		expansion.year,
+		players && `${players} ${expansion.maxPlayers === 1 ? 'player' : 'players'}`,
+		minutes && `${minutes} min`
+	]
+		.filter(Boolean)
+		.join(', ');
+}
+
+/** “plus Cities and Leaders”: the expansions of a play; empty without any. */
+export const plusText = ({ expansions }: Pick<Play, 'expansions'>): string =>
+	expansions.length === 0 ? '' : `plus ${namesText(expansions.map(({ name }) => name))}`;
 
 const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 

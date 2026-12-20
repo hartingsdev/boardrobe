@@ -4,12 +4,14 @@ import {
 	complexityText,
 	dayText,
 	editionText,
+	expansionFacts,
 	gamesText,
 	minutesText,
 	namesText,
 	peopleText,
 	playersText,
 	playsText,
+	plusText,
 	ratingText,
 	recommendationText,
 	shortFacts,
@@ -44,6 +46,17 @@ describe('facts as text', () => {
 		expect(bggText({ bggRating: 7.75, bggRatedOn: '2026-12-01' })).toBe('7.8, December 2026');
 		expect(bggText({ bggRating: null, bggRatedOn: null })).toBe('');
 		expect(namesText(['Anna', 'Ben'])).toBe('Anna and Ben');
+	});
+
+	it('says what an expansion changes and which ones a play used', () => {
+		const none = { year: null, minPlayers: null, maxPlayers: null, minMinutes: null, maxMinutes: null };
+		expect(expansionFacts(none)).toBe('');
+		expect(expansionFacts({ ...none, year: 2021, minPlayers: 3, maxPlayers: 8, maxMinutes: 60 })).toBe(
+			'2021, 3–8 players, up to 60 min'
+		);
+		expect(expansionFacts({ ...none, minPlayers: 1, maxPlayers: 1 })).toBe('1 player');
+		expect(plusText({ expansions: [] })).toBe('');
+		expect(plusText({ expansions: [{ id: 1, name: 'Cities' }, { id: null, name: 'Leaders' }] })).toBe('plus Cities and Leaders');
 	});
 
 	it('counts games and plays, with the singular for one', () => {
