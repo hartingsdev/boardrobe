@@ -2,7 +2,7 @@
 
 Boardrobe is a private web app for board game collections, used mostly on a phone: games, locations, play diary and statistics, plus REST and MCP so that an AI can fill in the data. SvelteKit (Svelte 5), TypeScript, SQLite (better-sqlite3), one container.
 
-Setup is in [README.md](README.md), operations in [docs/operations.md](docs/operations.md), the design decisions in [docs/superpowers/specs/](docs/superpowers/specs/).
+Setup is in [README.md](README.md), working together in [CONTRIBUTING.md](CONTRIBUTING.md), operations in [docs/operations.md](docs/operations.md), the design decisions in [docs/superpowers/specs/](docs/superpowers/specs/).
 
 ## Commands
 
@@ -73,7 +73,7 @@ Changes to documentation alone need no test run.
 ## Git and releases
 
 - More than one person works here. Fetch before you start, work on a branch, and never rewrite history that has been pushed.
-- Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`; a `!` marks a breaking change.
+- Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`, `chore: …`; a `!` marks a breaking change.
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the other person before the merge. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.

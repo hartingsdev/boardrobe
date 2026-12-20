@@ -4,6 +4,7 @@
 **/node_modules
 .git
 .gitignore
+.gitattributes
 .github
 
 # Results and local data
@@ -25,6 +26,8 @@ tests
 scripts/*
 !scripts/restore.ts
 playwright.config.ts
+.editorconfig
+.nvmrc
 *.md
 
 # The Dockerfile itself does not need to go into the image
