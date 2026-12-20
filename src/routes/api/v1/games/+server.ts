@@ -11,7 +11,7 @@ export const GET: RequestHandler = api(
 			players: 'int',
 			maxMinutes: 'int',
 			complexity: 'text',
-			tag: 'text',
+			category: 'text',
 			archived: 'bool'
 		}
 	},

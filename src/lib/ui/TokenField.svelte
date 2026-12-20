@@ -1,0 +1,282 @@
+<!--
+	Field for several entries from a list that can grow: typing suggests what is there, and what is missing can
+	be added right away. Chosen entries stand above the field as chips; a tap removes one. In a form every
+	entry goes along under `name`, and so does text still in the field.
+
+	Keyboard: arrow keys move through the suggestions, Enter or a comma takes one, Escape closes the list,
+	Backspace in the empty field removes the last entry.
+-->
+<script lang="ts">
+	import { tick } from 'svelte';
+	import Field from './Field.svelte';
+	import { adopt, suggest } from './suggestions.js';
+
+	interface Props {
+		label: string;
+		name: string;
+		/** What is there to choose from. */
+		options: string[];
+		/** The chosen entries, in the order in which they were added. */
+		value: string[];
+		/** Text in the field that is not an entry yet. */
+		text?: string;
+		hint?: string;
+		error?: string;
+		maxlength?: number;
+	}
+
+	let {
+		label,
+		name,
+		options,
+		value = $bindable(),
+		text = $bindable(''),
+		hint,
+		error,
+		maxlength
+	}: Props = $props();
+
+	const id = $props.id();
+	let open = $state(false);
+	/** Position of the highlighted suggestion; -1: none. */
+	let active = $state(-1);
+	let announcement = $state('');
+	let root: HTMLElement;
+	let input: HTMLInputElement;
+
+	const found = $derived(suggest(options, value, text));
+	const entries = $derived([
+		...found.matches.map((entry) => ({ entry, label: entry })),
+		...(found.create === null ? [] : [{ entry: found.create, label: `Create “${found.create}”` }])
+	]);
+	const expanded = $derived(open && entries.length > 0);
+
+	async function show() {
+		open = true;
+		await tick();
+		root.querySelector('[role=listbox]')?.scrollIntoView({ block: 'nearest' });
+	}
+	function close() {
+		open = false;
+		active = -1;
+	}
+	function add(...added: string[]) {
+		const next = adopt(options, value, added);
+		const fresh = next.slice(value.length);
+		value = next;
+		text = '';
+		active = -1;
+		announcement = fresh.length > 0 ? `${fresh.join(', ')} added.` : 'Already chosen.';
+	}
+	async function remove(entry: string, position: number) {
+		value = value.filter((other) => other !== entry);
+		announcement = `${entry} removed.`;
+		await tick();
+		// Stay among the chips: focusing the field would open the keyboard of a phone.
+		const chips = root.querySelectorAll<HTMLElement>('.chip');
+		(chips[Math.min(position, chips.length - 1)] ?? input).focus();
+	}
+	async function move(step: number) {
+		const last = entries.length - 1;
+		if (!expanded) {
+			await show();
+			active = step > 0 ? 0 : last;
+		} else active = active + step > last ? 0 : active + step < 0 ? last : active + step;
+		await tick();
+		root.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.isComposing) return;
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			void move(event.key === 'ArrowDown' ? 1 : -1);
+		} else if (event.key === 'Enter' && (text.trim() || (expanded && active >= 0))) {
+			event.preventDefault();
+			add(entries[active]?.entry ?? text);
+		} else if (event.key === 'Escape' && expanded) {
+			// Only the list, not a dialog around the field.
+			event.preventDefault();
+			event.stopPropagation();
+			close();
+		} else if (event.key === 'Backspace' && text === '' && value.length > 0) {
+			const entry = value[value.length - 1];
+			value = value.slice(0, -1);
+			announcement = `${entry} removed.`;
+		}
+	}
+	function oninput(event: Event & { currentTarget: HTMLInputElement }) {
+		text = event.currentTarget.value;
+		// Also the way for phone keyboards, which often report no key, and for pasted lists.
+		if (text.includes(',')) {
+			const parts = text.split(',');
+			const rest = parts.pop() ?? '';
+			if (parts.some((part) => part.trim())) add(...parts);
+			text = rest.trimStart();
+			// Also if the state was the same before: the comma must not stay in the field.
+			event.currentTarget.value = text;
+		}
+		// The best match is highlighted, so that Enter takes it.
+		active = text.trim() ? 0 : -1;
+		void show();
+	}
+</script>
+
+<div class="tokens" bind:this={root}>
+	<Field {label} {hint} {error}>
+		{#snippet children(control)}
+			{#if value.length}
+				<ul aria-label={label}>
+					{#each value as entry, position (entry)}
+						<li>
+							<button type="button" class="chip" aria-label="Remove {entry}" onclick={() => remove(entry, position)}>
+								<span>{entry}</span>
+								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+									<path d="M6 6l12 12M18 6L6 18" />
+								</svg>
+							</button>
+							<input type="hidden" {name} value={entry} />
+						</li>
+					{/each}
+				</ul>
+			{/if}
+			<div class="box">
+				<input
+					{name}
+					{maxlength}
+					role="combobox"
+					autocomplete="off"
+					autocapitalize="sentences"
+					enterkeyhint="done"
+					aria-autocomplete="list"
+					aria-expanded={expanded}
+					aria-controls="{id}-list"
+					aria-activedescendant={expanded && active >= 0 ? `${id}-${active}` : undefined}
+					bind:this={input}
+					value={text}
+					{onkeydown}
+					{oninput}
+					onclick={show}
+					onblur={close}
+					{...control}
+				/>
+				<!-- The focus stays in the field; the keyboard works there. -->
+				<ul
+					class="list"
+					role="listbox"
+					id="{id}-list"
+					aria-label="Suggestions: {label}"
+					hidden={!expanded}
+					onpointerdown={(event) => event.preventDefault()}
+				>
+					{#if expanded}
+						{#each entries as { entry, label }, position (label)}
+							<!-- svelte-ignore a11y_click_events_have_key_events -->
+							<li
+								role="option"
+								id="{id}-{position}"
+								aria-selected={position === active}
+								onclick={() => {
+									add(entry);
+									close();
+								}}
+							>
+								{label}
+							</li>
+						{/each}
+					{/if}
+				</ul>
+			</div>
+		{/snippet}
+	</Field>
+	<p class="visually-hidden" aria-live="polite">{announcement}</p>
+</div>
+
+<style>
+	.tokens {
+		min-width: 0;
+	}
+	ul {
+		padding: 0;
+		list-style: none;
+	}
+	ul:not(.list) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+		min-width: 0;
+	}
+	ul:not(.list) li {
+		min-width: 0;
+		max-width: 100%;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--s2);
+		max-width: 100%;
+		min-height: var(--tap);
+		padding: var(--s1) var(--s3) var(--s1) var(--s4);
+		border: 1.5px solid var(--action);
+		border-radius: var(--r-control);
+		background: var(--action);
+		color: var(--on-action);
+		font-weight: 600;
+		text-align: left;
+	}
+	.chip span {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	svg {
+		flex: none;
+	}
+	path {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 2.5;
+		stroke-linecap: round;
+	}
+	.box {
+		position: relative;
+	}
+	.list {
+		position: absolute;
+		z-index: 2;
+		inset: calc(100% + var(--s1)) 0 auto;
+		max-height: calc(5.5 * var(--tap));
+		padding: var(--s1);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		/* Scrolled into view, it stays clear of the navigation at the bottom. */
+		scroll-margin-bottom: calc(var(--nav-height) + var(--s4));
+		border: 1.5px solid var(--line-control);
+		border-radius: var(--r-image);
+		background: var(--bg);
+	}
+	.list li {
+		display: flex;
+		align-items: center;
+		min-height: var(--tap);
+		padding: var(--s1) var(--s3);
+		border-radius: var(--r-image);
+		overflow-wrap: anywhere;
+		cursor: pointer;
+	}
+	.list li[aria-selected='true'] {
+		background: var(--action);
+		color: var(--on-action);
+	}
+	@media (hover: hover) {
+		.list li:hover:not([aria-selected='true']) {
+			background: var(--surface);
+		}
+	}
+	@media (forced-colors: active) {
+		.list li[aria-selected='true'] {
+			forced-color-adjust: none;
+			background: Highlight;
+			color: HighlightText;
+		}
+	}
+</style>

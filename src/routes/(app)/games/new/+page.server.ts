@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { inputFromForm, submittedValues } from '#lib/games/form.js';
+import { listCategories } from '#lib/server/domain/categories.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
@@ -11,7 +12,11 @@ export const load: PageServerLoad = ({ locals }) => {
 	const locations = listLocations(db, accountId);
 	// It does not work without a location; the games view guides you through adding one.
 	if (locations.length === 0) redirect(303, '/games');
-	return { locations, players: listPlayers(db, accountId) };
+	return {
+		locations,
+		categories: listCategories(db, accountId).map(({ name }) => name),
+		players: listPlayers(db, accountId)
+	};
 };
 
 export const actions = {

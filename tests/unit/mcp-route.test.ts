@@ -88,7 +88,7 @@ describe('/mcp', () => {
 		expect(response.headers.get('mcp-session-id')).toBeNull();
 		const { tools } = (await response.json()).result;
 		expect(tools.map((tool: { name: string }) => tool.name)).toContain('check_connection');
-		expect(tools).toHaveLength(21);
+		expect(tools).toHaveLength(22);
 	});
 
 	it('allows only POST, because there are no sessions', async () => {

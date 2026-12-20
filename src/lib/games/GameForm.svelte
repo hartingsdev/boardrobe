@@ -16,25 +16,29 @@
 		type GameFormValues,
 		weightComplexity
 	} from '#lib/games/form.js';
-	import { CATEGORY_LABELS, COMPLEXITY_LABELS, dayText, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
+	import { COMPLEXITY_LABELS, dayText, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
 	import PictureField from '#lib/games/PictureField.svelte';
 	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/games/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
-	import { CATEGORIES, FEELS, MODES, type Estimable } from '#lib/games/types.js';
+	import { FEELS, MODES, type Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import { adopt } from '#lib/ui/suggestions.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
+	import TokenField from '#lib/ui/TokenField.svelte';
 
 	interface Props {
 		/** Initial values; after that, whatever is in the form counts. */
 		values: GameFormValues;
 		/** Empty for archived games: they are not kept anywhere. */
 		locations: { id: number; name: string }[];
+		/** The names of the categories the account has. */
+		categories: string[];
 		/** Who can be chosen as someone who explains the rules. */
 		players: { id: number; name: string }[];
 		/** The day the saved BoardGameGeek rating was looked up. */
@@ -52,6 +56,7 @@
 	let {
 		values,
 		locations,
+		categories,
 		players,
 		ratedOn = null,
 		estimated = [],
@@ -64,6 +69,8 @@
 
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
+	/** A category still in the field, not taken yet. */
+	let pendingCategory = $state('');
 	let busy = $state(false);
 	/** Message when the sending itself failed. */
 	let problem = $state<string | null>(null);
@@ -71,7 +78,11 @@
 	let restored = $state(false);
 	const draft = keepDraft(
 		'game',
-		() => $state.snapshot(current),
+		// After a reload, what was still in the field is a chip like the others.
+		() => ({
+			...$state.snapshot(current),
+			categories: adopt(categories, current.categories, [pendingCategory])
+		}),
 		(values) => {
 			// A draft from an older version may not know all fields.
 			current = { ...current, ...values };
@@ -112,13 +123,13 @@
 		'minMinutes',
 		'maxMinutes',
 		'weight',
-		'tags',
+		'categories',
 		'motif',
 		'note'
 	];
 	/** The further details are folded away, so that the form stays short on a phone. */
 	const groups = {
-		style: ['categories', 'mode', 'feel'],
+		style: ['mode', 'feel'],
 		start: ['setupMinutes', 'explainMinutes', 'explainerIds'],
 		about: ['description', 'edition', 'year', 'minAge', 'bggRating', 'bggUrl', 'rulesUrl']
 	} satisfies Record<string, (keyof GameFormValues)[]>;
@@ -385,50 +396,25 @@
 		</Field>
 	</div>
 
-	<Field
-		label="Tags"
+	<TokenField
+		label="Categories"
+		name="categories"
+		options={categories}
+		maxlength={40}
 		hint={hint(
-			'tags',
-			'Separate with commas. If the motif stays on “Automatic”, it follows the tags, for example tile-laying, card game or dice game.'
+			'categories',
+			'Type to find one or to create a new one. If the motif stays on “Automatic”, it follows them, for example Tile-laying, Card game or Dice game.'
 		)}
-		error={errorAt('tags')}
-	>
-		{#snippet children(control)}
-			<input name="tags" autocomplete="off" bind:value={current.tags} {...control} />
-		{/snippet}
-	</Field>
+		error={errorAt('categories')}
+		bind:value={current.categories}
+		bind:text={pendingCategory}
+	/>
 
 	{#snippet summary(group: Group, title: string)}
 		<summary>
 			<span>{title}</span>
 			{#if filled(group)}<small>{filled(group)} filled in</small>{/if}
 		</summary>
-	{/snippet}
-
-	{#snippet choice(name: 'categories' | 'feel', legend: string, options: { value: string; label: string }[])}
-		<fieldset
-			class="counts"
-			tabindex="-1"
-			data-invalid={errorAt(name) ? '' : undefined}
-			aria-describedby={[hint(name) && `${id}-${name}-hint`, errorAt(name) && `${id}-${name}-error`]
-				.filter(Boolean)
-				.join(' ') || undefined}
-		>
-			<legend>{legend}</legend>
-			{#if hint(name)}<p class="hint" id="{id}-{name}-hint">{hint(name)}</p>{/if}
-			<div class="numbers">
-				{#each options as { value, label } (value)}
-					<Toggle
-						{label}
-						{name}
-						{value}
-						bind:pressed={() => current[name].includes(value),
-						(on) => (current[name] = toggled(current[name], value, on))}
-					/>
-				{/each}
-			</div>
-			{#if errorAt(name)}<p class="error" id="{id}-{name}-error">{errorAt(name)}</p>{/if}
-		</fieldset>
 	{/snippet}
 
 	{#snippet text(name: TextField, label: string, hintText?: string, inputmode?: 'numeric' | 'decimal' | 'url')}
@@ -441,13 +427,8 @@
 
 	<div class="groups">
 		<details bind:open={open.style}>
-			{@render summary('style', 'Categories and how it plays')}
+			{@render summary('style', 'How it plays')}
 			<div class="group">
-				{@render choice(
-					'categories',
-					'Categories',
-					CATEGORIES.map((value) => ({ value, label: CATEGORY_LABELS[value] }))
-				)}
 				<Field label="Mode" hint={hint('mode')} error={errorAt('mode')}>
 					{#snippet children(control)}
 						<select name="mode" bind:value={current.mode} {...control}>
@@ -456,11 +437,29 @@
 						</select>
 					{/snippet}
 				</Field>
-				{@render choice(
-					'feel',
-					'Feel',
-					FEELS.map((value) => ({ value, label: FEEL_LABELS[value] }))
-				)}
+				<fieldset
+					class="counts"
+					tabindex="-1"
+					data-invalid={errorAt('feel') ? '' : undefined}
+					aria-describedby={[hint('feel') && `${id}-feel-hint`, errorAt('feel') && `${id}-feel-error`]
+						.filter(Boolean)
+						.join(' ') || undefined}
+				>
+					<legend>Feel</legend>
+					{#if hint('feel')}<p class="hint" id="{id}-feel-hint">{hint('feel')}</p>{/if}
+					<div class="numbers">
+						{#each FEELS as value (value)}
+							<Toggle
+								label={FEEL_LABELS[value]}
+								name="feel"
+								{value}
+								bind:pressed={() => current.feel.includes(value),
+								(on) => (current.feel = toggled(current.feel, value, on))}
+							/>
+						{/each}
+					</div>
+					{#if errorAt('feel')}<p class="error" id="{id}-feel-error">{errorAt('feel')}</p>{/if}
+				</fieldset>
 			</div>
 		</details>
 

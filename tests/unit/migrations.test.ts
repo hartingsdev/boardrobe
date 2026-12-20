@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, migrations, openDb, type Database } from '#lib/server/db.js';
 import { getGame } from '#lib/server/domain/games.js';
+import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
 import { COMPLEXITIES, MODES, MOTIFS } from '#lib/games/types.js';
 
 const names = (db: Database, sql: string, ...params: unknown[]) =>
@@ -15,6 +16,11 @@ const indexes = (db: Database) =>
 const columns = (db: Database, table: string) => names(db, 'SELECT name FROM pragma_table_info(?)', table);
 const foreignKeys = (db: Database, table: string) =>
 	db.prepare('SELECT "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id').all(table);
+/** Brings the database to the newest version, the only one the domain logic knows. */
+const newest = (db: Database) => {
+	migrate(db, migrations);
+	return db;
+};
 const rows = (db: Database, sql: string) => db.prepare(sql).all();
 /** The raw row of a game: the domain logic knows only the newest version, these tests check older ones. */
 const gameRow = (db: Database, id: number) => db.prepare('SELECT * FROM games WHERE id = ?').get(id);
@@ -477,16 +483,81 @@ describe('Migration 5: further details of a game', () => {
 			.run(account).lastInsertRowid;
 		db.prepare('INSERT INTO play_players(play_id, player_id) VALUES (?, ?)').run(play, player);
 		const others = () => ['plays', 'players', 'play_players', 'locations'].map((table) => rows(db, `SELECT * FROM ${table}`));
-		const before = { games: rows(db, 'SELECT * FROM games ORDER BY id') as object[], others: others() };
+		const withoutTags = () =>
+			(rows(db, 'SELECT * FROM games ORDER BY id') as Record<string, unknown>[]).map(({ tags: _, ...game }) => game);
+		const before = { games: withoutTags(), others: others() };
 
 		migrate(db, migrations.filter(({ version }) => version <= 5));
 		const after = rows(db, 'SELECT * FROM games ORDER BY id') as object[];
 		expect(after).toEqual(before.games.map((game) => expect.objectContaining(game)));
 		expect(others()).toEqual(before.others);
 		for (const game of after) {
-			expect(game).toMatchObject({ weight: null, bgg_url: null, categories: '[]', mode: null, feel: '[]' });
+			expect(game).toMatchObject({ weight: null, bgg_url: null, mode: null, feel: '[]' });
 		}
 		expect(rows(db, 'SELECT * FROM game_explainers')).toEqual([]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+
+	it('turns every tag into a category, once per account and key, in the order of the tags', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 4));
+		const accounts = ['a', 'b', 'without games'].map((sub) =>
+			Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', ?)").run(sub).lastInsertRowid)
+		);
+		const add = (account: number, title: string, tags: string[], estimated: string[] = []) =>
+			Number(
+				db
+					.prepare(
+						"INSERT INTO games(account_id, title, title_key, tags, estimated, archived_at) VALUES (?, ?, ?, ?, ?, '2026-12-01T10:00:00.000Z')"
+					)
+					.run(accounts[account], title, title, JSON.stringify(tags), JSON.stringify(estimated)).lastInsertRowid
+			);
+		const wonders = add(0, 'wonders', ['Kartenspiel', 'Drafting', 'Antike'], ['minPlayers', 'complexity', 'tags']);
+		// Differs only in case, also beyond ASCII, and from the start list.
+		const second = add(0, 'second', ['WÜRFEL', 'family', 'drafting'], ['minPlayers']);
+		const third = add(0, 'third', ['Würfel']);
+		const none = add(0, 'none', [], ['complexity']);
+		const other = add(1, 'other', ['Drafting']);
+
+		migrate(db, migrations.filter(({ version }) => version <= 5));
+		const of = (game: number) =>
+			names(
+				db,
+				`SELECT c.name FROM game_categories gc JOIN categories c ON c.id = gc.category_id
+				 WHERE gc.game_id = ? ORDER BY gc.position`,
+				game
+			);
+		expect(of(wonders)).toEqual(['Kartenspiel', 'Drafting', 'Antike']);
+		expect(of(second)).toEqual(['WÜRFEL', 'Family', 'Drafting']);
+		expect(of(third)).toEqual(['WÜRFEL']);
+		expect(of(none)).toEqual([]);
+		expect(of(other)).toEqual(['Drafting']);
+
+		const list = (account: number) => names(db, 'SELECT name FROM categories WHERE account_id = ? ORDER BY id', accounts[account]);
+		expect(list(0)).toEqual([...START_CATEGORIES, 'Kartenspiel', 'Drafting', 'Antike', 'WÜRFEL']);
+		expect(list(1)).toEqual([...START_CATEGORIES, 'Drafting']);
+		expect(list(2)).toEqual(START_CATEGORIES);
+		// No category of another account.
+		expect(
+			rows(
+				db,
+				`SELECT 1 FROM game_categories gc JOIN categories c ON c.id = gc.category_id JOIN games g ON g.id = gc.game_id
+				 WHERE c.account_id <> g.account_id`
+			)
+		).toEqual([]);
+
+		const estimated = (game: number) => JSON.parse(names(db, 'SELECT estimated FROM games WHERE id = ?', game)[0]);
+		expect([wonders, second, none].map(estimated)).toEqual([
+			['minPlayers', 'complexity', 'categories'],
+			['minPlayers'],
+			['complexity']
+		]);
+		expect(columns(db, 'games')).not.toContain('tags');
+		expect(getGame(newest(db), accounts[0], wonders)).toMatchObject({
+			categories: ['Kartenspiel', 'Drafting', 'Antike'],
+			estimated: ['minPlayers', 'complexity', 'categories']
+		});
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
 		db.close();

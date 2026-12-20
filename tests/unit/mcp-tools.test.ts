@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import { loadConfig } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
-import { CATEGORIES, ESTIMABLE, FEELS, MODES } from '#lib/games/types.js';
+import { ESTIMABLE, FEELS, MODES } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation } from '#lib/server/domain/locations.js';
 import { createPlay } from '#lib/server/domain/plays.js';
@@ -27,6 +27,7 @@ const READING = [
 	'search_games',
 	'get_game',
 	'list_locations',
+	'list_categories',
 	'list_players',
 	'list_plays',
 	'get_stats'
@@ -153,7 +154,7 @@ describe('List of tools', () => {
 		for (const tool of tools) expect(schema(tool.name).type).toBe('object');
 		expect(schema('create_game').required?.sort()).toEqual(['locationId', 'title']);
 		expect(Object.keys(schema('create_game').properties).sort()).toEqual(
-			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'categories', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['bestPlayers', 'color', 'complexity', 'estimated', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(schema('update_game').required).toEqual(['id']);
 		expect(schema('update_game').properties).toHaveProperty('locationId');
@@ -181,9 +182,9 @@ describe('List of tools', () => {
 		}
 		expect(text('import_games')).toContain('500 KB');
 		expect(text('update_game')).toMatch(/estimated[^]*you estimated/);
-		// What “null empties the field” does not apply to: title, location, tags (with []) and estimated.
+		// What “null empties the field” does not apply to: title, location, categories (with []) and estimated.
 		expect(text('update_game')).toMatch(/null[^]*empties/);
-		expect(text('update_game')).toMatch(/Exceptions[^]*title[^]*locationId[^]*tags[^]*\[\][^]*estimated/);
+		expect(text('update_game')).toMatch(/Exceptions[^]*title[^]*locationId[^]*categories[^]*\[\][^]*estimated/);
 		expect(text('search_games')).toMatch(/bestPlayers[^]*poorPlayers/);
 		expect(text('get_game')).toMatch(/bestPlayers[^]*poorPlayers/);
 		// Archiving keeps the location; only deleting the location empties it.
@@ -237,7 +238,7 @@ describe('Further details', () => {
 		const { tools } = await (await connect(fixture.a)).listTools();
 		for (const name of ['create_game', 'import_games']) {
 			const { description, inputSchema } = tools.find((tool) => tool.name === name)!;
-			for (const value of [...CATEGORIES, ...MODES, ...FEELS]) {
+			for (const value of [...MODES, ...FEELS]) {
 				expect(description, `${name} ${value}`).toContain(value);
 				expect(JSON.stringify(inputSchema), `${name} ${value}`).toContain(`"${value}"`);
 			}
@@ -257,7 +258,7 @@ describe('Further details', () => {
 		const locationId = place('Shelf');
 		const details = {
 			weight: 2.27,
-			categories: ['strategy'],
+			categories: ['Strategy'],
 			mode: 'competitive',
 			feel: ['thinky'],
 			explainMinutes: 10,
@@ -314,6 +315,27 @@ describe('Expansions', () => {
 		});
 		expect(rows.map(({ status }: { status: string }) => status)).toEqual(['created', 'error']);
 		expect((await ok(client, 'search_games')).games).toMatchObject([{ title: 'Catan', expansions: [{ name: 'Seafarers' }] }]);
+	});
+});
+
+describe('Categories', () => {
+	it('lists them and asks to use existing ones first', async () => {
+		const client = await connect(fixture.a);
+		const created = await ok(client, 'create_game', { title: 'Azul', locationId: place(), categories: ['Tile-laying'] });
+		expect(await ok(client, 'list_categories')).toEqual({
+			categories: [{ id: expect.any(Number), name: 'Tile-laying', gameCount: 1 }]
+		});
+		expect((await ok(client, 'update_game', { id: created.id, categories: ['TILE-LAYING', 'Family'] })).categories).toEqual([
+			'Tile-laying',
+			'Family'
+		]);
+		expect((await call(client, 'update_game', { id: created.id, tags: ['x'] })).text).toContain('Unknown field: tags');
+		const { tools } = await client.listTools();
+		for (const name of ['create_game', 'update_game', 'import_games']) {
+			const { description } = tools.find((tool) => tool.name === name)!;
+			expect(description, name).toMatch(/list_categories first[^]*only if none of the existing ones fits/);
+			expect(description, name).not.toMatch(/\btags?\b/);
+		}
 	});
 });
 
@@ -488,7 +510,7 @@ describe('Games', () => {
 			poorPlayers: [2],
 			maxMinutes: 45,
 			complexity: 'medium',
-			tags: ['Tile-laying'],
+			categories: ['Tile-laying'],
 			note: 'Note',
 			color: 2,
 			motif: 'tiles',
@@ -512,8 +534,7 @@ describe('Games', () => {
 				maxMinutes: 45,
 				complexity: 'medium',
 				weight: null,
-				tags: ['Tile-laying'],
-				categories: [],
+				categories: ['Tile-laying'],
 				mode: null,
 				feel: [],
 				minAge: null,
@@ -536,7 +557,7 @@ describe('Games', () => {
 		expect(rejected.isError).toBe(true);
 		expect(await titles({ maxMinutes: 60 })).toEqual(['Azul']);
 		expect(await titles({ complexity: 'heavy' })).toEqual(['Catan']);
-		expect(await titles({ tag: 'tile-laying' })).toEqual(['Azul']);
+		expect(await titles({ category: 'tile-laying' })).toEqual(['Azul']);
 		expect(await titles({ archived: true })).toEqual([]);
 	});
 
@@ -593,7 +614,7 @@ describe('Games', () => {
 		const { imageId, ...shown } = target;
 		expect(read).toEqual({ ...shown, hasImage: false });
 		expect(Object.keys(read).sort()).toEqual(
-			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'tags', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'categories', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
+			['archivedAt', 'bestPlayers', 'color', 'complexity', 'estimated', 'hasImage', 'id', 'locationId', 'maxMinutes', 'maxPlayers', 'minMinutes', 'minPlayers', 'motif', 'note', 'playedBefore', 'poorPlayers', 'categories', 'title', 'bggRatedOn', 'bggRating', 'bggUrl', 'description', 'edition', 'expansions', 'explainMinutes', 'explainerIds', 'feel', 'minAge', 'mode', 'rulesUrl', 'setupMinutes', 'weight', 'year'].sort()
 		);
 		expect(read).toMatchObject({ bestPlayers: [3, 4], poorPlayers: [2], estimated: ['bestPlayers'], note: 'My note' });
 	});
@@ -663,17 +684,17 @@ describe('Games', () => {
 			minPlayers: 2,
 			maxPlayers: 4,
 			complexity: 'medium',
-			tags: ['Tile-laying'],
-			estimated: ['complexity', 'tags']
+			categories: ['Tile-laying'],
+			estimated: ['complexity', 'categories']
 		});
-		expect(created).toMatchObject({ title: 'Azul', locationId: first, estimated: ['complexity', 'tags'] });
+		expect(created).toMatchObject({ title: 'Azul', locationId: first, estimated: ['complexity', 'categories'] });
 
 		// Move and confirm an estimate: if the request changes no field that can be estimated, estimated replaces the list.
-		const moved = await ok(client, 'update_game', { id: created.id, locationId: second, estimated: ['tags'] });
-		expect(moved).toMatchObject({ locationId: second, estimated: ['tags'] });
-		// If it changes a field that can be estimated, estimated applies only to that; the mark on tags stays.
+		const moved = await ok(client, 'update_game', { id: created.id, locationId: second, estimated: ['categories'] });
+		expect(moved).toMatchObject({ locationId: second, estimated: ['categories'] });
+		// If it changes a field that can be estimated, estimated applies only to that; the mark on categories stays.
 		const changed = await ok(client, 'update_game', { id: created.id, maxPlayers: 5, estimated: ['maxPlayers'] });
-		expect(changed).toMatchObject({ maxPlayers: 5, estimated: ['maxPlayers', 'tags'] });
+		expect(changed).toMatchObject({ maxPlayers: 5, estimated: ['maxPlayers', 'categories'] });
 
 		// Archiving keeps the location; if none is given, the game returns there.
 		const archived = await ok(client, 'archive_game', { id: created.id });

@@ -16,6 +16,7 @@ import {
 	type NewGameInput
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
+import { setGameCategories } from '#lib/server/domain/categories.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 import { EXPANSIONS_JSON, insertExpansion, sortExpansions } from '#lib/server/domain/expansions.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
@@ -25,17 +26,20 @@ import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
 	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
-	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, tags, edition, year, description,
+	min_minutes AS minMinutes, max_minutes AS maxMinutes, complexity, edition, year, description,
 	min_age AS minAge, weight, bgg_rating AS bggRating, bgg_rated_on AS bggRatedOn, bgg_url AS bggUrl,
-	rules_url AS rulesUrl, categories, mode, feel, setup_minutes AS setupMinutes,
+	rules_url AS rulesUrl, mode, feel, setup_minutes AS setupMinutes,
 	explain_minutes AS explainMinutes,
+	(SELECT json_group_array(c.name ORDER BY gc.position)
+	   FROM game_categories gc JOIN categories c ON c.id = gc.category_id
+	  WHERE gc.game_id = games.id AND c.account_id = games.account_id) AS categories,
 	(SELECT json_group_array(player_id) FROM game_explainers WHERE game_id = games.id) AS explainerIds,
 	${EXPANSIONS_JSON} AS expansions,
 	estimated, note, color, motif, played_before AS playedBefore, image_id AS imageId,
 	archived_at AS archivedAt`;
 
 /** Details stored as a JSON array. */
-type JsonList = 'bestPlayers' | 'poorPlayers' | 'tags' | 'categories' | 'feel' | 'explainerIds' | 'expansions' | 'estimated';
+type JsonList = 'bestPlayers' | 'poorPlayers' | 'categories' | 'feel' | 'explainerIds' | 'expansions' | 'estimated';
 type GameRow = Omit<Game, JsonList | 'playedBefore'> &
 	Record<JsonList, string> & { playedBefore: number | null };
 
@@ -44,8 +48,7 @@ function toGame(row: GameRow): Game {
 		...row,
 		bestPlayers: JSON.parse(row.bestPlayers) as number[],
 		poorPlayers: JSON.parse(row.poorPlayers) as number[],
-		tags: JSON.parse(row.tags) as string[],
-		categories: JSON.parse(row.categories) as Game['categories'],
+		categories: JSON.parse(row.categories) as string[],
 		feel: JSON.parse(row.feel) as Game['feel'],
 		explainerIds: (JSON.parse(row.explainerIds) as number[]).sort((a, b) => a - b),
 		expansions: sortExpansions(JSON.parse(row.expansions) as Game['expansions']),
@@ -54,18 +57,7 @@ function toGame(row: GameRow): Game {
 	};
 }
 
-/** Leaves out repetitions regardless of upper and lower case; the first spelling counts. */
-function uniqueTags(tags: string[]): string[] {
-	const seen = new Set<string>();
-	return tags.filter((tag) => {
-		const key = textKey(tag);
-		if (seen.has(key)) return false;
-		seen.add(key);
-		return true;
-	});
-}
-
-/** Lists (tags and recommended player counts, for example) have a value as soon as they are not empty. */
+/** Lists (categories and recommended player counts, for example) have a value as soon as they are not empty. */
 const hasValue = (game: Pick<Game, Estimable>, field: Estimable): boolean => {
 	const value = game[field];
 	return Array.isArray(value) ? value.length > 0 : value !== null;
@@ -200,7 +192,7 @@ export function getGame(db: Database, accountId: number, id: number): Game {
 }
 
 /** The columns with the details of a game and their values, the same for creating and changing. */
-const details = (game: Omit<Game, 'id' | 'expansions' | 'imageId' | 'archivedAt'>) => ({
+const details = (game: Omit<Game, 'id' | 'categories' | 'expansions' | 'imageId' | 'archivedAt'>) => ({
 	title: game.title,
 	title_key: textKey(game.title),
 	location_id: game.locationId,
@@ -211,7 +203,6 @@ const details = (game: Omit<Game, 'id' | 'expansions' | 'imageId' | 'archivedAt'
 	min_minutes: game.minMinutes,
 	max_minutes: game.maxMinutes,
 	complexity: game.complexity,
-	tags: JSON.stringify(game.tags),
 	edition: game.edition,
 	year: game.year,
 	description: game.description,
@@ -221,7 +212,6 @@ const details = (game: Omit<Game, 'id' | 'expansions' | 'imageId' | 'archivedAt'
 	bgg_rated_on: game.bggRatedOn,
 	bgg_url: game.bggUrl,
 	rules_url: game.rulesUrl,
-	categories: JSON.stringify(game.categories),
 	mode: game.mode,
 	feel: JSON.stringify(game.feel),
 	setup_minutes: game.setupMinutes,
@@ -256,7 +246,6 @@ export function createGame(
 				minMinutes: data.minMinutes ?? null,
 				maxMinutes: data.maxMinutes ?? null,
 				complexity: weight === null ? (data.complexity ?? null) : followWeight(weight, data.complexity),
-				tags: uniqueTags(data.tags ?? []),
 				edition: data.edition ?? null,
 				year: data.year ?? null,
 				description: data.description ?? null,
@@ -289,6 +278,7 @@ export function createGame(
 					)
 					.run(row).lastInsertRowid
 			);
+			setGameCategories(db, accountId, id, game.categories);
 			setExplainers(db, accountId, id, game.explainerIds);
 			for (const expansion of data.expansions ?? []) {
 				insertExpansion(db, accountId, id, expansion, 'expansions');
@@ -305,7 +295,7 @@ export const gameSearchSchema = strictFilters({
 	players: playerCountSchema.optional(),
 	maxMinutes: minutesSchema.optional(),
 	complexity: complexitySchema.optional(),
-	tag: z.string({ error: 'The tag must be text.' }).optional(),
+	category: z.string({ error: 'The category must be text.' }).optional(),
 	archived: z.boolean({ error: 'archived must be true or false.' }).optional()
 });
 
@@ -318,8 +308,8 @@ export interface GameQuery {
 	/** Games that take at most this long (longest playing time, otherwise the shortest). */
 	maxMinutes?: number;
 	complexity?: Complexity;
-	/** Whole tag. */
-	tag?: string;
+	/** Whole name of a category, regardless of upper and lower case. */
+	category?: string;
 	/** `false` (default): games on the shelf; `true`: archived ones. */
 	archived?: boolean;
 }
@@ -364,8 +354,8 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
 	let games = (
 		db.prepare(`SELECT ${COLUMNS} FROM games WHERE ${where.join(' AND ')}`).all(...params) as GameRow[]
 	).map(toGame);
-	const tag = q.tag === undefined ? '' : textKey(q.tag);
-	if (tag) games = games.filter((game) => game.tags.some((t) => textKey(t) === tag));
+	const category = q.category === undefined ? '' : textKey(q.category);
+	if (category) games = games.filter((game) => game.categories.some((name) => textKey(name) === category));
 
 	const collator = new Intl.Collator('en');
 	return games.sort((a, b) => collator.compare(a.title, b.title) || a.id - b.id);
@@ -410,7 +400,6 @@ export function updateGame(
 
 			const { estimated: listed, ...fields } = changes;
 			const next: Game = { ...current, ...fields };
-			if (fields.tags) next.tags = uniqueTags(fields.tags);
 			if (next.weight !== null && ('weight' in fields || 'complexity' in fields)) {
 				next.complexity = followWeight(next.weight, fields.complexity);
 			}
@@ -441,6 +430,7 @@ export function updateGame(
 					.map((name) => `${name} = @${name}`)
 					.join(', ')} WHERE id = @id AND account_id = @accountId`
 			).run({ ...row, id, accountId });
+			if (fields.categories) setGameCategories(db, accountId, id, next.categories);
 			if (fields.explainerIds) setExplainers(db, accountId, id, next.explainerIds);
 			return getGame(db, accountId, id);
 		})

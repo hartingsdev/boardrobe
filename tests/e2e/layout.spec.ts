@@ -43,7 +43,7 @@ let fx: Fixture;
 // Every call of `seed` creates accounts of its own (see `freshUser`); the tests run in parallel.
 test.describe.configure({ mode: 'parallel' });
 
-/** 100 games, as a collection has them: all playing times, complexities and tags, long titles, at two locations. */
+/** 100 games, as a collection has them: all playing times, complexities and categories, long titles, at two locations. */
 function collection() {
 	const named = [
 		'Azul',
@@ -61,7 +61,7 @@ function collection() {
 	];
 	const durations = [20, 30, 45, 60, 90, 150, null];
 	const complexities = ['light', 'medium', 'heavy', null] as const;
-	const tags = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
+	const categories = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
 	return Array.from({ length: 100 }, (_, index) => {
 		const minPlayers = 1 + (index % 3);
 		const maxPlayers = minPlayers + 1 + (index % 4);
@@ -73,7 +73,7 @@ function collection() {
 			...(known && index % 2 === 0 ? { bestPlayers: [minPlayers + 1], poorPlayers: maxPlayers > minPlayers + 1 ? [maxPlayers] : [] } : {}),
 			...(durations[index % durations.length] ? { maxMinutes: durations[index % durations.length] } : {}),
 			...(complexities[index % complexities.length] ? { complexity: complexities[index % complexities.length] } : {}),
-			tags: tags[index % tags.length],
+			categories: categories[index % categories.length],
 			...(index % 5 === 0 ? { note: 'A note about the game that also appears in the details and is a little longer.' } : {}),
 			...(index % 4 === 0 && known ? { estimated: ['minPlayers', 'maxPlayers'] } : {})
 		};
@@ -131,7 +131,7 @@ async function seed() {
 		bggRatedOn: '2026-12-01',
 		bggUrl: 'https://example.org/game',
 		rulesUrl: 'https://example.org/rules.pdf',
-		categories: ['family', 'strategy', 'party', 'thematic', 'abstract', 'children', 'war', 'customizable'],
+		categories: ['Family', 'Strategy', 'Party', 'Thematic', 'Abstract', 'Children', 'War', 'Customizable', 'Nochmallanggeschriebenekategorieohnepaus'],
 		mode: 'competitive',
 		feel: ['sociable', 'thinky', 'relaxed', 'tense'],
 		setupMinutes: 5,
@@ -200,6 +200,14 @@ const AREAS: Area[] = [
 	{ name: 'Form: log a play', path: () => '/diary/new', ready: (page) => page.getByRole('dialog', { name: 'Log a play' }), sheet: () => true },
 	{ name: 'Locations', path: () => '/more/locations', ready: heading('Locations') },
 	{ name: 'Edit location', path: () => `/more/locations?edit=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
+	{ name: 'Categories', path: () => '/more/categories', ready: heading('Categories') },
+	{
+		name: 'Edit category',
+		path: () => '/more/categories',
+		prepare: (page) => page.getByRole('link', { name: /^Strategy/ }).click(),
+		ready: (page) => page.getByRole('dialog', { name: 'Strategy' }),
+		sheet: () => true
+	},
 	{ name: 'Players', path: () => '/more/players', ready: heading('Players') },
 	{ name: 'Archived games', path: () => '/more/archive', ready: heading('Archived games') },
 	{ name: 'Access for AI and API', path: () => '/more/access', ready: heading('Access for AI and API') },
@@ -238,6 +246,14 @@ const AREAS: Area[] = [
 		path: () => `/diary/new?game=${fx.full}`,
 		ready: (page) => page.getByRole('group', { name: 'Which expansions?' }),
 		sheet: () => true
+	},
+	{
+		name: 'Form: suggestions for categories',
+		path: () => `/games/${fx.full}/edit`,
+		prepare: async (page) => {
+			await page.getByRole('combobox', { name: 'Categories' }).pressSequentially('e');
+		},
+		ready: (page) => page.getByRole('option', { name: 'Create “e”' })
 	},
 	{
 		name: 'Form: game with an error',

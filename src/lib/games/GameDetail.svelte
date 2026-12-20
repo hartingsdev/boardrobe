@@ -10,7 +10,6 @@
 	import type { SubmitFunction } from '$app/forms';
 	import {
 		bggText,
-		CATEGORY_LABELS,
 		complexityText,
 		dayText,
 		editionText,
@@ -53,11 +52,6 @@
 		fields: Estimable[];
 	}
 	const more = $derived<Fact[]>([
-		{
-			label: 'Categories',
-			value: game.categories.map((category) => CATEGORY_LABELS[category]).join(', '),
-			fields: ['categories']
-		},
 		{ label: 'How it plays', value: styleText(game), fields: ['mode', 'feel'] },
 		{ label: 'Getting started', value: startText(game), fields: ['setupMinutes', 'explainMinutes'] },
 		{ label: 'Age', value: game.minAge === null ? '' : `From ${game.minAge}`, fields: ['minAge'] },
@@ -81,7 +75,7 @@
 			value: complexityText(game),
 			fields: ['complexity', 'weight']
 		},
-		{ label: 'Tags', value: game.tags.join(', ') || UNKNOWN, fields: ['tags'] },
+		{ label: 'Categories', value: game.categories.join(', ') || UNKNOWN, fields: ['categories'] },
 		...more.filter(({ value }) => value)
 	]);
 	const links = $derived(

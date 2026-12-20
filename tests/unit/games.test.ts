@@ -142,13 +142,11 @@ describe('Further details', () => {
 	it('orders fixed values, drops duplicates and treats blank text as empty', () => {
 		expect(
 			make('Azul', {
-				categories: ['war', 'family', 'war'],
 				feel: ['tense', 'sociable'],
 				description: '  ',
 				edition: ' Big Box '
 			})
 		).toMatchObject({
-			categories: ['family', 'war'],
 			feel: ['sociable', 'tense'],
 			description: null,
 			edition: 'Big Box'
@@ -158,11 +156,11 @@ describe('Further details', () => {
 	it('marks and confirms estimated details like the others', () => {
 		const game = make('Azul', {
 			minAge: 8,
-			categories: ['family'],
+			categories: ['Family'],
 			setupMinutes: 0,
 			estimated: ['categories', 'minAge', 'feel', 'setupMinutes']
 		});
-		expect(game.estimated).toEqual(['minAge', 'categories', 'setupMinutes']);
+		expect(game.estimated).toEqual(['categories', 'minAge', 'setupMinutes']);
 		expect(updateGame(fx.db, fx.a, game.id, { minAge: 10 }).estimated).toEqual(['categories', 'setupMinutes']);
 	});
 
@@ -201,7 +199,7 @@ describe('createGame', () => {
 			minMinutes: null,
 			maxMinutes: null,
 			complexity: null,
-			tags: [],
+			categories: [],
 			edition: null,
 			year: null,
 			description: null,
@@ -211,7 +209,6 @@ describe('createGame', () => {
 			bggRatedOn: null,
 			bggUrl: null,
 			rulesUrl: null,
-			categories: [],
 			mode: null,
 			feel: [],
 			setupMinutes: null,
@@ -241,7 +238,7 @@ describe('createGame', () => {
 			minMinutes: 30,
 			maxMinutes: 45,
 			complexity: 'medium',
-			tags: ['Tile-laying', 'Family'],
+			categories: ['Tile-laying', 'Family'],
 			edition: 'Second Edition',
 			year: 2020,
 			description: 'Lay tiles for the king.',
@@ -251,7 +248,6 @@ describe('createGame', () => {
 			bggRatedOn: '2026-12-01',
 			bggUrl: 'https://example.org/game/1',
 			rulesUrl: 'http://example.org/rules.pdf',
-			categories: ['family', 'abstract'],
 			mode: 'competitive',
 			feel: ['thinky', 'relaxed'],
 			setupMinutes: 0,
@@ -278,10 +274,10 @@ describe('createGame', () => {
 		expect(make('B', { playedBefore: null }).playedBefore).toBeNull();
 	});
 
-	it('trims title and tags and drops duplicate tags', () => {
-		const game = make('  Azul  ', { tags: [' Tile-laying ', 'tile-laying', 'Family'] });
+	it('trims title and categories and drops duplicate categories', () => {
+		const game = make('  Azul  ', { categories: [' Tile-laying ', 'tile-laying', 'Family'] });
 		expect(game.title).toBe('Azul');
-		expect(game.tags).toEqual(['Tile-laying', 'Family']);
+		expect(game.categories).toEqual(['Tile-laying', 'Family']);
 	});
 
 	it('allows two games with the same title; the import checks for duplicates', () => {
@@ -297,7 +293,7 @@ describe('createGame', () => {
 		['minMinutes', 0, 'minMinutes'],
 		['maxMinutes', 6001, 'maxMinutes'],
 		['complexity', 'extreme', 'complexity'],
-		['tags', ['x'.repeat(41)], 'tags'],
+		['categories', ['x'.repeat(41)], 'categories'],
 		['note', 'x'.repeat(2001), 'note'],
 		['edition', 'x'.repeat(101), 'edition'],
 		['year', 999, 'year'],
@@ -309,8 +305,8 @@ describe('createGame', () => {
 		['weight', '2', 'weight'],
 		['bggRating', 11, 'bggRating'],
 		['bggRatedOn', '2026-02-30', 'bggRatedOn'],
-		['categories', ['Family'], 'categories'],
-		['categories', 'family', 'categories'],
+		['categories', 'Family', 'categories'],
+		['categories', ['a,b'], 'categories'],
 		['mode', 'solo', 'mode'],
 		['feel', ['boring'], 'feel'],
 		['setupMinutes', -1, 'setupMinutes'],
@@ -377,11 +373,11 @@ describe('createGame', () => {
 	it('takes marks only for fields with a value and without duplication', () => {
 		const game = make('Azul', {
 			minPlayers: 2,
-			tags: ['Family'],
-			estimated: ['tags', 'minPlayers', 'maxPlayers', 'complexity', 'minPlayers']
+			categories: ['Family'],
+			estimated: ['categories', 'minPlayers', 'maxPlayers', 'complexity', 'minPlayers']
 		});
-		expect(game.estimated).toEqual(['minPlayers', 'tags']);
-		expect(make('Empty', { tags: [], estimated: ['tags'] }).estimated).toEqual([]);
+		expect(game.estimated).toEqual(['minPlayers', 'categories']);
+		expect(make('Empty', { categories: [], estimated: ['categories'] }).estimated).toEqual([]);
 	});
 
 	describe('recommended player counts', () => {
@@ -399,7 +395,7 @@ describe('createGame', () => {
 		it('marks both lists as estimated, but only with numbers in them', () => {
 			const game = make('Azul', {
 				bestPlayers: [3],
-				estimated: ['poorPlayers', 'bestPlayers', 'tags']
+				estimated: ['poorPlayers', 'bestPlayers', 'categories']
 			});
 			expect(game.estimated).toEqual(['bestPlayers']);
 			expect(make('Both', { bestPlayers: [3], poorPlayers: [2], estimated: ['poorPlayers', 'bestPlayers'] }).estimated).toEqual([
@@ -617,20 +613,20 @@ describe('searchGames', () => {
 		]);
 	});
 
-	it('filters by complexity and tag (whole, regardless of upper and lower case)', () => {
-		make('Light', { complexity: 'light', tags: ['Family', 'Tile-laying'] });
-		make('Heavy', { complexity: 'heavy', tags: ['Strategy'] });
+	it('filters by complexity and category (whole, regardless of upper and lower case)', () => {
+		make('Light', { complexity: 'light', categories: ['Family', 'Tile-laying'] });
+		make('Heavy', { complexity: 'heavy', categories: ['Strategy'] });
 		make('Without');
 		expect(titles(searchGames(fx.db, fx.a, { complexity: 'heavy' }))).toEqual(['Heavy']);
-		expect(titles(searchGames(fx.db, fx.a, { tag: 'tile-laying' }))).toEqual(['Light']);
-		expect(titles(searchGames(fx.db, fx.a, { tag: ' STRATEGY ' }))).toEqual(['Heavy']);
-		expect(searchGames(fx.db, fx.a, { tag: 'Tile' })).toEqual([]);
+		expect(titles(searchGames(fx.db, fx.a, { category: 'tile-laying' }))).toEqual(['Light']);
+		expect(titles(searchGames(fx.db, fx.a, { category: ' STRATEGY ' }))).toEqual(['Heavy']);
+		expect(searchGames(fx.db, fx.a, { category: 'Tile' })).toEqual([]);
 	});
 
 	it('combines filters', () => {
-		make('Fits', { minPlayers: 2, maxPlayers: 4, maxMinutes: 30, complexity: 'light', tags: ['x'] });
-		make('Too long', { minPlayers: 2, maxPlayers: 4, maxMinutes: 90, complexity: 'light', tags: ['x'] });
-		make('Too heavy', { minPlayers: 2, maxPlayers: 4, maxMinutes: 30, complexity: 'heavy', tags: ['x'] });
+		make('Fits', { minPlayers: 2, maxPlayers: 4, maxMinutes: 30, complexity: 'light', categories: ['x'] });
+		make('Too long', { minPlayers: 2, maxPlayers: 4, maxMinutes: 90, complexity: 'light', categories: ['x'] });
+		make('Too heavy', { minPlayers: 2, maxPlayers: 4, maxMinutes: 30, complexity: 'heavy', categories: ['x'] });
 		expect(
 			titles(
 				searchGames(fx.db, fx.a, {
@@ -639,7 +635,7 @@ describe('searchGames', () => {
 					players: 3,
 					maxMinutes: 45,
 					complexity: 'light',
-					tag: 'x',
+					category: 'x',
 					archived: false
 				})
 			)
@@ -666,7 +662,7 @@ describe('searchGames', () => {
 
 describe('updateGame', () => {
 	it('changes only the given fields', () => {
-		const game = make('Azul', { minPlayers: 2, maxPlayers: 4, note: 'old', tags: ['a'] });
+		const game = make('Azul', { minPlayers: 2, maxPlayers: 4, note: 'old', categories: ['a'] });
 		const updated = updateGame(fx.db, fx.a, game.id, { note: 'new', complexity: 'light' });
 		expect(updated).toEqual({ ...game, note: 'new', complexity: 'light' });
 		expect(getGame(fx.db, fx.a, game.id)).toEqual(updated);
@@ -889,22 +885,22 @@ describe('updateGame', () => {
 				minPlayers: 2,
 				maxPlayers: 3,
 				complexity: 'medium',
-				tags: ['Family'],
-				estimated: ['minPlayers', 'maxPlayers', 'complexity', 'tags']
+				categories: ['Family'],
+				estimated: ['minPlayers', 'maxPlayers', 'complexity', 'categories']
 			});
 
 		it('takes a changed field out of estimated; other marks stay', () => {
 			const game = estimatedGame();
 			const updated = updateGame(fx.db, fx.a, game.id, { maxPlayers: 4 });
 			expect(updated.maxPlayers).toBe(4);
-			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
+			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'categories']);
 		});
 
 		it('keeps the mark if the patch names the field in estimated; the rest stay', () => {
 			const game = estimatedGame();
 			expect(
 				updateGame(fx.db, fx.a, game.id, { maxPlayers: 4, estimated: ['maxPlayers'] }).estimated
-			).toEqual(['minPlayers', 'maxPlayers', 'complexity', 'tags']);
+			).toEqual(['minPlayers', 'maxPlayers', 'complexity', 'categories']);
 		});
 
 		it('with estimated deals only with changed fields: unnamed ones lose their mark, other marks stay', () => {
@@ -914,12 +910,12 @@ describe('updateGame', () => {
 				complexity: 'heavy',
 				estimated: ['complexity']
 			});
-			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
+			expect(updated.estimated).toEqual(['minPlayers', 'complexity', 'categories']);
 			const other = estimatedGame();
 			expect(updateGame(fx.db, fx.a, other.id, { minPlayers: 1, estimated: [] }).estimated).toEqual([
 				'maxPlayers',
 				'complexity',
-				'tags'
+				'categories'
 			]);
 		});
 
@@ -942,9 +938,9 @@ describe('updateGame', () => {
 
 		it('for a patch without a markable field, estimated replaces the whole list, so that “Looks right” removes marks', () => {
 			const game = estimatedGame();
-			const updated = updateGame(fx.db, fx.a, game.id, { estimated: ['minPlayers', 'tags'] });
-			expect(updated.estimated).toEqual(['minPlayers', 'tags']);
-			expect(updated).toEqual({ ...game, estimated: ['minPlayers', 'tags'] });
+			const updated = updateGame(fx.db, fx.a, game.id, { estimated: ['minPlayers', 'categories'] });
+			expect(updated.estimated).toEqual(['minPlayers', 'categories']);
+			expect(updated).toEqual({ ...game, estimated: ['minPlayers', 'categories'] });
 			expect(updateGame(fx.db, fx.a, game.id, { estimated: [] }).estimated).toEqual([]);
 			expect(updateGame(fx.db, fx.a, game.id, { note: 'x', estimated: ['complexity'] }).estimated).toEqual([
 				'complexity'
@@ -958,9 +954,9 @@ describe('updateGame', () => {
 			);
 		});
 
-		it('takes out every changed markable field, including tags and complexity', () => {
+		it('takes out every changed markable field, including categories and complexity', () => {
 			const game = estimatedGame();
-			const updated = updateGame(fx.db, fx.a, game.id, { complexity: 'heavy', tags: ['New'] });
+			const updated = updateGame(fx.db, fx.a, game.id, { complexity: 'heavy', categories: ['New'] });
 			expect(updated.estimated).toEqual(['minPlayers', 'maxPlayers']);
 		});
 
@@ -982,8 +978,8 @@ describe('updateGame', () => {
 				maxPlayers: null,
 				estimated: ['maxPlayers']
 			});
-			expect(cleared.estimated).toEqual(['minPlayers', 'complexity', 'tags']);
-			const tagless = updateGame(fx.db, fx.a, estimatedGame().id, { tags: [], estimated: ['tags'] });
+			expect(cleared.estimated).toEqual(['minPlayers', 'complexity', 'categories']);
+			const tagless = updateGame(fx.db, fx.a, estimatedGame().id, { categories: [], estimated: ['categories'] });
 			expect(tagless.estimated).toEqual(['minPlayers', 'maxPlayers', 'complexity']);
 			expect(
 				updateGame(fx.db, fx.a, estimatedGame().id, { estimated: ['minMinutes', 'complexity'] }).estimated
@@ -991,19 +987,19 @@ describe('updateGame', () => {
 		});
 
 		it('always orders estimated the same way, without duplication', () => {
-			const game = make('Azul', { minPlayers: 2, tags: ['a'], complexity: 'light' });
+			const game = make('Azul', { minPlayers: 2, categories: ['a'], complexity: 'light' });
 			expect(
-				updateGame(fx.db, fx.a, game.id, { estimated: ['tags', 'complexity', 'minPlayers', 'tags'] }).estimated
-			).toEqual(['minPlayers', 'complexity', 'tags']);
+				updateGame(fx.db, fx.a, game.id, { estimated: ['categories', 'complexity', 'minPlayers', 'categories'] }).estimated
+			).toEqual(['minPlayers', 'complexity', 'categories']);
 		});
 
 		it('always orders estimated the same way, also with the lists of recommended player counts', () => {
-			const game = make('Azul', { minPlayers: 2, tags: ['a'], bestPlayers: [3], poorPlayers: [2] });
+			const game = make('Azul', { minPlayers: 2, categories: ['a'], bestPlayers: [3], poorPlayers: [2] });
 			expect(
 				updateGame(fx.db, fx.a, game.id, {
-					estimated: ['tags', 'poorPlayers', 'minPlayers', 'bestPlayers', 'poorPlayers']
+					estimated: ['categories', 'poorPlayers', 'minPlayers', 'bestPlayers', 'poorPlayers']
 				}).estimated
-			).toEqual(['minPlayers', 'bestPlayers', 'poorPlayers', 'tags']);
+			).toEqual(['minPlayers', 'bestPlayers', 'poorPlayers', 'categories']);
 		});
 
 		describe('for the lists of recommended player counts', () => {
@@ -1192,7 +1188,7 @@ describe('archiveGame and restoreGame', () => {
 	});
 
 	it('keeps plays and details when archiving and restoring', () => {
-		const game = make('Azul', { minPlayers: 2, tags: ['x'], estimated: ['minPlayers'] });
+		const game = make('Azul', { minPlayers: 2, categories: ['x'], estimated: ['minPlayers'] });
 		addPlay(game.id);
 		archiveGame(fx.db, fx.a, game.id);
 		expect(restoreGame(fx.db, fx.a, game.id, homeA)).toEqual(game);

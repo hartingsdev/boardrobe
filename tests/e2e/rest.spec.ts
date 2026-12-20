@@ -44,7 +44,6 @@ const GAME_FIELDS = [
 	'poorPlayers',
 	'rulesUrl',
 	'setupMinutes',
-	'tags',
 	'title',
 	'weight',
 	'year'
@@ -85,7 +84,7 @@ test.beforeAll(async () => {
 		minMinutes: 30,
 		maxMinutes: 45,
 		complexity: 'medium',
-		tags: ['tile-laying'],
+		categories: ['tile-laying'],
 		expansions: [{ name: 'Crystal Mosaic' }]
 	});
 	const player = await restOk(a, 'POST', '/players', { name: 'Ben' }, 201);
@@ -215,6 +214,7 @@ const ROWS: Row[] = [
 		write: true,
 		foreign: (reply) => expect(reply.status).toBe(201)
 	},
+	{ name: 'GET /categories', method: 'GET', path: () => '/categories', write: false, foreign: (reply) => expect(JSON.stringify(reply.body)).not.toContain('tile-laying') },
 	{ name: 'GET /players', method: 'GET', path: () => '/players', write: false, foreign: emptyList('players') },
 	{
 		name: 'POST /players',
@@ -484,9 +484,9 @@ test.describe('games', () => {
 				minMinutes: 20,
 				maxMinutes: 40,
 				complexity: 'light',
-				tags: ['Cards', 'cards', 'Family'],
+				categories: ['Cards', 'cards', 'Family'],
 				motif: 'cauldron',
-				estimated: ['complexity', 'tags', 'maxPlayers']
+				estimated: ['complexity', 'categories', 'maxPlayers']
 			},
 			201
 		);
@@ -494,9 +494,9 @@ test.describe('games', () => {
 			title,
 			locationId: first,
 			complexity: 'light',
-			tags: ['Cards', 'Family'],
+			categories: ['Cards', 'Family'],
 			motif: 'cauldron',
-			estimated: ['maxPlayers', 'complexity', 'tags'],
+			estimated: ['maxPlayers', 'complexity', 'categories'],
 			archivedAt: null
 		});
 		expect(Object.keys(created).sort()).toEqual(GAME_FIELDS);
@@ -505,7 +505,7 @@ test.describe('games', () => {
 			(await restOk(token, 'GET', `/games${query}`)).games.map((g: { id: number }) => g.id);
 		const id = created.id;
 		expect(await find(`?text=${encodeURIComponent(title.toUpperCase())}`)).toEqual([id]);
-		expect(await find(`?locationId=${first}&players=3&maxMinutes=40&complexity=light&tag=family`)).toEqual([id]);
+		expect(await find(`?locationId=${first}&players=3&maxMinutes=40&complexity=light&category=family`)).toEqual([id]);
 		expect(await find(`?locationId=${second}`)).toEqual([]);
 		expect(await find(`?locationId=${first}&players=5`)).toEqual([]);
 		expect(await find(`?locationId=${first}&maxMinutes=30`)).toEqual([]);
@@ -513,8 +513,8 @@ test.describe('games', () => {
 		expect(await find(`?locationId=${first}&archived=true`)).toEqual([]);
 
 		// Move and confirm the estimate: if the patch changes no field that can be estimated, estimated replaces the list.
-		const moved = await restOk(token, 'PATCH', `/games/${id}`, { locationId: second, estimated: ['tags'] });
-		expect(moved).toMatchObject({ locationId: second, estimated: ['tags'] });
+		const moved = await restOk(token, 'PATCH', `/games/${id}`, { locationId: second, estimated: ['categories'] });
+		expect(moved).toMatchObject({ locationId: second, estimated: ['categories'] });
 		expect(await find(`?locationId=${second}`)).toEqual([id]);
 		expect((await restOk(token, 'GET', `/games?locationId=${second}`)).games[0].motif).toBe('cauldron');
 		expect((await restOk(token, 'PATCH', `/games/${id}`, { motif: null })).motif).toBeNull();
@@ -671,14 +671,14 @@ test.describe('bulk import', () => {
 			minMinutes: 45,
 			maxMinutes: 90,
 			complexity: 'medium',
-			tags: ['Family', 'Trading', 'Building', 'Dice', 'Negotiation', 'Classic'],
+			categories: ['Family', 'Trading', 'Building', 'Dice', 'Negotiation', 'Classic'],
 			note,
 			color: 8,
 			motif: 'island',
 			playedBefore: true,
 			bestPlayers: [3, 4],
 			poorPlayers: [2],
-			estimated: ['bestPlayers', 'poorPlayers', 'minMinutes', 'maxMinutes', 'complexity', 'tags']
+			estimated: ['bestPlayers', 'poorPlayers', 'minMinutes', 'maxMinutes', 'complexity', 'categories']
 		}));
 		const bytes = Buffer.byteLength(JSON.stringify({ dryRun: true, rows }));
 		// The adapter rejects bodies above 512 KB. Realistic rows stay far below that but are

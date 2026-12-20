@@ -369,7 +369,7 @@ test('details name the recommended player count, rank and the latest plays', asy
 		bestPlayers: [3, 4],
 		poorPlayers: [2],
 		complexity: 'medium',
-		tags: ['Tile-laying', 'Family'],
+		categories: ['Tile-laying', 'Family'],
 		note: '<b>Tiles</b>\nsecond line'
 	});
 	const other = await newGame(key, home, { title: 'Catan' });
@@ -447,8 +447,8 @@ test('editing: errors at the field, inputs stay, only what was changed becomes y
 		title: 'Azul',
 		minPlayers: 2,
 		maxPlayers: 4,
-		tags: ['Tile-laying'],
-		estimated: ['minPlayers', 'maxPlayers', 'tags']
+		categories: ['Tile-laying'],
+		estimated: ['minPlayers', 'maxPlayers', 'categories']
 	});
 	await page.goto(`/games/${game.id}?minutes=60`);
 	await detail(page).getByRole('link', { name: 'Edit' }).click();
@@ -490,8 +490,8 @@ test('editing: errors at the field, inputs stay, only what was changed becomes y
 		color: 5,
 		motif: 'gem',
 		note: 'For in between',
-		tags: ['Tile-laying'],
-		estimated: ['minPlayers', 'tags']
+		categories: ['Tile-laying'],
+		estimated: ['minPlayers', 'categories']
 	});
 });
 
@@ -894,7 +894,7 @@ test('at 320 px the form wraps the player counts without scrolling sideways, wit
 	}
 });
 
-test('the preview in the form follows title, tags, motif and colour immediately, without anything shifting', async ({ page }) => {
+test('the preview in the form follows title, categories, motif and colour immediately, without anything shifting', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 	for (const width of [390, 1280]) {
@@ -903,6 +903,11 @@ test('the preview in the form follows title, tags, motif and colour immediately,
 		const preview = page.getByTestId('preview');
 		const look = () => preview.locator('svg').evaluate((svg) => svg.outerHTML);
 		const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+		const plain = await look();
+		await field(page).fill('Dice game');
+		await page.keyboard.press('Enter');
+		await expect.poll(look).not.toBe(plain);
+		// The chip of the category takes its space; after that nothing shifts any more.
 		const before = await height();
 		const seen = [await look()];
 		const changed = async () => {
@@ -910,8 +915,6 @@ test('the preview in the form follows title, tags, motif and colour immediately,
 			seen.push(await look());
 			expect(await height()).toBe(before);
 		};
-		await page.getByLabel('Tags', { exact: true }).fill('Dice game');
-		await changed();
 		await page.getByLabel('Title').fill('Azul, the summer pavilion');
 		await changed();
 		await page.getByLabel('Motif').selectOption('Train');
@@ -1036,7 +1039,7 @@ test('other people’s games do not exist, not even for changing', async ({ page
 	for (const action of ['move', 'confirm', 'archive', 'delete']) {
 		const response = await page.request.post(`/games/${game.id}?/${action}`, {
 			headers: { origin: 'http://127.0.0.1:4173' },
-			form: { locationId: String(own), field: 'tags' },
+			form: { locationId: String(own), field: 'categories' },
 			maxRedirects: 0
 		});
 		expect(response.status(), action).toBe(404);
@@ -1134,7 +1137,7 @@ test('further details: filled in through the form, shown on the page of the game
 	await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
 	const game = await newGame(key, home, { title: 'Wonders', complexity: 'light' });
 	await page.goto(`/games/${game.id}`);
-	for (const label of ['Categories', 'How it plays', 'Getting started', 'Age', 'Edition', 'BGG rating', 'Explained by', 'Links']) {
+	for (const label of ['How it plays', 'Getting started', 'Age', 'Edition', 'BGG rating', 'Explained by', 'Links']) {
 		await expect(detail(page).getByText(label, { exact: true }), label).toHaveCount(0);
 	}
 
@@ -1144,9 +1147,7 @@ test('further details: filled in through the form, shown on the page of the game
 	await expect(page.getByText('Complexity: Medium, from the number')).toBeVisible();
 	await expect(page.getByRole('group', { name: 'Complexity' })).toHaveCount(0);
 	await expect(page.getByLabel('Mode', { exact: true })).toBeHidden();
-	await page.getByText('Categories and how it plays').click();
-	await page.getByRole('button', { name: 'Strategy', exact: true }).click();
-	await page.getByRole('button', { name: 'Family', exact: true }).click();
+	await page.getByText('How it plays').click();
 	await page.getByLabel('Mode', { exact: true }).selectOption('Competitive');
 	await page.getByRole('button', { name: 'Thinky' }).click();
 	await page.getByText('Getting started').click();
@@ -1167,7 +1168,6 @@ test('further details: filled in through the form, shown on the page of the game
 	for (const text of [
 		'Build a wonder of the world.',
 		'Medium, 2.27 of 5',
-		'Family, Strategy',
 		'Competitive, thinky',
 		'5 min to set up, 10 min to explain',
 		'From 10',
@@ -1288,4 +1288,107 @@ test('other people’s expansions do not exist, and neither do those of another 
 	}
 	expect((await restOk(strange, 'GET', `/games/${foreign.id}`)).expansions).toHaveLength(1);
 	expect((await restOk(key, 'GET', `/games/${other.id}`)).expansions).toHaveLength(1);
+});
+
+const field = (page: Page) => page.getByRole('combobox', { name: 'Categories' });
+/** A suggestion; the lists of the other fields have options too. */
+const option = (page: Page, filter: { name?: string } = {}) =>
+	page.getByRole('listbox', { name: 'Suggestions: Categories' }).getByRole('option', filter);
+const chips = (page: Page) => page.getByRole('list', { name: 'Categories' }).getByRole('button');
+
+test('categories with the keyboard: find, create, remove; upper and lower case make no second one', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newGame(key, home, { title: 'Other', categories: ['Drafting'] });
+	const game = await newGame(key, home, { title: 'Wonders', categories: ['Family'], estimated: ['categories'] });
+	await page.goto(`/games/${game.id}/edit`);
+	await expect(chips(page)).toHaveText(['Family']);
+	await expect(field(page)).toHaveAttribute('aria-expanded', 'false');
+
+	await field(page).pressSequentially('DRA');
+	await expect(option(page)).toHaveText(['Drafting', 'Create “DRA”']);
+	await expect(option(page, { name: 'Drafting' })).toHaveAttribute('aria-selected', 'true');
+	await page.keyboard.press('Enter');
+	await expect(chips(page)).toHaveText(['Family', 'Drafting']);
+	await expect(field(page)).toHaveValue('');
+	await expect(field(page)).toBeFocused();
+
+	// The second suggestion, with the arrow key: “Strategy” begins with the text and comes before “Abstract”.
+	await field(page).pressSequentially('stra');
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('Enter');
+	await expect(chips(page)).toHaveText(['Family', 'Drafting', 'Abstract']);
+	await page.keyboard.press('Backspace');
+	await expect(chips(page)).toHaveText(['Family', 'Drafting']);
+
+	// Already chosen, in another spelling: nothing to choose, nothing twice.
+	await field(page).pressSequentially('family');
+	await expect(option(page)).toHaveCount(0);
+	await page.keyboard.press('Enter');
+	await expect(chips(page)).toHaveText(['Family', 'Drafting']);
+
+	// A comma takes an entry too; Escape only closes the list.
+	await field(page).pressSequentially('Ancient times,Card');
+	await expect(chips(page)).toHaveText(['Family', 'Drafting', 'Ancient times']);
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('listbox')).toBeHidden();
+	await expect(field(page)).toHaveValue('Card');
+
+	await page.getByRole('button', { name: 'Remove Family' }).click();
+	await expect(page.getByRole('button', { name: 'Remove Drafting' })).toBeFocused();
+	// Text still in the field goes along.
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	const saved = await restOk(key, 'GET', `/games/${game.id}`);
+	expect(saved).toMatchObject({ categories: ['Drafting', 'Ancient times', 'Card'], estimated: [] });
+	await expect(detail(page)).toContainText('Drafting, Ancient times, Card');
+	const { categories } = await restOk(key, 'GET', '/categories');
+	expect(categories.map(({ name }: { name: string }) => name)).toEqual(
+		expect.arrayContaining(['Ancient times', 'Card', 'Drafting', 'Family'])
+	);
+});
+
+test.describe('on a phone', () => {
+	test.use({ hasTouch: true, viewport: { width: 320, height: 640 } });
+
+	test('categories by touch: suggestions open on a tap, a new one can be created', async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Home');
+		await page.goto('/games/new');
+		await page.getByLabel('Title').fill('Wonders');
+		await field(page).tap();
+		// The list every new account starts with.
+		await expect(option(page)).toHaveText([
+			'Abstract',
+			'Children',
+			'Customizable',
+			'Family',
+			'Party',
+			'Strategy',
+			'Thematic',
+			'War'
+		]);
+		await option(page, { name: 'Family' }).tap();
+		await expect(page.getByRole('listbox')).toBeHidden();
+		await field(page).fill('Drafting');
+		await option(page, { name: 'Create “Drafting”' }).tap();
+		await expect(chips(page)).toHaveText(['Family', 'Drafting']);
+		await page.getByRole('button', { name: 'Add game' }).tap();
+		await expect(detail(page)).toContainText('Family, Drafting');
+	});
+});
+
+test('if saving fails, categories stay, also one that was still in the field', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, { title: 'Wonders' });
+	await page.goto(`/games/${game.id}/edit`);
+	await field(page).pressSequentially('Family,Draf');
+	await page.route('**/edit*', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText(/Your entries are still here/)).toBeVisible();
+	await expect(chips(page)).toHaveText(['Family']);
+	await expect(field(page)).toHaveValue('Draf');
+	await page.reload();
+	await expect(chips(page)).toHaveText(['Family', 'Draf']);
 });

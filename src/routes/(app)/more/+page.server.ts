@@ -1,3 +1,4 @@
+import { listCategories } from '#lib/server/domain/categories.js';
 import { searchGames } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
@@ -9,6 +10,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	return {
 		main: listLocations(db, accountId).find(({ isMain }) => isMain)?.name ?? null,
 		players: listPlayers(db, accountId).map(({ name }) => name),
+		categories: listCategories(db, accountId).length,
 		archived: searchGames(db, accountId, { archived: true }).length
 	};
 };
