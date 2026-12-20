@@ -15,6 +15,8 @@ const desktop = { width: 1280, height: 800 };
 
 const shelf = (page: Page, name: string) => page.getByRole('region', { name });
 const titles = (page: Page, name: string) => shelf(page, name).getByRole('link').locator('b');
+/** The games of a section, without the tile for adding one that starts the first section. */
+const gameTiles = (page: Page, name: string) => shelf(page, name).locator('a[id^="game-"]');
 const choose = (page: Page, group: string, option: string) =>
 	page.getByRole('group', { name: group }).getByText(option, { exact: true }).click();
 /** The open game: a full page on top of the collection. */
@@ -42,17 +44,27 @@ test('empty collection: first a location, then the first game', async ({ page })
 	await expect(detail(page)).not.toContainText(/\bnull\b|\b0\b/);
 });
 
-test('with games on the shelf, the games view still offers Add game', async ({ page }) => {
+test('with games on the shelf, a quiet tile at the start of the collection adds a game', async ({ page }) => {
 	const key = await account(page);
-	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	const home = await newLocation(key, 'Home');
+	await newGame(key, home, { title: 'Azul', maxMinutes: 45 });
+	await newGame(key, home, { title: 'Catan', maxMinutes: 90 });
 	for (const size of [phone, desktop]) {
 		await page.setViewportSize(size);
 		await page.goto('/games');
-		await expect(titles(page, 'Missing details')).toHaveText(['Azul']);
-		await page.getByRole('link', { name: 'Add game' }).click();
+		const tile = page.getByRole('link', { name: 'Add a new game' });
+		// Once, in the first section, before the games; not a button competing with “What shall we play?”.
+		await expect(tile).toHaveCount(1);
+		await expect(shelf(page, '30 to 60 min').getByRole('link').first()).toHaveAccessibleName(/^Add a new game/);
+		await expect(titles(page, '30 to 60 min')).toHaveText(['Azul']);
+		await expect(page.getByRole('button', { name: 'Add game' })).toHaveCount(0);
+		await tile.click();
 		await expect(page).toHaveURL('/games/new');
 		await expect(page.getByRole('heading', { level: 1, name: 'Add game' })).toBeVisible();
 	}
+	// Filters that leave no game show the empty state instead.
+	await page.goto('/games?q=xyz');
+	await expect(page.getByRole('link', { name: 'Add a new game' })).toHaveCount(0);
 });
 
 test('5 players and 1 hr show exactly the matching games, ordered by recommendation', async ({
@@ -1087,11 +1099,14 @@ test('two posters side by side on a phone, six on a computer; all facts are belo
 	for (const title of ['Azul', 'Catan', 'Dixit', 'Hanabi', 'Kingdomino', 'Muffin Time']) await newGame(key, home, { title, ...common });
 	await newGame(key, second, { title: 'Donaudampfschifffahrtsgesellschaftskapitänspatent', ...common });
 	await page.goto('/games?players=5');
-	const tiles = shelf(page, '30 to 60 min').getByRole('link');
+	const tiles = gameTiles(page, '30 to 60 min');
 	await expect(tiles).toHaveCount(7);
+	// The tile for adding a game takes a place in the grid like a game.
+	const cells = shelf(page, '30 to 60 min').getByRole('link');
+	await expect(cells).toHaveCount(8);
 	for (const [width, columns] of [[320, 2], [390, 2], [719, 2], [768, 4], [1280, 6]] as const) {
 		await page.setViewportSize({ width, height: 800 });
-		const boxes = await Promise.all((await tiles.all()).map(async (tile) => (await tile.boundingBox())!));
+		const boxes = await Promise.all((await cells.all()).map(async (tile) => (await tile.boundingBox())!));
 		expect(boxes.filter(({ y }) => y === boxes[0].y), String(width)).toHaveLength(columns);
 		for (const tile of await tiles.all()) {
 			const picture = (await tile.locator('svg').boundingBox())!;
@@ -1120,7 +1135,7 @@ test('with 100 games the browser draws only what is visible; the places are fixe
 	await restOk(key, 'POST', '/games/import', { dryRun: false, rows });
 	await page.setViewportSize(phone);
 	await page.goto('/games');
-	const tiles = shelf(page, '30 to 60 min').getByRole('link');
+	const tiles = gameTiles(page, '30 to 60 min');
 	await expect(tiles).toHaveCount(100);
 	const drawn = () =>
 		tiles

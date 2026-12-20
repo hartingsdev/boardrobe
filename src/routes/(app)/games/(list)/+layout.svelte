@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import AddTile from '#lib/games/AddTile.svelte';
 	import AskCard from '#lib/games/AskCard.svelte';
 	import {
 		filterQuery,
@@ -76,10 +77,7 @@
 
 <div inert={!ready && page.params.id !== undefined}>
 	{#if data.games.length}
-		<div class="page-head">
-			<h1 tabindex="-1" bind:this={heading}>Games</h1>
-			<Button variant="primary" href="/games/new">Add game</Button>
-		</div>
+		<h1 class="visually-hidden" tabindex="-1" bind:this={heading}>Games</h1>
 		<div class="start">
 			<AskCard games={data.games} onclick={() => (asking = true)} />
 			<search>
@@ -121,8 +119,10 @@
 
 		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
 		<div class="walls">
-			{#each shelves as shelf (shelf.key)}
+			{#each shelves as shelf, index (shelf.key)}
 				<PosterWall title={shelf.title} count={shelf.games.length}>
+					<!-- First in the collection, so that it is found without scrolling, but quiet. -->
+					{#if index === 0}<AddTile href="/games/new" />{/if}
 					{#each shelf.games as game (game.id)}
 						{@const { id, locationId } = game}
 						<PosterTile
