@@ -252,7 +252,7 @@
 		error={sender.at('playerIds', 'newPlayers', 'guests')}
 		several
 		creations={[
-			{ label: (name) => `“${name}”, only this play` },
+			{ label: (name) => `Add “${name}” as a guest` },
 			{
 				label: (name) => `Add “${name}” to People`,
 				chosen: (name) => {

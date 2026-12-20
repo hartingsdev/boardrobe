@@ -103,7 +103,7 @@ test('players: the most recent ones first; whoever is added is a guest of this p
 	await seated(page, 'Cem').click();
 
 	await who(page).fill('Eva');
-	await expect(offers(page)).toHaveText(['“Eva”, only this play', 'Add “Eva” to People']);
+	await expect(offers(page)).toHaveText(['Add “Eva” as a guest', 'Add “Eva” to People']);
 	await who(page).press('Enter');
 	await expect(seated(page, 'Eva, guest')).toBeVisible();
 	await expect(who(page)).toHaveValue('');
@@ -667,7 +667,7 @@ test('a player who is off the list stays in a play when it is changed', async ({
 	await expect(toast(page, '“Anna” is no longer on the list.')).toBeVisible();
 	await page.goto('/diary/new');
 	await who(page).fill('Anna');
-	await expect(offer(page, '“Anna”, only this play')).toBeVisible();
+	await expect(offer(page, 'Add “Anna” as a guest')).toBeVisible();
 	await expect(offer(page, 'Anna')).toHaveCount(0);
 	await page.goto(`/diary/${play.id}`);
 	const edit = sheet(page, 'Edit play');
