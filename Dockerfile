@@ -67,6 +67,12 @@ VOLUME /data
 USER node
 EXPOSE 3000
 
+# Set by the workflows in .github/workflows: the version of a release, otherwise date and commit. This far down,
+# so that a new number does not throw away the stages above from the build cache.
+ARG APP_VERSION=development
+ENV APP_VERSION=$APP_VERSION
+LABEL org.opencontainers.image.version=$APP_VERSION
+
 # A faulty configuration, a missing better-sqlite3 or an unusable database end the app right at
 # startup. The healthcheck catches what fails afterwards: /healthz queries the database and otherwise
 # answers 503, so “unhealthy”. Node, because the image contains no curl.

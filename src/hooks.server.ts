@@ -6,6 +6,7 @@ import { startBackups } from '#lib/server/backup-schedule.js';
 import { bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
 import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import { APP_VERSION } from '#lib/server/version.js';
 
 /**
  * The route that serves and accepts pictures (src/routes/(app)/games/[id]/image). It is the only one that
@@ -29,6 +30,8 @@ export const init: ServerInit = async () => {
 	if (building) return;
 	const runtime = getRuntime();
 	if (dev) return;
+	const database = runtime.db.pragma('user_version', { simple: true });
+	console.log(`Boardrobe ${APP_VERSION}, database version ${database}`);
 	startBackups(runtime);
 	cleanUpImages(runtime);
 	// If the limit of the Node server is too low for pictures, nobody would notice until they upload one.
