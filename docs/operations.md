@@ -4,6 +4,21 @@ This guide is for you if you run the Boardrobe app on a server of your own. It r
 
 All addresses in this document are placeholders: `games.example.org` for the app and `id.example.org` for the identity provider.
 
+## Contents
+
+- [Building and starting the image](#building-and-starting-the-image)
+- [Environment variables](#environment-variables)
+- [Volume and backup](#volume-and-backup)
+- [Uploaded pictures](#uploaded-pictures)
+- [Health check](#health-check)
+- [Reverse proxy](#reverse-proxy)
+- [Requirements for the OIDC client](#requirements-for-the-oidc-client)
+- [Example: authentik](#example-authentik)
+- [Access for scripts and AI programs](#access-for-scripts-and-ai-programs)
+- [Ending a person's access](#ending-a-persons-access)
+- [Updating](#updating)
+- [When something doesn't work](#when-something-doesnt-work)
+
 ## Building and starting the image
 
 The repository contains a multi-stage `Dockerfile` based on `node:24-bookworm-slim`. It builds the application, installs only the runtime packages and starts `node build` as the user `node` (uid 1000), not as root. The server listens on port 3000, and data lives under `/data`. The image has to run on a glibc base (Debian): `better-sqlite3` and `sharp` (for uploaded pictures) bring native files for each platform and libc.
@@ -61,7 +76,7 @@ Every version has an image of its own, `ghcr.io/<owner>/<repository>:<version>`.
     image: ghcr.io/<owner>/<repository>:1.0.0@sha256:<digest>
 ```
 
-Versions are never replaced. There are no moving tags such as `1.0` or `latest` on purpose: which version runs is decided here and not by the registry. This line replaces `build: .`. With a private repository the image is private too: the server then needs a one-off `docker login ghcr.io` with a token that may only read packages (`read:packages`). The build is for x86-64.
+Versions are never replaced. There are no moving tags such as `1.0` or `latest` on purpose: which version runs is decided here and not by the registry. This line replaces `build: .`. With a private repository the image is private too: the server then needs a one-off `docker login ghcr.io` with a token that may only read packages (`read:packages`). The build is for x86-64 (amd64); arm64 is untested.
 
 ## Environment variables
 
@@ -427,11 +442,3 @@ Make a backup **immediately before starting a new version**. Do not rely on the 
 | Claude reports 401 with `invalid_token` | The access token is not a JWT, is signed with HS256 or has a different recipient from the one in `MCP_AUDIENCES`. With `MCP_OIDC_ISSUER`: the connector still uses the first client. |
 | A script gets `403` with `Cross-site … form submissions are forbidden` on POST, PUT, PATCH or DELETE | The header `Content-Type: application/json` is missing, even for requests without a body, see “Access for scripts and AI programs”. |
 | A person has two accounts | `sub` or `iss` differ between web and Claude, for example because a second client is not entered as `MCP_OIDC_ISSUER`, or because the subject mode was changed. |
-
-## Status of the connection test
-
-- **Image build:** GitHub Actions builds the image for amd64 and starts it as a trial, and it runs on the real server since 2026-12-20; arm64 is still untested. Before that there was no Docker build, and as a substitute, it has been checked that the stages can be reproduced on the machine: a fresh install of only the runtime packages, `npm run build` without any variables set and `node build` with all variables. `/healthz` answered with `200`. Without the binary of `better-sqlite3`, the server does not start (error code at startup). The same holds for `sharp`: the two check lines of the `Dockerfile` (word for word from the file) pass in this reproduction, the packages `@img/sharp-linux-x64` and `@img/sharp-libvips-linux-x64` came into `node_modules` with `npm ci --omit=dev --ignore-scripts`, and a picture could be uploaded through `node build` with `BODY_SIZE_LIMIT=11M` and read back.
-- **Backup and restore:** Checked in the automated tests (backup during writes, selection of the last 14, summer time, restoring into an empty directory with the same numbers for games, plays and pictures). The server (`node build`) makes up for the backup at startup and ends immediately on SIGTERM, even with a timer waiting. The restore script ran in a reproduction of the runtime stage (only runtime packages, `migrations/` and `scripts/restore.ts`, called through `npm run restore`). Open: in the built image (no Docker on the development machine) and restoring a backup from the real server; both belong to the rollout.
-- **Uploaded pictures:** Checked in the automated tests (conversion with rotation and without metadata, limits, other accounts, deleting and archiving, clean-up, size of requests for picture, REST, MCP and forms) and in the browser (uploading, replacing, removing, expired sign-in, early tap). Plus a measurement of memory with the heaviest pictures (see “Uploaded pictures”). Open: uploading from a real phone (taking a photo, HEIC from an iPhone) and behind the real proxy with its limit.
-- **Acceptance and layout:** Checked in the automated tests (`tests/e2e/acceptance.spec.ts`: sign-in through the test sign-in service, creating a location and a game with a picture of its own, moving, logging a play, finding it again in Stats and Diary, the same data over REST, MCP with a key and MCP with sign-in, bulk import as by an AI, a second account sees nothing anywhere, and the server's log contains neither keys nor tokens, sessions, player names, titles or notes; `tests/e2e/layout.spec.ts`: all areas, details, forms, locations and keys with 100 games at 320, 390, 768 and 1280 px, light and dark, without sideways scrolling, with tap targets of at least 44 px and without axe violations of WCAG 2.1 A and AA). Open, because they can only be done with the client: a real shelf photo with Claude, sign-in with the real accounts, restoring a backup from the real server.
-- **Claude and authentik:** confirmed on a real instance on 2026-12-20: sign-in in the browser, and the connector `<ORIGIN>/mcp` in Claude with client ID and secret; `check_connection` reported `ok: true` and `canWrite: true`. A location created in the browser showed up in `list_locations`, so both use the same account. The separate client for Claude without a secret works too, with the same account, also after the first client was shut off for `/mcp` and its secret renewed. With the first client, the access was still there hours after the access token had expired. Open: the same for the separate client, and the Claude phone app.

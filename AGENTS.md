@@ -2,7 +2,7 @@
 
 Boardrobe is a private web app for board game collections, used mostly on a phone: games, locations, play diary and statistics, plus REST and MCP so that an AI can fill in the data. SvelteKit (Svelte 5), TypeScript, SQLite (better-sqlite3), one container.
 
-Setup is in [README.md](README.md), working together in [CONTRIBUTING.md](CONTRIBUTING.md), operations in [docs/operations.md](docs/operations.md), the design decisions in [docs/superpowers/specs/](docs/superpowers/specs/).
+Setup is in [README.md](README.md), working together in [CONTRIBUTING.md](CONTRIBUTING.md), operations in [docs/operations.md](docs/operations.md), the index of all documents in [docs/README.md](docs/README.md) (the design in `docs/superpowers/specs/` is historical).
 
 ## Commands
 
@@ -35,6 +35,10 @@ Changes to documentation alone need no local test run.
 | `src/routes/(app)/` | Pages |
 | `migrations/` | SQL migrations, applied in order at startup |
 | `tests/unit/`, `tests/e2e/`, `tests/support/` | Vitest, Playwright, shared test helpers |
+
+## Architecture
+
+The layers depend in one direction only. `src/lib/ui/` imports from neither `src/lib/games/` nor `src/lib/server/`. `src/lib/games/` is pure code (shared schemas, types, dates) that also runs in the browser and never imports from `src/lib/server/`. `src/lib/server/` may import from `src/lib/games/`.
 
 ## Rules
 
