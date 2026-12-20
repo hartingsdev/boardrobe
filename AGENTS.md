@@ -74,6 +74,8 @@ Changes to documentation alone need no local test run.
 
 - More than one person works here. Fetch before you start, work on a branch, and never rewrite history that has been pushed.
 - Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`, `chore: …`; a `!` marks a breaking change.
+- **Issue first.** Before building a new feature or a larger change, write the agreed proposal down as a GitHub issue (what it is for, what changes, when it is done) and wait for the go-ahead. The pull request links it (“Closes #12”). Small fixes and changes to documentation do not need an issue.
+- The issue and the pull request are in English and follow the templates in `.github/`.
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the other person before the merge. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.
