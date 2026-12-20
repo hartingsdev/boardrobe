@@ -34,6 +34,7 @@
 	let heading = $state<HTMLElement>();
 	let walls = $state<HTMLElement>();
 	let filters = $state<HTMLElement>();
+	let slim = $state<HTMLElement>();
 	/** The filters have scrolled out above the bars; the slim row takes over until they are back. */
 	let away = $state(false);
 	/** Height of whatever stays at the top while scrolling: the title bar on a phone, the navigation on a wide screen. */
@@ -53,6 +54,8 @@
 		if (walls && walls.getBoundingClientRect().top < 0) walls.scrollIntoView();
 	}
 
+	/** More than the height of the slim row, which lies over the end of the filters when it appears. */
+	const SLIM = 72;
 	const PLAYER_TEXT = PLAYER_OPTIONS.map(({ value }) => ({
 		value,
 		label: value === 0 ? 'Any players' : value === 1 ? '1 player' : `${value} players`
@@ -78,12 +81,25 @@
 	$effect(() => {
 		if (!filters) return;
 		const watch = new IntersectionObserver(
-			([entry]) => (away = !entry.isIntersecting && entry.boundingClientRect.bottom < entry.rootBounds!.top + bars),
-			{ rootMargin: `-${bars}px 0px 0px 0px` }
+			([entry]) => (away = !entry.isIntersecting && entry.boundingClientRect.top < entry.rootBounds!.top),
+			// The row takes over a little before the filters are gone, so that it can also stay where the list starts below it.
+			{ rootMargin: `-${bars + SLIM}px 0px 0px 0px` }
 		);
 		watch.observe(filters);
 		return () => watch.disconnect();
 	});
+
+	/**
+	 * A change in the slim row gives other games, usually fewer: then the list starts right below the row, as it does
+	 * for the search, and does not carry on in the middle of something new.
+	 */
+	function changed(change: Partial<GameFilter>) {
+		setFilter(change);
+		if (!walls) return;
+		const room = bars + (slim?.offsetHeight ?? 0) + 12;
+		const top = walls.getBoundingClientRect().top;
+		if (top < room) window.scrollBy({ top: top - room, behavior: 'instant' });
+	}
 
 	function reset() {
 		setFilter(NO_FILTER);
@@ -167,6 +183,32 @@
 				</div>
 			{/snippet}
 		</PageBar>
+		{#if away}
+			<!-- Sits at the start of the page, so that it can stay below the bars; lies over the games without pushing them down. -->
+			<div class="slim" style:--bars="{bars}px">
+				<div class="row" role="search" bind:this={slim}>
+					<select
+						aria-label="How many players?"
+						value={filter.players}
+						onchange={(event) => changed({ players: Number(event.currentTarget.value) })}
+					>
+						{#each PLAYER_TEXT as { value, label } (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+					<select
+						aria-label="How much time do you have?"
+						value={filter.minutes}
+						onchange={(event) => changed({ minutes: Number(event.currentTarget.value) })}
+					>
+						{#each MINUTE_TEXT as { value, label } (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</div>
+			</div>
+		{/if}
+
 		<div class="start">
 			<AskCard games={data.games} onclick={() => (asking = true)} />
 			<search bind:this={filters} inert={away}>
@@ -192,32 +234,6 @@
 				{/if}
 			</search>
 		</div>
-
-		{#if away}
-			<!-- Lies over the games without pushing them down. Only one version of the two filters is reachable at a time. -->
-			<div class="slim" style:--bars="{bars}px">
-				<div class="row" role="search">
-					<select
-						aria-label="How many players?"
-						value={filter.players}
-						onchange={(event) => setFilter({ players: Number(event.currentTarget.value) })}
-					>
-						{#each PLAYER_TEXT as { value, label } (value)}
-							<option {value}>{label}</option>
-						{/each}
-					</select>
-					<select
-						aria-label="How much time do you have?"
-						value={filter.minutes}
-						onchange={(event) => setFilter({ minutes: Number(event.currentTarget.value) })}
-					>
-						{#each MINUTE_TEXT as { value, label } (value)}
-							<option {value}>{label}</option>
-						{/each}
-					</select>
-				</div>
-			</div>
-		{/if}
 
 		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
 		<div class="walls" bind:this={walls}>

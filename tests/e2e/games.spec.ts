@@ -73,6 +73,11 @@ test('scrolling past the filters leaves a slim row with players and time, over t
 
 		await players.selectOption({ label: '4 players' });
 		await expect(page).toHaveURL(/players=4/);
+		// The games start right below the row, whatever the list looked like before.
+		const row = (await players.boundingBox())!;
+		const first = (await page.locator('a[id^="game-"]').first().boundingBox())!;
+		expect(first.y).toBeGreaterThan(row.y + row.height);
+		expect(first.y).toBeLessThan(row.y + row.height + 200);
 		await minutes.selectOption({ label: '1 hr' });
 		await expect(page).toHaveURL(/minutes=60/);
 
