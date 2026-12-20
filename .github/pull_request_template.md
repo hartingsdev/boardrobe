@@ -14,4 +14,5 @@
 
 ## For the rollout
 
-<!-- New environment variables, a migration, steps in a certain order. Otherwise “nothing”. -->
+<!-- New environment variables, the number of a migration, steps in a certain order, anything incompatible in REST,
+     MCP or the export. Otherwise “nothing”. It ends up in the notes of the release. -->

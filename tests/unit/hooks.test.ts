@@ -301,9 +301,15 @@ describe('handleError', () => {
 });
 
 describe('init', () => {
-	afterEach(() => vi.unstubAllEnvs());
+	const started = () => ({ db: { pragma: () => 7 } }) as unknown as ReturnType<typeof getRuntime>;
+	afterEach(() => {
+		vi.unstubAllEnvs();
+		vi.mocked(console.log).mockRestore();
+	});
 	beforeEach(() => {
 		vi.stubEnv('BODY_SIZE_LIMIT', '11M');
+		// The line about the version, see below.
+		vi.spyOn(console, 'log').mockImplementation(() => {});
 		environment.building = false;
 		environment.dev = false;
 		vi.mocked(getRuntime).mockReset();
@@ -312,14 +318,14 @@ describe('init', () => {
 	});
 
 	it('starts the daily backup at start-up with configuration and database', async () => {
-		const runtime = {} as ReturnType<typeof getRuntime>;
+		const runtime = started();
 		vi.mocked(getRuntime).mockReturnValue(runtime);
 		await init();
 		expect(startBackups).toHaveBeenCalledExactlyOnceWith(runtime);
 	});
 
 	it('clears away orphaned pictures at start-up, not in the development server and not during the build', async () => {
-		const runtime = {} as ReturnType<typeof getRuntime>;
+		const runtime = started();
 		vi.mocked(getRuntime).mockReturnValue(runtime);
 		await init();
 		expect(cleanUpImages).toHaveBeenCalledExactlyOnceWith(runtime);
@@ -336,7 +342,7 @@ describe('init', () => {
 	it('reports at start-up if BODY_SIZE_LIMIT is missing or too small for pictures, and otherwise stays silent', async () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
-			vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
+			vi.mocked(getRuntime).mockReturnValue(started());
 			await init();
 			expect(log).not.toHaveBeenCalled();
 
@@ -361,13 +367,22 @@ describe('init', () => {
 
 	it('does not back up in the development server, which reloads its modules on every change', async () => {
 		environment.dev = true;
-		vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
+		vi.mocked(getRuntime).mockReturnValue(started());
 		await init();
 		expect(startBackups).not.toHaveBeenCalled();
 	});
 
+	it('says at start-up which version is running on which database, not in the development server', async () => {
+		vi.mocked(getRuntime).mockReturnValue(started());
+		await init();
+		expect(console.log).toHaveBeenCalledExactlyOnceWith('Boardrobe development, database version 7');
+		environment.dev = true;
+		await init();
+		expect(console.log).toHaveBeenCalledOnce();
+	});
+
 	it('opens configuration and database at start-up', async () => {
-		vi.mocked(getRuntime).mockReturnValue({} as ReturnType<typeof getRuntime>);
+		vi.mocked(getRuntime).mockReturnValue(started());
 		await init();
 		expect(getRuntime).toHaveBeenCalledOnce();
 	});

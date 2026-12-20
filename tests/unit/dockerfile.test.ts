@@ -43,6 +43,10 @@ describe('Dockerfile', () => {
 		}
 	});
 
+	it('passes the version on to the app and the label', () => {
+		expect(dockerfile).toMatch(/^ARG APP_VERSION=development\nENV APP_VERSION=\$APP_VERSION\nLABEL org\.opencontainers\.image\.version=\$APP_VERSION$/m);
+	});
+
 	it('sets the limit of the Node server to 11 MB, for pictures up to 10 MB', () => {
 		expect(dockerfile).toMatch(/^\s+BODY_SIZE_LIMIT=11M(\s|$)/m);
 	});
