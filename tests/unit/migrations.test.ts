@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -5,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { migrate, migrations, openDb, type Database } from '#lib/server/db.js';
 import { allPlayers } from '#lib/server/domain/players.js';
 import { newestPlays } from '#lib/server/domain/plays.js';
+import { callerForKey } from '#lib/server/auth/keys.js';
 import { getGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
@@ -711,6 +713,25 @@ describe('Migration 10: who won', () => {
 			expect(() => db.prepare(`UPDATE ${table} SET won = 2`).run(), table).toThrow(/CHECK/);
 		}
 		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+});
+
+describe('Migration 11: keys that expire', () => {
+	it('leaves all keys as they are, without an end, and they still work', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 10));
+		const account = Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid);
+		const secret = `brb_${'A'.repeat(43)}`;
+		const add = db.prepare('INSERT INTO api_keys(account_id, name, key_hash, read_only, last_used_at) VALUES (?, ?, ?, ?, ?)');
+		add.run(account, 'Script', createHash('sha256').update(secret).digest('hex'), 1, '2026-12-01T10:00:00.000Z');
+		add.run(account, 'Other', 'kh', 0, null);
+		const before = rows(db, 'SELECT * FROM api_keys') as object[];
+		migrate(db, migrations.filter(({ version }) => version <= 11));
+		expect(rows(db, 'SELECT * FROM api_keys')).toEqual(
+			before.map((row) => ({ ...row, expires_on: null, rotated_at: null, previous_hash: null }))
+		);
+		expect(callerForKey(newest(db), secret, new Date('2099-01-01'))).toEqual({ accountId: account, readOnly: true });
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
 		db.close();
 	});

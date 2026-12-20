@@ -73,6 +73,17 @@ const errorOf = async (response: Response) => (await response.json()).error;
 describe('api: access', () => {
 	const read = api({}, ({ accountId }) => ({ accountId }));
 
+	it('says so if a key has expired', async () => {
+		const { secret } = createKey(fixture.db, fixture.a, 'Old', false, '2026-01-01');
+		const response = await call(read, { headers: bearer(secret) });
+		expect(response.status).toBe(401);
+		expect(response.headers.get('www-authenticate')).toBe('Bearer error="invalid_token"');
+		expect(await errorOf(response)).toEqual({
+			code: 'unauthorized',
+			message: expect.stringContaining('has expired or been replaced')
+		});
+	});
+
 	it('requires a token and answers in the error format', async () => {
 		const response = await call(read);
 		expect(response.status).toBe(401);

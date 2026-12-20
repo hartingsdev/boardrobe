@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authenticateBearer } from '#lib/server/auth/bearer.js';
-import { createKey, listKeys, revokeKey } from '#lib/server/auth/keys.js';
+import { createKey, KeyExpiredError, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
 import { finishLogin, ProviderError, startLogin } from '#lib/server/auth/oidc.js';
 import { accountFor } from '#lib/server/auth/session.js';
 import { loadConfig, type Config } from '#lib/server/config.js';
@@ -63,7 +63,15 @@ describe('Keys', () => {
 		const { id } = createKey(db, a, 'Script', true);
 		createKey(db, b, 'Other', false);
 		expect(listKeys(db, a)).toEqual([
-			{ id, name: 'Script', readOnly: true, createdAt: expect.any(String), lastUsedAt: null }
+			{
+				id,
+				name: 'Script',
+				readOnly: true,
+				createdAt: expect.any(String),
+				lastUsedAt: null,
+				expiresOn: null,
+				rotatedAt: null
+			}
 		]);
 	});
 
@@ -130,6 +138,67 @@ describe('Keys', () => {
 		const prepare = vi.spyOn(fixture.db, 'prepare');
 		expect(await authenticateBearer(fixture.db, offline, header)).toBeNull();
 		expect(prepare).not.toHaveBeenCalled();
+	});
+});
+
+describe('Keys that expire and are rotated', () => {
+	/** What a request with this secret gets at this point in time. */
+	const at = async (time: string, secret: string) => {
+		vi.useFakeTimers({ now: new Date(time), toFake: ['Date'] });
+		return authenticateBearer(fixture.db, offline, `Bearer ${secret}`).catch((problem: unknown) => problem);
+	};
+	const expired = expect.any(KeyExpiredError);
+
+	it.each([
+		['winter', '2026-12-20', '2026-12-20T22:59:59.999Z', '2026-12-20T23:00:00.000Z'],
+		['summer', '2026-07-01', '2026-07-01T21:59:59.999Z', '2026-07-01T22:00:00.000Z'],
+		['the day the clocks go back', '2026-10-25', '2026-10-25T22:59:59.999Z', '2026-10-25T23:00:00.000Z']
+	])('works through the whole last day in Berlin: %s', async (_name, lastDay, before, after) => {
+		const { db, a } = fixture;
+		const { secret } = createKey(db, a, 'Script', true, lastDay);
+		expect(await at(before, secret)).toEqual({ accountId: a, readOnly: true });
+		expect(await at(after, secret)).toEqual(expired);
+		expect(listKeys(db, a)).toMatchObject([{ expiresOn: lastDay, lastUsedAt: before }]);
+	});
+
+	it('rotating keeps name and rights, and the old secret stops at once', async () => {
+		const { db, a } = fixture;
+		const { id, secret } = createKey(db, a, 'Script', true);
+		const now = '2026-12-20T12:00:00.000Z';
+		const fresh = rotateKey(db, a, id, '2027-03-20', new Date(now));
+		expect(fresh).toEqual({ name: 'Script', secret: expect.stringMatching(/^brb_[A-Za-z0-9_-]{43}$/) });
+		expect(await at(now, secret)).toEqual(expired);
+		expect(await at(now, fresh.secret)).toEqual({ accountId: a, readOnly: true });
+		expect(listKeys(db, a)).toMatchObject([
+			{ id, name: 'Script', readOnly: true, expiresOn: '2027-03-20', rotatedAt: now }
+		]);
+		expect(JSON.stringify(db.prepare('SELECT * FROM api_keys').all())).not.toMatch(
+			new RegExp(`${secret.slice(4)}|${fresh.secret.slice(4)}`)
+		);
+	});
+
+	it('an expired key works again with its new secret, and revoking ends everything', async () => {
+		const { db, a } = fixture;
+		const now = '2026-12-20T12:00:00.000Z';
+		const { id, secret: first } = createKey(db, a, 'Over', false, '2026-12-19');
+		const { secret: second } = rotateKey(db, a, id, null, new Date(now));
+		const { secret: third } = rotateKey(db, a, id, null, new Date(now));
+		expect(await at(now, first)).toBeNull();
+		expect(await at(now, second)).toEqual(expired);
+		expect(await at(now, third)).toEqual({ accountId: a, readOnly: false });
+		revokeKey(db, a, id);
+		for (const secret of [second, third]) expect(await at(now, secret)).toBeNull();
+	});
+
+	it('keys of other accounts cannot be rotated', async () => {
+		const { db, a, b } = fixture;
+		const { id, secret } = createKey(db, a, 'Script', false);
+		for (const target of [id, 9999]) {
+			expect(() => rotateKey(db, b, target, null, new Date())).toThrow(
+				expect.objectContaining({ name: 'DomainError', code: 'not_found' })
+			);
+		}
+		expect(await authenticateBearer(db, offline, `Bearer ${secret}`)).not.toBeNull();
 	});
 });
 

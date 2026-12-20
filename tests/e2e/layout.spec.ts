@@ -287,6 +287,15 @@ const AREAS: Area[] = [
 		prepare: (page: Page) => page.getByRole('radio', { name: agent }).check(),
 		ready: (page: Page) => page.getByRole('heading', { name: 'Add the server' })
 	})),
+	{
+		name: 'Connect agent, rotating a key',
+		path: () => '/more/access',
+		prepare: async (page: Page) => {
+			await page.getByRole('button', { name: /^Rotate/ }).first().click();
+			await page.getByLabel('How long should it work?').last().selectOption('custom');
+		},
+		ready: (page: Page) => page.getByLabel('Last day')
+	},
 	{ name: 'Stats, all ranks', path: () => '/stats?list=most', ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Form: edit a play', path: () => `/diary/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Edit play' }), sheet: () => true },
 	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },

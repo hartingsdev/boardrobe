@@ -1,6 +1,7 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { json } from '@sveltejs/kit';
 import { authenticateBearer, type Caller } from '#lib/server/auth/bearer.js';
+import { KeyExpiredError } from '#lib/server/auth/keys.js';
 import { ProviderError } from '#lib/server/auth/oidc.js';
 import type { Config } from '#lib/server/config.js';
 import { buildMcpServer } from '#lib/server/mcp.js';
@@ -27,6 +28,7 @@ const handler: RequestHandler = async ({ request }) => {
 	try {
 		caller = await authenticateBearer(db, config, authorization);
 	} catch (problem) {
+		if (problem instanceof KeyExpiredError) return unauthorized(config, true, problem.message);
 		if (!(problem instanceof ProviderError)) throw problem;
 		console.error('MCP access cannot be checked:', problem.message);
 		return json(
@@ -85,11 +87,15 @@ const handler: RequestHandler = async ({ request }) => {
 };
 
 /** 401 with the way to the sign-in (RFC 9728); `error` only if credentials were sent (RFC 6750). */
-function unauthorized(config: Config, hadCredentials: boolean): Response {
+function unauthorized(
+	config: Config,
+	hadCredentials: boolean,
+	message = 'The key or token is missing or invalid.'
+): Response {
 	const metadata = new URL('/.well-known/oauth-protected-resource/mcp', config.origin);
 	const challenge = `Bearer resource_metadata="${metadata.href}"`;
 	return json(
-		{ message: 'The key or token is missing or invalid.' },
+		{ message },
 		{
 			status: 401,
 			headers: {

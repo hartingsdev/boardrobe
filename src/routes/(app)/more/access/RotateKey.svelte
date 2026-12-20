@@ -1,0 +1,80 @@
+<!-- The button “Rotate” of a key; pressed, it asks for the new end and says that the old key stops. -->
+<script lang="ts">
+	import { tick, untrack } from 'svelte';
+	import { enhance } from '$app/forms';
+	import { Sender } from '#lib/games/sender.svelte.js';
+	import type { Lifetime } from '#lib/key-life.js';
+	import Button from '#lib/ui/Button.svelte';
+	import KeyLife from './KeyLife.svelte';
+
+	interface Props {
+		id: number;
+		name: string;
+		/** The template the key has so far. */
+		lifetime: Lifetime;
+		today: string;
+		/** Gets the new key, which exists only here. */
+		onrotated: (key: { name: string; secret: string }) => Promise<void>;
+	}
+
+	let { id, name, lifetime, today, onrotated }: Props = $props();
+
+	let root: HTMLElement;
+	let asking = $state(false);
+	let values = $state(untrack(() => ({ lifetime, until: '' })));
+	const sender = new Sender();
+
+	async function ask(value: boolean) {
+		asking = value;
+		sender.problem = null;
+		values = { lifetime, until: '' };
+		await tick();
+		root.querySelector<HTMLElement>('select, button')?.focus();
+	}
+</script>
+
+<div bind:this={root} class:asking>
+	{#if asking}
+		<form
+			method="POST"
+			action="?/rotate"
+			use:enhance={sender.send(async (result) => {
+				if (result.type !== 'success' || !result.data) return;
+				const { name, secret } = result.data as { name: string; secret: string };
+				asking = false;
+				await onrotated({ name, secret });
+			})}
+		>
+			<p><b>Replace “{name}” with a new key?</b> The old one stops working at once. Name and rights stay the same.</p>
+			<input type="hidden" name="id" value={id} />
+			<KeyLife bind:lifetime={values.lifetime} bind:until={values.until} {today} {sender} />
+			{#if sender.problem && !sender.problem.field}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
+			<div class="choice">
+				<Button onclick={() => ask(false)}>Cancel</Button>
+				<Button type="submit" variant="primary" disabled={sender.busy}>Yes, rotate</Button>
+			</div>
+		</form>
+	{:else}
+		<Button aria-label="Rotate: {name}" onclick={() => ask(true)}>Rotate</Button>
+	{/if}
+</div>
+
+<style>
+	.asking {
+		flex-basis: 100%;
+	}
+	form {
+		display: grid;
+		gap: var(--s3);
+		min-width: 0;
+	}
+	.choice {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+	}
+	.problem {
+		color: var(--danger);
+		font-weight: 600;
+	}
+</style>

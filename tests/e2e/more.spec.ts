@@ -237,6 +237,77 @@ test('without the request in the background no key is created', async ({ page, b
 	await context.close();
 });
 
+test('a key gets an end and can be rotated, which ends the old one at once', async ({ page }) => {
+	await account(page);
+	await page.goto('/more/access');
+	const life = page.getByLabel('How long should it work?');
+	await expect(life).toHaveValue('90');
+	await page.getByLabel('What is the key for?').fill('My agent');
+	await life.selectOption('Until a day you pick');
+	await page.getByRole('button', { name: 'Create key' }).click();
+	await expect(page.getByText(/^brb_/)).toHaveCount(0);
+	const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+	await page.getByLabel('Last day').fill(day);
+	const shown = page.getByText(/^brb_[\w-]{43}$/);
+	const read = async () => {
+		await expect(shown).toBeVisible();
+		const secret = (await shown.textContent())!;
+		await page.getByRole('button', { name: 'Done' }).click();
+		return secret;
+	};
+	const status = async (secret: string) => (await rest(secret, 'GET', '/games')).status;
+	await page.getByRole('button', { name: 'Create key' }).click();
+	// While a key is shown, no other one can push it away.
+	await expect(shown).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Rotate/ })).toHaveCount(0);
+	const first = await read();
+	const item = entry(page, 'My agent');
+	await expect(item).toContainText(/Expires in [234] days/);
+
+	const rotate = item.getByRole('button', { name: 'Rotate: My agent' });
+	await rotate.click();
+	await expect(item.getByLabel('How long should it work?')).toBeFocused();
+	await item.getByRole('button', { name: 'Cancel' }).click();
+	await expect(rotate).toBeFocused();
+	await rotate.click();
+	await item.getByLabel('How long should it work?').selectOption('1 year');
+	await item.getByRole('button', { name: 'Yes, rotate' }).click();
+	await expect(page.getByRole('heading', { name: 'Your new key “My agent”' })).toBeVisible();
+	const second = await read();
+	expect(second).not.toBe(first);
+	expect([await status(first), await status(second)]).toEqual([401, 200]);
+	await expect(item).toContainText(/rotated on .*Works until /s);
+
+	await rotate.click();
+	// The length from last time is suggested again.
+	await expect(item.getByLabel('How long should it work?')).toHaveValue('365');
+	await item.getByRole('button', { name: 'Yes, rotate' }).click();
+	const third = await read();
+	expect([await status(first), await status(second), await status(third)]).toEqual([401, 401, 200]);
+	await page.reload();
+	for (const secret of [first, second, third]) expect(await page.content()).not.toContain(secret);
+});
+
+test('an expired key says so and works again after rotating', async ({ page }) => {
+	await account(page);
+	await page.goto('/more/access');
+	await page.getByLabel('What is the key for?').fill('Over');
+	await page.getByRole('button', { name: 'Create key' }).click();
+	const secret = (await page.getByText(/^brb_[\w-]{43}$/).textContent())!;
+	const hash = createHash('sha256').update(secret).digest('hex');
+	withDb((db) => db.prepare("UPDATE api_keys SET expires_on = '2026-01-01' WHERE key_hash = ?").run(hash));
+	expect((await rest(secret, 'GET', '/games')).status).toBe(401);
+	await page.reload();
+	const item = entry(page, 'Over');
+	await expect(item).toContainText('Expired after 1 Jan 2026');
+	await item.getByRole('button', { name: /^Rotate/ }).click();
+	await item.getByLabel('How long should it work?').selectOption('No end');
+	await item.getByRole('button', { name: 'Yes, rotate' }).click();
+	const fresh = (await page.getByText(/^brb_[\w-]{43}$/).textContent())!;
+	expect((await rest(fresh, 'GET', '/games')).status).toBe(200);
+	await expect(item).toContainText('Works without an end');
+});
+
 test('after “Done” things continue at the name', async ({ page }) => {
 	await account(page);
 	await page.goto('/more/access');
@@ -488,7 +559,7 @@ test('each agent has its own instructions, and they lead to the form for a key',
 	await page.goto('/more/access');
 	const main = page.getByRole('main');
 	// This installation has no separate client: nobody is asked for a secret that only the operator has.
-	await expect(main.getByText('isn’t set up here yet')).toBeVisible();
+	await expect(main.getByText('can’t connect to this app yet')).toBeVisible();
 	await expect(main).toContainText(`claude mcp add --transport http boardrobe ${app}/mcp`);
 	await page.getByRole('radio', { name: 'Codex' }).check();
 	await expect(main).toContainText(`url = "${app}/mcp"`);

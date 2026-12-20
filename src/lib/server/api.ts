@@ -1,5 +1,6 @@
 import { json, type RequestEvent, type RequestHandler } from '@sveltejs/kit';
 import { authenticateBearer } from '#lib/server/auth/bearer.js';
+import { KeyExpiredError } from '#lib/server/auth/keys.js';
 import { ProviderError } from '#lib/server/auth/oidc.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
@@ -59,6 +60,11 @@ function toFailure(thrown: unknown): ApiFailure {
 	if (thrown instanceof ApiFailure) return thrown;
 	if (thrown instanceof DomainError) {
 		return new ApiFailure(DOMAIN_STATUS[thrown.code], thrown.code, thrown.message, thrown.field);
+	}
+	if (thrown instanceof KeyExpiredError) {
+		return new ApiFailure(401, 'unauthorized', thrown.message, undefined, {
+			'www-authenticate': 'Bearer error="invalid_token"'
+		});
 	}
 	if (thrown instanceof ProviderError) {
 		return new ApiFailure(
