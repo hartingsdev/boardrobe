@@ -68,6 +68,28 @@ test('with games on the shelf, a quiet tile at the end of the collection adds a 
 	await expect(page.getByRole('link', { name: 'Add a new game' })).toHaveCount(0);
 });
 
+test('next to the search, a quiet link adds a game, even with the switch for the main location', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newLocation(key, 'Holiday flat');
+	await newGame(key, home, { title: 'Azul' });
+	for (const width of [320, 390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto('/games');
+		const link = page.getByRole('search').getByRole('link', { name: 'Add game', exact: true });
+		await expect(link).toBeVisible();
+		await expect(page.getByRole('button', { name: 'Only Home', exact: true })).toBeVisible();
+		expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth - document.body.getBoundingClientRect().width)
+		).toBeLessThanOrEqual(0);
+		// Not a filled button: “What shall we play?” stays the main action.
+		await expect(page.getByRole('button', { name: 'Add game' })).toHaveCount(0);
+	}
+	await page.getByRole('search').getByRole('link', { name: 'Add game', exact: true }).click();
+	await expect(page).toHaveURL('/games/new');
+});
+
 test('5 players and 1 hr show exactly the matching games, ordered by recommendation', async ({
 	page
 }) => {
