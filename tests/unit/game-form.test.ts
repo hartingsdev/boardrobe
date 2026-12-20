@@ -31,9 +31,9 @@ function data(values: Record<string, string | (string | number)[]>) {
 
 describe('form for games', () => {
 	it('turns empty fields into unknown values', () => {
-		expect(inputFromForm(data({ title: 'Azul', locationId: '3' }))).toEqual({
+		expect(inputFromForm(data({ title: 'Azul', locations: '', locationIds: ['3'] }))).toEqual({
 			title: 'Azul',
-			locationId: 3,
+			locationIds: [3],
 			minPlayers: null,
 			maxPlayers: null,
 			bestPlayers: [],
@@ -50,6 +50,7 @@ describe('form for games', () => {
 			bggUrl: null,
 			rulesUrl: null,
 			categories: [],
+			tags: [],
 			mode: null,
 			feel: [],
 			setupMinutes: null,
@@ -68,7 +69,8 @@ describe('form for games', () => {
 			inputFromForm(
 				data({
 					title: 'Azul',
-					locationId: '3',
+					locations: '',
+					locationIds: ['3'],
 					minPlayers: ' 2 ',
 					maxPlayers: '4',
 					bestPlayers: ['3', '4'],
@@ -103,7 +105,8 @@ describe('form for games', () => {
 		const input = inputFromForm(
 			data({
 				title: 'Azul',
-				locationId: '3',
+				locations: '',
+					locationIds: ['3'],
 				weight: '2,27',
 				bggRating: '7.8',
 				mode: 'teams',
@@ -128,7 +131,7 @@ describe('form for games', () => {
 			setupMinutes: 0,
 			explainMinutes: 10,
 			explainerIds: [],
-			newExplainers: [' Anna ', 'Ben'],
+			newExplainers: ['Anna', 'Ben'],
 			description: 'Build a wonder.',
 			edition: 'Second',
 			year: 2020,
@@ -166,12 +169,12 @@ describe('form for games', () => {
 		const { db, a } = testDb();
 		const locationId = String(createLocation(db, a, 'Home'));
 		const create = (extra: Record<string, string | string[]>) => () =>
-			createGame(db, a, inputFromForm(data({ title: 'Azul', locationId, ...extra })));
+			createGame(db, a, inputFromForm(data({ title: 'Azul', locations: '', locationIds: [locationId], ...extra })));
 		expectDomainError(create({ minPlayers: 'two' }), 'invalid', 'minPlayers');
 		expectDomainError(create({ maxMinutes: '0x10' }), 'invalid', 'maxMinutes');
 		expectDomainError(create({ bestPlayers: ['3', 'three'] }), 'invalid', 'bestPlayers');
 		expectDomainError(create({ poorPlayers: ['0'] }), 'invalid', 'poorPlayers');
-		expectDomainError(create({ locationId: '' }), 'invalid', 'locationId');
+		expectDomainError(create({ locationIds: [] }), 'invalid', 'locationIds');
 		expectDomainError(create({ title: ' ' }), 'invalid', 'title');
 		expectDomainError(create({ motif: 'dragon' }), 'invalid', 'motif');
 		expectDomainError(create({ weight: 'two' }), 'invalid', 'weight');
@@ -209,7 +212,7 @@ describe('form for games', () => {
 		const { db, a } = testDb();
 		const locationId = String(createLocation(db, a, 'Home'));
 		const create = (extra: Record<string, string | string[]>) => () =>
-			createGame(db, a, inputFromForm(data({ title: 'Azul', locationId, ...extra })));
+			createGame(db, a, inputFromForm(data({ title: 'Azul', locations: '', locationIds: [locationId], ...extra })));
 		expectDomainError(create({ bestPlayers: ['3'], poorPlayers: ['3'] }), 'invalid', 'poorPlayers');
 		expectDomainError(create({ maxPlayers: '4', bestPlayers: ['5'] }), 'invalid', 'bestPlayers');
 	});
@@ -288,9 +291,8 @@ describe('posterPreview', () => {
 		{ title: 'Azul' }
 	])('shows the poster that will be saved while you are still typing: %j', (changes) => {
 		const { db, a } = testDb();
-		const locationId = String(createLocation(db, a, 'Home'));
-		const values = { ...submittedValues(), locationId, ...changes };
-		const game = createGame(db, a, inputFromForm(data(values)));
+		const values = { ...submittedValues(), locationIds: [createLocation(db, a, 'Home')], ...changes };
+		const game = createGame(db, a, inputFromForm(data({ ...values, locations: '' })));
 		expect(posterSvg(posterPreview(values, game.id))).toBe(posterSvg(game));
 	});
 
@@ -304,7 +306,7 @@ describe('posterPreview', () => {
 	);
 
 	it('copes with an empty form', () => {
-		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', categories: [], motif: null, color: null });
+		expect(posterPreview(submittedValues(), 0)).toEqual({ id: 0, title: '', categories: [], tags: [], motif: null, color: null });
 	});
 });
 

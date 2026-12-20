@@ -16,7 +16,7 @@ import {
 	type NewGameInput
 } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
-import { setGameCategories } from '#lib/server/domain/categories.js';
+import { CATEGORIES, TAGS, namesJson, setGameLabels } from '#lib/server/domain/labels.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 import { EXPANSIONS_JSON, insertExpansion, sortExpansions } from '#lib/server/domain/expansions.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
@@ -30,16 +30,17 @@ const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers
 	min_age AS minAge, weight, bgg_rating AS bggRating, bgg_rated_on AS bggRatedOn, bgg_url AS bggUrl,
 	rules_url AS rulesUrl, mode, feel, setup_minutes AS setupMinutes,
 	explain_minutes AS explainMinutes,
-	(SELECT json_group_array(c.name ORDER BY gc.position)
-	   FROM game_categories gc JOIN categories c ON c.id = gc.category_id
-	  WHERE gc.game_id = games.id AND c.account_id = games.account_id) AS categories,
+	${namesJson(CATEGORIES)} AS categories,
+	${namesJson(TAGS)} AS tags,
+	(SELECT json_group_array(fl.location_id ORDER BY fl.location_id) FROM game_further_locations fl
+	  WHERE fl.game_id = games.id) AS locationIds,
 	(SELECT json_group_array(player_id) FROM game_explainers WHERE game_id = games.id) AS explainerIds,
 	${EXPANSIONS_JSON} AS expansions,
 	estimated, note, color, motif, played_before AS playedBefore, image_id AS imageId,
 	archived_at AS archivedAt`;
 
 /** Details stored as a JSON array. */
-type JsonList = 'bestPlayers' | 'poorPlayers' | 'categories' | 'feel' | 'explainerIds' | 'expansions' | 'estimated';
+type JsonList = 'bestPlayers' | 'poorPlayers' | 'categories' | 'tags' | 'locationIds' | 'feel' | 'explainerIds' | 'expansions' | 'estimated';
 type GameRow = Omit<Game, JsonList | 'playedBefore'> &
 	Record<JsonList, string> & { playedBefore: number | null };
 
@@ -49,6 +50,9 @@ function toGame(row: GameRow): Game {
 		bestPlayers: JSON.parse(row.bestPlayers) as number[],
 		poorPlayers: JSON.parse(row.poorPlayers) as number[],
 		categories: JSON.parse(row.categories) as string[],
+		tags: JSON.parse(row.tags) as string[],
+		// The row holds the further ones; there are none without a first one.
+		locationIds: row.locationId === null ? [] : [row.locationId, ...(JSON.parse(row.locationIds) as number[])],
 		feel: JSON.parse(row.feel) as Game['feel'],
 		explainerIds: (JSON.parse(row.explainerIds) as number[]).sort((a, b) => a - b),
 		expansions: sortExpansions(JSON.parse(row.expansions) as Game['expansions']),
@@ -102,6 +106,36 @@ function ratedOn(rating: number | null, day: string | null | undefined, now: Dat
 		);
 	}
 	return day ?? today;
+}
+
+/**
+ * The locations a request names, checked and the first one first; `undefined` if it names none. `first` is
+ * the first one so far and stays it as long as it is in the list, so that adding a second location does not
+ * change what plays suggest.
+ */
+function chosenLocations(
+	db: Database,
+	accountId: number,
+	{ locationId, locationIds }: Pick<GameInput, 'locationId' | 'locationIds'>,
+	first: number | null
+): number[] | undefined {
+	if (locationId !== undefined) requireLocation(db, accountId, locationId, 'locationId');
+	if (!locationIds) return locationId === undefined ? undefined : [locationId];
+	for (const id of locationIds) requireLocation(db, accountId, id, 'locationIds');
+	if (locationId !== undefined && !locationIds.includes(locationId)) {
+		throw new DomainError('invalid', 'locationId has to be one of the locations in locationIds.', 'locationId');
+	}
+	const leading = locationId ?? (first !== null && locationIds.includes(first) ? first : locationIds[0]);
+	return [leading, ...locationIds.filter((id) => id !== leading)];
+}
+
+/** Stores all locations after the first, which is in `games` itself. */
+function setFurtherLocations(db: Database, accountId: number, gameId: number, [, ...further]: number[]): void {
+	db.prepare(
+		'DELETE FROM game_further_locations WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
+	).run(gameId, accountId);
+	const insert = db.prepare('INSERT INTO game_further_locations (game_id, location_id) VALUES (?, ?)');
+	for (const id of further) insert.run(gameId, id);
 }
 
 /** Replaces the players who can explain the game: the ids and the names together are the whole list. */
@@ -201,7 +235,7 @@ export function getGame(db: Database, accountId: number, id: number): Game {
 }
 
 /** The columns with the details of a game and their values, the same for creating and changing. */
-const details = (game: Omit<Game, 'id' | 'categories' | 'expansions' | 'imageId' | 'archivedAt'>) => ({
+const details = (game: Omit<Game, 'id' | 'categories' | 'tags' | 'locationIds' | 'expansions' | 'imageId' | 'archivedAt'>) => ({
 	title: game.title,
 	title_key: textKey(game.title),
 	location_id: game.locationId,
@@ -242,12 +276,13 @@ export function createGame(
 	const data = parseInput(gameInputSchema, input);
 	return db
 		.transaction(() => {
-			requireLocation(db, accountId, data.locationId, 'locationId');
+			const locationIds = chosenLocations(db, accountId, data, null);
+			if (!locationIds) throw new DomainError('invalid', 'Choose a location.', 'locationId');
 			const weight = data.weight ?? null;
 			const bggRating = data.bggRating ?? null;
 			const game = {
 				title: data.title,
-				locationId: data.locationId,
+				locationId: locationIds[0],
 				minPlayers: data.minPlayers ?? null,
 				maxPlayers: data.maxPlayers ?? null,
 				bestPlayers: data.bestPlayers ?? [],
@@ -265,6 +300,7 @@ export function createGame(
 				bggUrl: data.bggUrl ?? null,
 				rulesUrl: data.rulesUrl ?? null,
 				categories: data.categories ?? [],
+				tags: data.tags ?? [],
 				mode: data.mode ?? null,
 				feel: data.feel ?? [],
 				setupMinutes: data.setupMinutes ?? null,
@@ -287,7 +323,9 @@ export function createGame(
 					)
 					.run(row).lastInsertRowid
 			);
-			setGameCategories(db, accountId, id, game.categories);
+			setGameLabels(CATEGORIES, db, accountId, id, game.categories);
+			setGameLabels(TAGS, db, accountId, id, game.tags);
+			setFurtherLocations(db, accountId, id, locationIds);
 			setExplainers(db, accountId, id, data);
 			for (const expansion of data.expansions ?? []) {
 				insertExpansion(db, accountId, id, expansion, 'expansions');
@@ -305,6 +343,7 @@ export const gameSearchSchema = strictFilters({
 	maxMinutes: minutesSchema.optional(),
 	complexity: complexitySchema.optional(),
 	category: z.string({ error: 'The category must be text.' }).optional(),
+	tag: z.string({ error: 'The tag must be text.' }).optional(),
 	archived: z.boolean({ error: 'archived must be true or false.' }).optional()
 });
 
@@ -319,6 +358,8 @@ export interface GameQuery {
 	complexity?: Complexity;
 	/** Whole name of a category, regardless of upper and lower case. */
 	category?: string;
+	/** The same for a tag. */
+	tag?: string;
 	/** `false` (default): games on the shelf; `true`: archived ones. */
 	archived?: boolean;
 }
@@ -343,8 +384,10 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
 		params.push(text);
 	}
 	if (q.locationId !== undefined) {
-		where.push('location_id = ?');
-		params.push(q.locationId);
+		where.push(
+			'(location_id = ? OR EXISTS (SELECT 1 FROM game_further_locations fl WHERE fl.game_id = games.id AND fl.location_id = ?))'
+		);
+		params.push(q.locationId, q.locationId);
 	}
 	if (q.players !== undefined) {
 		// Both limits have to be known; NULL drops out of the comparison and so out of the selection.
@@ -363,8 +406,10 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
 	let games = (
 		db.prepare(`SELECT ${COLUMNS} FROM games WHERE ${where.join(' AND ')}`).all(...params) as GameRow[]
 	).map(toGame);
-	const category = q.category === undefined ? '' : textKey(q.category);
-	if (category) games = games.filter((game) => game.categories.some((name) => textKey(name) === category));
+	for (const [field, wanted] of [['categories', q.category], ['tags', q.tag]] as const) {
+		const key = wanted === undefined ? '' : textKey(wanted);
+		if (key) games = games.filter((game) => game[field].some((name) => textKey(name) === key));
+	}
 
 	const collator = new Intl.Collator('en');
 	return games.sort((a, b) => collator.compare(a.title, b.title) || a.id - b.id);
@@ -396,19 +441,19 @@ export function updateGame(
 				Object.entries(data).filter(([, value]) => value !== undefined)
 			) as Partial<GameInput>;
 
-			if (changes.locationId !== undefined) {
-				requireLocation(db, accountId, changes.locationId, 'locationId');
+			const locationIds = chosenLocations(db, accountId, changes, current.locationId);
+			if (locationIds) {
 				if (current.archivedAt !== null) {
 					throw new DomainError(
 						'invalid',
 						'An archived game can’t be moved. Restore it first.',
-						'locationId'
+						changes.locationIds ? 'locationIds' : 'locationId'
 					);
 				}
 			}
 
-			const { estimated: listed, newExplainers, ...fields } = changes;
-			const next: Game = { ...current, ...fields };
+			const { estimated: listed, newExplainers, locationId: _, locationIds: __, ...fields } = changes;
+			const next: Game = { ...current, ...fields, locationId: locationIds?.[0] ?? current.locationId };
 			if (next.weight !== null && ('weight' in fields || 'complexity' in fields)) {
 				next.complexity = followWeight(next.weight, fields.complexity);
 			}
@@ -439,7 +484,9 @@ export function updateGame(
 					.map((name) => `${name} = @${name}`)
 					.join(', ')} WHERE id = @id AND account_id = @accountId`
 			).run({ ...row, id, accountId });
-			if (fields.categories) setGameCategories(db, accountId, id, next.categories);
+			if (fields.categories) setGameLabels(CATEGORIES, db, accountId, id, next.categories);
+			if (fields.tags) setGameLabels(TAGS, db, accountId, id, next.tags);
+			if (locationIds) setFurtherLocations(db, accountId, id, locationIds);
 			if (fields.explainerIds || newExplainers) {
 				setExplainers(db, accountId, id, { explainerIds: fields.explainerIds, newExplainers });
 			}
@@ -505,7 +552,7 @@ export function archiveGame(db: Database, accountId: number, id: number): Game {
 }
 
 /**
- * Restores an archived game, at the given location, otherwise at its old one. If it no longer has one
+ * Restores an archived game, only at the given location, otherwise at its old ones. If it no longer has one
  * (the location was deleted), `locationId` is required. A game on the shelf stays where it is.
  */
 export function restoreGame(db: Database, accountId: number, id: number, locationId?: number): Game {
@@ -527,6 +574,7 @@ export function restoreGame(db: Database, accountId: number, id: number, locatio
 				id,
 				accountId
 			);
+			if (locationId !== undefined) setFurtherLocations(db, accountId, id, [locationId]);
 			return getGame(db, accountId, id);
 		})
 		.immediate();

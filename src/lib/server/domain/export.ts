@@ -1,19 +1,20 @@
 import type { Play } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
-import { listCategories } from '#lib/server/domain/categories.js';
+import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { publicGame, searchGames, type PublicGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers, type Player } from '#lib/server/domain/players.js';
 import { newestPlays } from '#lib/server/domain/plays.js';
 
 export interface AccountExport {
-	/** Changes when the shape or the values of the file change incompatibly. 2: English values for complexity and motif. 3: categories instead of tags. */
+	/** Changes when the shape or the values of the file change incompatibly. 2: English values for complexity and motif. 3: categories and tags as lists of the account. */
 	version: 3;
 	exportedAt: string;
 	locations: { id: number; name: string; isMain: boolean }[];
 	players: Player[];
 	/** The whole list, also those no game has. */
 	categories: { id: number; name: string }[];
+	tags: { id: number; name: string }[];
 	/** First those on the shelf, then the archived ones. */
 	games: PublicGame[];
 	plays: Play[];
@@ -31,7 +32,8 @@ export function exportAccount(db: Database, accountId: number, now: Date = new D
 			exportedAt: now.toISOString(),
 			locations: listLocations(db, accountId).map(({ id, name, isMain }) => ({ id, name, isMain })),
 			players: listPlayers(db, accountId),
-			categories: listCategories(db, accountId).map(({ id, name }) => ({ id, name })),
+			categories: listLabels(CATEGORIES, db, accountId).map(({ id, name }) => ({ id, name })),
+			tags: listLabels(TAGS, db, accountId).map(({ id, name }) => ({ id, name })),
 			games: [
 				...searchGames(db, accountId, {}),
 				...searchGames(db, accountId, { archived: true })

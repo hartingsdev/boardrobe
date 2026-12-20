@@ -85,6 +85,7 @@
 	const about = $derived<Fact[]>(
 		[
 			{ label: 'Categories', value: game.categories.join(', '), fields: ['categories'] as Estimable[] },
+			{ label: 'Tags', value: game.tags.join(', '), fields: ['tags'] as Estimable[] },
 			{ label: 'How it plays', value: styleText(game), fields: ['mode', 'feel'] as Estimable[] },
 			{
 				label: 'Getting started',
@@ -121,7 +122,9 @@
 	/** The title has a word that may be too long for one line. */
 	const long = $derived(/\p{L}{14}/u.test(game.title));
 
-	const place = $derived(locations.find(({ id }) => id === game.locationId)?.name ?? '');
+	const places = $derived(
+		game.locationIds.map((id) => locations.find((location) => location.id === id)?.name).filter((name) => name !== undefined)
+	);
 
 	let busy = $state(false);
 	let root: HTMLElement;
@@ -156,9 +159,10 @@
 		};
 
 	const move: SubmitFunction = (input) => {
-		const target = locations.find(({ id }) => String(id) === input.formData.get('locationId'));
-		if (!target || target.id === game.locationId) return input.cancel();
-		return send(`“${game.title}” moved to ${target.name}`)(input);
+		const name = (field: string) =>
+			locations.find(({ id }) => String(id) === input.formData.get(field))?.name;
+		const [added, removed] = [name('add'), name('remove')];
+		return send(added ? `“${game.title}” is now at ${added}` : `“${game.title}” is no longer at ${removed}`)(input);
 	};
 
 	/**
@@ -233,7 +237,7 @@
 
 		<div class="sections">
 			{#if about.length || links.length || game.note}
-				<Section name="about" title="About" fact={game.categories.join(', ')}>
+				<Section name="about" title="About" fact={(game.categories.length ? game.categories : game.tags).join(', ')}>
 					{#if about.length || links.length}
 						<dl class="about">
 							{#each about as fact (fact.label)}
@@ -313,10 +317,11 @@
 			{/if}
 
 			{#if !game.archivedAt}
-				<Section name="location" title="Location" fact={place}>
+				<Section name="location" title={places.length > 1 ? 'Locations' : 'Location'} fact={places.join(', ')}>
 					<form class="chips" method="POST" action={action('move')} use:enhance={move}>
 						{#each locations as { id, name } (id)}
-							<Toggle type="submit" label={name} name="locationId" value={id} pressed={game.locationId === id} />
+							{@const here = game.locationIds.includes(id)}
+							<Toggle type="submit" label={name} name={here ? 'remove' : 'add'} value={id} pressed={here} />
 						{/each}
 					</form>
 				</Section>

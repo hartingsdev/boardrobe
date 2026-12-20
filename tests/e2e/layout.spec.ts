@@ -132,6 +132,8 @@ async function seed() {
 		bggUrl: 'https://example.org/game',
 		rulesUrl: 'https://example.org/rules.pdf',
 		categories: ['Family', 'Strategy', 'Party', 'Thematic', 'Abstract', 'Children', 'War', 'Customizable', 'Nochmallanggeschriebenekategorieohnepaus'],
+		tags: ['Drafting', 'Card game', 'Nochmallanggeschriebenesschlagwortohnepause'.slice(0, 40)],
+		locationIds: (await restOk(key, 'GET', '/locations')).locations.map(({ id }: { id: number }) => id),
 		mode: 'competitive',
 		feel: ['sociable', 'thinky', 'relaxed', 'tense'],
 		setupMinutes: 5,
@@ -154,7 +156,7 @@ async function seed() {
 /** Opens the groups of further details in the form for games. */
 async function openGroups(page: Page) {
 	const groups = page.locator('form summary');
-	await expect(groups).toHaveCount(3);
+	await expect(groups).toHaveCount(4);
 	for (const group of await groups.all()) await group.click();
 }
 
@@ -201,6 +203,7 @@ const AREAS: Area[] = [
 	{ name: 'Locations', path: () => '/more/locations', ready: heading('Locations') },
 	{ name: 'Edit location', path: () => `/more/locations?edit=${fx.location}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Categories', path: () => '/more/categories', ready: heading('Categories') },
+	{ name: 'Tags', path: () => '/more/tags', ready: heading('Tags') },
 	{
 		name: 'Edit category',
 		path: () => '/more/categories',
@@ -245,6 +248,13 @@ const AREAS: Area[] = [
 			await page.getByRole('button', { name: 'Save' }).click();
 		},
 		ready: (page) => page.locator('input[aria-invalid=true]')
+	},
+	{
+		name: 'Form: log a play somewhere else',
+		path: () => '/diary/new',
+		prepare: (page) => page.getByRole('dialog').getByLabel('Location').selectOption('Somewhere else …'),
+		ready: (page) => page.getByLabel('Where?'),
+		sheet: () => true
 	},
 	{
 		name: 'Form: log a play with expansions',

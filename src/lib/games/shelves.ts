@@ -59,7 +59,7 @@ export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 
 	for (const game of games) {
 		if (text && !textKey(game.title).includes(text)) continue;
-		if (f.locationId !== null && game.locationId !== f.locationId) continue;
+		if (f.locationId !== null && !game.locationIds.includes(f.locationId)) continue;
 
 		let unknown = false;
 		if (f.players !== null) {

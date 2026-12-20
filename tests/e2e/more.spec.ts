@@ -16,13 +16,14 @@ test('“More” names all areas in a fixed order, each has its page', async ({ 
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Add game', 'Locations', 'Categories', 'Players', 'Archived games', 'Access for AI and API', 'Export data', 'Sign out'];
+	const names = ['Add game', 'Locations', 'Categories', 'Tags', 'Players', 'Archived games', 'Access for AI and API', 'Export data', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
 	await expect(entries.nth(1)).toContainText('Home is the main location');
 	await expect(entries.nth(2)).toContainText('8 categories');
-	await expect(entries.nth(3)).toContainText('Nobody added yet');
-	await expect(entries.nth(4)).toContainText('None');
+	await expect(entries.nth(3)).toContainText('None');
+	await expect(entries.nth(4)).toContainText('Nobody added yet');
+	await expect(entries.nth(5)).toContainText('None');
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
@@ -32,11 +33,11 @@ test('“More” names all areas in a fixed order, each has its page', async ({ 
 	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Ben', 'Anna'] }, 201);
 	await restOk(key, 'POST', `/games/${game.id}/archive`);
 	await page.reload();
-	await expect(entries.nth(3)).toContainText('Anna, Ben');
+	await expect(entries.nth(4)).toContainText('Anna, Ben');
 	for (const name of ['Cem', 'Dana', 'Eva']) await restOk(key, 'POST', '/players', { name }, 201);
 	await page.reload();
-	await expect(entries.nth(3)).toContainText('Anna, Ben, Cem and 2 more');
-	await expect(entries.nth(4)).toContainText('1 game');
+	await expect(entries.nth(4)).toContainText('Anna, Ben, Cem and 2 more');
+	await expect(entries.nth(5)).toContainText('1 game');
 });
 
 test('signing out ends the session and deletes drafts', async ({ page }) => {

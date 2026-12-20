@@ -17,7 +17,11 @@ export const load: PageServerLoad = ({ locals }) => {
 		games: searchGames(db, accountId, { archived: true }).map((game) => ({
 			...posterOf(game),
 			plays: counts.get(game.id) ?? 0,
-			location: locations.find((location) => location.id === game.locationId)?.name ?? null
+			location:
+				locations
+					.filter((location) => game.locationIds.includes(location.id))
+					.map(({ name }) => name)
+					.join(', ') || null
 		}))
 	};
 };

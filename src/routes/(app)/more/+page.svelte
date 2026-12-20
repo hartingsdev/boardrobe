@@ -24,6 +24,11 @@
 			label: 'Categories',
 			text: data.categories === 0 ? 'None' : data.categories === 1 ? '1 category' : `${data.categories} categories`
 		},
+		{
+			href: '/more/tags',
+			label: 'Tags',
+			text: data.tags === 0 ? 'None' : data.tags === 1 ? '1 tag' : `${data.tags} tags`
+		},
 		{ href: '/more/players', label: 'Players', text: people || 'Nobody added yet' },
 		{
 			href: '/more/archive',

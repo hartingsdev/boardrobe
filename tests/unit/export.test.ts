@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createKey } from '#lib/server/auth/keys.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { exportAccount } from '#lib/server/domain/export.js';
-import { createCategory } from '#lib/server/domain/categories.js';
+import { CATEGORIES, createLabel } from '#lib/server/domain/labels.js';
 import { archiveGame, createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer } from '#lib/server/domain/players.js';
@@ -17,7 +17,7 @@ describe('exportAccount', () => {
 		const home = createLocation(db, a, 'Home');
 		const away = createLocation(db, a, 'Holiday home');
 		const anna = createPlayer(db, a, 'Anna');
-		const unused = createCategory(db, a, 'Unused');
+		const unused = createLabel(CATEGORIES, db, a, 'Unused');
 		const azul = createGame(db, a, {
 			title: 'Azul',
 			locationId: home,
@@ -29,6 +29,7 @@ describe('exportAccount', () => {
 			poorPlayers: [2],
 			estimated: ['categories', 'bestPlayers', 'poorPlayers'],
 			categories: ['Tile-laying'],
+			tags: ['Portugal'],
 			rulesUrl: 'https://example.org/rules',
 			explainerIds: [anna],
 			expansions: [{ name: 'Crystal Mosaic', year: 2020 }]
@@ -38,7 +39,7 @@ describe('exportAccount', () => {
 		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `No. ${i}` }, NOW);
 
 		const data = exportAccount(db, a, NOW);
-		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'categories', 'games', 'plays']);
+		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'categories', 'tags', 'games', 'plays']);
 		expect(data).toMatchObject({ version: 3, exportedAt: '2026-12-18T12:00:00.000Z' });
 		expect(data.locations).toEqual([
 			{ id: home, name: 'Home', isMain: true },
@@ -49,6 +50,7 @@ describe('exportAccount', () => {
 			{ id: expect.any(Number), name: 'Tile-laying' },
 			{ id: unused, name: 'Unused' }
 		]);
+		expect(data.tags).toEqual([{ id: expect.any(Number), name: 'Portugal' }]);
 		const exported = (id: number) => {
 			const { imageId, ...rest } = getGame(db, a, id);
 			return { ...rest, hasImage: imageId !== null };

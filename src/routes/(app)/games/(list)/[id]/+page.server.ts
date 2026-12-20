@@ -42,7 +42,11 @@ async function change(
 export const actions = {
 	move: (event) =>
 		change(event, (db, accountId, id, form) => {
-			updateGame(db, accountId, id, { locationId: Number(form.get('locationId')) });
+			// Adds one location or takes one away; the last one cannot go.
+			const { locationIds } = getGame(db, accountId, id);
+			const [added, removed] = [form.get('add'), form.get('remove')];
+			const left = locationIds.filter((location) => removed === null || location !== Number(removed));
+			updateGame(db, accountId, id, { locationIds: added === null ? left : [...left, Number(added)] });
 		}),
 	/** “Looks right”: removes the “estimated” mark from the given fields. */
 	confirm: (event) =>

@@ -35,6 +35,7 @@
 	values={form?.values ?? formValues(data.game, data.players)}
 	locations={data.locations}
 	categories={data.categories}
+	tags={data.tags}
 	players={data.players}
 	estimated={data.game.estimated}
 	ratedOn={data.game.bggRatedOn}

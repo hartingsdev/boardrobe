@@ -63,6 +63,59 @@ describe('Motif', () => {
 	});
 });
 
+describe('Several locations', () => {
+	it('keeps the first one first and finds the game at each', () => {
+		const attic = createLocation(fx.db, fx.a, 'Attic');
+		const game = make('Azul', { locationIds: [cellarA, homeA, cellarA] }, fx.a, cellarA);
+		expect(game).toMatchObject({ locationId: cellarA, locationIds: [cellarA, homeA] });
+		for (const locationId of [homeA, cellarA]) expect(titles(searchGames(fx.db, fx.a, { locationId }))).toEqual(['Azul']);
+		expect(searchGames(fx.db, fx.a, { locationId: attic })).toEqual([]);
+		expect(listLocations(fx.db, fx.a).map(({ gameCount }) => gameCount)).toEqual([1, 1, 0]);
+		const change = (patch: Partial<GameInput>) => updateGame(fx.db, fx.a, game.id, patch).locationIds;
+		expect(change({ note: 'x' })).toEqual([cellarA, homeA]);
+		// The order of the list does not matter as long as the first one is still in it.
+		expect(change({ locationIds: [attic, homeA, cellarA] })).toEqual([cellarA, homeA, attic]);
+		expect(change({ locationIds: [attic, homeA] })).toEqual([attic, homeA]);
+		expect(change({ locationId: homeA, locationIds: [attic, homeA] })).toEqual([homeA, attic]);
+		// A single one replaces all.
+		expect(change({ locationId: cellarA })).toEqual([cellarA]);
+	});
+
+	it('needs at least one, only own ones, and a first one from the list', () => {
+		const game = make('Azul');
+		expectDomainError(() => createGame(fx.db, fx.a, { title: 'New' }), 'invalid', 'locationId');
+		expectDomainError(() => createGame(fx.db, fx.a, { title: 'New', locationIds: [] }), 'invalid', 'locationIds');
+		for (const run of [
+			() => updateGame(fx.db, fx.a, game.id, { locationIds: [homeA, homeB] }),
+			() => createGame(fx.db, fx.a, { title: 'New', locationIds: [homeA, 999] })
+		]) {
+			expectDomainError(run, 'not_found', 'locationIds');
+		}
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { locationIds: [] }), 'invalid', 'locationIds');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { locationId: homeA, locationIds: [cellarA] }), 'invalid', 'locationId');
+		expect(getGame(fx.db, fx.a, game.id).locationIds).toEqual([homeA]);
+		expect(searchGames(fx.db, fx.a, {})).toHaveLength(1);
+	});
+
+	it('a location with a game cannot be deleted even if it is not the first; archived games lose only that one', () => {
+		const game = make('Azul', { locationIds: [homeA, cellarA] });
+		expectDomainError(() => deleteLocation(fx.db, fx.a, cellarA), 'conflict');
+		archiveGame(fx.db, fx.a, game.id);
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, { locationIds: [cellarA] }), 'invalid', 'locationIds');
+		deleteLocation(fx.db, fx.a, homeA);
+		expect(getGame(fx.db, fx.a, game.id).locationIds).toEqual([cellarA]);
+		expect(restoreGame(fx.db, fx.a, game.id).locationIds).toEqual([cellarA]);
+	});
+
+	it('comes back from the archive to all its locations, or only to the given one', () => {
+		const game = make('Azul', { locationIds: [homeA, cellarA] });
+		archiveGame(fx.db, fx.a, game.id);
+		expect(restoreGame(fx.db, fx.a, game.id).locationIds).toEqual([homeA, cellarA]);
+		archiveGame(fx.db, fx.a, game.id);
+		expect(restoreGame(fx.db, fx.a, game.id, cellarA).locationIds).toEqual([cellarA]);
+	});
+});
+
 describe('Further details', () => {
 	const NOW = new Date('2026-12-20T12:00:00Z');
 
@@ -214,6 +267,8 @@ describe('createGame', () => {
 			id: expect.any(Number),
 			title: 'Azul',
 			locationId: homeA,
+			locationIds: [homeA],
+			tags: [],
 			minPlayers: null,
 			maxPlayers: null,
 			minMinutes: null,
@@ -259,6 +314,7 @@ describe('createGame', () => {
 			maxMinutes: 45,
 			complexity: 'medium',
 			categories: ['Tile-laying', 'Family'],
+			tags: ['Portugal'],
 			edition: 'Second Edition',
 			year: 2020,
 			description: 'Lay tiles for the king.',
@@ -281,10 +337,11 @@ describe('createGame', () => {
 			poorPlayers: [2],
 			estimated: ['maxPlayers', 'bestPlayers', 'weight', 'mode']
 		};
-		const { id, imageId, archivedAt, expansions, ...stored } = createGame(fx.db, fx.a, input) as Game;
+		const { id, imageId, archivedAt, expansions, locationIds, ...stored } = createGame(fx.db, fx.a, input) as Game;
 		expect(stored).toEqual(input);
 		expect(imageId).toBeNull();
 		expect(expansions).toEqual([]);
+		expect(locationIds).toEqual([cellarA]);
 		expect(archivedAt).toBeNull();
 		expect(id).toBeGreaterThan(0);
 	});
@@ -1165,7 +1222,7 @@ describe('archiveGame and restoreGame', () => {
 	it('restores with a location', () => {
 		const game = make('Azul');
 		archiveGame(fx.db, fx.a, game.id);
-		expect(restoreGame(fx.db, fx.a, game.id, cellarA)).toEqual({ ...game, locationId: cellarA });
+		expect(restoreGame(fx.db, fx.a, game.id, cellarA)).toEqual({ ...game, locationId: cellarA, locationIds: [cellarA] });
 		expect(titles(searchGames(fx.db, fx.a, {}))).toEqual(['Azul']);
 	});
 
@@ -1184,7 +1241,7 @@ describe('archiveGame and restoreGame', () => {
 		const error = expectDomainError(() => restoreGame(fx.db, fx.a, game.id), 'invalid', 'locationId');
 		expect(error.message).toBe('Choose a location for the game to go back to.');
 		expect(getGame(fx.db, fx.a, game.id).archivedAt).not.toBeNull();
-		expect(restoreGame(fx.db, fx.a, game.id, homeA)).toEqual({ ...game, locationId: homeA, archivedAt: null });
+		expect(restoreGame(fx.db, fx.a, game.id, homeA)).toEqual({ ...game, locationId: homeA, locationIds: [homeA], archivedAt: null });
 	});
 
 	it('gives not_found when restoring to locations that are unknown or belong to someone else', () => {

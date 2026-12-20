@@ -12,6 +12,7 @@ export const GET: RequestHandler = api(
 			maxMinutes: 'int',
 			complexity: 'text',
 			category: 'text',
+			tag: 'text',
 			archived: 'bool'
 		}
 	},

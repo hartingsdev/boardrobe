@@ -128,14 +128,14 @@
 			{#each shelves as shelf, index (shelf.key)}
 				<PosterWall title={shelf.title} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
-						{@const { id, locationId } = game}
+						{@const { id, locationIds } = game}
 						<PosterTile
 							{game}
 							href="/games/{id}{query}"
 							players={filter.players}
-							elsewhere={locationId !== null && locationId !== main?.id
-								? (names.get(locationId) ?? null)
-								: null}
+							elsewhere={main && locationIds.includes(main.id)
+								? null
+								: locationIds.map((location) => names.get(location)).join(', ') || null}
 						/>
 					{/each}
 					<!-- After the last game: quiet, so that “What shall we play?” stays the main action. -->

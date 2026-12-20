@@ -3,6 +3,8 @@ import { textKey, type Play, type PlayInput } from '#lib/games/types.js';
 
 /** The option “location stays as it is saved”, even if it no longer exists. */
 export const KEEP = 'keep';
+/** The option for a place that is not one of the locations; its name is in a field of its own. */
+export const ELSEWHERE = 'elsewhere';
 
 export interface NewPlayer {
 	name: string;
@@ -13,8 +15,10 @@ export interface NewPlayer {
 export interface PlayFormValues {
 	gameId: string;
 	playedOn: string;
-	/** Number, empty for none, or `KEEP`. */
+	/** Number, empty for none, `KEEP` or `ELSEWHERE`. */
 	locationId: string;
+	/** The place for `ELSEWHERE`. */
+	place: string;
 	playerIds: number[];
 	newPlayers: NewPlayer[];
 	/** The expansions used; they belong to the chosen game. */
@@ -32,6 +36,7 @@ export function playValues(play: Play): PlayFormValues {
 		gameId: String(play.game.id),
 		playedOn: play.playedOn,
 		locationId: play.locationId === null && play.locationName === null ? '' : KEEP,
+		place: '',
 		playerIds: play.players.map(({ id }) => id),
 		newPlayers: [],
 		// One that has been deleted since can no longer be chosen; the play keeps its name.
@@ -51,7 +56,9 @@ export function playFromForm(data: FormData): PlayInput {
 	return {
 		gameId: number(text('gameId')),
 		playedOn: text('playedOn'),
-		...(location !== KEEP && { locationId: location === '' ? null : number(location) }),
+		...(location === ELSEWHERE
+			? { locationName: text('locationName').trim() }
+			: location !== KEEP && { locationId: location === '' ? null : number(location) }),
 		playerIds: data.getAll('playerIds').map(number),
 		newPlayers: data
 			.getAll('newPlayers')
@@ -79,6 +86,7 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 		play.game.id === input.gameId &&
 		(input.playedOn === undefined || play.playedOn === input.playedOn) &&
 		(input.locationId === undefined || play.locationId === input.locationId) &&
+		(input.locationName === undefined || textKey(play.locationName ?? '') === textKey(input.locationName)) &&
 		play.note === (input.note ?? null) &&
 		play.players.every(({ id, name }) => ids.has(id) || names.has(textKey(name))) &&
 		[...ids].every((id) => storedIds.has(id)) &&
@@ -117,6 +125,7 @@ export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): bo
 			form.gameId,
 			form.playedOn,
 			form.locationId,
+			form.locationId === ELSEWHERE ? form.place.trim() : '',
 			[...form.playerIds].sort((a, b) => a - b),
 			form.newPlayers.filter(({ on }) => on).map(({ name }) => name),
 			[...form.expansionIds].sort((a, b) => a - b),

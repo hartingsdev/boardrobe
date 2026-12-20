@@ -281,11 +281,12 @@ test('even after opening a game directly, the message lies on top of the game an
 	await page.goto(`/games/${game.id}`);
 	// Stays open for the second round.
 	await part(page, 'Location');
-	for (const [size, target] of [[phone, 'Cellar'], [desktop, 'Home']] as const) {
+	// Pressing a place adds it, pressing it again takes it away.
+	for (const [size, text] of [[phone, 'now'], [desktop, 'no longer']] as const) {
 		await page.setViewportSize(size);
 		await page.goto(`/games/${game.id}`);
-		await detail(page).getByRole('button', { name: target }).click();
-		const message = page.getByText(`“Azul” moved to ${target}`);
+		await detail(page).getByRole('button', { name: 'Cellar' }).click();
+		const message = page.getByText(`“Azul” is ${text} at Cellar`);
 		await expect(message).toBeVisible();
 		const onTop = await message.evaluate((element) => {
 			const box = element.getBoundingClientRect();
@@ -316,9 +317,10 @@ test.describe('without JavaScript', () => {
 			await expect(game.getByRole('link', { name: 'Close' })).toBeFocused();
 			expect(await game.boundingBox()).toMatchObject({ x: 0, y: 0, height: 800 });
 			await part(page, 'Location');
+			// On the phone the second place is added, on the computer taken away again.
 			await game.getByRole('button', { name: 'Cellar' }).click();
 			await part(page, 'Location');
-			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
+			await expect(page.getByRole('dialog', { name: 'Azul' }).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', String(size === phone));
 			await page.getByRole('link', { name: 'Close' }).click();
 			await expect(page).toHaveURL('/games?minutes=60');
 			await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -367,7 +369,7 @@ for (const [name, leave] of [
 	});
 }
 
-test('moving in the opened part “Location”', async ({ page }) => {
+test('several locations: added and taken away in the opened part “Location”', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Home');
 	await newLocation(key, 'Cellar');
@@ -381,7 +383,14 @@ test('moving in the opened part “Location”', async ({ page }) => {
 	await part(page, 'Location');
 	await expect(sheet.getByRole('button', { name: 'Home' })).toHaveAttribute('aria-pressed', 'true');
 	await sheet.getByRole('button', { name: 'Cellar' }).click();
-	await expect(toast(page, '“Azul” moved to Cellar')).toBeVisible();
+	await expect(toast(page, '“Azul” is now at Cellar')).toBeVisible();
+	await expect(sheet.getByText('Home, Cellar')).toBeAttached();
+	expect((await restOk(key, 'GET', `/games/${game.id}`)).locationIds).toEqual([home, expect.any(Number)]);
+	await sheet.getByRole('button', { name: 'Home' }).click();
+	await expect(toast(page, '“Azul” is no longer at Home')).toBeVisible();
+	// The last one cannot go.
+	await sheet.getByRole('button', { name: 'Cellar' }).click();
+	await expect(toast(page, 'A game needs at least one location.')).toBeVisible();
 	await expect(sheet.getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
 	await expect(page).toHaveURL(`/games/${game.id}?minutes=60`);
 	await page.keyboard.press('Escape');
@@ -575,14 +584,16 @@ test('editing: errors at the field, inputs stay, only what was changed becomes y
 		'Estimated. If you change it, your value counts.'
 	);
 	await page.getByLabel('Title').fill('Azul Mini');
-	await page.getByLabel('Location').selectOption('Cellar');
+	await page.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Cellar' }).click();
+	await page.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Home' }).click();
 	await max.fill('1');
 	await choose(page, 'Complexity', 'Light');
-	await choose(page, 'Played before the app?', 'Yes');
+	await page.getByLabel('Played before the app?').selectOption('Yes');
+	await page.getByText('Picture and poster').click();
 	await expect(page.getByLabel('Motif').getByRole('option')).toHaveCount(22);
 	await expect(page.getByLabel('Motif')).toHaveValue('');
 	await page.getByLabel('Motif').selectOption('Gem');
-	await choose(page, 'Poster colour', 'Light green');
+	await page.getByRole('radio', { name: 'Light green' }).check();
 	await page.getByLabel('Note').fill('For in between');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(max).toHaveAccessibleDescription(/can’t be below the minimum/);
@@ -598,7 +609,7 @@ test('editing: errors at the field, inputs stay, only what was changed becomes y
 	await expect(detail(page).getByRole('heading', { name: 'Azul Mini' })).toBeVisible();
 	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
 		title: 'Azul Mini',
-		locationId: second,
+		locationIds: [second],
 		minPlayers: 2,
 		maxPlayers: 5,
 		complexity: 'light',
@@ -656,6 +667,8 @@ test('if a moved game no longer matches the filter, the focus goes to the headin
 	await part(page, 'Location');
 	await detail(page).getByRole('button', { name: 'Cellar' }).click();
 	await expect(detail(page).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
+	await detail(page).getByRole('button', { name: 'Home' }).click();
+	await expect(detail(page).getByRole('button', { name: 'Home' })).toHaveAttribute('aria-pressed', 'false');
 	await close(page);
 	await expect(page).toHaveURL('/games?location=main');
 	await expect(page.getByRole('link', { name: /Azul/ })).toHaveCount(0);
@@ -998,7 +1011,9 @@ test('the preview in the form follows title, categories, motif and colour immedi
 	for (const width of [390, 1280]) {
 		await page.setViewportSize({ width, height: 800 });
 		await page.goto(`/games/${game.id}/edit`);
-		const preview = page.getByTestId('preview');
+		await page.getByText('Picture and poster').click();
+		// On a phone in its group, from 720 px beside the form.
+		const preview = page.getByTestId('preview').filter({ visible: true });
 		const look = () => preview.locator('svg').evaluate((svg) => svg.outerHTML);
 		const height = () => page.evaluate(() => document.documentElement.scrollHeight);
 		const plain = await look();
@@ -1040,7 +1055,7 @@ test('the preview in the form follows title, categories, motif and colour immedi
 		await expect(preview.locator('svg')).toBeInViewport({ ratio: 0.9 });
 	}
 	// Once saved, exactly this poster is the result.
-	const last = await page.getByTestId('preview').locator('svg').evaluate((svg) => svg.outerHTML);
+	const last = await page.getByTestId('preview').filter({ visible: true }).locator('svg').evaluate((svg) => svg.outerHTML);
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(detail(page)).toBeVisible();
 	expect(await detail(page).locator('article svg').first().evaluate((svg) => svg.outerHTML)).toBe(last);
@@ -1402,7 +1417,7 @@ test('other people’s expansions do not exist, and neither do those of another 
 const field = (page: Page) => page.getByRole('combobox', { name: 'Categories' });
 /** A suggestion; the lists of the other fields have options too. */
 const option = (page: Page, filter: { name?: string } = {}) =>
-	page.getByRole('listbox', { name: 'Suggestions: Categories' }).getByRole('option', filter);
+	page.getByRole('listbox', { name: /^Suggestions/ }).getByRole('option', filter);
 const chips = (page: Page) => page.getByRole('list', { name: 'Categories' }).getByRole('button');
 
 test('categories with the keyboard: find, create, remove; upper and lower case make no second one', async ({ page }) => {
@@ -1500,4 +1515,24 @@ test('if saving fails, categories stay, also one that was still in the field', a
 	await expect(field(page)).toHaveValue('Draf');
 	await page.reload();
 	await expect(chips(page)).toHaveText(['Family', 'Draf']);
+});
+
+test('tags are a field of their own beside the categories, with a list of their own', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newGame(key, home, { title: 'Other', tags: ['Drafting'] });
+	const game = await newGame(key, home, { title: 'Wonders', categories: ['Family'] });
+	await page.goto(`/games/${game.id}/edit`);
+	const tags = page.getByRole('combobox', { name: 'Tags' });
+	await tags.pressSequentially('fam');
+	// Nothing from the list of the categories.
+	await expect(option(page)).toHaveText(['Create “fam”']);
+	await tags.fill('dra');
+	await page.keyboard.press('Enter');
+	await tags.pressSequentially('Ancient world');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ categories: ['Family'], tags: ['Drafting', 'Ancient world'] });
+	await part(page, 'About');
+	await expect(detail(page).getByText('Drafting, Ancient world')).toBeVisible();
 });

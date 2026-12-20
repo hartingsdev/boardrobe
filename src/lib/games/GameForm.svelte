@@ -39,6 +39,8 @@
 		locations: { id: number; name: string }[];
 		/** The names of the categories the account has. */
 		categories: string[];
+		/** The same for the tags. */
+		tags: string[];
 		/** Who can be chosen as someone who explains the rules. */
 		players: { id: number; name: string }[];
 		/** The day the saved BoardGameGeek rating was looked up. */
@@ -57,6 +59,7 @@
 		values,
 		locations,
 		categories,
+		tags,
 		players,
 		ratedOn = null,
 		estimated = [],
@@ -71,6 +74,7 @@
 	let current = $state(untrack(() => ({ ...values })));
 	/** A category still in the field, not taken yet. */
 	let pendingCategory = $state('');
+	let pendingTag = $state('');
 	/** The same for a player who can explain the rules. */
 	let pendingExplainer = $state('');
 	let busy = $state(false);
@@ -84,6 +88,7 @@
 		() => ({
 			...$state.snapshot(current),
 			categories: adopt(categories, current.categories, [pendingCategory]),
+			tags: adopt(tags, current.tags, [pendingTag]),
 			explainers: adopt(
 				players.map(({ name }) => name),
 				current.explainers,
@@ -122,7 +127,7 @@
 
 	const fields = [
 		'title',
-		'locationId',
+		'locationIds',
 		'minPlayers',
 		'maxPlayers',
 		'bestPlayers',
@@ -131,14 +136,15 @@
 		'maxMinutes',
 		'weight',
 		'categories',
-		'motif',
+		'tags',
 		'note'
 	];
 	/** The further details are folded away, so that the form stays short on a phone. */
 	const groups = {
 		style: ['mode', 'feel'],
 		start: ['setupMinutes', 'explainMinutes', 'explainers'],
-		about: ['description', 'edition', 'year', 'minAge', 'bggRating', 'bggUrl', 'rulesUrl']
+		about: ['description', 'edition', 'year', 'minAge', 'bggRating', 'bggUrl', 'rulesUrl'],
+		picture: ['motif', 'color']
 	} satisfies Record<string, (keyof GameFormValues)[]>;
 	type Group = keyof typeof groups;
 	const holds = (group: Group, field: string | null | undefined) =>
@@ -148,11 +154,13 @@
 		untrack(() => ({
 			style: holds('style', error?.field),
 			start: holds('start', error?.field),
-			about: holds('about', error?.field)
+			about: holds('about', error?.field),
+			picture: holds('picture', error?.field)
 		}))
 	);
 	// A rejected detail must be visible, and only then can it take the focus.
 	$effect.pre(() => {
+		if (pictureError) open.picture = true;
 		for (const group of Object.keys(groups) as Group[]) if (holds(group, error?.field)) open[group] = true;
 	});
 	type TextField =
@@ -305,13 +313,30 @@
 	</Field>
 
 	{#if locations.length}
-		<Field label="Location" error={errorAt('locationId')}>
-			{#snippet children(control)}
-				<select name="locationId" bind:value={current.locationId} {...control}>
-					{#each locations as { id, name } (id)}<option value={String(id)}>{name}</option>{/each}
-				</select>
-			{/snippet}
-		</Field>
+		<fieldset
+			class="counts"
+			tabindex="-1"
+			data-invalid={errorAt('locationIds') ? '' : undefined}
+			aria-describedby={errorAt('locationIds') ? `${id}-locations-error` : undefined}
+		>
+			<legend>{locations.length > 1 ? 'Locations' : 'Location'}</legend>
+			<!-- Says that the form asks for them, even if none is chosen. -->
+			<input type="hidden" name="locations" />
+			<div class="numbers">
+				{#each locations as location (location.id)}
+					<Toggle
+						label={location.name}
+						name="locationIds"
+						value={location.id}
+						bind:pressed={() => current.locationIds.includes(location.id),
+						(on) => (current.locationIds = toggled(current.locationIds, location.id, on))}
+					/>
+				{/each}
+			</div>
+			{#if errorAt('locationIds')}
+				<p class="error" id="{id}-locations-error">{errorAt('locationIds')}</p>
+			{/if}
+		</fieldset>
 	{/if}
 
 	<div class="pair">
@@ -409,13 +434,21 @@
 		name="categories"
 		options={categories}
 		maxlength={40}
-		hint={hint(
-			'categories',
-			'Type to find one or to create a new one. If the motif stays on “Automatic”, it follows them, for example Tile-laying, Card game or Dice game.'
-		)}
+		hint={hint('categories', 'What kind of game is it? Type to find one or to create a new one.')}
 		error={errorAt('categories')}
 		bind:value={current.categories}
 		bind:text={pendingCategory}
+	/>
+
+	<TokenField
+		label="Tags"
+		name="tags"
+		options={tags}
+		maxlength={40}
+		hint={hint('tags', 'Whatever else you want to find again, for example Drafting, Card game or Two-player.')}
+		error={errorAt('tags')}
+		bind:value={current.tags}
+		bind:text={pendingTag}
 	/>
 
 	{#snippet summary(group: Group, title: string)}
@@ -509,49 +542,48 @@
 				{@render text('rulesUrl', 'Link to the rules', undefined, 'url')}
 			</div>
 		</details>
+
+		<details bind:open={open.picture}>
+			{@render summary('picture', 'Picture and poster')}
+			<div class="group">
+				<PictureField
+					current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'large') : null}
+					bind:input={fileInput}
+					bind:removing
+					bind:error={pictureError}
+				/>
+				<div class="poster">
+					<div class="small" aria-hidden="true" data-testid="preview"><Poster game={preview} /></div>
+					<Field label="Motif" hint="Without a picture of your own, the poster is drawn." error={errorAt('motif')}>
+						{#snippet children(control)}
+							<select name="motif" bind:value={current.motif} {...control}>
+								<option value="">Automatic, by tags</option>
+								{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
+							</select>
+						{/snippet}
+					</Field>
+				</div>
+				<fieldset>
+					<legend>Colour <span>{colors[Number(current.color)] ?? colors[0]}</span></legend>
+					<div class="colors">
+						{#each colors as name, n (n)}
+							<label title={name}>
+								<input
+									type="radio"
+									name="color"
+									value={n ? String(n) : ''}
+									class:auto={!n}
+									bind:group={current.color}
+									style:--color={n ? PALETTES[n - 1].sky : 'transparent'}
+								/>
+								<span class="visually-hidden">{name}</span>
+							</label>
+						{/each}
+					</div>
+				</fieldset>
+			</div>
+		</details>
 	</div>
-
-	<!-- Narrow beside the motif, from 720 px beside the whole form. The size is fixed, nothing shifts. -->
-	<div class="preview" aria-hidden="true" data-testid="preview"><div><Poster game={preview} /></div></div>
-
-	<div class="motif">
-		<Field label="Motif" error={errorAt('motif')}>
-			{#snippet children(control)}
-				<select name="motif" bind:value={current.motif} {...control}>
-					<option value="">Automatic</option>
-					{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
-				</select>
-			{/snippet}
-		</Field>
-	</div>
-
-	<fieldset aria-describedby="{id}-color">
-		<legend>Poster colour</legend>
-		<p class="hint" id="{id}-color">
-			“Automatic” uses the colour of the motif.{picture ? '' : ' If no motif is chosen, the colour is only settled once the game has been added.'}
-		</p>
-		<div class="colors">
-			{#each colors as name, n (n)}
-				<label>
-					<input
-						type="radio"
-						name="color"
-						value={n ? String(n) : ''}
-						bind:group={current.color}
-						style:--color={n ? PALETTES[n - 1].sky : 'transparent'}
-					/>
-					<span>{name}</span>
-				</label>
-			{/each}
-		</div>
-	</fieldset>
-
-	<PictureField
-		current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'large') : null}
-		bind:input={fileInput}
-		bind:removing
-		bind:error={pictureError}
-	/>
 
 	<Field label="Note" error={errorAt('note')}>
 		{#snippet children(control)}
@@ -559,16 +591,18 @@
 		{/snippet}
 	</Field>
 
-	<Segmented
-		label="Played before the app?"
-		name="playedBefore"
-		options={[
-			{ value: '', label: 'Not sure' },
-			{ value: 'yes', label: 'Yes' },
-			{ value: 'no', label: 'No' }
-		]}
-		bind:value={current.playedBefore}
-	/>
+	<Field label="Played before the app?">
+		{#snippet children(control)}
+			<select name="playedBefore" bind:value={current.playedBefore} {...control}>
+				<option value="">Not sure</option>
+				<option value="yes">Yes</option>
+				<option value="no">No</option>
+			</select>
+		{/snippet}
+	</Field>
+
+	<!-- From 720 px the preview stands beside the whole form, on a phone in its group. -->
+	<div class="preview" aria-hidden="true" data-testid="preview"><div><Poster game={preview} /></div></div>
 
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={busy}>{submitLabel}</Button>
@@ -581,19 +615,18 @@
 	form {
 		position: relative;
 		display: grid;
-		grid-template-columns: 120px minmax(0, 1fr);
-		gap: var(--s-field) var(--s4);
+		grid-template-columns: minmax(0, 1fr);
+		gap: var(--s-field);
 		max-width: 36rem;
 	}
-	form > :global(*) {
-		grid-column: 1 / -1;
+	.preview {
+		display: none;
 	}
-	form > .preview {
-		grid-column: 1;
-	}
-	form > .motif {
-		grid-column: 2;
-		min-width: 0;
+	.poster {
+		display: grid;
+		grid-template-columns: 96px minmax(0, 1fr);
+		gap: var(--s4);
+		align-items: center;
 	}
 	.general {
 		color: var(--danger);
@@ -687,10 +720,14 @@
 		padding: var(--s2) 0 var(--s5);
 	}
 	.colors {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));
-		gap: 0 var(--s3);
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 var(--s1);
 		margin-top: var(--s1);
+	}
+	.colors label {
+		justify-content: center;
+		min-width: var(--tap);
 	}
 	/* The radio button is the colour field itself; when chosen it has a ring. */
 	.colors input {
@@ -711,8 +748,9 @@
 	.colors input:focus-visible {
 		outline-offset: 7px;
 	}
-	.colors :checked + span {
-		font-weight: 650;
+	/* No colour of its own: struck through. */
+	.colors .auto {
+		background: linear-gradient(to top right, transparent 46%, var(--line-control) 46% 54%, transparent 54%);
 	}
 	.buttons {
 		display: flex;
@@ -726,14 +764,17 @@
 
 	@media (min-width: 720px) {
 		form {
-			grid-template-columns: minmax(0, 1fr);
 			max-width: 56rem;
 			padding-right: calc(220px + var(--s6));
 		}
-		form > .motif {
-			grid-column: 1;
+		.poster {
+			grid-template-columns: minmax(0, 1fr);
 		}
-		form > .preview {
+		.small {
+			display: none;
+		}
+		.preview {
+			display: block;
 			position: absolute;
 			inset: 0 0 0 auto;
 			width: 220px;

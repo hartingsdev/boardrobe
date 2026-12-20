@@ -116,6 +116,38 @@ function resolveLocation(
 	return { id, name: requireLocation(db, accountId, id, 'locationId') };
 }
 
+/**
+ * The place a request names: one of the account’s locations by its id, or any other place by its name. A
+ * name that belongs to a location means that location. `undefined` if it names none.
+ */
+function chosenPlace(
+	db: Database,
+	accountId: number,
+	{ locationId, locationName }: Pick<PlayInput, 'locationId' | 'locationName'>
+): { id: number | null; name: string | null } | undefined {
+	if (locationName === undefined) {
+		return locationId === undefined ? undefined : resolveLocation(db, accountId, locationId);
+	}
+	if (locationId != null) {
+		throw new DomainError('invalid', 'Give either a location or the name of another place, not both.', 'locationName');
+	}
+	const known = db
+		.prepare('SELECT id, name FROM locations WHERE account_id = ? AND name_key = ?')
+		.get(accountId, textKey(locationName)) as { id: number; name: string } | undefined;
+	return known ?? { id: null, name: locationName };
+}
+
+/** Places of plays that are not locations of the account, the latest first. */
+export function otherPlaces(db: Database, accountId: number): string[] {
+	return db
+		.prepare(
+			`SELECT location_name FROM plays WHERE account_id = ? AND location_id IS NULL AND location_name IS NOT NULL
+			 GROUP BY location_name ORDER BY MAX(played_on) DESC LIMIT 20`
+		)
+		.pluck()
+		.all(accountId) as string[];
+}
+
 function assertNotFuture(playedOn: string, now: Date): void {
 	if (playedOn > todayInBerlin(now)) {
 		throw new DomainError(
@@ -170,8 +202,8 @@ function setExpansions(
 }
 
 /**
- * Logs a play. Without a date it is today (Berlin), without a location it is the game's; `null` leaves the
- * location empty. The name of the location is recorded and no longer changes when the location is renamed
+ * Logs a play. Without a date it is today (Berlin), without a location it is the game's first one; `null`
+ * leaves the location empty, and `locationName` records any other place. The name of the location is recorded and no longer changes when the location is renamed
  * or deleted. The same `requestId` returns the stored play without changing anything. All or nothing: if
  * something fails, no new player is left behind either.
  */
@@ -188,11 +220,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 			const game = requireGame(db, accountId, data.gameId);
 			const playedOn = data.playedOn ?? todayInBerlin(now);
 			assertNotFuture(playedOn, now);
-			const location = resolveLocation(
-				db,
-				accountId,
-				data.locationId === undefined ? game.locationId : data.locationId
-			);
+			const location = chosenPlace(db, accountId, data) ?? resolveLocation(db, accountId, game.locationId);
 			const playerIds = resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS);
 
 			const id = Number(
@@ -362,9 +390,8 @@ export function updatePlay(
 				set.push('played_on = ?');
 				params.push(data.playedOn);
 			}
-			const { locationId } = data;
-			if (locationId !== undefined && (locationId === null || locationId !== current.locationId)) {
-				const location = resolveLocation(db, accountId, locationId);
+			const location = chosenPlace(db, accountId, data);
+			if (location && (location.id === null || location.id !== current.locationId)) {
 				set.push('location_id = ?', 'location_name = ?');
 				params.push(location.id, location.name);
 			}

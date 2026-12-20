@@ -103,39 +103,41 @@ test('an early tap on “Sign out” signs out as soon as the page is ready', as
 const gameRow = (title: string) =>
 	withDb(
 		(db) =>
-			db.prepare('SELECT location_id AS locationId, color, played_before AS playedBefore FROM games WHERE title = ?').get(title) as
-				| { locationId: number; color: number | null; playedBefore: number | null }
+			db.prepare('SELECT id, location_id AS locationId, color, played_before AS playedBefore FROM games WHERE title = ?').get(title) as
+				| { id: number; locationId: number; color: number | null; playedBefore: number | null }
 				| undefined
 	);
 
-test('a location chosen early in the game form stays chosen, even without a tap', async ({ page }) => {
+test('an option chosen early in the game form stays chosen, even without a tap', async ({ page }) => {
 	const { key } = await account(page);
 	await newLocation(key, 'AAA');
-	const basement = await newLocation(key, 'Basement');
 	const { release } = await openWithoutScripts(page, '/games/new');
-	const place = page.getByLabel('Location');
-	await place.selectOption('Basement');
+	const played = page.getByLabel('Played before the app?');
+	await played.selectOption('Yes');
 	await release();
-	await expect(place).toHaveValue(String(basement));
+	await expect(played).toHaveValue('yes');
 	// The initial value can be chosen again afterwards too.
-	await place.selectOption('AAA');
-	await expect(place).not.toHaveValue(String(basement));
+	await played.selectOption('Not sure');
+	await expect(played).toHaveValue('');
 });
 
-test('a location, colour and “Played before” chosen early are saved with the early tap', async ({ page }) => {
+test('a second location, colour and “Played before” chosen early are saved with the early tap', async ({ page }) => {
 	const { key } = await account(page);
-	await newLocation(key, 'AAA');
+	const first = await newLocation(key, 'AAA');
 	const basement = await newLocation(key, 'Basement');
 	const title = unique('Early');
 	const { release } = await openWithoutScripts(page, '/games/new');
 	await page.getByLabel('Title').fill(title);
-	await page.getByLabel('Location').selectOption('Basement');
-	await page.getByRole('radio', { name: 'Yes', exact: true }).check();
-	await page.getByRole('group', { name: 'Poster colour' }).getByRole('radio').nth(3).check();
+	await page.getByRole('button', { name: 'Basement' }).click();
+	await page.getByLabel('Played before the app?').selectOption('Yes');
+	await page.getByText('Picture and poster').click();
+	await page.getByRole('radio', { name: 'Orange' }).check();
 	await page.getByRole('button', { name: 'Add game' }).click();
 	await release();
 	await expect(page).toHaveURL(/\/games\/\d+$/);
-	expect(gameRow(title)).toEqual({ locationId: basement, color: 3, playedBefore: 1 });
+	const row = gameRow(title)!;
+	expect(row).toMatchObject({ locationId: first, color: 3, playedBefore: 1 });
+	expect((await restOk(key, 'GET', `/games/${row.id}`)).locationIds).toEqual([first, basement]);
 });
 
 test('an early press on a number button counts, even with two presses on the same one', async ({ page }) => {
@@ -263,10 +265,9 @@ test.describe('when the JavaScript never becomes ready', () => {
 	test('a loading error after which the page becomes ready after all keeps early choices and makes buttons honest again', async ({ page }) => {
 		const { key } = await account(page);
 		await newLocation(key, 'AAA');
-		const basement = await newLocation(key, 'Basement');
 		const { release } = await openWithoutScripts(page, '/games/new');
-		const place = page.getByLabel('Location');
-		await place.selectOption('Basement');
+		const played = page.getByLabel('Played before the app?');
+		await played.selectOption('Yes');
 		const three = page.getByRole('group', { name: 'Best with' }).getByRole('button', { name: '3', exact: true });
 		await three.click();
 		// The button already looks pressed now, although it does nothing yet.
@@ -290,14 +291,14 @@ test.describe('when the JavaScript never becomes ready', () => {
 		// If the page does become ready now, the choice returns, and the page matches what is visible.
 		await release();
 		await expect.poll(() => page.evaluate(() => (window as any).earlyChoices === undefined)).toBe(true);
-		await expect(place).toHaveValue(String(basement));
+		await expect(played).toHaveValue('yes');
 		await expect(three).toHaveAttribute('aria-pressed', 'false');
 		await three.click();
 		await expect(three).toHaveAttribute('aria-pressed', 'true');
 		await page.getByLabel('Title').fill('After the loading error');
 		await page.getByRole('button', { name: 'Add game' }).click();
 		await expect(page).toHaveURL(/\/games\/\d+$/);
-		expect(gameRow('After the loading error')?.locationId).toBe(basement);
+		expect(gameRow('After the loading error')?.playedBefore).toBe(1);
 		expect(withDb((db) => db.prepare("SELECT best_players FROM games WHERE title = 'After the loading error'").pluck().get())).toBe('[3]');
 	});
 

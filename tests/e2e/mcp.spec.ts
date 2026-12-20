@@ -17,6 +17,7 @@ const READING = [
 	'get_game',
 	'list_locations',
 	'list_categories',
+	'list_tags',
 	'list_players',
 	'list_plays',
 	'get_stats'
@@ -82,6 +83,7 @@ test.beforeAll(async () => {
 		minPlayers: 2,
 		maxPlayers: 4,
 		categories: ['Tile-laying'],
+		tags: ['Portugal'],
 		expansions: [{ name: 'Crystal Mosaic' }]
 	});
 	const play = await restOk(a, 'POST', '/plays', { gameId: game.id, playedOn: '2026-01-15', newPlayers: ['Ben'] }, 201);
@@ -151,6 +153,7 @@ const ROWS: Row[] = [
 		foreign: (o) => expect(o.isError).toBe(false)
 	},
 	{ tool: 'list_categories', args: () => ({}), write: false, foreign: (o) => expect(JSON.stringify(o.data)).not.toContain('Tile-laying') },
+	{ tool: 'list_tags', args: () => ({}), write: false, foreign: (o) => expect(JSON.stringify(o.data)).not.toContain('Portugal') },
 	{ tool: 'list_players', args: () => ({}), write: false, foreign: empty('players') },
 	{
 		tool: 'create_player',
@@ -335,6 +338,7 @@ test('search_games returns compact games with total and limit', async () => {
 		'feel',
 		'id',
 		'locationId',
+		'locationIds',
 		'maxMinutes',
 		'maxPlayers',
 		'minAge',
@@ -345,6 +349,7 @@ test('search_games returns compact games with total and limit', async () => {
 		'playedBefore',
 		'poorPlayers',
 		'setupMinutes',
+		'tags',
 		'title',
 		'weight'
 	]);

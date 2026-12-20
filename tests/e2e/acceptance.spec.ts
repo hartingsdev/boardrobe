@@ -160,8 +160,10 @@ test('Acceptance: one way through the whole app, the same data over REST and MCP
 		const detail = marta.getByRole('dialog', { name: names.game });
 		await detail.getByRole('heading', { name: 'Location' }).click();
 		await detail.getByRole('button', { name: names.cellar }).click();
-		await expect(toast(marta, `“${names.game}” moved to ${names.cellar}`)).toBeVisible();
+		await expect(toast(marta, `“${names.game}” is now at ${names.cellar}`)).toBeVisible();
 		await expect(detail.getByRole('button', { name: names.cellar })).toHaveAttribute('aria-pressed', 'true');
+		await detail.getByRole('button', { name: names.home }).click();
+		await expect(toast(marta, `“${names.game}” is no longer at ${names.home}`)).toBeVisible();
 	});
 
 	await test.step('log a play with a new player and a note', async () => {

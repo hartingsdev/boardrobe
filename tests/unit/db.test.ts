@@ -35,13 +35,16 @@ describe('openDb', () => {
 				'expansions',
 				'game_categories',
 				'game_explainers',
+				'game_further_locations',
+				'game_tags',
 				'games',
 				'locations',
 				'play_expansions',
 				'play_players',
 				'players',
 				'plays',
-				'sessions'
+				'sessions',
+				'tags'
 			].sort()
 		);
 		db.close();

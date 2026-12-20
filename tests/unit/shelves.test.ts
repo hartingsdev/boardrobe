@@ -9,6 +9,7 @@ const item = (title: string, over: Partial<Game> = {}): Game => ({
 	id: nextId++,
 	title,
 	locationId: 1,
+	locationIds: [1],
 	minPlayers: null,
 	maxPlayers: null,
 	bestPlayers: [],
@@ -32,6 +33,7 @@ const item = (title: string, over: Partial<Game> = {}): Game => ({
 	explainMinutes: null,
 	explainerIds: [],
 	expansions: [],
+	tags: [],
 	estimated: [],
 	note: null,
 	color: null,
@@ -280,9 +282,9 @@ describe('buildShelves', () => {
 
 		it('with a chosen location shows only its games', () => {
 			const games = [
-				item('Home 1', { locationId: 1, maxMinutes: 20 }),
-				item('Cellar', { locationId: 2, maxMinutes: 20 }),
-				item('Home 2', { locationId: 1, maxMinutes: 20 })
+				item('Home 1', { locationId: 1, locationIds: [1], maxMinutes: 20 }),
+				item('Cellar', { locationId: 2, locationIds: [2], maxMinutes: 20 }),
+				item('Home 2', { locationId: 1, locationIds: [1], maxMinutes: 20 })
 			];
 			expect(titlesIn(shelves(games, { locationId: 1 }))).toEqual(['Home 1', 'Home 2']);
 			expect(titlesIn(shelves(games, { locationId: 2 }))).toEqual(['Cellar']);
@@ -291,10 +293,10 @@ describe('buildShelves', () => {
 
 		it('combines all filters', () => {
 			const games = [
-				item('Azul', { locationId: 1, minPlayers: 2, maxPlayers: 4, maxMinutes: 45 }),
-				item('Azul Duell', { locationId: 2, minPlayers: 2, maxPlayers: 2, maxMinutes: 30 }),
-				item('Azul Summer', { locationId: 1, minPlayers: 2, maxPlayers: 4, maxMinutes: 90 }),
-				item('Catan', { locationId: 1, minPlayers: 2, maxPlayers: 4, maxMinutes: 45 })
+				item('Azul', { locationId: 1, locationIds: [1], minPlayers: 2, maxPlayers: 4, maxMinutes: 45 }),
+				item('Azul Duell', { locationId: 2, locationIds: [2], minPlayers: 2, maxPlayers: 2, maxMinutes: 30 }),
+				item('Azul Summer', { locationId: 1, locationIds: [1], minPlayers: 2, maxPlayers: 4, maxMinutes: 90 }),
+				item('Catan', { locationId: 1, locationIds: [1], minPlayers: 2, maxPlayers: 4, maxMinutes: 45 })
 			];
 			const result = shelves(games, { text: 'azul', players: 4, minutes: 60, locationId: 1 });
 			expect(titlesIn(result)).toEqual(['Azul']);

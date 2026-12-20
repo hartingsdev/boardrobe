@@ -555,8 +555,9 @@ describe('Migration 5: further details of a game', () => {
 		]);
 		expect(columns(db, 'games')).not.toContain('tags');
 		expect(getGame(newest(db), accounts[0], wonders)).toMatchObject({
-			categories: ['Kartenspiel', 'Drafting', 'Antike'],
-			estimated: ['minPlayers', 'complexity', 'categories']
+			categories: [],
+			tags: ['Kartenspiel', 'Drafting', 'Antike'],
+			estimated: ['minPlayers', 'complexity', 'tags']
 		});
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
@@ -578,7 +579,41 @@ describe('Migration 6: expansions', () => {
 		migrate(db, migrations.filter(({ version }) => version <= 6));
 		expect(everything()).toEqual(before);
 		expect(tables(db).filter((table) => !old.includes(table))).toEqual(['expansions', 'play_expansions']);
-		expect(getGame(db, Number(account), Number(game)).expansions).toEqual([]);
+		expect(getGame(newest(db), Number(account), Number(game)).expansions).toEqual([]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		db.close();
+	});
+});
+
+describe('Migration 8: tags again, several locations', () => {
+	it('turns everything outside the start list back into a tag, with order and marks', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 4));
+		const [a, b] = ['a', 'b'].map((sub) =>
+			Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', ?)").run(sub).lastInsertRowid)
+		);
+		const home = Number(db.prepare("INSERT INTO locations(account_id, name, name_key) VALUES (?, 'Home', 'home')").run(a).lastInsertRowid);
+		const add = (account: number, tags: string[], estimated: string[]) =>
+			Number(
+				db
+					.prepare("INSERT INTO games(account_id, title, title_key, location_id, tags, estimated, archived_at) VALUES (?, 'G', 'g', ?, ?, ?, '2026-12-01T10:00:00.000Z')")
+					.run(account, account === a ? home : null, JSON.stringify(tags), JSON.stringify(estimated)).lastInsertRowid
+			);
+		const mixed = add(a, ['Würfel', 'FAMILY', 'Drafting'], ['minPlayers', 'tags']);
+		const only = add(a, ['Strategy'], ['tags']);
+		const other = add(b, ['Drafting'], ['complexity', 'tags']);
+		migrate(db, migrations);
+		expect(getGame(db, a, mixed)).toMatchObject({
+			categories: ['Family'],
+			tags: ['Würfel', 'Drafting'],
+			estimated: ['minPlayers', 'categories', 'tags'],
+			locationId: home,
+			locationIds: [home]
+		});
+		expect(getGame(db, a, only)).toMatchObject({ categories: ['Strategy'], tags: [], estimated: ['categories'] });
+		expect(getGame(db, b, other)).toMatchObject({ categories: [], tags: ['Drafting'], estimated: ['complexity', 'tags'], locationIds: [] });
+		const lists = (table: string) => [a, b].map((account) => names(db, `SELECT name FROM ${table} WHERE account_id = ? ORDER BY id`, account));
+		expect(lists('categories')).toEqual([START_CATEGORIES, START_CATEGORIES]);
+		expect(lists('tags')).toEqual([['Würfel', 'Drafting'], ['Drafting']]);
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		db.close();
 	});
