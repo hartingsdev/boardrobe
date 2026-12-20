@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -23,8 +23,6 @@
 
 	let values = $state({ name: '', readOnly: false });
 	let restored = $state(false);
-	/** Open from the start for whoever already has keys. */
-	let developers = $state(untrack(() => data.keys.length > 0));
 	/** The key just created, only here in memory and only until the page is left. */
 	let created = $state.raw<{ name: string; secret: string } | null>(null);
 	let panel = $state<HTMLElement>();
@@ -33,12 +31,8 @@
 	let ready = $state(false);
 	onMount(() => void (ready = true));
 
-	/** Opens the part with the keys and leads to the form there. */
-	async function openKeys() {
-		developers = true;
-		await tick();
-		(panel ?? nameField)?.focus();
-	}
+	/** Leads to the form for a key, or to the key that has just been created. */
+	const toKeys = () => (panel ?? nameField)?.focus();
 	async function finish() {
 		created = null;
 		await tick();
@@ -53,7 +47,6 @@
 		(stored: typeof values) => {
 			values = stored;
 			restored = true;
-			developers = true;
 		}
 	);
 </script>
@@ -70,7 +63,7 @@
 	<li>
 		<h2>Create a key</h2>
 		<p>The key signs the agent in as you. It is shown only once, so keep the page open until you are done.</p>
-		<Button onclick={openKeys}>Create a key</Button>
+		<Button onclick={toKeys}>Create a key</Button>
 	</li>
 {/snippet}
 
@@ -81,165 +74,166 @@
 	</li>
 {/snippet}
 
-<SubPage title="Connect agent">
-	<p>
+<SubPage title="Connect agent" wide>
+	<p class="intro">
 		Once connected, your AI agent can add games from a photo of your shelf. It can also look things up, log plays and fill
 		in what is missing.
 	</p>
-	<Segmented
-		label="Which agent do you use?"
-		options={[
-			{ value: 'claude', label: 'Claude' },
-			{ value: 'codex', label: 'Codex' },
-			{ value: 'other', label: 'Other' }
-		]}
-		bind:value={agent}
-	/>
+	<div class="columns">
+		<div class="guide">
+			<Segmented
+				label="Which agent do you use?"
+				options={[
+					{ value: 'claude', label: 'Claude' },
+					{ value: 'codex', label: 'Codex' },
+					{ value: 'other', label: 'Other' }
+				]}
+				bind:value={agent}
+			/>
 
-	{#if agent === 'claude'}
-		{#if data.clientId}
-			<p>For Claude in the browser, on your computer and on your phone.</p>
-			<ol>
-				<li>
-					<h2>Add a connector</h2>
-					<p>In Claude, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
-					{@render copy(data.mcpUrl, 'Copy address')}
-				</li>
-				<li>
-					<h2>Enter the client ID</h2>
-					<p>As the sign-in method, choose OAuth with your own OAuth client, and paste this ID. Leave the secret empty.</p>
-					{@render copy(data.clientId, 'Copy client ID')}
-				</li>
-				<li>
-					<h2>Sign in</h2>
-					<p>Press “Connect” and sign in with the same account as here.</p>
-				</li>
-				{@render tryStep()}
-			</ol>
-		{:else}
-			<p class="note">
-				Signing in from Claude isn’t set up here yet. The person who runs this app can do that. Until then, Claude Code
-				works with a key.
-			</p>
-		{/if}
-		<section class="more">
-			<h2>Claude Code</h2>
-			<p>In the terminal it works with a key. Create one below and put it into this command:</p>
-			{@render copy(
-				`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer YOUR_KEY"`,
-				'Copy command'
-			)}
-		</section>
-	{:else if agent === 'codex'}
-		<ol>
-			{@render keyStep()}
-			<li>
-				<h2>Store the key</h2>
-				<p>Put it into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
-				{@render copy(`export ${variable}="YOUR_KEY"`, 'Copy line')}
-			</li>
-			<li>
-				<h2>Add the server</h2>
-				<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
-				{@render copy(
-					`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
-					'Copy lines'
-				)}
-			</li>
-			{@render tryStep()}
-		</ol>
-	{:else}
-		<p>Any agent works that can use a remote MCP server (“Streamable HTTP”) and send a header of your choice.</p>
-		<ol>
-			{@render keyStep()}
-			<li>
-				<h2>Add the server</h2>
-				<p>Enter this address as a remote MCP server:</p>
-				{@render copy(data.mcpUrl, 'Copy address')}
-			</li>
-			<li>
-				<h2>Send the key along</h2>
-				<p>Set this header, with your key in it. Some programs ask only for the key and call it “bearer token”.</p>
-				{@render copy('Authorization: Bearer YOUR_KEY', 'Copy header')}
-			</li>
-			{@render tryStep()}
-		</ol>
-	{/if}
-
-	<details bind:open={developers}>
-		<summary><h2>Your keys</h2></summary>
-		<div class="keys">
-		<p>
-			Keys are for agents and scripts that can’t sign in themselves. Whoever has a key can get at your data, so make one
-			for each program. You can revoke it at any time.
-		</p>
-		{#if created}
-			<div class="created" tabindex="-1" bind:this={panel}>
-				<h3>Your new key “{created.name}”</h3>
-				<p>Copy it now. It won’t be shown again.</p>
-				<code>{created.secret}</code>
-				<div class="buttons">
-					<CopyButton value={created.secret} label="Copy key" />
-					<Button onclick={finish}>Done</Button>
-				</div>
-			</div>
-		{:else}
-			<form
-				method="POST"
-				action="?/create"
-				use:enhance={(input) => {
-					restored = false;
-					return creating.send(async (result) => {
-						if (result.type !== 'success' || !result.data) return;
-						created = { name: result.data.name, secret: result.data.secret };
-						values = { name: '', readOnly: false };
-						await tick();
-						panel?.focus();
-						await refreshAll();
-					}, draft)(input);
-				}}
-			>
-				{#if restored}<p role="status">{KEPT}</p>{/if}
-				<Field label="What is the key for?" hint="For example the name of the program." error={creating.problem?.message}>
-					{#snippet children(control)}
-						<input name="name" autocomplete="off" maxlength="200" bind:value={values.name} bind:this={nameField} {...control} />
-					{/snippet}
-				</Field>
-				<label><input type="checkbox" name="readOnly" bind:checked={values.readOnly} /> Read only</label>
-				<Button type="submit" variant="primary" disabled={!ready || creating.busy}>Create key</Button>
-			</form>
-		{/if}
-
-		{#if revoking.problem}<p class="problem" role="alert">{revoking.problem.message}</p>{/if}
-		{#if data.keys.length}
-			<ul>
-				{#each data.keys as { id, name, readOnly, created, lastUsed } (id)}
+			{#if agent === 'claude'}
+				{#if data.clientId}
+					<p>For Claude in the browser, on your computer and on your phone.</p>
+					<ol>
+						<li>
+							<h2>Add a connector</h2>
+							<p>In Claude, go to “Connectors” and add a custom connector. Call it {appName} and paste this address:</p>
+							{@render copy(data.mcpUrl, 'Copy address')}
+						</li>
+						<li>
+							<h2>Enter the client ID</h2>
+							<p>As the sign-in method, choose OAuth with your own OAuth client, and paste this ID. Leave the secret empty.</p>
+							{@render copy(data.clientId, 'Copy client ID')}
+						</li>
+						<li>
+							<h2>Sign in</h2>
+							<p>Press “Connect” and sign in with the same account as here.</p>
+						</li>
+						{@render tryStep()}
+					</ol>
+				{:else}
+					<p class="note">
+						Signing in from Claude isn’t set up here yet. The person who runs this app can do that. Until then, Claude Code
+						works with a key.
+					</p>
+				{/if}
+				<section class="more">
+					<h2>Claude Code</h2>
+					<p>In the terminal it works with a key. Create one under “Your keys” and put it into this command:</p>
+					{@render copy(
+						`claude mcp add --transport http ${slug} ${data.mcpUrl} --header "Authorization: Bearer YOUR_KEY"`,
+						'Copy command'
+					)}
+				</section>
+			{:else if agent === 'codex'}
+				<ol>
+					{@render keyStep()}
 					<li>
-						<b>{name}</b>
-						<p>
-							{readOnly ? 'Read only' : 'Read and change'}, created on {created}<br />
-							{lastUsed ? `Last used on ${lastUsed}` : 'Never used'}
-						</p>
-						<Confirm label="Revoke" description="Revoke: {name}" question="Revoke “{name}”? Programs with this key lose access immediately.">
-							<form
-								method="POST"
-								action="?/revoke"
-								use:enhance={revoking.send(async () => {
-									document.getElementById('content')?.focus({ preventScroll: true });
-									await refreshAll();
-									showToast(`“${name}” has been revoked.`);
-								})}
-							>
-								<input type="hidden" name="id" value={id} />
-								<Button type="submit" variant="danger" disabled={revoking.busy}>Yes, revoke</Button>
-							</form>
-						</Confirm>
+						<h2>Store the key</h2>
+						<p>Put it into an environment variable, for example in the profile of your shell, and open a new terminal:</p>
+						{@render copy(`export ${variable}="YOUR_KEY"`, 'Copy line')}
 					</li>
-				{/each}
-			</ul>
-		{/if}
+					<li>
+						<h2>Add the server</h2>
+						<p>Add these lines to the file ~/.codex/config.toml and start Codex again:</p>
+						{@render copy(
+							`[mcp_servers.${slug}]\nurl = "${data.mcpUrl}"\nbearer_token_env_var = "${variable}"`,
+							'Copy lines'
+						)}
+					</li>
+					{@render tryStep()}
+				</ol>
+			{:else}
+				<p>Any agent works that can use a remote MCP server (“Streamable HTTP”) and send a header of your choice.</p>
+				<ol>
+					{@render keyStep()}
+					<li>
+						<h2>Add the server</h2>
+						<p>Enter this address as a remote MCP server:</p>
+						{@render copy(data.mcpUrl, 'Copy address')}
+					</li>
+					<li>
+						<h2>Send the key along</h2>
+						<p>Set this header, with your key in it. Some programs ask only for the key and call it “bearer token”.</p>
+						{@render copy('Authorization: Bearer YOUR_KEY', 'Copy header')}
+					</li>
+					{@render tryStep()}
+				</ol>
+			{/if}
 		</div>
-	</details>
+		<section class="keys" aria-labelledby="keys">
+			<h2 id="keys">Your keys</h2>
+			<p>
+				Keys are for agents and scripts that can’t sign in themselves. Whoever has a key can get at your data, so make one
+				for each program. You can revoke it at any time.
+			</p>
+			{#if created}
+				<div class="created" tabindex="-1" bind:this={panel}>
+					<h3>Your new key “{created.name}”</h3>
+					<p>Copy it now. It won’t be shown again.</p>
+					<code>{created.secret}</code>
+					<div class="buttons">
+						<CopyButton value={created.secret} label="Copy key" />
+						<Button onclick={finish}>Done</Button>
+					</div>
+				</div>
+			{:else}
+				<form
+					method="POST"
+					action="?/create"
+					use:enhance={(input) => {
+						restored = false;
+						return creating.send(async (result) => {
+							if (result.type !== 'success' || !result.data) return;
+							created = { name: result.data.name, secret: result.data.secret };
+							values = { name: '', readOnly: false };
+							await tick();
+							panel?.focus();
+							await refreshAll();
+						}, draft)(input);
+					}}
+				>
+					{#if restored}<p role="status">{KEPT}</p>{/if}
+					<Field label="What is the key for?" hint="For example the name of the program." error={creating.problem?.message}>
+						{#snippet children(control)}
+							<input name="name" autocomplete="off" maxlength="200" bind:value={values.name} bind:this={nameField} {...control} />
+						{/snippet}
+					</Field>
+					<label><input type="checkbox" name="readOnly" bind:checked={values.readOnly} /> Read only</label>
+					<Button type="submit" variant="primary" disabled={!ready || creating.busy}>Create key</Button>
+				</form>
+			{/if}
+
+			{#if revoking.problem}<p class="problem" role="alert">{revoking.problem.message}</p>{/if}
+			{#if data.keys.length}
+				<ul>
+					{#each data.keys as { id, name, readOnly, created, lastUsed } (id)}
+						<li>
+							<b>{name}</b>
+							<p>
+								{readOnly ? 'Read only' : 'Read and change'}, created on {created}<br />
+								{lastUsed ? `Last used on ${lastUsed}` : 'Never used'}
+							</p>
+							<Confirm label="Revoke" description="Revoke: {name}" question="Revoke “{name}”? Programs with this key lose access immediately.">
+								<form
+									method="POST"
+									action="?/revoke"
+									use:enhance={revoking.send(async () => {
+										document.getElementById('content')?.focus({ preventScroll: true });
+										await refreshAll();
+										showToast(`“${name}” has been revoked.`);
+									})}
+								>
+									<input type="hidden" name="id" value={id} />
+									<Button type="submit" variant="danger" disabled={revoking.busy}>Yes, revoke</Button>
+								</form>
+							</Confirm>
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		</section>
+	</div>
 </SubPage>
 
 <style>
@@ -280,38 +274,38 @@
 	}
 	ol h2,
 	.more h2,
-	summary h2 {
+	.keys h2 {
 		font-size: var(--text-big);
 		line-height: 34px;
 	}
-	details {
-		padding-top: var(--s3);
-		border-top: 1px solid var(--line);
+	.intro {
+		max-width: 35rem;
 	}
-	summary {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		min-height: var(--control);
-		cursor: pointer;
-	}
-	summary::-webkit-details-marker {
-		display: none;
-	}
-	summary::after {
-		content: '';
-		width: 10px;
-		height: 10px;
-		margin-right: var(--s2);
-		border: solid currentColor;
-		border-width: 0 2px 2px 0;
-		rotate: 45deg;
-	}
-	details[open] summary::after {
-		rotate: 225deg;
+	.columns,
+	.guide {
+		display: grid;
+		gap: var(--s5);
+		min-width: 0;
 	}
 	.keys {
-		padding-top: var(--s2);
+		padding-top: var(--s4);
+		border-top: 1px solid var(--line);
+	}
+	/* With enough room the keys stand on the left and the instructions on the right. */
+	@media (min-width: 720px) {
+		.columns {
+			grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+			gap: var(--s6);
+			align-items: start;
+		}
+		.guide {
+			grid-area: 1 / 2;
+		}
+		.keys {
+			grid-area: 1 / 1;
+			padding: 0;
+			border: 0;
+		}
 	}
 	.keys > form,
 	.keys > form > :global(.field) {
