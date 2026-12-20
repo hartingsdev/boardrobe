@@ -1,6 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating } from '#lib/games/rating.js';
-import type { Complexity, Expansion, Feel, Game, Mode, Play } from '#lib/games/types.js';
+import type { Complexity, Expansion, Feel, Game, Mode, Outcome, OutcomeReason, Play } from '#lib/games/types.js';
 
 export const UNKNOWN = 'unknown';
 
@@ -127,6 +127,30 @@ export function expansionFacts(expansion: Omit<Expansion, 'id' | 'name' | 'rules
 /** “plus Cities and Leaders”: the expansions of a play; empty without any. */
 export const plusText = ({ expansions }: Pick<Play, 'expansions'>): string =>
 	expansions.length === 0 ? '' : `plus ${namesText(expansions.map(({ name }) => name))}`;
+
+export const OUTCOME_LABELS: Record<Outcome, string> = { great: 'Great', okay: 'Okay', didnt_fit: 'Didn’t fit' };
+export const REASON_LABELS: Record<OutcomeReason, string> = {
+	wrong_group: 'Wrong group',
+	too_many_players: 'Too many players',
+	too_few_players: 'Too few players',
+	too_long: 'Too long',
+	too_complicated: 'Too complicated',
+	wrong_mood: 'Wrong mood'
+};
+
+/** “Didn’t fit, too many players”: how a play went; empty without an answer. */
+export const outcomeText = ({ outcome, outcomeReasons }: Pick<Play, 'outcome' | 'outcomeReasons'>): string =>
+	outcome === null
+		? ''
+		: [OUTCOME_LABELS[outcome], ...outcomeReasons.map((reason) => REASON_LABELS[reason].toLowerCase())].join(', ');
+
+/** “6 players: didn’t fit, too many players”; without players only the answer, empty without an answer. */
+export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' | 'players'>): string {
+	const text = outcomeText(play);
+	const count = play.players.length;
+	if (!text || !count) return text;
+	return `${count} ${count === 1 ? 'player' : 'players'}: ${text.toLowerCase()}`;
+}
 
 const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 

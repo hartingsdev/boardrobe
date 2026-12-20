@@ -1,5 +1,5 @@
 // Translates between the form for plays and `PlayInput`. Also runs in the browser.
-import { textKey, type Play, type PlayInput } from '#lib/games/types.js';
+import { textKey, type Outcome, type OutcomeReason, type Play, type PlayInput } from '#lib/games/types.js';
 
 /** The option “location stays as it is saved”, even if it no longer exists. */
 export const KEEP = 'keep';
@@ -22,6 +22,10 @@ export interface PlayFormValues {
 	/** Name in the field for new players, not added yet. */
 	pending: string;
 	note: string;
+	/** How the play went; empty for no answer. */
+	outcome: Outcome | '';
+	/** Only with `didnt_fit`. */
+	outcomeReasons: OutcomeReason[];
 	/** Only when logging. */
 	requestId: string;
 }
@@ -38,6 +42,8 @@ export function playValues(play: Play): PlayFormValues {
 		expansionIds: play.expansions.flatMap(({ id }) => (id === null ? [] : [id])),
 		pending: '',
 		note: play.note ?? '',
+		outcome: play.outcome ?? '',
+		outcomeReasons: play.outcomeReasons,
 		requestId: ''
 	};
 }
@@ -60,6 +66,8 @@ export function playFromForm(data: FormData): PlayInput {
 		expansionIds: data.getAll('expansionIds').map(number),
 		// Forms send line breaks as CRLF.
 		note: text('note').replace(/\r\n/g, '\n').trim() || null,
+		outcome: (text('outcome') as Outcome) || null,
+		outcomeReasons: data.getAll('outcomeReasons') as OutcomeReason[],
 		...(requestId && { requestId })
 	};
 }
@@ -73,6 +81,7 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 	const names = new Set((input.newPlayers ?? []).map(textKey));
 	const expansions = new Set(input.expansionIds);
 	const storedExpansions = new Set(play.expansions.flatMap(({ id }) => (id === null ? [] : [id])));
+	const reasons = new Set(input.outcomeReasons);
 	const storedIds = new Set(play.players.map(({ id }) => id));
 	const storedNames = new Set(play.players.map(({ name }) => textKey(name)));
 	return (
@@ -80,6 +89,9 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
 		(input.playedOn === undefined || play.playedOn === input.playedOn) &&
 		(input.locationId === undefined || play.locationId === input.locationId) &&
 		play.note === (input.note ?? null) &&
+		play.outcome === (input.outcome ?? null) &&
+		reasons.size === play.outcomeReasons.length &&
+		play.outcomeReasons.every((reason) => reasons.has(reason)) &&
 		play.players.every(({ id, name }) => ids.has(id) || names.has(textKey(name))) &&
 		[...ids].every((id) => storedIds.has(id)) &&
 		[...names].every((name) => storedNames.has(name)) &&
@@ -121,7 +133,9 @@ export function isUnchanged(values: PlayFormValues, initial: PlayFormValues): bo
 			form.newPlayers.filter(({ on }) => on).map(({ name }) => name),
 			[...form.expansionIds].sort((a, b) => a - b),
 			form.pending.trim(),
-			form.note
+			form.note,
+			form.outcome,
+			[...form.outcomeReasons].sort()
 		]);
 	return essence(values) === essence(initial);
 }

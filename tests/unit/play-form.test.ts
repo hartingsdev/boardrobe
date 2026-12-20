@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { adoptNames, isStoredAs, isUnchanged, KEEP, playFromForm, playValues } from '#lib/games/play-form.js';
+import { adoptNames, isStoredAs, isUnchanged, KEEP, playFromForm, playValues, type PlayFormValues } from '#lib/games/play-form.js';
 import type { PlayInput } from '#lib/games/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
@@ -31,6 +31,9 @@ describe('playFromForm', () => {
 					['expansionIds', '4'],
 					['expansionIds', '5'],
 					['note', ' Line 1\r\nLine 2 '],
+					['outcome', 'didnt_fit'],
+					['outcomeReasons', 'too_long'],
+					['outcomeReasons', 'wrong_mood'],
 					['requestId', 'abcdefgh']
 				)
 			)
@@ -42,6 +45,8 @@ describe('playFromForm', () => {
 			newPlayers: ['Eva'],
 			expansionIds: [4, 5],
 			note: 'Line 1\nLine 2',
+			outcome: 'didnt_fit',
+			outcomeReasons: ['too_long', 'wrong_mood'],
 			requestId: 'abcdefgh'
 		});
 	});
@@ -49,6 +54,8 @@ describe('playFromForm', () => {
 	it('leaves out an unchanged location and clears it on request', () => {
 		expect(playFromForm(data(['locationId', KEEP]))).not.toHaveProperty('locationId');
 		expect(playFromForm(data(['locationId', '']))).toMatchObject({ locationId: null, note: null });
+		// Nothing pressed: no answer, also when changing a play that had one.
+		expect(playFromForm(data())).toMatchObject({ outcome: null, outcomeReasons: [] });
 		expect(playFromForm(data(['requestId', '']))).not.toHaveProperty('requestId');
 	});
 });
@@ -121,6 +128,16 @@ describe('with the domain logic', () => {
 		}
 	});
 
+	it('recognises whether the saved answer matches the input and fills the form with it', () => {
+		const input: PlayInput = { gameId: game, outcome: 'didnt_fit', outcomeReasons: ['too_long', 'wrong_group'] };
+		const play = createPlay(fx.db, fx.a, input, NOW);
+		expect(isStoredAs(play, input)).toBe(true);
+		expect(isStoredAs(play, { ...input, outcomeReasons: ['too_long'] })).toBe(false);
+		expect(isStoredAs(play, { gameId: game, outcome: 'great' })).toBe(false);
+		expect(isStoredAs(play, { gameId: game })).toBe(false);
+		expect(playValues(play)).toMatchObject({ outcome: 'didnt_fit', outcomeReasons: ['wrong_group', 'too_long'] });
+	});
+
 	it('fills the form from a play', () => {
 		const play = createPlay(fx.db, fx.a, { gameId: game, newPlayers: ['Anna'], note: 'Close' }, NOW);
 		const values = playValues(play);
@@ -133,6 +150,8 @@ describe('with the domain logic', () => {
 			expansionIds: [],
 			pending: '',
 			note: 'Close',
+			outcome: '',
+			outcomeReasons: [],
 			requestId: ''
 		});
 		expect(playValues({ ...play, locationId: null, locationName: null }).locationId).toBe('');
@@ -166,16 +185,18 @@ describe('adoptNames', () => {
 });
 
 describe('isUnchanged', () => {
-	const base = {
+	const base: PlayFormValues = {
+		outcome: 'didnt_fit', outcomeReasons: ['too_long', 'wrong_mood'],
 		gameId: '1', playedOn: '2026-12-18', locationId: '2', playerIds: [1, 2], newPlayers: [], expansionIds: [3, 4], pending: '', note: '', requestId: ''
 	};
 	it('overlooks request id, order, deselected names and whitespace', () => {
-		const same = { ...base, requestId: 'abcdefgh', playerIds: [2, 1], expansionIds: [4, 3], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
+		const same = { ...base, requestId: 'abcdefgh', outcomeReasons: ['wrong_mood' as const, 'too_long' as const], playerIds: [2, 1], expansionIds: [4, 3], newPlayers: [{ name: 'Eva', on: false }], pending: ' ' };
 		expect(isUnchanged(same, base)).toBe(true);
 	});
 	it.each([
 		[{ gameId: '2' }], [{ playedOn: '2026-12-17' }], [{ locationId: '' }], [{ playerIds: [1] }],
-		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }]
+		[{ newPlayers: [{ name: 'Eva', on: true }] }], [{ pending: 'Eva' }], [{ note: 'Close' }], [{ expansionIds: [3] }],
+		[{ outcome: 'okay' as const }], [{ outcomeReasons: ['too_long' as const] }]
 	])('recognises %o', (change) => {
 		expect(isUnchanged({ ...base, ...change }, base)).toBe(false);
 	});

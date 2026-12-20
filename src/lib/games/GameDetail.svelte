@@ -21,6 +21,7 @@
 		plusText,
 		startText,
 		styleText,
+		tableOutcomeText,
 		UNKNOWN
 	} from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
@@ -274,6 +275,7 @@
 						<li>
 							<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
 							<span>{[place, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}</span>
+							{#if play.outcome}<p>{tableOutcomeText(play)}</p>{/if}
 						</li>
 					{/each}
 				</ul>

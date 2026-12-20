@@ -36,6 +36,7 @@ describe('exportAccount', () => {
 		const old = createGame(db, a, { title: 'Monopoly', locationId: away });
 		archiveGame(db, a, old.id);
 		for (let i = 0; i < 505; i++) createPlay(db, a, { gameId: azul.id, playerIds: [anna], note: `No. ${i}` }, NOW);
+		createPlay(db, a, { gameId: azul.id, outcome: 'didnt_fit', outcomeReasons: ['too_long'] }, NOW);
 
 		const data = exportAccount(db, a, NOW);
 		expect(Object.keys(data)).toEqual(['version', 'exportedAt', 'locations', 'players', 'categories', 'games', 'plays']);
@@ -64,7 +65,9 @@ describe('exportAccount', () => {
 			estimated: ['bestPlayers', 'poorPlayers', 'categories']
 		});
 		expect(data.games[1]).toMatchObject({ motif: null, bestPlayers: [], poorPlayers: [] });
-		expect(data.plays).toHaveLength(505);
+		expect(data.plays).toHaveLength(506);
+		expect(data.plays[0]).toMatchObject({ outcome: 'didnt_fit', outcomeReasons: ['too_long'] });
+		expect(data.plays[1]).toMatchObject({ outcome: null, outcomeReasons: [] });
 		expect(data.plays).toEqual(newestPlays(db, a));
 	});
 
@@ -88,7 +91,7 @@ describe('exportAccount', () => {
 		const { db, a, b } = testDb();
 		const home = createLocation(db, b, 'SecretPlace');
 		const game = createGame(db, b, { title: 'SecretGame', locationId: home, bestPlayers: [7] });
-		createPlay(db, b, { gameId: game.id, newPlayers: ['SecretPerson'], note: 'SecretNote' }, NOW);
+		createPlay(db, b, { gameId: game.id, newPlayers: ['SecretPerson'], note: 'SecretNote', outcome: 'didnt_fit' }, NOW);
 		const mine = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Home') });
 		const key = createKey(db, a, 'KeyName', false);
 		const session = createSession(db, a, NOW);
@@ -99,7 +102,7 @@ describe('exportAccount', () => {
 
 		const data = exportAccount(db, a, NOW);
 		const text = JSON.stringify(data);
-		for (const secret of ['Secret', '"bestPlayers":[7]', 'KeyName', key.secret, session, ...hashes, 'account-a', 'id.test']) {
+		for (const secret of ['Secret', '"bestPlayers":[7]', 'didnt_fit', 'KeyName', key.secret, session, ...hashes, 'account-a', 'id.test']) {
 			expect(text, secret).not.toContain(secret);
 		}
 		expect(data.games).toMatchObject([{ id: mine.id, minPlayers: null, bestPlayers: [], poorPlayers: [] }]);
