@@ -132,6 +132,7 @@
 			</ul>
 		</section>
 	{/each}
+	<p>{appName} {data.version}</p>
 </div>
 
 <style>
@@ -147,6 +148,11 @@
 		font-size: var(--text-small);
 		font-weight: 650;
 		letter-spacing: normal;
+	}
+	p {
+		margin: 0 var(--s1);
+		color: var(--muted);
+		font-size: var(--text-small);
 	}
 	ul {
 		padding: 0;

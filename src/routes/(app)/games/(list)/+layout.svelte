@@ -2,7 +2,6 @@
 	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import AddTile from '#lib/games/AddTile.svelte';
 	import AskCard from '#lib/games/AskCard.svelte';
 	import {
 		filterQuery,
@@ -161,7 +160,7 @@
 
 		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
 		<div class="walls" bind:this={walls}>
-			{#each shelves as shelf, index (shelf.key)}
+			{#each shelves as shelf (shelf.key)}
 				<PosterWall title={shelf.title} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
 						{@const { id, locationIds } = game}
@@ -174,8 +173,6 @@
 								: locationIds.map((location) => names.get(location)).join(', ') || null}
 						/>
 					{/each}
-					<!-- After the last game: quiet, so that “What shall we play?” stays the main action. -->
-					{#if index === shelves.length - 1}<AddTile href="/games/new" />{/if}
 				</PosterWall>
 			{:else}
 				<EmptyState title="No game fits" text="Change the players, time or search.">

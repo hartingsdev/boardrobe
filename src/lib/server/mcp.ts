@@ -55,6 +55,7 @@ import {
 	restoreBodySchema,
 	statisticsToday
 } from '#lib/server/operations.js';
+import { APP_VERSION } from '#lib/server/version.js';
 
 // The inputs of the tools have the same field names as the body of the REST API and come from the same
 // schemas.
@@ -587,7 +588,7 @@ function callTool(name: string, args: unknown, context: ToolContext): CallToolRe
  * a forbidden call also give our own messages, and an unexpected exception reveals no details.
  */
 export function buildMcpServer(db: Database, _config: Config, caller: Caller): McpServer {
-	const server = new McpServer({ name: 'boardrobe', title: 'Boardrobe', version: '1.0.0' });
+	const server = new McpServer({ name: 'boardrobe', title: 'Boardrobe', version: APP_VERSION });
 	server.server.registerCapabilities({ tools: {} });
 
 	const visible = [...describeTools().values()].filter(

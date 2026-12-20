@@ -25,6 +25,7 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	await expect(entries.nth(2)).toContainText('None yet');
 	await expect(entries.nth(3)).toContainText('Games that left your shelf');
 	await expect(entries.nth(4)).toContainText('Nobody added yet');
+	await expect(page.getByText('Boardrobe development', { exact: true })).toBeVisible();
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);

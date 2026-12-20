@@ -74,12 +74,16 @@ Changes to documentation alone need no local test run.
 
 - More than one person works here. Fetch before you start, work on a branch, and never rewrite history that has been pushed.
 - Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`, `chore: …`; a `!` marks a breaking change.
-- **Issue first.** Before building a new feature or a larger change, write the agreed proposal down as a GitHub issue (what it is for, what changes, when it is done) and wait for the go-ahead. The pull request links it (“Closes #12”). Small fixes and changes to documentation do not need an issue.
+- **Issue first.** Before building a new feature or a larger change, write the agreed proposal down as a GitHub issue (what it is for, what changes, when it is done) and wait for the go-ahead. The description of every pull request closes the issue it is about (“Closes #12”), so that its state is always right after the merge; if one issue takes several pull requests, the earlier ones say “Part of #12” and the last one closes it. Small fixes and changes to documentation do not need an issue.
 - The issue and the pull request are in English and follow the templates in `.github/`.
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the lead (`hartingsdev`) before the merge; the lead decides on their own changes alone. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.
-- Every push runs the tests and builds the image (`.github/workflows/image.yml`), except if only Markdown files changed. Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
+- Every push runs the tests and builds the image as a trial (`.github/workflows/image.yml`), except if only Markdown files changed. `main` uploads nothing.
+- **Releases** come from branches named `release/x.y` (`.github/workflows/release.yml`, steps in [CONTRIBUTING.md](CONTRIBUTING.md#releases)). Every push there becomes a version at once: creating the branch from `main` gives `x.y.0`, the next push `x.y.1`. Nobody sets tags by hand, and nothing on a release branch is ever rewritten.
+- As an agent, never create a release branch or push to one unless the lead has said so for exactly this release.
+- A fix goes to `main` first and is then carried over with `git cherry-pick -x`. Release branches are never merged back. A patch contains no migration and no new required variable.
+- Nothing is deployed automatically, the rollout is a separate step outside this repository.
 - The repository uses Git's SHA-256 object format; some tools cannot read it yet.
 
 ## Never commit

@@ -1,6 +1,6 @@
 ## What and why
 
-<!-- What changes for the people who use the app or work on it? Link the issue: “Closes #12”. -->
+<!-- What changes for the people who use the app or work on it? Always close the issue this is about: “Closes #12” (if more pull requests follow for it: “Part of #12”). -->
 
 ## How it was checked
 
@@ -14,4 +14,5 @@
 
 ## For the rollout
 
-<!-- New environment variables, a migration, steps in a certain order. Otherwise “nothing”. -->
+<!-- New environment variables, the number of a migration, steps in a certain order, anything incompatible in REST,
+     MCP or the export. Otherwise “nothing”. It ends up in the notes of the release. -->
