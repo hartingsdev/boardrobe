@@ -1,0 +1,84 @@
+# Boardrobe: instructions for coding agents
+
+Boardrobe is a private web app for board game collections, used mostly on a phone: games, locations, play diary and statistics, plus REST and MCP so that an AI can fill in the data. SvelteKit (Svelte 5), TypeScript, SQLite (better-sqlite3), one container.
+
+Setup is in [README.md](README.md), operations in [docs/operations.md](docs/operations.md), the design decisions in [docs/superpowers/specs/](docs/superpowers/specs/).
+
+## Commands
+
+Node 24. Run these before every commit:
+
+```sh
+npm run check            # types and Svelte
+npx vitest run           # unit tests
+npx playwright test      # browser tests; needs `npm run test:e2e:setup` once
+```
+
+- A single unit test: `npx vitest run tests/unit/bearer.test.ts`
+- A single browser test: `npx playwright test tests/e2e/login.spec.ts`
+- Development: `npm run dev:oidc` (test sign-in service, users “anna” and “ben”) and `npm run dev` in a second terminal.
+
+Changes to documentation alone need no test run.
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `src/lib/server/domain/` | Rules and SQL for games, locations, players, plays, statistics, import and export |
+| `src/lib/server/operations.ts` | Input schemas and helpers that REST and MCP share |
+| `src/lib/server/api.ts`, `src/routes/api/v1/` | REST interface |
+| `src/lib/server/mcp.ts`, `src/routes/mcp/` | MCP tools and their access point |
+| `src/lib/server/auth/` | OIDC sign-in, sessions, personal keys, access tokens |
+| `src/lib/server/config.ts` | All environment variables with checks and defaults (`src/env.ts` only lists them) |
+| `src/lib/ui/` | Theme and general building blocks |
+| `src/lib/games/` | Everything in the interface that is about board games |
+| `src/routes/(app)/` | Pages |
+| `migrations/` | SQL migrations, applied in order at startup |
+| `tests/unit/`, `tests/e2e/`, `tests/support/` | Vitest, Playwright, shared test helpers |
+
+## Rules
+
+**Accounts and privacy**
+- Every query for data of a person contains `account_id`. Other people's records give `not_found`, never `forbidden`.
+- Logs contain no tokens, keys, names, titles or notes.
+- Apart from the OIDC provider, the app sends no requests to other services. Fonts ship with the app.
+
+**Sign-in**
+- Only standard OpenID Connect. Nothing in the code is tailored to one provider; authentik appears only as an example in `docs/operations.md`.
+
+**Data**
+- Never change a migration that is already on `main`: the live database has applied it. Add a new file with the next number and test it with existing data (`tests/unit/migrations.test.ts`).
+- The app holds real data. Never use the live app or its connector for tests.
+
+**One rule, every way in**
+- Business rules belong in `domain/`, so that pages, REST and MCP behave the same. A new field usually has to be added to all three, and to the export.
+- The descriptions of the MCP tools are instructions for an AI. Keep them in step with the behaviour.
+
+**Interface**
+- Mobile first: no sideways scrolling from 320 px, tap targets of at least 44 px, WCAG AA contrast, usable with the keyboard, `prefers-reduced-motion` respected. `tests/e2e/layout.spec.ts` checks most of this.
+- Colours, type, spacing and radii only through the CSS variables in `src/lib/ui/theme.css`.
+- `src/lib/ui/` knows no board game terms and imports nothing from `src/lib/games/` or `src/lib/server/`.
+- Svelte 5 runes, no legacy syntax.
+
+**Tests**
+- New behaviour and every fixed bug get a test. Check rejections too (other account, wrong input), not only the success case.
+
+## Language and style
+
+- Code, comments, interface, documentation and commit messages are in English. Game titles and people's own entries can be in any language.
+- The interface addresses the user as “you”, in plain words. An error message says what is wrong and, if possible, what to do.
+- Comments explain why, not what.
+- Match the formatting of the surrounding code (tabs, single quotes). There is no formatter in the project.
+
+## Git and releases
+
+- More than one person works here. Fetch before you start, work on a branch, and never rewrite history that has been pushed.
+- Commit subjects follow the pattern `feat: …`, `fix: …`, `docs: …`, `test: …`, `ci: …`; a `!` marks a breaking change.
+- Do not push or merge into `main` unless the person you work for has said so.
+- Every push runs the tests and builds the image (`.github/workflows/image.yml`). Only builds of `main` are uploaded to the registry. Nothing is deployed automatically, the rollout is a separate step outside this repository.
+- The repository uses Git's SHA-256 object format; some tools cannot read it yet.
+
+## Never commit
+
+- Secrets, `.env` files, or anything from `data/`.
+- Real host names, addresses or e-mail addresses of the installation. Use `example.org` in documentation and tests.
