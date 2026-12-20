@@ -41,7 +41,9 @@
 
 <div class="page-head">
 	<h1>Diary</h1>
-	{#if data.plays.length}<Button variant="primary" href="/diary/new{query}">Log a play</Button>{/if}
+	{#if data.plays.length}
+		<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false">Log a play</Button>
+	{/if}
 </div>
 
 {#if data.plays.length}
@@ -91,7 +93,9 @@
 		text="Game and date are enough. Every play also adds to your stats."
 	>
 		{#snippet picture()}<Poster game={samplePoster('dice')} />{/snippet}
-		{#snippet action()}<Button variant="primary" href="/diary/new">Log a play</Button>{/snippet}
+		{#snippet action()}
+			<Button variant="primary" href="/diary/new" data-sveltekit-reset="false">Log a play</Button>
+		{/snippet}
 	</EmptyState>
 {:else}
 	<EmptyState
