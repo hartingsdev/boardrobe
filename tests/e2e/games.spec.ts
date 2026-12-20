@@ -47,6 +47,43 @@ test('empty collection: first a location, then the first game', async ({ page })
 	await expect(detail(page)).not.toContainText(/\bnull\b|\b0\b/);
 });
 
+test('scrolling past the filters leaves a slim row with players and time, over the games and only once', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	for (let n = 1; n <= 30; n++) await newGame(key, home, { title: `Game ${String(n).padStart(2, '0')}`, minPlayers: 1, maxPlayers: 6 });
+	const players = page.getByRole('combobox', { name: 'How many players?' });
+	const minutes = page.getByRole('combobox', { name: 'How much time do you have?' });
+	for (const size of [phone, desktop]) {
+		await page.setViewportSize(size);
+		await page.goto('/games');
+		await expect(page.getByRole('group', { name: 'How many players?' })).toBeVisible();
+		await expect(players).toHaveCount(0);
+		const height = await page.evaluate(() => document.documentElement.scrollHeight);
+
+		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+		await expect(players).toBeVisible();
+		await expect(minutes).toBeVisible();
+		// The full filters are out of reach now: only one version at a time.
+		await expect(page.locator('search[inert]')).toHaveCount(1);
+		// It lies over the games: the page does not become taller, and the row sits right below the bars.
+		expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
+		const box = (await players.boundingBox())!;
+		expect(box.y).toBeGreaterThanOrEqual(0);
+		expect(box.y).toBeLessThan(160);
+
+		await players.selectOption({ label: '4 players' });
+		await expect(page).toHaveURL(/players=4/);
+		await minutes.selectOption({ label: '1 hr' });
+		await expect(page).toHaveURL(/minutes=60/);
+
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await expect(players).toHaveCount(0);
+		await expect(page.locator('search[inert]')).toHaveCount(0);
+		await expect(page.getByRole('group', { name: 'How many players?' }).getByRole('radio', { name: '4' })).toBeChecked();
+		await expect(page.getByRole('group', { name: 'How much time do you have?' }).getByRole('radio', { name: '1 hr' })).toBeChecked();
+	}
+});
+
 test('beside the heading, a quiet plus adds a game, even with the switch for the main location', async ({ page }) => {
 	const key = await account(page);
 	const home = await newLocation(key, 'Home');

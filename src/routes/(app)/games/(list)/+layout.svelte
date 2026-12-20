@@ -33,6 +33,11 @@
 	let asking = $state(false);
 	let heading = $state<HTMLElement>();
 	let walls = $state<HTMLElement>();
+	let filters = $state<HTMLElement>();
+	/** The filters have scrolled out above the bars; the slim row takes over until they are back. */
+	let away = $state(false);
+	/** Height of whatever stays at the top while scrolling: the title bar on a phone, the navigation on a wide screen. */
+	let bars = $state(0);
 	/** Like `covered` in ../../+layout.svelte: only until the open game is a dialog. */
 	let ready = $state(false);
 	onMount(() => void (ready = true));
@@ -47,6 +52,38 @@
 		setFilter({ text });
 		if (walls && walls.getBoundingClientRect().top < 0) walls.scrollIntoView();
 	}
+
+	const PLAYER_TEXT = PLAYER_OPTIONS.map(({ value }) => ({
+		value,
+		label: value === 0 ? 'Any players' : value === 1 ? '1 player' : `${value} players`
+	}));
+	const MINUTE_TEXT = MINUTE_OPTIONS.map(({ value, label }) => ({ value, label: value === 0 ? 'Any time' : label }));
+
+	$effect(() => {
+		const wide = matchMedia('(min-width: 720px)');
+		const bar = () =>
+			wide.matches ? document.querySelector('nav[aria-label="Sections"]') : heading?.closest('header');
+		const measure = () => (bars = Math.round(bar()?.getBoundingClientRect().height ?? 0));
+		measure();
+		const sizes = new ResizeObserver(measure);
+		const current = bar();
+		if (current) sizes.observe(current);
+		wide.addEventListener('change', measure);
+		return () => {
+			sizes.disconnect();
+			wide.removeEventListener('change', measure);
+		};
+	});
+
+	$effect(() => {
+		if (!filters) return;
+		const watch = new IntersectionObserver(
+			([entry]) => (away = !entry.isIntersecting && entry.boundingClientRect.bottom < entry.rootBounds!.top + bars),
+			{ rootMargin: `-${bars}px 0px 0px 0px` }
+		);
+		watch.observe(filters);
+		return () => watch.disconnect();
+	});
 
 	function reset() {
 		setFilter(NO_FILTER);
@@ -132,7 +169,7 @@
 		</PageBar>
 		<div class="start">
 			<AskCard games={data.games} onclick={() => (asking = true)} />
-			<search>
+			<search bind:this={filters} inert={away}>
 				<Segmented
 					plain
 					label="How many players?"
@@ -155,6 +192,32 @@
 				{/if}
 			</search>
 		</div>
+
+		{#if away}
+			<!-- Lies over the games without pushing them down. Only one version of the two filters is reachable at a time. -->
+			<div class="slim" style:--bars="{bars}px">
+				<div class="row" role="search">
+					<select
+						aria-label="How many players?"
+						value={filter.players}
+						onchange={(event) => setFilter({ players: Number(event.currentTarget.value) })}
+					>
+						{#each PLAYER_TEXT as { value, label } (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+					<select
+						aria-label="How much time do you have?"
+						value={filter.minutes}
+						onchange={(event) => setFilter({ minutes: Number(event.currentTarget.value) })}
+					>
+						{#each MINUTE_TEXT as { value, label } (value)}
+							<option {value}>{label}</option>
+						{/each}
+					</select>
+				</div>
+			</div>
+		{/if}
 
 		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
 		<div class="walls" bind:this={walls}>
@@ -257,9 +320,48 @@
 	.add path {
 		stroke-width: 2.2;
 	}
+	.slim {
+		position: sticky;
+		top: var(--bars);
+		z-index: 1;
+		/* No height of its own: the row lies over the games. */
+		height: 0;
+	}
+	.row {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: var(--s2);
+		padding: var(--s2) 0;
+		background: var(--bg);
+		border-bottom: 1px solid var(--line);
+	}
 	.walls {
 		display: grid;
 		gap: var(--s6);
+	}
+
+	@media (max-width: 719px) {
+		/* Like the title bar above it: edge to edge and in its colours. */
+		.row {
+			--ink: var(--on-bar);
+			--line-control: var(--bar-line);
+			margin: 0 calc(-1 * (var(--s4) + env(safe-area-inset-right))) 0 calc(-1 * (var(--s4) + env(safe-area-inset-left)));
+			padding: var(--s2) calc(var(--s4) + env(safe-area-inset-right)) var(--s2) calc(var(--s4) + env(safe-area-inset-left));
+			background: var(--bar);
+			border-bottom: 0;
+			color: var(--on-bar);
+			color-scheme: dark;
+		}
+		.row select {
+			background-color: var(--bar-field);
+		}
+	}
+
+	@media (min-width: 720px) {
+		/* Two fields as wide as the choices need, not as wide as the page. */
+		.row {
+			grid-template-columns: repeat(2, minmax(0, 15rem));
+		}
 	}
 
 	@media (min-width: 1100px) {
