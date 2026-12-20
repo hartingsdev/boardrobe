@@ -6,19 +6,19 @@ Setup is in [README.md](README.md), working together in [CONTRIBUTING.md](CONTRI
 
 ## Commands
 
-Node 24. Run these before every commit:
+Node 24.
 
 ```sh
-npm run check            # types and Svelte
-npx vitest run           # unit tests
-npx playwright test      # browser tests; needs `npm run test:e2e:setup` once
+npm run check                                  # types and Svelte
+npx vitest run tests/unit/bearer.test.ts       # selected unit tests
+npx playwright test tests/e2e/login.spec.ts    # selected browser tests; needs `npm run test:e2e:setup` once
 ```
 
-- A single unit test: `npx vitest run tests/unit/bearer.test.ts`
-- A single browser test: `npx playwright test tests/e2e/login.spec.ts`
+**Locally, run only the tests the change needs:** `npm run check` for code, plus the test files that cover what you changed. GitHub runs the complete suite on every push, so do not run it locally as a routine. The complete suite makes sense locally only if a change can affect everything and you cannot narrow it down.
+
 - Development: `npm run dev:oidc` (test sign-in service, users “anna” and “ben”) and `npm run dev` in a second terminal.
 
-Changes to documentation alone need no test run.
+Changes to documentation alone need no local test run.
 
 ## Where things are
 
