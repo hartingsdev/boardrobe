@@ -83,11 +83,14 @@ The layers depend in one direction only. `src/lib/ui/` imports from neither `src
 - Every change goes through a pull request and is merged only once the tests are green. Small changes to documentation may go straight to `main`.
 - Changes to sign-in, database migrations or privacy need the approval of the lead (`hartingsdev`) before the merge; the lead decides on their own changes alone. Everything else its author may merge.
 - As an agent, do not push to `main` or merge unless the person you work for has said so.
+- Use `gh` for everything on GitHub (issues, pull requests, CI), not the browser. After a push, watch the run with `gh pr checks --watch` or `gh run watch` and fix red CI before you report the work as done.
+- Sign commits with the person's own SSH key from their agent (`SSH_AUTH_SOCK=$HOME/.ssh/wsl2-ssh-agent.sock`). Never create a key or switch agents; if signing fails, stop and say so.
+- Several agents may work at once, each in its own git worktree. The development server (5173) and the end-to-end tests (4173 to 4177) use fixed ports: check that they are free before you start, and stop only servers you started yourself. When a parent session coordinates, it owns the merges; a child session builds in its worktree and opens the pull request.
 - Every push runs the tests and builds the image as a trial (`.github/workflows/image.yml`), except if only Markdown files changed. `main` uploads nothing.
 - **Releases** come from branches named `release/x.y` (`.github/workflows/release.yml`, steps in [CONTRIBUTING.md](CONTRIBUTING.md#releases)). Every push there becomes a version at once: creating the branch from `main` gives `x.y.0`, the next push `x.y.1`. Nobody sets tags by hand, and nothing on a release branch is ever rewritten.
 - As an agent, never create a release branch or push to one unless the lead has said so for exactly this release.
 - A fix goes to `main` first and is then carried over with `git cherry-pick -x`. Release branches are never merged back. A patch contains no migration and no new required variable.
-- Nothing is deployed automatically, the rollout is a separate step outside this repository.
+- Nothing is deployed automatically, the rollout is a separate step outside this repository. When you help with a rollout, call it live only after you have checked it from outside (DNS from several resolvers, certificate, health and sign-in page, read only), and warn that a new host name may be cached as missing on the person's network. Checks never use up one-time resources such as invitations or tokens.
 - The repository uses Git's SHA-256 object format; some tools cannot read it yet.
 
 ## Never commit
