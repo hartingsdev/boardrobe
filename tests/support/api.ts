@@ -7,9 +7,9 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { BrowserContext } from '@playwright/test';
 import { createKey } from '../../src/lib/server/auth/keys';
 import { accountFor, createSession } from '../../src/lib/server/auth/session';
+import { app, provider } from './ports';
 
-export const provider = 'http://127.0.0.1:4174';
-export const app = 'http://127.0.0.1:4173';
+export { app, provider };
 
 export function withDb<T>(use: (db: Database.Database) => T): T {
 	const db = new Database('.e2e-data/data/app.db');

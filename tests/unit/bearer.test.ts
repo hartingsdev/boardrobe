@@ -9,10 +9,11 @@ import { testDb } from '../support/db';
 import { startFakeOidc, type FakeOidc } from '../support/fake-oidc';
 import { until } from '../support/until';
 import { loginAtProvider, startOidc, testClient, tokensFor, type TestOidc } from '../support/oidc';
+import { app } from '../support/ports';
 
 function configFor(issuer: string, overrides: Record<string, string> = {}): Config {
 	return loadConfig({
-		ORIGIN: 'http://127.0.0.1:4173',
+		ORIGIN: app,
 		DATA_DIR: '/tmp/unused',
 		BACKUP_DIR: '/tmp/unused',
 		OIDC_ISSUER: issuer,
@@ -315,7 +316,7 @@ describe('JWT check', () => {
 	});
 
 	it('also accepts the address of the MCP access as the audience by default', async () => {
-		const token = fake.idToken(claims({ aud: 'http://127.0.0.1:4173/mcp' }), 'listed', {
+		const token = fake.idToken(claims({ aud: `${app}/mcp` }), 'listed', {
 			typ: 'at+jwt'
 		});
 		expect(await check(token)).not.toBeNull();
@@ -441,7 +442,7 @@ describe('A separate client for AI programs', () => {
 	});
 
 	it('also accepts the address of the MCP access as the audience', async () => {
-		const token = tokenOf(claude, claude.issuer, 'http://127.0.0.1:4173/mcp');
+		const token = tokenOf(claude, claude.issuer, `${app}/mcp`);
 		expect(await check(token)).not.toBeNull();
 	});
 
