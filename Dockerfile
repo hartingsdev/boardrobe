@@ -42,6 +42,8 @@ ENV NODE_ENV=production \
 
 # Node needs package.json to read build/*.js as ES modules ("type": "module").
 COPY package.json ./
+# Whoever gets the image gets the licences with it.
+COPY LICENSE THIRD-PARTY-NOTICES.md ./
 # The application belongs to root and is read-only for the runtime user.
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/build ./build
@@ -72,6 +74,7 @@ EXPOSE 3000
 ARG APP_VERSION=development
 ENV APP_VERSION=$APP_VERSION
 LABEL org.opencontainers.image.version=$APP_VERSION
+LABEL org.opencontainers.image.licenses=AGPL-3.0-only
 
 # A faulty configuration, a missing better-sqlite3 or an unusable database end the app right at
 # startup. The healthcheck catches what fails afterwards: /healthz queries the database and otherwise

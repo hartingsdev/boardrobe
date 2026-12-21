@@ -29,6 +29,8 @@ playwright.config.ts
 .editorconfig
 .nvmrc
 *.md
+# Goes into the image next to LICENSE: whoever gets the image gets the licences with it.
+!THIRD-PARTY-NOTICES.md
 
 # The Dockerfile itself does not need to go into the image
 Dockerfile
