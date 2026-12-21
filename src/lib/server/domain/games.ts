@@ -23,6 +23,7 @@ import { requireLocation } from '#lib/server/domain/locations.js';
 import { resolvePlayers } from '#lib/server/domain/players.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';
 import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
+import type { Owner } from '#lib/server/scope.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
 	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
@@ -122,13 +123,13 @@ function ratedOn(rating: number | null, day: string | null | undefined, now: Dat
  */
 function chosenLocations(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	{ locationId, locationIds }: Pick<GameInput, 'locationId' | 'locationIds'>,
 	first: number | null
 ): number[] | undefined {
-	if (locationId !== undefined) requireLocation(db, accountId, locationId, 'locationId');
+	if (locationId !== undefined) requireLocation(db, owner, locationId, 'locationId');
 	if (!locationIds) return locationId === undefined ? undefined : [locationId];
-	for (const id of locationIds) requireLocation(db, accountId, id, 'locationIds');
+	for (const id of locationIds) requireLocation(db, owner, id, 'locationIds');
 	if (locationId !== undefined && !locationIds.includes(locationId)) {
 		throw new DomainError('invalid', 'locationId has to be one of the locations in locationIds.', 'locationId');
 	}
@@ -137,10 +138,10 @@ function chosenLocations(
 }
 
 /** Stores all locations after the first, which is in `games` itself. */
-function setFurtherLocations(db: Database, accountId: number, gameId: number, [, ...further]: number[]): void {
+function setFurtherLocations(db: Database, owner: Owner, gameId: number, [, ...further]: number[]): void {
 	db.prepare(
 		'DELETE FROM game_further_locations WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
-	).run(gameId, accountId);
+	).run(gameId, owner.accountId);
 	const insert = db.prepare('INSERT INTO game_further_locations (game_id, location_id) VALUES (?, ?)');
 	for (const id of further) insert.run(gameId, id);
 }
@@ -148,11 +149,11 @@ function setFurtherLocations(db: Database, accountId: number, gameId: number, [,
 /** Replaces the players who can explain the game: the ids and the names together are the whole list. */
 function setExplainers(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	gameId: number,
 	{ explainerIds, newExplainers }: Pick<GameInput, 'explainerIds' | 'newExplainers'>
 ): void {
-	const playerIds = resolvePlayers(db, accountId, explainerIds, newExplainers, {
+	const playerIds = resolvePlayers(db, owner, explainerIds, newExplainers, {
 		ids: 'explainerIds',
 		names: 'newExplainers',
 		max: 50,
@@ -160,7 +161,7 @@ function setExplainers(
 	});
 	db.prepare(
 		'DELETE FROM game_explainers WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
-	).run(gameId, accountId);
+	).run(gameId, owner.accountId);
 	const insert = db.prepare('INSERT INTO game_explainers (game_id, player_id) VALUES (?, ?)');
 	for (const id of playerIds) insert.run(gameId, id);
 }
@@ -234,10 +235,10 @@ export function publicGame({ imageId, ...game }: Game): PublicGame {
 }
 
 /** The game with this id in the account, even if archived. */
-export function getGame(db: Database, accountId: number, id: number): Game {
+export function getGame(db: Database, owner: Owner, id: number): Game {
 	const row = db
 		.prepare(`SELECT ${COLUMNS} FROM games WHERE id = ? AND account_id = ?`)
-		.get(id, accountId) as GameRow | undefined;
+		.get(id, owner.accountId) as GameRow | undefined;
 	if (!row) throw new DomainError('not_found', 'This game doesn’t exist.');
 	return toGame(row);
 }
@@ -277,14 +278,14 @@ const details = (game: Omit<Game, 'id' | 'categories' | 'tags' | 'locationIds' |
 /** Creates a game. The location has to belong to the account; only the import checks for duplicates. */
 export function createGame(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	input: NewGameInput,
 	now: Date = new Date()
 ): Game {
 	const data = parseInput(gameInputSchema, input);
 	return db
 		.transaction(() => {
-			const locationIds = chosenLocations(db, accountId, data, null);
+			const locationIds = chosenLocations(db, owner, data, null);
 			if (!locationIds) throw new DomainError('invalid', 'Choose a location.', 'locationId');
 			const weight = data.weight ?? null;
 			const bggRating = data.bggRating ?? null;
@@ -322,7 +323,7 @@ export function createGame(
 			checkRanges(game);
 			checkPlayerLists(game, new Set(['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']));
 			const estimated = markEstimated(data.estimated ?? [], game);
-			const row = { account_id: accountId, ...details({ ...game, estimated }) };
+			const row = { account_id: owner.accountId, ...details({ ...game, estimated }) };
 			const names = Object.keys(row);
 			const id = Number(
 				db
@@ -331,14 +332,14 @@ export function createGame(
 					)
 					.run(row).lastInsertRowid
 			);
-			setGameLabels(CATEGORIES, db, accountId, id, game.categories);
-			setGameLabels(TAGS, db, accountId, id, game.tags);
-			setFurtherLocations(db, accountId, id, locationIds);
-			setExplainers(db, accountId, id, data);
+			setGameLabels(CATEGORIES, db, owner, id, game.categories);
+			setGameLabels(TAGS, db, owner, id, game.tags);
+			setFurtherLocations(db, owner, id, locationIds);
+			setExplainers(db, owner, id, data);
 			for (const expansion of data.expansions ?? []) {
-				insertExpansion(db, accountId, id, expansion, 'expansions');
+				insertExpansion(db, owner, id, expansion, 'expansions');
 			}
-			return getGame(db, accountId, id);
+			return getGame(db, owner, id);
 		})
 		.immediate();
 }
@@ -379,12 +380,12 @@ export interface GameQuery {
  * under “Missing details” instead of leaving them out. The lists of recommended player counts are not a
  * filter: they only order the shelf.
  */
-export function searchGames(db: Database, accountId: number, query: GameQuery): Game[] {
+export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[] {
 	const q = parseInput(gameSearchSchema, query);
-	if (q.locationId !== undefined) requireLocation(db, accountId, q.locationId, 'locationId');
+	if (q.locationId !== undefined) requireLocation(db, owner, q.locationId, 'locationId');
 
 	const where = ['account_id = ?', q.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
-	const params: (string | number)[] = [accountId];
+	const params: (string | number)[] = [owner.accountId];
 	const text = q.text === undefined ? '' : textKey(q.text);
 	// instr instead of LIKE: special characters such as % and _ are taken literally.
 	if (text) {
@@ -436,20 +437,20 @@ export function searchGames(db: Database, accountId: number, query: GameQuery): 
  */
 export function updateGame(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	id: number,
 	patch: Partial<GameInput>,
 	now: Date = new Date()
 ): Game {
 	return db
 		.transaction(() => {
-			const current = getGame(db, accountId, id);
+			const current = getGame(db, owner, id);
 			const data = parseInput(gameInputPatchSchema, patch);
 			const changes = Object.fromEntries(
 				Object.entries(data).filter(([, value]) => value !== undefined)
 			) as Partial<GameInput>;
 
-			const locationIds = chosenLocations(db, accountId, changes, current.locationId);
+			const locationIds = chosenLocations(db, owner, changes, current.locationId);
 			if (locationIds) {
 				if (current.archivedAt !== null) {
 					throw new DomainError(
@@ -491,14 +492,14 @@ export function updateGame(
 				`UPDATE games SET ${Object.keys(row)
 					.map((name) => `${name} = @${name}`)
 					.join(', ')} WHERE id = @id AND account_id = @accountId`
-			).run({ ...row, id, accountId });
-			if (fields.categories) setGameLabels(CATEGORIES, db, accountId, id, next.categories);
-			if (fields.tags) setGameLabels(TAGS, db, accountId, id, next.tags);
-			if (locationIds) setFurtherLocations(db, accountId, id, locationIds);
+			).run({ ...row, id, accountId: owner.accountId });
+			if (fields.categories) setGameLabels(CATEGORIES, db, owner, id, next.categories);
+			if (fields.tags) setGameLabels(TAGS, db, owner, id, next.tags);
+			if (locationIds) setFurtherLocations(db, owner, id, locationIds);
 			if (fields.explainerIds || newExplainers) {
-				setExplainers(db, accountId, id, { explainerIds: fields.explainerIds, newExplainers });
+				setExplainers(db, owner, id, { explainerIds: fields.explainerIds, newExplainers });
 			}
-			return getGame(db, accountId, id);
+			return getGame(db, owner, id);
 		})
 		.immediate();
 }
@@ -509,29 +510,29 @@ export function updateGame(
  */
 export function changeGame(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	id: number,
 	change: (current: Game) => Partial<GameInput>
 ): Game {
-	return db.transaction(() => updateGame(db, accountId, id, change(getGame(db, accountId, id)))).immediate();
+	return db.transaction(() => updateGame(db, owner, id, change(getGame(db, owner, id)))).immediate();
 }
 
 /** Adds one location to those of the game, takes one away, or both. The others stay; the last one cannot go. */
 export function changeLocations(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	id: number,
 	{ add, remove }: { add?: number; remove?: number }
 ): Game {
-	return changeGame(db, accountId, id, ({ locationIds }) => {
+	return changeGame(db, owner, id, ({ locationIds }) => {
 		const left = locationIds.filter((location) => location !== remove);
 		return { locationIds: add === undefined ? left : [...left, add] };
 	});
 }
 
 /** “Looks right”: removes the mark “estimated” from these fields. All other marks stay. */
-export function confirmEstimates(db: Database, accountId: number, id: number, fields: readonly string[]): Game {
-	return changeGame(db, accountId, id, ({ estimated }) => ({
+export function confirmEstimates(db: Database, owner: Owner, id: number, fields: readonly string[]): Game {
+	return changeGame(db, owner, id, ({ estimated }) => ({
 		estimated: estimated.filter((field) => !fields.includes(field))
 	}));
 }
@@ -549,7 +550,7 @@ export const playedBeforeSchema = strict({
 /** Sets “played before the app” for up to 200 games. All or nothing; returns how many. */
 export function setPlayedBefore(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	ids: number[],
 	value: boolean | null
 ): number {
@@ -561,7 +562,7 @@ export function setPlayedBefore(
 				.prepare(
 					'SELECT COUNT(*) AS n FROM games WHERE account_id = ? AND id IN (SELECT value FROM json_each(?))'
 				)
-				.get(accountId, unique) as { n: number };
+				.get(owner.accountId, unique) as { n: number };
 			if (owned.n !== (JSON.parse(unique) as number[]).length) {
 				throw new DomainError('not_found', 'At least one of the games doesn’t exist.', 'ids');
 			}
@@ -569,7 +570,7 @@ export function setPlayedBefore(
 				.prepare(
 					'UPDATE games SET played_before = ? WHERE account_id = ? AND id IN (SELECT value FROM json_each(?))'
 				)
-				.run(input.value === null ? null : Number(input.value), accountId, unique).changes;
+				.run(input.value === null ? null : Number(input.value), owner.accountId, unique).changes;
 		})
 		.immediate();
 }
@@ -578,16 +579,16 @@ export function setPlayedBefore(
  * Archives a game. It keeps its location but is no longer on the shelf there; only deleting the location
  * empties it. A game that is already archived stays unchanged.
  */
-export function archiveGame(db: Database, accountId: number, id: number): Game {
+export function archiveGame(db: Database, owner: Owner, id: number): Game {
 	return db
 		.transaction(() => {
-			const game = getGame(db, accountId, id);
+			const game = getGame(db, owner, id);
 			if (game.archivedAt !== null) return game;
 			db.prepare(
 				`UPDATE games SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 				 WHERE id = ? AND account_id = ?`
-			).run(id, accountId);
-			return getGame(db, accountId, id);
+			).run(id, owner.accountId);
+			return getGame(db, owner, id);
 		})
 		.immediate();
 }
@@ -596,11 +597,11 @@ export function archiveGame(db: Database, accountId: number, id: number): Game {
  * Restores an archived game, only at the given location, otherwise at its old ones. If it no longer has one
  * (the location was deleted), `locationId` is required. A game on the shelf stays where it is.
  */
-export function restoreGame(db: Database, accountId: number, id: number, locationId?: number): Game {
+export function restoreGame(db: Database, owner: Owner, id: number, locationId?: number): Game {
 	return db
 		.transaction(() => {
-			const game = getGame(db, accountId, id);
-			if (locationId !== undefined) requireLocation(db, accountId, locationId, 'locationId');
+			const game = getGame(db, owner, id);
+			if (locationId !== undefined) requireLocation(db, owner, locationId, 'locationId');
 			if (game.archivedAt === null) return game;
 			const target = locationId ?? game.locationId;
 			if (target === null) {
@@ -613,10 +614,10 @@ export function restoreGame(db: Database, accountId: number, id: number, locatio
 			db.prepare('UPDATE games SET archived_at = NULL, location_id = ? WHERE id = ? AND account_id = ?').run(
 				target,
 				id,
-				accountId
+				owner.accountId
 			);
-			if (locationId !== undefined) setFurtherLocations(db, accountId, id, [locationId]);
-			return getGame(db, accountId, id);
+			if (locationId !== undefined) setFurtherLocations(db, owner, id, [locationId]);
+			return getGame(db, owner, id);
 		})
 		.immediate();
 }
@@ -625,19 +626,19 @@ export function restoreGame(db: Database, accountId: number, id: number, locatio
  * Deletes a game without plays. With plays, archiving is the only option. Its picture goes with it: the
  * files are deleted only after the database has been changed. Archiving keeps them.
  */
-export function deleteGame(db: Database, config: ImageConfig, accountId: number, id: number): void {
+export function deleteGame(db: Database, config: ImageConfig, owner: Owner, id: number): void {
 	const imageId = db
 		.transaction(() => {
-			const game = getGame(db, accountId, id);
+			const game = getGame(db, owner, id);
 			const played = db
 				.prepare('SELECT 1 FROM plays WHERE account_id = ? AND game_id = ? LIMIT 1')
-				.get(accountId, id);
+				.get(owner.accountId, id);
 			if (played) {
 				throw new DomainError('conflict', 'This game has plays. Archive it instead.');
 			}
-			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, accountId);
+			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, owner.accountId);
 			return game.imageId;
 		})
 		.immediate();
-	removeImageFiles(config, accountId, imageId);
+	removeImageFiles(config, owner, imageId);
 }

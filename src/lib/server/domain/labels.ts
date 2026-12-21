@@ -1,6 +1,7 @@
 import { categoryNameSchema, tagNameSchema, textKey } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import type { Owner } from '#lib/server/scope.js';
 
 // Categories and tags work the same way: each is a list of names per account that games refer to. `Labels`
 // says which of the two is meant; the names of tables and columns in it are constants, never input.
@@ -44,31 +45,31 @@ export interface LabelSummary {
 }
 
 /** The categories or tags of the account, sorted by name. */
-export function listLabels(kind: Labels, db: Database, accountId: number): LabelSummary[] {
+export function listLabels(kind: Labels, db: Database, owner: Owner): LabelSummary[] {
 	const rows = db
 		.prepare(
 			`SELECT c.id, c.name,
 			        (SELECT COUNT(*) FROM ${kind.links} gl WHERE gl.${kind.column} = c.id) AS gameCount
 			 FROM ${kind.table} c WHERE c.account_id = ?`
 		)
-		.all(accountId) as LabelSummary[];
+		.all(owner.accountId) as LabelSummary[];
 	const collator = new Intl.Collator('en');
 	return rows.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
 }
 
 /** Throws `not_found` if it does not belong to the account or does not exist. */
-function requireLabel(kind: Labels, db: Database, accountId: number, id: number, field?: string): void {
+function requireLabel(kind: Labels, db: Database, owner: Owner, id: number, field?: string): void {
 	const found =
 		Number.isSafeInteger(id) &&
-		db.prepare(`SELECT 1 FROM ${kind.table} WHERE id = ? AND account_id = ?`).get(id, accountId) !==
+		db.prepare(`SELECT 1 FROM ${kind.table} WHERE id = ? AND account_id = ?`).get(id, owner.accountId) !==
 			undefined;
 	if (!found) throw new DomainError('not_found', `This ${kind.noun} doesn’t exist.`, field);
 }
 
-function assertNameFree(kind: Labels, db: Database, accountId: number, name: string, exceptId: number): void {
+function assertNameFree(kind: Labels, db: Database, owner: Owner, name: string, exceptId: number): void {
 	const taken = db
 		.prepare(`SELECT 1 FROM ${kind.table} WHERE account_id = ? AND name_key = ? AND id <> ?`)
-		.get(accountId, textKey(name), exceptId);
+		.get(owner.accountId, textKey(name), exceptId);
 	if (taken) {
 		throw new DomainError(
 			'conflict',
@@ -78,57 +79,57 @@ function assertNameFree(kind: Labels, db: Database, accountId: number, name: str
 	}
 }
 
-const insertLabel = (kind: Labels, db: Database, accountId: number, name: string): number =>
+const insertLabel = (kind: Labels, db: Database, owner: Owner, name: string): number =>
 	Number(
 		db
 			.prepare(`INSERT INTO ${kind.table} (account_id, name, name_key) VALUES (?, ?, ?)`)
-			.run(accountId, name, textKey(name)).lastInsertRowid
+			.run(owner.accountId, name, textKey(name)).lastInsertRowid
 	);
 
-export function createLabel(kind: Labels, db: Database, accountId: number, name: string): number {
+export function createLabel(kind: Labels, db: Database, owner: Owner, name: string): number {
 	const clean = parseInput(kind.schema, name, 'name');
 	return db
 		.transaction(() => {
-			assertNameFree(kind, db, accountId, clean, 0);
-			return insertLabel(kind, db, accountId, clean);
+			assertNameFree(kind, db, owner, clean, 0);
+			return insertLabel(kind, db, owner, clean);
 		})
 		.immediate();
 }
 
 /** Renames one, and with it on all games that have it. */
-export function renameLabel(kind: Labels, db: Database, accountId: number, id: number, name: string): void {
+export function renameLabel(kind: Labels, db: Database, owner: Owner, id: number, name: string): void {
 	db.transaction(() => {
-		requireLabel(kind, db, accountId, id);
+		requireLabel(kind, db, owner, id);
 		const clean = parseInput(kind.schema, name, 'name');
-		assertNameFree(kind, db, accountId, clean, id);
+		assertNameFree(kind, db, owner, clean, id);
 		db.prepare(`UPDATE ${kind.table} SET name = ?, name_key = ? WHERE id = ? AND account_id = ?`).run(
 			clean,
 			textKey(clean),
 			id,
-			accountId
+			owner.accountId
 		);
 	}).immediate();
 }
 
 /** Merges `id` into `targetId`: its games get the other one, and it disappears. */
-export function mergeLabel(kind: Labels, db: Database, accountId: number, id: number, targetId: number): void {
+export function mergeLabel(kind: Labels, db: Database, owner: Owner, id: number, targetId: number): void {
 	db.transaction(() => {
-		requireLabel(kind, db, accountId, id);
-		requireLabel(kind, db, accountId, targetId, 'targetId');
+		requireLabel(kind, db, owner, id);
+		requireLabel(kind, db, owner, targetId, 'targetId');
 		if (id === targetId) {
 			throw new DomainError('invalid', `Choose another ${kind.noun} to merge with.`, 'targetId');
 		}
 		// A game that already has both keeps the one it has; the rest goes away with it.
 		db.prepare(`UPDATE OR IGNORE ${kind.links} SET ${kind.column} = ? WHERE ${kind.column} = ?`).run(targetId, id);
-		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, accountId);
+		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, owner.accountId);
 	}).immediate();
 }
 
 /** Deletes one and takes it off its games; the games stay. */
-export function deleteLabel(kind: Labels, db: Database, accountId: number, id: number): void {
+export function deleteLabel(kind: Labels, db: Database, owner: Owner, id: number): void {
 	db.transaction(() => {
-		requireLabel(kind, db, accountId, id);
-		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, accountId);
+		requireLabel(kind, db, owner, id);
+		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, owner.accountId);
 		// Without any left there is nothing that could be estimated.
 		db.prepare(
 			`UPDATE games SET estimated = (
@@ -136,7 +137,7 @@ export function deleteLabel(kind: Labels, db: Database, accountId: number, id: n
 			 WHERE account_id = ?
 			   AND EXISTS (SELECT 1 FROM json_each(games.estimated) mark WHERE mark.value = '${kind.field}')
 			   AND NOT EXISTS (SELECT 1 FROM ${kind.links} gl WHERE gl.game_id = games.id)`
-		).run(accountId);
+		).run(owner.accountId);
 	}).immediate();
 }
 
@@ -145,16 +146,16 @@ export function deleteLabel(kind: Labels, db: Database, accountId: number, id: n
  * those the account does not have yet are added to its list. Runs in the caller's transaction, so that a
  * later error also undoes new ones.
  */
-export function setGameLabels(kind: Labels, db: Database, accountId: number, gameId: number, names: string[]): void {
+export function setGameLabels(kind: Labels, db: Database, owner: Owner, gameId: number, names: string[]): void {
 	db.prepare(
 		`DELETE FROM ${kind.links} WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)`
-	).run(gameId, accountId);
+	).run(gameId, owner.accountId);
 	const find = db.prepare(`SELECT id FROM ${kind.table} WHERE account_id = ? AND name_key = ?`).pluck();
 	const insert = db.prepare(
 		`INSERT OR IGNORE INTO ${kind.links} (game_id, ${kind.column}, position) VALUES (?, ?, ?)`
 	);
 	names.forEach((name, position) => {
-		const id = (find.get(accountId, textKey(name)) as number | undefined) ?? insertLabel(kind, db, accountId, name);
+		const id = (find.get(owner.accountId, textKey(name)) as number | undefined) ?? insertLabel(kind, db, owner, name);
 		insert.run(gameId, id, position);
 	});
 }
