@@ -1,69 +1,83 @@
+<div align="center">
+
+<img src="static/icons/icon-192.png" alt="" width="96">
+
 # Boardrobe
 
-A small web app for your own board game collection, built for use on a phone. It keeps track of which games you have and where they are kept, shows each one as a drawn poster grouped by playing time, and knows the number of players, the complexity and the recommended player count. A play takes a few taps to log (Diary), one more notes how it went (great, okay or didn't fit, about that one play and not the game), and the Stats page shows what was played often, what has not been played for a long time and what has never reached the table. Every person has their own account; nobody else's data is visible anywhere.
+**Your board game shelf, in your pocket.**
 
-You don't fill the collection by hand but with the help of an AI: it reads games from a photo of a shelf and creates them through the API. Sign-in works with any OpenID Connect provider. SvelteKit, SQLite, one container.
+See what you own and where it is, find a game for tonight, and remember who won.
 
-Operations are covered in [`docs/operations.md`](docs/operations.md), how we work together (including releases and versions) in [`CONTRIBUTING.md`](CONTRIBUTING.md), the layers of the code in [`AGENTS.md`](AGENTS.md#where-things-are). The original design of step 1 is kept as history in [`docs/superpowers/specs/`](docs/superpowers/specs/); see [`docs/README.md`](docs/README.md).
+[![Latest release](https://img.shields.io/github/v/release/hartingsdev/boardrobe)](https://github.com/hartingsdev/boardrobe/releases/latest)
+[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![Tests](https://github.com/hartingsdev/boardrobe/actions/workflows/image.yml/badge.svg?branch=main)](https://github.com/hartingsdev/boardrobe/actions/workflows/image.yml)
 
-## Developing
+<p>
+<img src="docs/screenshots/games.png" alt="The games page: a “What shall we play?” card, filters for players and time, and drawn posters grouped by playing time" width="200">
+<img src="docs/screenshots/game.png" alt="One game with its poster, a button to log a play, players, playing time and complexity" width="200">
+<img src="docs/screenshots/diary.png" alt="The diary: a month calendar with a poster on every day something was played, and the plays with their winners" width="200">
+<img src="docs/screenshots/stats.png" alt="The statistics: the most played games" width="200">
+</p>
 
-Requires Node 24.
+</div>
 
-```sh
-npm ci
-npm run dev:all          # test sign-in service and app; the app runs on http://localhost:5173
-```
+Boardrobe is a small web app you host yourself. It is made for the phone, works in any browser and can be added to the home screen. Every person has their own collection and nobody else can see it.
 
-No `.env` is needed for this. Ctrl+C ends both. The test service's sign-in page lists the users “anna” and “ben”, two separate accounts. Data and pictures are kept under `./data`. The development server does not make backups and does not clean up pictures.
+## What you can do
 
-To run the two separately, or the app with another sign-in service: copy `.env.example` to `.env`, fill in `SESSION_SECRET` (`openssl rand -base64 48`) and the three `OIDC_…` values, which `npm run dev:oidc` prints for the test service, and start `npm run dev` in a second terminal.
-
-## Tests
-
-```sh
-npm run test:e2e:setup   # once: downloads the browser (Chromium) for Playwright
-npm run check            # types and Svelte
-npx vitest run           # unit tests
-npx playwright test      # browser tests; builds the app and starts it, together with the test service, on fresh data
-```
-
-`npm test` runs the unit tests and the browser tests one after the other. The browser tests use ports 4173 (app), 4174 (test sign-in service), 4176 (test page of the building blocks) and 4177 (app for the agent flow). Two files cover acceptance: `tests/e2e/acceptance.spec.ts` (the whole journey, REST and MCP, two separate accounts, a server log with nothing confidential in it) and `tests/e2e/layout.spec.ts` (all pages, sheets and forms with 100 games, plus empty states, messages on fields and error pages at 320, 390, 768 and 1280 px, light and dark: no sideways scrolling, tap targets of at least 44 px, no axe violations of WCAG 2.1 A and AA). `LAYOUT_SCREENSHOTS=<folder>` also saves screenshots.
-
-## Scripts
-
-| Command | What it does |
+| | |
 |---|---|
-| `npm run dev`, `npm run dev:oidc`, `npm run dev:all` | Development server, test sign-in service, both together (`scripts/dev-all.ts`, `scripts/dev-oidc.ts`) |
-| `npm run build`, `npm run preview` | Production build into `build/`, preview of it |
-| `npm run check`, `npm run check:watch` | Types and Svelte |
-| `npm run test:unit`, `npm run test:e2e`, `npm test`, `npm run test:e2e:setup` | Tests, see above |
-| `npm run restore -- <folder>` | Restores a backup, see [operations](docs/operations.md#restoring) (`scripts/restore.ts`) |
-| `node scripts/render-icons.ts` | Regenerates `src/lib/assets/favicon.svg` and the icons in `static/icons/` from the theme colours |
-| `node scripts/release.ts version\|notes …` | Release rules, only called by `.github/workflows/release.yml`, see [CONTRIBUTING](CONTRIBUTING.md#releases) |
+| 🎲 **Your collection** | Every game gets a drawn poster (or your own photo). Games are grouped by playing time, with players, complexity, expansions, categories and tags. |
+| 📍 **Where it is** | Keep track of games in several places: at home, at a friend's, in the holiday flat. |
+| 🤔 **What shall we play?** | Say how many you are and how much time you have, and get one suggestion at a time. |
+| 📅 **Play diary** | Log a play in a few taps: who was there, who won, how it went. |
+| 📊 **Statistics** | What you play most, what has been waiting for a long time and what never reached the table. |
+| 🤖 **AI fills it in** | Send a photo of your shelf to Claude or another AI and check what it found. No typing a hundred titles. |
+| 🔒 **Yours** | Runs on your server, no tracking, no ads. Export everything as one file, daily backups included. |
 
-## Building and running
+Light and dark follow your device, and it works with the keyboard and screen readers.
+
+## Run it yourself
+
+You need a server with Docker, a domain with HTTPS through a reverse proxy, and an OpenID Connect provider for signing in (for example authentik or Keycloak).
+
+**1. Create `boardrobe.env`** with your values:
 
 ```sh
-npm run build                                                # creates build/
-PORT=5173 BODY_SIZE_LIMIT=11M node --env-file=.env build    # starts the server with the .env from above
+ORIGIN=https://games.example.org
+OIDC_ISSUER=https://id.example.org/application/o/boardrobe/
+OIDC_CLIENT_ID=<client ID from your provider>
+OIDC_CLIENT_SECRET=<client secret from your provider>
+BACKUP_DIR=/backup
 ```
 
-`PORT` must match `ORIGIN`, otherwise sign-in fails: without the variable the server listens on 3000, but the template says `http://localhost:5173`. Stop `npm run dev` first, since it uses the same port; `npm run dev:oidc` has to be running.
+At your provider, the redirect address of the client is `https://games.example.org/auth/callback`. Then add a random secret, once:
 
-`BODY_SIZE_LIMIT=11M` is needed too: without it the Node server only accepts requests up to 512 KB, and no picture over 512 KB can be uploaded (the server reports this at startup). The image sets it itself. `node build` does not read a `.env`; `--env-file` does.
+```sh
+echo "SESSION_SECRET=$(openssl rand -base64 48)" >> boardrobe.env
+```
 
-There is a `Dockerfile` for production. Variables, volumes, reverse proxy, the daily backup, restoring (`npm run restore -- <folder>`), the requirements for the OIDC client and an example for authentik are in [`docs/operations.md`](docs/operations.md).
+**2. Start it:**
 
-## Theme and building blocks for other projects
+```sh
+docker run -d --name boardrobe --restart unless-stopped \
+  --env-file boardrobe.env \
+  -p 127.0.0.1:3000:3000 \
+  -v boardrobe-data:/data -v boardrobe-backup:/backup \
+  ghcr.io/hartingsdev/boardrobe:1.1.0
+```
 
-The interface has three separate layers:
+**3. Point your reverse proxy** at port 3000 and open your address. Check the [newest version](https://github.com/hartingsdev/boardrobe/releases/latest) before you install; the image is built for x86-64.
 
-1. **Theme** – `src/lib/ui/theme.css` (with `base.css`): colours, type, spacing and radii as CSS variables, light and dark following the system setting. All of the look comes from here. Caprasimo and Instrument Sans ship as packages; nothing is loaded from third-party servers.
-2. **General building blocks** – `src/lib/ui/`: app shell, page bar, button, field, segmented control, toggle, token field, copy button, sheet, confirm dialog, full page, toast and empty state, plus small helpers (`motion.ts`, `suggestions.ts`, `early-submit.ts`). They know no board game terms and import nothing from `src/lib/games/` or `src/lib/server/`.
-3. **Board game specific** – `src/lib/games/`: posters, game page, calendar, lists, forms.
+The [operations guide](docs/operations.md) has the details: [Compose file](docs/operations.md#building-and-starting-the-image), [reverse proxy](docs/operations.md#reverse-proxy), [authentik example](docs/operations.md#example-authentik), [backups](docs/operations.md#volume-and-backup) and [updating](docs/operations.md#updating).
 
-For another project, copy `src/lib/ui/` and swap only `theme.css`; after changing the colours, `node scripts/render-icons.ts` regenerates the icons, and `app.html`, `src/error.html` (errors outside the pages) and the manifest need the same colours (`tests/unit/theme.test.ts` checks this). A test page with all the building blocks is in `tests/support/ui/` (`npx vite --config tests/support/ui/vite.config.ts --port 4176`).
+### Just want to look around?
+
+With Node 24, this starts the app with a test sign-in on http://localhost:5173 (users “anna” and “ben”):
+
+```sh
+npm ci && npm run dev:all
+```
 
 ## Connecting an AI
 
@@ -76,6 +90,12 @@ REST requests that write need `Content-Type: application/json`, even without a b
 
 The usual flow: send the AI a photo of the shelf; it creates the location with `create_location`, looks up your categories and tags with `list_categories` and `list_tags` and shows a dry run of `import_games` with the list, including estimated details, recommended player counts, categories and how long the rules take to explain; once you agree, it imports for real. Everything estimated is marked in the app until you confirm it with “Looks right”. Expansions are entries of their own at their game (`add_expansion`) and can be named when logging a play. Your own pictures can only be uploaded in the interface; over REST and MCP you only learn whether a game has one.
 
+## Help and contributing
+
+- Something broken or missing? [Open an issue](https://github.com/hartingsdev/boardrobe/issues/new/choose).
+- A security problem? Please report it privately, see [SECURITY.md](SECURITY.md).
+- Want to change the code? Start with [development](docs/development.md) and [CONTRIBUTING.md](CONTRIBUTING.md). More documents are listed in [docs](docs/README.md).
+
 ## License
 
-Copyright (C) 2026 Boardrobe contributors. Boardrobe is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only): you may use, change and share it, and everything you pass on, or offer to others over a network, has to stay under the same licence with its source available. The packages it uses and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (`npm run notices` updates it); the fonts in `static/fonts/` come with their own licences in [`static/licenses/`](static/licenses/). To report a security problem, see [SECURITY.md](SECURITY.md).
+Copyright (C) 2026 Boardrobe contributors. Boardrobe is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only): you may use, change and share it, and everything you pass on, or offer to others over a network, has to stay under the same licence with its source available. The packages it uses and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (`npm run notices` updates it); the fonts in `static/fonts/` come with their own licences in [`static/licenses/`](static/licenses/).
