@@ -89,6 +89,13 @@
 					text: 'Download everything you entered',
 					icon: 'M12 4v11M7 11l5 5 5-5M5 20h14',
 					palette: 5
+				},
+				{
+					href: '/more/about',
+					label: 'About and licences',
+					text: 'Source code and the software it uses',
+					icon: 'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0zM12 8h.01M11 12h1v5h1',
+					palette: 4
 				}
 			]
 		}

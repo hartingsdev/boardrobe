@@ -301,6 +301,7 @@ const AREAS: Area[] = [
 	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Details, archived game', path: () => `/games/${fx.archived}`, ready: (page) => page.getByText('In the archive, no longer on the shelf.'), sheet: () => true },
 	{ name: 'Save a copy', path: () => '/more/export', ready: heading('Save a copy') },
+	{ name: 'About and licences', path: () => '/more/about', ready: heading('About and licences') },
 	{ name: 'Error page', path: () => '/no-such-page', ready: heading('This page doesn’t exist') },
 	{ name: 'Failed sign-in', path: () => '/auth/callback?code=x&state=y', ready: heading('That didn’t work') },
 	{ name: 'Games without a match', path: () => '/games?q=xyz', ready: (page) => page.getByRole('heading', { name: 'No game fits' }) },

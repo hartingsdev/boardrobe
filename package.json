@@ -2,6 +2,9 @@
 	"name": "boardrobe",
 	"version": "0.0.1",
 	"private": true,
+	"license": "AGPL-3.0-only",
+	"repository": { "type": "git", "url": "git+https://github.com/hartingsdev/boardrobe.git" },
+	"bugs": "https://github.com/hartingsdev/boardrobe/issues",
 	"type": "module",
 	"engines": {
 		"node": ">=24"
@@ -22,6 +25,7 @@
 		"test:e2e:setup": "playwright install chromium",
 		"dev:all": "node scripts/dev-all.ts",
 		"dev:oidc": "node scripts/dev-oidc.ts",
+		"notices": "node scripts/notices.ts",
 		"restore": "node scripts/restore.ts"
 	},
 	"dependencies": {

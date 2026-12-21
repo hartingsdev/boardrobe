@@ -75,3 +75,7 @@ Two ways, both under `<ORIGIN>`, the public address of the app:
 REST requests that write need `Content-Type: application/json`, even without a body; the reason is in [operations](docs/operations.md#access-for-scripts-and-ai-programs).
 
 The usual flow: send the AI a photo of the shelf; it creates the location with `create_location`, looks up your categories and tags with `list_categories` and `list_tags` and shows a dry run of `import_games` with the list, including estimated details, recommended player counts, categories and how long the rules take to explain; once you agree, it imports for real. Everything estimated is marked in the app until you confirm it with “Looks right”. Expansions are entries of their own at their game (`add_expansion`) and can be named when logging a play. Your own pictures can only be uploaded in the interface; over REST and MCP you only learn whether a game has one.
+
+## License
+
+Copyright (C) 2026 Boardrobe contributors. Boardrobe is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only): you may use, change and share it, and everything you pass on, or offer to others over a network, has to stay under the same licence with its source available. The packages it uses and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (`npm run notices` updates it); the fonts in `static/fonts/` come with their own licences in [`static/licenses/`](static/licenses/). To report a security problem, see [SECURITY.md](SECURITY.md).
