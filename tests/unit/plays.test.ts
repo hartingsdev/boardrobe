@@ -15,6 +15,7 @@ import {
 	type PlayInput
 } from '#lib/server/domain/plays.js';
 import { createPlayer, deletePlayer, listPlayers, renamePlayer, setRegular } from '#lib/server/domain/players.js';
+import { statistics } from '#lib/server/domain/stats.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -78,6 +79,87 @@ describe('guests', () => {
 		const changed = updatePlay(fx.db, fx.a, created.id, { playerIds: [], newPlayers: ['Jonas'], guests: ['Eva'] }, NOW);
 		expect([names(changed), guests(changed)]).toEqual([['Jonas'], ['Eva']]);
 		expect(playerNames()).toEqual(['Jonas']);
+	});
+
+	describe('who becomes a player is no longer a guest, also if the change does not name the guests', () => {
+		const people = (p: Play) => [names(p), guests(p), p.winners];
+		const change = (id: number, patch: PlayPatch) => people(updatePlay(fx.db, fx.a, id, patch, NOW));
+
+		it('as a new player, and the win counts once', () => {
+			const { id } = play({ guests: ['Jonas', 'Eva'], winners: ['Jonas'] });
+			expect(change(id, { newPlayers: ['JONAS'] })).toEqual([['JONAS'], ['Eva'], ['JONAS']]);
+			expect(people(listPlays(fx.db, fx.a, {})[0])).toEqual([['JONAS'], ['Eva'], ['JONAS']]);
+			expect(count('play_guests')).toBe(1);
+			expect(statistics(fx.db, fx.a, '2026-12-18').wins).toMatchObject([{ won: 1, plays: 1 }]);
+		});
+
+		it('as an existing player by id, who did not win if the guest did not', () => {
+			const { id } = play({ guests: ['Jonas', 'Eva'], winners: ['Eva'] });
+			const jonas = createPlayer(fx.db, fx.a, 'jonas');
+			expect(change(id, { note: 'x' })).toEqual([[], ['Jonas', 'Eva'], ['Eva']]);
+			expect(change(id, { playerIds: [jonas] })).toEqual([['jonas'], ['Eva'], ['Eva']]);
+			expect(change(id, { winners: ['Jonas'] })).toEqual([['jonas'], ['Eva'], ['jonas']]);
+		});
+
+		it('and takes no second seat at a full table', () => {
+			const { id } = play({ guests: ['Jonas', ...Array.from({ length: 998 }, (_, i) => `Guest ${i}`)] });
+			const changed = updatePlay(fx.db, fx.a, id, { newPlayers: ['Jonas'] }, NOW);
+			expect([changed.players.length, changed.guests.length]).toEqual([1, 998]);
+		});
+
+		it('but a player of another account with that name changes nothing', () => {
+			const { id } = play({ guests: ['Jonas'] });
+			const jonasB = createPlayer(fx.db, fx.b, 'Jonas');
+			expectDomainError(() => updatePlay(fx.db, fx.a, id, { playerIds: [jonasB] }, NOW), 'not_found', 'playerIds');
+			expect(people(listPlays(fx.db, fx.a, {})[0])).toEqual([[], ['Jonas'], []]);
+		});
+	});
+
+	describe('a play stored earlier with the same person as player and guest', () => {
+		const people = (p: Play) => [names(p), guests(p), p.winners];
+		/** As an earlier version could save it. */
+		function doubled(playerWon: 0 | 1, guestWon: 0 | 1) {
+			const { id, players } = play({ newPlayers: ['Jonas', 'Anna'], guests: ['Eva'] });
+			fx.db.prepare("INSERT INTO play_guests (play_id, name, won) VALUES (?, 'jonas', ?)").run(id, guestWon);
+			const jonas = players.find(({ name }) => name === 'Jonas')!.id;
+			fx.db.prepare('UPDATE play_players SET won = ? WHERE play_id = ? AND player_id = ?').run(playerWon, id, jonas);
+			return { id, jonas };
+		}
+
+		it('is read with this person once, as a player, together with the win', () => {
+			for (const [player, guest] of [[1, 1], [0, 1], [1, 0]] as const) {
+				doubled(player, guest);
+				expect(people(newestPlays(fx.db, fx.a, 1)[0])).toEqual([['Anna', 'Jonas'], ['Eva'], ['Jonas']]);
+			}
+			const { wins } = statistics(fx.db, fx.a, '2026-12-18');
+			expect(wins.map(({ player, won, plays }) => [player.name, won, plays])).toEqual([['Anna', 0, 3], ['Jonas', 3, 3]]);
+		});
+
+		it('is put right by any change', () => {
+			const { id } = doubled(0, 1);
+			expect(people(updatePlay(fx.db, fx.a, id, { note: 'x' }, NOW))).toEqual([['Anna', 'Jonas'], ['Eva'], ['Jonas']]);
+			expect(count('play_guests')).toBe(1);
+		});
+
+		it('loses this person completely if the player is taken off it', () => {
+			const { id } = doubled(1, 1);
+			expect(people(updatePlay(fx.db, fx.a, id, { playerIds: [] }, NOW))).toEqual([[], ['Eva'], []]);
+		});
+
+		it('stays as it is stored when somebody else in it gets another name', () => {
+			const { id } = doubled(0, 1);
+			renamePlayer(fx.db, fx.a, newestPlays(fx.db, fx.a, 1)[0].players.find(({ name }) => name === 'Anna')!.id, 'Ann');
+			expect(count('play_guests')).toBe(2);
+			expect(newestPlays(fx.db, fx.a, 1)[0].id).toBe(id);
+		});
+
+		it('does not bring the guest back when the player gets another name', () => {
+			const { id, jonas } = doubled(0, 1);
+			renamePlayer(fx.db, fx.a, jonas, 'JONAS');
+			renamePlayer(fx.db, fx.a, jonas, 'Jonathan');
+			expect(people(newestPlays(fx.db, fx.a, 1)[0])).toEqual([['Anna', 'Jonathan'], ['Eva'], ['Jonathan']]);
+			expect(newestPlays(fx.db, fx.a, 1)[0].id).toBe(id);
+		});
 	});
 
 	it('naming somebody in newPlayers puts them back on the list', () => {

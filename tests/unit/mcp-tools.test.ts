@@ -921,6 +921,16 @@ describe('Locations, players, plays and statistics', () => {
 		expect(JSON.stringify([await ok(client, 'get_game', { id: target.id }), await ok(client, 'get_stats')])).not.toContain('outcome');
 	});
 
+	it('a guest who becomes a player through update_play is one person with one win', async () => {
+		const client = await connect(fixture.a);
+		const home = createLocation(fixture.db, fixture.a, 'Guest house');
+		const game = createGame(fixture.db, fixture.a, { title: 'Splendor', locationId: home });
+		const { id } = await ok(client, 'log_play', { gameId: game.id, guests: ['Jonas'], winners: ['Jonas'] });
+		const once = { players: [{ name: 'Jonas' }], guests: [], winners: ['Jonas'] };
+		expect(await ok(client, 'update_play', { id, newPlayers: ['Jonas'] })).toMatchObject(once);
+		expect((await ok(client, 'list_plays', { gameId: game.id })).plays).toMatchObject([once]);
+	});
+
 	it('note who won, only people of the play, and a cooperative game together', async () => {
 		const client = await connect(fixture.a);
 		const where = place();

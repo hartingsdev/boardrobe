@@ -1,3 +1,4 @@
+import { dayText } from '#lib/games/format.js';
 import { nameSchema, textKey } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
@@ -143,11 +144,69 @@ export function resolvePlayers(
 	return [...ids];
 }
 
+/**
+ * Removes guests from plays in which a player has the same name: by the rules of a play that is the same person, and
+ * the player stays. A win of the guest goes to the player. `where` is one play or everything one player played.
+ */
+export function dropDoubleGuests(
+	db: Database,
+	accountId: number,
+	where: { playId: number } | { playerId: number }
+): void {
+	const [column, id] = 'playId' in where ? ['play_id', where.playId] : ['player_id', where.playerId];
+	// Matched here and not in SQL, which would compare every player of a big round with every guest.
+	const rows = <Row>(sql: string) => db.prepare(sql).all(accountId, id) as Row[];
+	const players = new Map(
+		rows<{ playId: number; playerId: number; key: string }>(
+			`SELECT pp.play_id AS playId, pp.player_id AS playerId, pl.name_key AS key
+			 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
+			 JOIN players pl ON pl.id = pp.player_id
+			 WHERE pp.${column} = ?`
+		).map(({ playId, playerId, key }) => [`${playId} ${key}`, playerId])
+	);
+	const doubled = rows<{ guestId: number; won: number; playId: number; name: string }>(
+		`SELECT pg.id AS guestId, pg.won, pg.play_id AS playId, pg.name
+		 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
+		 WHERE p.id IN (SELECT play_id FROM play_players WHERE ${column} = ?)`
+	).flatMap(({ name, ...guest }) => {
+		const playerId = players.get(`${guest.playId} ${textKey(name)}`);
+		return playerId === undefined ? [] : [{ ...guest, playerId }];
+	});
+	const win = db.prepare('UPDATE play_players SET won = 1 WHERE play_id = ? AND player_id = ?');
+	const drop = db.prepare('DELETE FROM play_guests WHERE id = ?');
+	for (const { guestId, won, playId, playerId } of doubled) {
+		if (won) win.run(playId, playerId);
+		drop.run(guestId);
+	}
+}
+
+/**
+ * Gives a player another name, also in all plays. Not the name of a guest from one of their own plays: two people
+ * sat at that table, and with the same name they would become one.
+ */
 export function renamePlayer(db: Database, accountId: number, id: number, name: string): void {
 	db.transaction(() => {
 		requirePlayer(db, accountId, id);
 		const clean = parseInput(nameSchema, name, 'name');
 		assertNameFree(db, accountId, clean, id);
+		// Plays stored earlier can contain the player as a guest as well; under the new name they would be two.
+		dropDoubleGuests(db, accountId, { playerId: id });
+		const met = db
+			.prepare(
+				`SELECT g.title, p.played_on AS playedOn
+				 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
+				 JOIN games g ON g.id = p.game_id
+				 JOIN play_guests pg ON pg.play_id = pp.play_id
+				 WHERE pp.player_id = ? AND text_key(pg.name) = ? ORDER BY p.played_on DESC, p.id DESC LIMIT 1`
+			)
+			.get(accountId, id, textKey(clean)) as { title: string; playedOn: string } | undefined;
+		if (met) {
+			throw new DomainError(
+				'conflict',
+				`A guest called “${clean}” played “${met.title}” on ${dayText(met.playedOn)} together with this player. Change that play first or choose another name.`,
+				'name'
+			);
+		}
 		db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ? AND account_id = ?').run(
 			clean,
 			textKey(clean),

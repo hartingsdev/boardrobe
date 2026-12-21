@@ -1,7 +1,7 @@
 // Pure logic of `TokenField`, also runs in the browser.
 
 /** Comparison key: whitespace collapsed and trimmed, upper and lower case make no difference. */
-const key = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('en');
+export const key = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('en');
 
 export const sameText = (a: string, b: string): boolean => key(a) === key(b);
 

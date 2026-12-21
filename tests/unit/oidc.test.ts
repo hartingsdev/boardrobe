@@ -15,13 +15,14 @@ import {
 } from '#lib/server/auth/oidc.js';
 import { startFakeOidc, type FakeOidc } from '../support/fake-oidc';
 import { loginAtProvider, startOidc, testClient } from '../support/oidc';
+import { app } from '../support/ports';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const minutes = (n: number) => new Date(now.getTime() + n * 60_000);
 
 function configFor(issuer: string, overrides: Record<string, string> = {}): Config {
 	return loadConfig({
-		ORIGIN: 'http://127.0.0.1:4173',
+		ORIGIN: app,
 		DATA_DIR: '/tmp/unused',
 		BACKUP_DIR: '/tmp/unused',
 		OIDC_ISSUER: issuer,
@@ -132,7 +133,7 @@ describe('Signing in against the test service', () => {
 		expect(url.searchParams.get('response_type')).toBe('code');
 		expect(url.searchParams.get('client_id')).toBe(testClient.clientId);
 		expect(url.searchParams.get('redirect_uri')).toBe(redirectUri(config).href);
-		expect(url.searchParams.get('redirect_uri')).toBe('http://127.0.0.1:4173/auth/callback');
+		expect(url.searchParams.get('redirect_uri')).toBe(`${app}/auth/callback`);
 		expect(url.searchParams.get('scope')).toBe('openid');
 		expect(url.searchParams.get('code_challenge_method')).toBe('S256');
 		expect(url.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);

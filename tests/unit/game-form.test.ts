@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+	afterLostAnswer,
 	chooseCount,
 	COLOR_NAMES,
 	countAvailable,
 	countChoices,
 	formValues,
+	type GameFormValues,
 	inputFromForm,
 	keptEstimates,
+	mergedValues,
 	MOTIF_CHOICES,
 	posterPreview,
 	submittedValues,
@@ -391,5 +394,28 @@ describe('player counts in the forms', () => {
 		const message = 'The number of players must be a whole number from 1 to 999.';
 		expect(() => createGame(db, a, submitted({ maxPlayers: '1000' }))).toThrow(message);
 		expect(() => expansion('1000')).toThrow(message);
+	});
+});
+
+describe('afterLostAnswer', () => {
+	const values = (patch: Partial<GameFormValues>): GameFormValues => ({ ...submittedValues(), ...patch });
+	const before = values({ title: 'Azul', tags: ['A', 'B'], note: 'Old' });
+	const attempt = values({ title: 'Azul Mini', tags: ['B', 'C'], note: 'Old' });
+
+	it('changes nothing if the same is sent again: a change by others still survives in untouched fields', () => {
+		expect(afterLostAnswer(before, attempt, attempt)).toEqual(before);
+	});
+
+	it('takes back an attempt that was saved after all, and does no harm if it was not', () => {
+		const start = afterLostAnswer(before, attempt, before);
+		for (const stored of [attempt, before]) expect(mergedValues(stored, start as GameFormValues, before)).toMatchObject({ title: 'Azul', tags: expect.arrayContaining(['A', 'B']), note: 'Old' });
+		expect(mergedValues(attempt, start as GameFormValues, before).tags).toHaveLength(2);
+	});
+
+	it('looks at every entry of a list on its own, whatever its spelling', () => {
+		const mine = values({ ...attempt, tags: ['B'] });
+		const start = afterLostAnswer(before, attempt, mine) as GameFormValues;
+		// The attempt was saved, and somebody else has added D.
+		expect(mergedValues(values({ ...attempt, tags: ['B', 'c', 'D'] }), start, mine).tags).toEqual(['B', 'D']);
 	});
 });

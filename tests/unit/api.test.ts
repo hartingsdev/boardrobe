@@ -74,7 +74,7 @@ describe('api: access', () => {
 	const read = api({}, ({ accountId }) => ({ accountId }));
 
 	it('says so if a key has expired', async () => {
-		const { secret } = createKey(fixture.db, fixture.a, 'Old', false, '2026-01-01');
+		const { secret } = createKey(fixture.db, fixture.a, 'Old', false, '2026-01-01', new Date('2026-01-01T12:00:00Z'));
 		const response = await call(read, { headers: bearer(secret) });
 		expect(response.status).toBe(401);
 		expect(response.headers.get('www-authenticate')).toBe('Bearer error="invalid_token"');

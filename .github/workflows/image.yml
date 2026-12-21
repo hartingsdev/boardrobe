@@ -4,26 +4,70 @@ name: Image
 
 on:
   push:
+    # Without `paths-ignore`: a push without a run would have no check “Tests”, and a required check would wait for it
+    # forever. If only Markdown differs, the job `changes` finds out and the rest is skipped.
     branches: ['**', '!release/**']
-    # Markdown is neither in the image nor in a test. A push that changes nothing else needs no run.
-    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: image-${{ github.ref }}
+  # On main every push has a group of its own: a change to Markdown must not cancel the tests of the code before it.
+  group: image-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs-only: ${{ steps.changes.outputs.docs-only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The comparison with main needs the history.
+          fetch-depth: 0
+      - name: Does anything but Markdown differ?
+        id: changes
+        env:
+          # Empty when started by hand: then everything runs.
+          BEFORE: ${{ github.event.before }}
+        run: |
+          docs_only=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then docs_only="$(bash scripts/docs-only.sh "$GITHUB_REF_NAME" "$BEFORE")"; fi
+          echo "docs-only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "Only Markdown differs: $docs_only" >> "$GITHUB_STEP_SUMMARY"
+
+  suite:
+    name: Suite
+    needs: changes
+    if: ${{ needs.changes.outputs.docs-only != 'true' }}
+    uses: ./.github/workflows/tests.yml
+
+  # The check to require for a merge: the result of the suite, or success if only Markdown differs. `always`, because GitHub counts
+  # a skipped job as passed: without it, failed or cancelled tests would not hold up anything.
   tests:
     name: Tests
-    uses: ./.github/workflows/tests.yml
+    needs: [changes, suite]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Result of the suite
+        env:
+          DOCS_ONLY: ${{ needs.changes.outputs.docs-only }}
+          CHANGES: ${{ needs.changes.result }}
+          SUITE: ${{ needs.suite.result }}
+        run: |
+          echo "Changes: $CHANGES, only Markdown: $DOCS_ONLY, suite: $SUITE"
+          [ "$SUITE" = success ] || { [ "$CHANGES" = success ] && [ "$DOCS_ONLY" = true ] && [ "$SUITE" = skipped ]; }
 
   image:
     name: Image
-    needs: tests
+    needs: [changes, suite]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

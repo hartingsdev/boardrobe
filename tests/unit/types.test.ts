@@ -27,6 +27,65 @@ describe('textKey', () => {
 	});
 });
 
+// The stored keys (`name_key`, `title_key`) come from this function. Whitespace, normalisation and lower case follow
+// the Unicode tables of Node. If a line fails after an update of Node, the stored keys no longer match new ones:
+// then they need a migration, not a changed expectation.
+describe('textKey over tricky characters', () => {
+	it.each([
+		['sharp s stays, the capital one becomes the small one', 'Straße STRASSE GROẞ', 'straße strasse groß'],
+		['Turkish letters, by the rules of English', 'İI ı', 'i\u0307i ı'],
+		['Greek with sigma at the end of the word', 'ΣΊΣΥΦΟΣ', 'σίσυφος'],
+		['Cyrillic', 'ЙОЖ', 'йож'],
+		['ligatures', 'ﬁ ĳ Ǆ', 'fi ij dž'],
+		['digits above and in circles, fractions', 'x² ① ½', 'x2 1 1⁄2'],
+		['full-width letters and digits', 'Ａｚｕｌ　１２', 'azul 12'],
+		['half-width katakana', 'ｶﾞﾝﾀﾞﾑ', 'ガンダム'],
+		['Ångström sign and Kelvin sign', '\u212b \u212a', 'å k'],
+		['trademark and ellipsis', 'Azul™ …', 'azultm ...'],
+		['spaces of all kinds', 'a\u00a0b\u2003c\u202fd\u3000e\u2028f\ufeffg', 'a b c d e f g'],
+		['zero-width characters stay', 'a\u200bb\u200dc\u2060d\u00ade', 'a\u200bb\u200dc\u2060d\u00ade'],
+		['the Mongolian separator is no space', 'a\u180eb', 'a\u180eb'],
+		['order of several accents', 'q\u0307\u0323', 'q\u0323\u0307'],
+		['Hangul from its parts', '\u1112\u1161\u11ab', '한'],
+		['emoji with skin colour and joiner', '👩🏽‍🚀 A', '👩🏽‍🚀 a'],
+		['quotes and dashes keep their form', '“A”–‘B’—C', '“a”–‘b’—c'],
+		['a lone half of a pair', 'A\ud83d', 'a\ud83d'],
+		['capitals outside the first plane', '𐐀', '𐐨'],
+		['mathematical letters', '𝐀𝓑', 'ab']
+	])('%s', (_what, text, key) => {
+		expect(textKey(text)).toBe(key);
+		expect(textKey(key)).toBe(key);
+	});
+});
+
+describe('names that nobody can see', () => {
+	const invisible = ['\u200b', '\u200b\u200d\u2060', ' \u00ad ', '\ufeff\u200e', '\u3164', '\u2800', '\u180e', '\u0000'];
+	const row = { title: 'Azul', location: 'Home' };
+	const play = { gameId: 1 };
+
+	it.each(invisible.map((name) => [JSON.stringify(name).replace(/[^ -~]/gu, (c) => `U+${c.codePointAt(0)!.toString(16)}`), name]))(
+		'are rejected like empty ones: %s',
+		(_code, name) => {
+			const empty = nameSchema.safeParse('');
+			const result = nameSchema.safeParse(name);
+			expect(result.error?.issues[0].message).toBe(empty.error?.issues[0].message);
+			expect(result.success).toBe(false);
+			for (const wrong of [{ title: name }, { categories: [name] }, { tags: [name] }, { newExplainers: [name] }]) {
+				expect(gameInputPatchSchema.safeParse(wrong).success, Object.keys(wrong)[0]).toBe(false);
+			}
+			expect(importRowSchema.safeParse(row).success).toBe(true);
+			expect(importRowSchema.safeParse({ ...row, location: name }).success).toBe(false);
+			for (const wrong of [{ newPlayers: [name] }, { guests: [name] }, { locationName: name }]) {
+				expect(playInputSchema.safeParse({ ...play, ...wrong }).success, Object.keys(wrong)[0]).toBe(false);
+			}
+		}
+	);
+
+	it('but such characters are fine inside a name that can be seen', () => {
+		for (const name of ['👩🏽‍🚀', 'می‌خواهم', 'Jo\u00adnas', '7', '…', '한']) expect(nameSchema.parse(name)).toBe(name);
+	});
+});
+
 describe('cutText', () => {
 	it('leaves text up to the limit unchanged and cuts above it', () => {
 		expect(cutText('Azul', 4)).toBe('Azul');

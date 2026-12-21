@@ -4,7 +4,7 @@ import { todayInBerlin } from '#lib/games/dates.js';
 import { dayText } from '#lib/games/format.js';
 import { dateSchema, nameSchema } from '#lib/games/types.js';
 import { daysBetween, lastDay, LIFETIMES, lifetimeOf } from '#lib/key-life.js';
-import { createKey, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
+import { checkLastDay, createKey, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { formAction, session } from '#lib/server/pages.js';
 import { getRuntime } from '#lib/server/runtime.js';
@@ -50,14 +50,12 @@ export const load: PageServerLoad = ({ locals }) => {
 
 /** The last day of the key according to the form, `null` without an end. */
 function expiresOn(form: FormData, now: Date): string | null {
-	const today = todayInBerlin(now);
 	const schema = z.enum(LIFETIMES, { error: 'Choose how long the key should work.' });
 	const lifetime = parseInput(schema, form.get('lifetime'), 'lifetime');
-	if (lifetime !== 'custom') return lastDay(lifetime, today);
+	if (lifetime !== 'custom') return lastDay(lifetime, todayInBerlin(now));
 	const until = dateSchema.safeParse(form.get('until'));
 	if (!until.success) throw new DomainError('invalid', 'Pick the last day on which the key should work.', 'until');
-	if (until.data < today) throw new DomainError('invalid', 'This day is over. Pick today or a later one.', 'until');
-	return until.data;
+	return checkLastDay(until.data, now, 'until');
 }
 
 /**
@@ -74,8 +72,9 @@ export const actions = {
 		onlyInBackground(event.request);
 		return formAction(event, ({ db, accountId, form }) => {
 			const name = parseInput(nameSchema, String(form.get('name') ?? ''), 'name');
-			const end = expiresOn(form, new Date());
-			return { name, secret: createKey(db, accountId, name, form.has('readOnly'), end).secret };
+			const now = new Date();
+			const end = expiresOn(form, now);
+			return { name, secret: createKey(db, accountId, name, form.has('readOnly'), end, now).secret };
 		});
 	},
 	rotate: (event) => {

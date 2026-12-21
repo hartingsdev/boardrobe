@@ -94,9 +94,16 @@ function followWeight(weight: number, named: Complexity | null | undefined): Com
 	return complexity;
 }
 
-/** The day a rating was looked up: today if it is not given, none without a rating. */
+/** The day a rating was looked up: today if it is not given, none without a rating; naming one then is an error. */
 function ratedOn(rating: number | null, day: string | null | undefined, now: Date): string | null {
-	if (rating === null) return null;
+	if (rating === null) {
+		if (day == null) return null;
+		throw new DomainError(
+			'invalid',
+			'The day the rating was looked up only goes together with a rating. Give the rating as well or leave the day out.',
+			'bggRatedOn'
+		);
+	}
 	const today = todayInBerlin(now);
 	if (day != null && day > today) {
 		throw new DomainError(
@@ -494,6 +501,39 @@ export function updateGame(
 			return getGame(db, accountId, id);
 		})
 		.immediate();
+}
+
+/**
+ * Changes a game depending on what is stored: `change` gets the game and returns the patch for `updateGame`. Reading
+ * and writing are one transaction, so nothing that others save in between is lost.
+ */
+export function changeGame(
+	db: Database,
+	accountId: number,
+	id: number,
+	change: (current: Game) => Partial<GameInput>
+): Game {
+	return db.transaction(() => updateGame(db, accountId, id, change(getGame(db, accountId, id)))).immediate();
+}
+
+/** Adds one location to those of the game, takes one away, or both. The others stay; the last one cannot go. */
+export function changeLocations(
+	db: Database,
+	accountId: number,
+	id: number,
+	{ add, remove }: { add?: number; remove?: number }
+): Game {
+	return changeGame(db, accountId, id, ({ locationIds }) => {
+		const left = locationIds.filter((location) => location !== remove);
+		return { locationIds: add === undefined ? left : [...left, add] };
+	});
+}
+
+/** “Looks right”: removes the mark “estimated” from these fields. All other marks stay. */
+export function confirmEstimates(db: Database, accountId: number, id: number, fields: readonly string[]): Game {
+	return changeGame(db, accountId, id, ({ estimated }) => ({
+		estimated: estimated.filter((field) => !fields.includes(field))
+	}));
 }
 
 const IDS_MESSAGE = 'The games must be given as a list of ids.';

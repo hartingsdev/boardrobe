@@ -12,7 +12,8 @@ import { checkBackupDir, listBackups, runBackup } from '#lib/server/backup.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
 
 const runtime = { db: {} as Database, config: { dataDir: '/data', backupDir: '/backup' } };
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Everything here is mocked and goes on in microtasks: they are all done, and unhandled rejections reported, before this. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 describe('startBackups', () => {
 	let error: MockInstance<typeof console.error>;

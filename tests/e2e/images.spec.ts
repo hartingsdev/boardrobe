@@ -218,6 +218,29 @@ test('a new game with the wrong format is created all the same; it leads to the 
 	await expect(page.locator('a[id^=game-] img')).toHaveCount(1);
 });
 
+test('if only the picture failed, saving again takes back what the person has undone since', async ({ page }) => {
+	const { key } = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul', tags: ['Tiles'] });
+	await openForm(page, `/games/${game.id}/edit`);
+	await page.getByLabel('Title').fill('Azul Mini');
+	await page.getByRole('combobox', { name: 'Tags' }).fill('Solo');
+	await page.getByRole('combobox', { name: 'Tags' }).press('Enter');
+	await page.getByLabel('Note').fill('Borrowed');
+	await chooser(page).setInputFiles(file('photo.heic', 'image/heic', heic));
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText(`${SAVED}${FORMAT}`)).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ title: 'Azul Mini', tags: ['Tiles', 'Solo'], note: 'Borrowed' });
+	// Meanwhile somebody else changes something that this form does not show.
+	await restOk(key, 'PATCH', `/games/${game.id}`, { year: 2017 });
+
+	await page.getByLabel('Title').fill('Azul');
+	await page.getByRole('button', { name: 'Remove Solo' }).click();
+	await page.getByLabel('Note').fill('');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ title: 'Azul', tags: ['Tiles'], note: null, year: 2017 });
+});
+
 test('if the browser’s storage is blocked, a message still says that only the picture is missing', async ({ page }) => {
 	// Some browsers forbid access to sessionStorage (strict privacy). The notice then does not travel along
 	// across the change of page, so a message shows it that survives the change within the app.
@@ -311,6 +334,17 @@ test('only the picture may send more than 512 KB; REST, MCP and forms reject it'
 	const reply = await rest(key, 'POST', '/games', body);
 	expect(reply.status).toBe(413);
 	expect(reply.body.error.code).toBe('too_large');
+
+	// The same if the sender does not say how long the body is: it is counted while reading.
+	const unannounced = await fetch(`${app}/api/v1/games`, {
+		method: 'POST',
+		headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+		body: new Blob([body]).stream(),
+		// @ts-expect-error Node demands `duplex` for streams, the DOM types do not know it.
+		duplex: 'half'
+	});
+	expect(unannounced.status).toBe(413);
+	expect((await unannounced.json()).error.code).toBe('too_large');
 
 	// MCP: the tool does not run, the request is rejected.
 	const mcp = await fetch(`${app}/mcp`, {

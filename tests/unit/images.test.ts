@@ -17,6 +17,7 @@ import {
 	saveImage
 } from '#lib/server/images.js';
 import { testDb } from '../support/db.js';
+import { until } from '../support/until.js';
 import { expectDomainRejection } from '../support/domain.js';
 import {
 	animated,
@@ -37,11 +38,18 @@ import {
 	transparent
 } from '../support/pictures.js';
 
-// Makes it possible to let the writing of a file fail or wait on purpose.
-const fsHooks = vi.hoisted(() => ({ open: undefined as undefined | ((...args: any[]) => Promise<any>) }));
+// Makes it possible to let the writing of a file fail or wait on purpose, and to wait for the last look into a folder.
+const fsHooks = vi.hoisted(() => ({
+	open: undefined as undefined | ((...args: any[]) => Promise<any>),
+	lastRead: undefined as undefined | Promise<unknown>
+}));
 vi.mock('node:fs/promises', async (importOriginal) => {
 	const actual = await importOriginal<typeof import('node:fs/promises')>();
-	return { ...actual, open: (...args: Parameters<typeof actual.open>) => (fsHooks.open ?? actual.open)(...args) };
+	return {
+		...actual,
+		open: (...args: Parameters<typeof actual.open>) => (fsHooks.open ?? actual.open)(...args),
+		readdir: (...args: Parameters<typeof actual.readdir>) => (fsHooks.lastRead = actual.readdir(...args))
+	};
 });
 
 const FORMAT = 'This format doesn’t work. Use a JPEG, PNG or WebP.';
@@ -323,7 +331,8 @@ describe('saveImage', () => {
 		);
 		// One is running, ten are waiting.
 		const accepted = games.slice(0, MAX_WAITING + 1).map((id) => saveImage(fx.db, config, fx.a, id, bytes));
-		await vi.waitFor(() => expect(conversionLoad()).toEqual({ running: 1, waiting: MAX_WAITING }));
+		await until(() => conversionLoad().waiting === MAX_WAITING);
+		expect(conversionLoad()).toEqual({ running: 1, waiting: MAX_WAITING });
 
 		const refused = saveImage(fx.db, config, fx.a, games[MAX_WAITING + 1], bytes);
 		await expect(refused).rejects.toBeInstanceOf(ImageBusyError);
@@ -340,14 +349,27 @@ describe('saveImage', () => {
 
 	it('waits for both files before clearing up: if one fails, nothing is left of the other', async () => {
 		const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		const bytes = await picture('jpeg');
+		const failed = Promise.withResolvers<void>();
+		const gate = Promise.withResolvers<void>();
 		fsHooks.open = async (path: string, ...rest: unknown[]) => {
-			if (path.includes('-small.webp')) throw new Error('Disk full');
+			if (path.includes('-small.webp')) {
+				failed.resolve();
+				throw new Error('Disk full');
+			}
 			// The other file is created only later, after the first has already failed.
-			await new Promise((resolve) => setTimeout(resolve, 150));
+			await gate.promise;
 			return (actual.open as (...a: unknown[]) => Promise<unknown>)(path, ...rest);
 		};
-		await expect(saveImage(fx.db, config, fx.a, game, await picture('jpeg'))).rejects.toThrow('Disk full');
-		await new Promise((resolve) => setTimeout(resolve, 300));
+		let settled = false;
+		const saving = saveImage(fx.db, config, fx.a, game, bytes).finally(() => (settled = true));
+		const rejected = expect(saving).rejects.toThrow('Disk full');
+		await failed.promise;
+		// Without waiting for the other file, clearing up (synchronous) and the error would come right now.
+		await new Promise((resolve) => setImmediate(resolve));
+		expect(settled).toBe(false);
+		gate.resolve();
+		await rejected;
 		expect(files()).toEqual([]);
 		expect(imageId()).toBeNull();
 	});
@@ -600,11 +622,15 @@ describe('removeOrphans', () => {
 					put(path, 2);
 					utimesSync(path, old, old);
 				}
+				const before = log.mock.calls.length;
 				cleanUpImages({ config, db: fx.db });
-				await vi.waitFor(() => expect(paths.some((path) => existsSync(path))).toBe(false));
-				await new Promise((done) => setTimeout(done, 20));
+				await until(() => log.mock.calls.length > before);
+				expect(paths.some((path) => existsSync(path))).toBe(false);
 			};
-			await cleanUp();
+			// Without a picture folder a single look at the disk ends it.
+			cleanUpImages({ config, db: fx.db });
+			await fsHooks.lastRead?.catch(() => {});
+			await new Promise((resolve) => setImmediate(resolve));
 			expect(log).not.toHaveBeenCalled();
 			await cleanUp('a');
 			expect(log).toHaveBeenLastCalledWith('Pictures: 1 orphaned file removed.');

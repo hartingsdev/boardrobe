@@ -5,7 +5,7 @@ import { testDb } from '../support/db';
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 
 import { getRuntime } from '#lib/server/runtime.js';
-import { createKey, listKeys } from '#lib/server/auth/keys.js';
+import { callerForKey, createKey, listKeys } from '#lib/server/auth/keys.js';
 import { actions, load } from '../../src/routes/(app)/more/access/+page.server';
 
 afterEach(() => {
@@ -49,7 +49,10 @@ describe('creating and rotating keys', () => {
 	function setUp() {
 		vi.useFakeTimers({ now: new Date(NOW), toFake: ['Date'] });
 		const { db, a, b } = testDb();
-		vi.mocked(getRuntime).mockReturnValue({ db } as ReturnType<typeof getRuntime>);
+		vi.mocked(getRuntime).mockReturnValue({
+			db,
+			config: { origin: new URL('https://games.example.org'), mcpClient: null }
+		} as unknown as ReturnType<typeof getRuntime>);
 		const send = (action: 'create' | 'rotate', fields: Record<string, string>, accountId = a, background = true) =>
 			actions[action]({
 				locals: { accountId },
@@ -63,9 +66,9 @@ describe('creating and rotating keys', () => {
 	}
 
 	it.each([
-		[{ lifetime: '30' }, '2027-01-19'],
-		[{ lifetime: '90' }, '2027-03-20'],
-		[{ lifetime: '365' }, '2027-12-20'],
+		[{ lifetime: '30' }, '2027-01-18'],
+		[{ lifetime: '90' }, '2027-03-19'],
+		[{ lifetime: '365' }, '2027-12-19'],
 		[{ lifetime: 'none' }, null],
 		[{ lifetime: 'custom', until: '2026-12-20' }, '2026-12-20'],
 		[{ lifetime: 'custom', until: '2028-02-29' }, '2028-02-29']
@@ -75,6 +78,26 @@ describe('creating and rotating keys', () => {
 		const { id } = createKey(db, a, 'Other', false);
 		await send('rotate', { id: String(id), ...choice });
 		expect(listKeys(db, a).map((key) => key.expiresOn)).toEqual([expiresOn, expiresOn]);
+	});
+
+	it('30 days are 30 days, today included, and rotating suggests the same again', async () => {
+		const { db, a, send } = setUp();
+		const { secret } = (await send('create', { name: 'Script', lifetime: '30' })) as { secret: string };
+		const works = (days: number) => {
+			try {
+				return callerForKey(db, secret, new Date(Date.parse(NOW) + days * 86_400_000)) !== null;
+			} catch {
+				return false;
+			}
+		};
+		expect(Array.from({ length: 40 }, (_, day) => day).filter(works)).toHaveLength(30);
+		// As earlier versions stored “30 days”: one day more.
+		createKey(db, a, 'Earlier', false, '2027-01-19');
+		createKey(db, a, 'Picked', false, '2027-01-20');
+		// The database takes the time of creation from its own clock.
+		db.prepare('UPDATE api_keys SET created_at = ?').run(NOW);
+		const data = (await load({ locals: { accountId: a } } as unknown as Parameters<typeof load>[0])) as { keys: { lifetime: string }[] };
+		expect(data.keys.map(({ lifetime }) => lifetime)).toEqual(['30', '30', 'custom']);
 	});
 
 	it.each([
