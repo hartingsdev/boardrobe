@@ -69,6 +69,23 @@ describe('may a push do without the tests?', () => {
 		expect(docsOnly('work')).toBe('true');
 	});
 
+	it('on a branch no, if it has nothing of its own: that commit of main may be red', () => {
+		expect(docsOnly('work')).toBe('false');
+		git('switch', '-q', 'main');
+		commit('src/other.ts');
+		expect(docsOnly('work')).toBe('false');
+		git('switch', '-q', 'work');
+		expect(docsOnly('work')).toBe('false');
+	});
+
+	it.each(['src/lib/text.md', 'static/help/about.md'])('Markdown that goes into the build counts as code: %s', (path) => {
+		commit(path);
+		expect(docsOnly('work')).toBe('false');
+		git('switch', '-q', 'main');
+		commit(path);
+		expect(docsOnly('main', base)).toBe('false');
+	});
+
 	it('Markdown that goes into the image counts as code, and so does a file that is deleted or renamed to .md', () => {
 		commit('THIRD-PARTY-NOTICES.md');
 		expect(docsOnly('work')).toBe('false');

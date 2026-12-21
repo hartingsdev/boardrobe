@@ -555,7 +555,7 @@ describe('While the provider cannot be reached', () => {
 		expect(discoveries()).toBe(2);
 	});
 
-	it('a failure of the separate client for AI programs does not touch the sign-in or its tokens', async () => {
+	it('a failure of the separate client for AI programs is asked about only once as well, and the sign-in still begins', async () => {
 		const claude = await startFakeOidc();
 		try {
 			claude.discovery = 503;

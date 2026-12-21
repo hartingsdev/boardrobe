@@ -14,12 +14,15 @@ if [ "$branch" = main ]; then
 	base="$(git rev-parse --verify --quiet "$before^{commit}" || true)"
 else
 	base="$(git merge-base refs/remotes/origin/main HEAD 2> /dev/null || true)"
+	# A commit that is already on main: there is nothing to compare, and nothing says that its tests were green.
+	if [ "$base" = "$(git rev-parse HEAD)" ]; then base=''; fi
 fi
 
-# THIRD-PARTY-NOTICES.md goes into the image. Without renames, so that a file renamed to .md counts as deleted.
+# Markdown under src/ and static/ goes into the build, THIRD-PARTY-NOTICES.md into the image: that is code.
+# Without renames, so that a file renamed to .md counts as deleted.
 if [ -n "$base" ] &&
 	git diff --quiet --no-renames "$base" HEAD -- . ':(exclude)*.md' &&
-	git diff --quiet "$base" HEAD -- THIRD-PARTY-NOTICES.md; then
+	git diff --quiet "$base" HEAD -- src static THIRD-PARTY-NOTICES.md; then
 	echo true
 else
 	echo false

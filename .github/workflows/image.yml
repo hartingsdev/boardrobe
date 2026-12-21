@@ -47,7 +47,7 @@ jobs:
     if: ${{ needs.changes.outputs.docs-only != 'true' }}
     uses: ./.github/workflows/tests.yml
 
-  # The one check that says whether a commit is good, so the one to require for a merge. `always`, because GitHub counts
+  # The check to require for a merge: the result of the suite, or success if only Markdown differs. `always`, because GitHub counts
   # a skipped job as passed: without it, failed or cancelled tests would not hold up anything.
   tests:
     name: Tests
