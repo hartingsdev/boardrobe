@@ -2,6 +2,7 @@ import { dayText } from '#lib/shared/dates.js';
 import { nameSchema, textKey } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import type { Owner } from '#lib/server/scope.js';
 
 export interface Player {
 	id: number;
@@ -14,18 +15,18 @@ export interface KnownPlayer extends Player {
 }
 
 /** Throws `not_found` if the player does not belong to the account or does not exist. */
-export function requirePlayer(db: Database, accountId: number, id: number, field?: string): void {
+export function requirePlayer(db: Database, owner: Owner, id: number, field?: string): void {
 	const found =
 		Number.isSafeInteger(id) &&
-		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, accountId) !==
+		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, owner.accountId) !==
 			undefined;
 	if (!found) throw new DomainError('not_found', 'This player doesn’t exist.', field);
 }
 
-function assertNameFree(db: Database, accountId: number, name: string, exceptId: number): void {
+function assertNameFree(db: Database, owner: Owner, name: string, exceptId: number): void {
 	const taken = db
 		.prepare('SELECT retired_at AS retiredAt FROM players WHERE account_id = ? AND name_key = ? AND id <> ?')
-		.get(accountId, textKey(name), exceptId) as { retiredAt: string | null } | undefined;
+		.get(owner.accountId, textKey(name), exceptId) as { retiredAt: string | null } | undefined;
 	if (taken) {
 		const where = taken.retiredAt === null ? '' : ' It is no longer on the list, but still in old plays.';
 		throw new DomainError('conflict', `There is already a player called “${name}”.${where}`, 'name');
@@ -33,10 +34,10 @@ function assertNameFree(db: Database, accountId: number, name: string, exceptId:
 }
 
 /** Everybody the account knows, also those who were taken off the list, sorted by name. */
-export function allPlayers(db: Database, accountId: number): KnownPlayer[] {
+export function allPlayers(db: Database, owner: Owner): KnownPlayer[] {
 	const rows = db
 		.prepare('SELECT id, name, retired_at IS NULL AS regular FROM players WHERE account_id = ?')
-		.all(accountId) as (Player & { regular: number })[];
+		.all(owner.accountId) as (Player & { regular: number })[];
 	const collator = new Intl.Collator('en');
 	return rows
 		.map((row) => ({ ...row, regular: row.regular === 1 }))
@@ -47,46 +48,46 @@ const only = (players: KnownPlayer[], regular: boolean): Player[] =>
 	players.filter((player) => player.regular === regular).map(({ id, name }) => ({ id, name }));
 
 /** The regular players of the account, sorted by name. */
-export const listPlayers = (db: Database, accountId: number): Player[] => only(allPlayers(db, accountId), true);
+export const listPlayers = (db: Database, owner: Owner): Player[] => only(allPlayers(db, owner), true);
 
 /** Those who were taken off the list, sorted by name. */
-export const formerPlayers = (db: Database, accountId: number): Player[] => only(allPlayers(db, accountId), false);
+export const formerPlayers = (db: Database, owner: Owner): Player[] => only(allPlayers(db, owner), false);
 
 /** The regular players of the account, those who played most recently first, then by name. */
-export function playersByLastPlay(db: Database, accountId: number): Player[] {
+export function playersByLastPlay(db: Database, owner: Owner): Player[] {
 	const rows = db
 		.prepare(
 			`SELECT pp.player_id AS id, MAX(p.played_on) AS lastPlayed
 			 FROM play_players pp JOIN plays p ON p.id = pp.play_id
 			 WHERE p.account_id = ? GROUP BY pp.player_id`
 		)
-		.all(accountId) as { id: number; lastPlayed: string }[];
+		.all(owner.accountId) as { id: number; lastPlayed: string }[];
 	const last = new Map(rows.map(({ id, lastPlayed }) => [id, lastPlayed]));
 	const value = ({ id }: Player) => last.get(id) ?? '';
 	// `sort` is stable: ties stay in the order of the names.
-	return listPlayers(db, accountId).sort((a, b) =>
+	return listPlayers(db, owner).sort((a, b) =>
 		value(a) < value(b) ? 1 : value(a) > value(b) ? -1 : 0
 	);
 }
 
 /** Adds a regular player. Whoever was taken off the list under this name comes back to it. */
-export function createPlayer(db: Database, accountId: number, name: string): number {
+export function createPlayer(db: Database, owner: Owner, name: string): number {
 	const clean = parseInput(nameSchema, name, 'name');
 	return db
 		.transaction(() => {
 			const former = db
 				.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ? AND retired_at IS NOT NULL')
 				.pluck()
-				.get(accountId, textKey(clean)) as number | undefined;
+				.get(owner.accountId, textKey(clean)) as number | undefined;
 			if (former !== undefined) {
-				setRegular(db, accountId, former, true);
+				setRegular(db, owner, former, true);
 				return former;
 			}
-			assertNameFree(db, accountId, clean, 0);
+			assertNameFree(db, owner, clean, 0);
 			return Number(
 				db
 					.prepare('INSERT INTO players (account_id, name, name_key) VALUES (?, ?, ?)')
-					.run(accountId, clean, textKey(clean)).lastInsertRowid
+					.run(owner.accountId, clean, textKey(clean)).lastInsertRowid
 			);
 		})
 		.immediate();
@@ -96,22 +97,22 @@ export function createPlayer(db: Database, accountId: number, name: string): num
  * Takes a player off the list or puts them back on it. Plays and games keep the player either way; they are
  * only no longer offered.
  */
-export function setRegular(db: Database, accountId: number, id: number, regular: boolean): void {
+export function setRegular(db: Database, owner: Owner, id: number, regular: boolean): void {
 	db.transaction(() => {
-		requirePlayer(db, accountId, id);
+		requirePlayer(db, owner, id);
 		db.prepare(
 			`UPDATE players SET retired_at = ${regular ? 'NULL' : "COALESCE(retired_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"}
 			 WHERE id = ? AND account_id = ?`
-		).run(id, accountId);
+		).run(id, owner.accountId);
 	}).immediate();
 }
 
 /** The player with this name, on the list or not. */
-export function playerByName(db: Database, accountId: number, name: string): number | undefined {
+export function playerByName(db: Database, owner: Owner, name: string): number | undefined {
 	return db
 		.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?')
 		.pluck()
-		.get(accountId, textKey(name)) as number | undefined;
+		.get(owner.accountId, textKey(name)) as number | undefined;
 }
 
 /**
@@ -122,25 +123,25 @@ export function playerByName(db: Database, accountId: number, name: string): num
  */
 export function resolvePlayers(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	playerIds: number[] = [],
 	newPlayers: string[] = [],
 	limit: { ids: string; names: string; max: number; tooMany: string }
 ): number[] {
 	const ids = new Set<number>();
 	for (const id of playerIds) {
-		requirePlayer(db, accountId, id, limit.ids);
+		requirePlayer(db, owner, id, limit.ids);
 		ids.add(id);
 	}
 	const toCreate = new Map<string, string>();
 	for (const name of newPlayers) {
 		const key = textKey(name);
-		const existing = playerByName(db, accountId, name);
+		const existing = playerByName(db, owner, name);
 		if (existing !== undefined) ids.add(existing);
 		else if (!toCreate.has(key)) toCreate.set(key, name);
 	}
 	if (ids.size + toCreate.size > limit.max) throw new DomainError('invalid', limit.tooMany, limit.names);
-	for (const name of toCreate.values()) ids.add(createPlayer(db, accountId, name));
+	for (const name of toCreate.values()) ids.add(createPlayer(db, owner, name));
 	return [...ids];
 }
 
@@ -150,12 +151,12 @@ export function resolvePlayers(
  */
 export function dropDoubleGuests(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	where: { playId: number } | { playerId: number }
 ): void {
 	const [column, id] = 'playId' in where ? ['play_id', where.playId] : ['player_id', where.playerId];
 	// Matched here and not in SQL, which would compare every player of a big round with every guest.
-	const rows = <Row>(sql: string) => db.prepare(sql).all(accountId, id) as Row[];
+	const rows = <Row>(sql: string) => db.prepare(sql).all(owner.accountId, id) as Row[];
 	const players = new Map(
 		rows<{ playId: number; playerId: number; key: string }>(
 			`SELECT pp.play_id AS playId, pp.player_id AS playerId, pl.name_key AS key
@@ -184,13 +185,13 @@ export function dropDoubleGuests(
  * Gives a player another name, also in all plays. Not the name of a guest from one of their own plays: two people
  * sat at that table, and with the same name they would become one.
  */
-export function renamePlayer(db: Database, accountId: number, id: number, name: string): void {
+export function renamePlayer(db: Database, owner: Owner, id: number, name: string): void {
 	db.transaction(() => {
-		requirePlayer(db, accountId, id);
+		requirePlayer(db, owner, id);
 		const clean = parseInput(nameSchema, name, 'name');
-		assertNameFree(db, accountId, clean, id);
+		assertNameFree(db, owner, clean, id);
 		// Plays stored earlier can contain the player as a guest as well; under the new name they would be two.
-		dropDoubleGuests(db, accountId, { playerId: id });
+		dropDoubleGuests(db, owner, { playerId: id });
 		const met = db
 			.prepare(
 				`SELECT g.title, p.played_on AS playedOn
@@ -199,7 +200,7 @@ export function renamePlayer(db: Database, accountId: number, id: number, name: 
 				 JOIN play_guests pg ON pg.play_id = pp.play_id
 				 WHERE pp.player_id = ? AND text_key(pg.name) = ? ORDER BY p.played_on DESC, p.id DESC LIMIT 1`
 			)
-			.get(accountId, id, textKey(clean)) as { title: string; playedOn: string } | undefined;
+			.get(owner.accountId, id, textKey(clean)) as { title: string; playedOn: string } | undefined;
 		if (met) {
 			throw new DomainError(
 				'conflict',
@@ -211,27 +212,27 @@ export function renamePlayer(db: Database, accountId: number, id: number, name: 
 			clean,
 			textKey(clean),
 			id,
-			accountId
+			owner.accountId
 		);
 	}).immediate();
 }
 
 /** Deletes a player without plays; with plays, renaming is the only option. */
-export function deletePlayer(db: Database, accountId: number, id: number): void {
+export function deletePlayer(db: Database, owner: Owner, id: number): void {
 	db.transaction(() => {
-		requirePlayer(db, accountId, id);
+		requirePlayer(db, owner, id);
 		const played = db
 			.prepare(
 				`SELECT 1 FROM play_players pp JOIN plays p ON p.id = pp.play_id
 				 WHERE pp.player_id = ? AND p.account_id = ? LIMIT 1`
 			)
-			.get(id, accountId);
+			.get(id, owner.accountId);
 		if (played) {
 			throw new DomainError(
 				'conflict',
 				'This player appears in logged plays. Take them off the list instead; the plays keep the name.'
 			);
 		}
-		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, accountId);
+		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, owner.accountId);
 	}).immediate();
 }

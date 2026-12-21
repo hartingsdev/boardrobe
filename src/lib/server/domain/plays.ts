@@ -17,6 +17,7 @@ import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 import { dropDoubleGuests, playerByName, resolvePlayers, setRegular } from '#lib/server/domain/players.js';
+import type { Owner } from '#lib/server/scope.js';
 
 export type { Play, PlayInput, PlayPatch };
 
@@ -42,7 +43,7 @@ const SELECT = `SELECT p.id, p.game_id AS gameId, g.title, p.played_on AS played
 const NEWEST_FIRST = 'ORDER BY p.played_on DESC, p.created_at DESC, p.id DESC';
 
 /** Adds players and expansions, both sorted by name, and the guests in the order in which they were named. */
-function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
+function withDetails(db: Database, owner: Owner, rows: PlayRow[]): Play[] {
 	if (rows.length === 0) return [];
 	const links = db
 		.prepare(
@@ -50,7 +51,7 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 			 FROM play_players pp JOIN players pl ON pl.id = pp.player_id AND pl.account_id = ?
 			 WHERE pp.play_id IN (SELECT value FROM json_each(?))`
 		)
-		.all(accountId, JSON.stringify(rows.map((row) => row.id))) as {
+		.all(owner.accountId, JSON.stringify(rows.map((row) => row.id))) as {
 		playId: number;
 		id: number;
 		name: string;
@@ -73,7 +74,7 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 			 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
 			 WHERE pg.play_id IN (SELECT value FROM json_each(?)) ORDER BY pg.id`
 		)
-		.all(accountId, JSON.stringify(rows.map((row) => row.id))) as {
+		.all(owner.accountId, JSON.stringify(rows.map((row) => row.id))) as {
 		playId: number;
 		id: number;
 		name: string;
@@ -101,7 +102,7 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 			 FROM play_expansions pe JOIN plays p ON p.id = pe.play_id AND p.account_id = ?
 			 WHERE pe.play_id IN (SELECT value FROM json_each(?)) ORDER BY pe.id`
 		)
-		.all(accountId, JSON.stringify(rows.map((row) => row.id))) as {
+		.all(owner.accountId, JSON.stringify(rows.map((row) => row.id))) as {
 		playId: number;
 		id: number | null;
 		name: string;
@@ -126,22 +127,22 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 }
 
 /** The play with this id in the account. */
-export function getPlay(db: Database, accountId: number, id: number): Play {
-	const row = db.prepare(`${SELECT} WHERE p.id = ? AND p.account_id = ?`).get(id, accountId) as
+export function getPlay(db: Database, owner: Owner, id: number): Play {
+	const row = db.prepare(`${SELECT} WHERE p.id = ? AND p.account_id = ?`).get(id, owner.accountId) as
 		| PlayRow
 		| undefined;
 	if (!row) throw new DomainError('not_found', 'This play doesn’t exist.');
-	return withDetails(db, accountId, [row])[0];
+	return withDetails(db, owner, [row])[0];
 }
 
 function requireGame(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	id: number
 ): { id: number; locationId: number | null; mode: Mode | null } {
 	const game = db
 		.prepare('SELECT id, location_id AS locationId, mode FROM games WHERE id = ? AND account_id = ?')
-		.get(id, accountId) as { id: number; locationId: number | null; mode: Mode | null } | undefined;
+		.get(id, owner.accountId) as { id: number; locationId: number | null; mode: Mode | null } | undefined;
 	if (!game) throw new DomainError('not_found', 'This game doesn’t exist.', 'gameId');
 	return game;
 }
@@ -149,11 +150,11 @@ function requireGame(
 /** Location and its current name; `null` for no location. */
 function resolveLocation(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	id: number | null
 ): { id: number | null; name: string | null } {
 	if (id === null) return { id: null, name: null };
-	return { id, name: requireLocation(db, accountId, id, 'locationId') };
+	return { id, name: requireLocation(db, owner, id, 'locationId') };
 }
 
 /**
@@ -162,30 +163,30 @@ function resolveLocation(
  */
 function chosenPlace(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	{ locationId, locationName }: Pick<PlayInput, 'locationId' | 'locationName'>
 ): { id: number | null; name: string | null } | undefined {
 	if (locationName === undefined) {
-		return locationId === undefined ? undefined : resolveLocation(db, accountId, locationId);
+		return locationId === undefined ? undefined : resolveLocation(db, owner, locationId);
 	}
 	if (locationId != null) {
 		throw new DomainError('invalid', 'Give either a location or the name of another place, not both.', 'locationName');
 	}
 	const known = db
 		.prepare('SELECT id, name FROM locations WHERE account_id = ? AND name_key = ?')
-		.get(accountId, textKey(locationName)) as { id: number; name: string } | undefined;
+		.get(owner.accountId, textKey(locationName)) as { id: number; name: string } | undefined;
 	return known ?? { id: null, name: locationName };
 }
 
 /** Places of plays that are not locations of the account, the latest first. */
-export function otherPlaces(db: Database, accountId: number): string[] {
+export function otherPlaces(db: Database, owner: Owner): string[] {
 	return db
 		.prepare(
 			`SELECT location_name FROM plays WHERE account_id = ? AND location_id IS NULL AND location_name IS NOT NULL
 			 GROUP BY location_name ORDER BY MAX(played_on) DESC LIMIT 20`
 		)
 		.pluck()
-		.all(accountId) as string[];
+		.all(owner.accountId) as string[];
 }
 
 function assertNotFuture(playedOn: string, now: Date): void {
@@ -212,18 +213,18 @@ const PLAYER_FIELDS = {
  */
 function resolveTable(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	data: Pick<PlayInput, 'playerIds' | 'newPlayers' | 'guests'>,
 	kept: number[] = []
 ): { playerIds: number[]; guests: string[] } {
 	const named = data.playerIds !== undefined || data.newPlayers !== undefined;
 	const ids = new Set(
-		named ? resolvePlayers(db, accountId, data.playerIds, data.newPlayers, PLAYER_FIELDS) : kept
+		named ? resolvePlayers(db, owner, data.playerIds, data.newPlayers, PLAYER_FIELDS) : kept
 	);
-	for (const name of data.newPlayers ?? []) setRegular(db, accountId, playerByName(db, accountId, name)!, true);
+	for (const name of data.newPlayers ?? []) setRegular(db, owner, playerByName(db, owner, name)!, true);
 	const guests = new Map<string, string>();
 	for (const name of data.guests ?? []) {
-		const player = playerByName(db, accountId, name);
+		const player = playerByName(db, owner, name);
 		if (player !== undefined) ids.add(player);
 		else if (!guests.has(textKey(name))) guests.set(textKey(name), name);
 	}
@@ -237,19 +238,19 @@ function assertTableSize(players: number, guests: number): void {
 }
 
 /** Replaces the guests of the play. */
-function setGuests(db: Database, accountId: number, playId: number, guests: string[]): void {
+function setGuests(db: Database, owner: Owner, playId: number, guests: string[]): void {
 	db.prepare(
 		'DELETE FROM play_guests WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
-	).run(playId, accountId);
+	).run(playId, owner.accountId);
 	const insert = db.prepare('INSERT INTO play_guests (play_id, name) VALUES (?, ?)');
 	for (const name of guests) insert.run(playId, name);
 }
 
 /** Replaces the players of the play. */
-function setPlayers(db: Database, accountId: number, playId: number, playerIds: number[]): void {
+function setPlayers(db: Database, owner: Owner, playId: number, playerIds: number[]): void {
 	db.prepare(
 		'DELETE FROM play_players WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
-	).run(playId, accountId);
+	).run(playId, owner.accountId);
 	const insert = db.prepare('INSERT INTO play_players (play_id, player_id) VALUES (?, ?)');
 	for (const playerId of playerIds) insert.run(playId, playerId);
 }
@@ -260,7 +261,7 @@ function setPlayers(db: Database, accountId: number, playId: number, playerIds: 
  */
 function setExpansions(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	playId: number,
 	gameId: number,
 	expansionIds: number[],
@@ -268,7 +269,7 @@ function setExpansions(
 ): void {
 	const find = db.prepare('SELECT name FROM expansions WHERE id = ? AND game_id = ? AND account_id = ?');
 	const used = [...new Set(expansionIds)].map((id) => {
-		const expansion = find.get(id, gameId, accountId) as { name: string } | undefined;
+		const expansion = find.get(id, gameId, owner.accountId) as { name: string } | undefined;
 		if (!expansion) {
 			throw new DomainError('not_found', 'This expansion doesn’t exist for this game.', 'expansionIds');
 		}
@@ -277,7 +278,7 @@ function setExpansions(
 	db.prepare(
 		`DELETE FROM play_expansions WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)
 		 ${clear ? '' : 'AND expansion_id IS NOT NULL'}`
-	).run(playId, accountId);
+	).run(playId, owner.accountId);
 	const insert = db.prepare('INSERT INTO play_expansions (play_id, expansion_id, name) VALUES (?, ?, ?)');
 	for (const { id, name } of used) insert.run(playId, id, name);
 }
@@ -335,8 +336,8 @@ function resolveResult(
  * Marks who of the people now in the play won it. `named` winners have to be in the play; those from before
  * who have left it are dropped.
  */
-function setResult(db: Database, accountId: number, playId: number, { winners, won }: Result, named: boolean): void {
-	const { players, guests } = getPlay(db, accountId, playId);
+function setResult(db: Database, owner: Owner, playId: number, { winners, won }: Result, named: boolean): void {
+	const { players, guests } = getPlay(db, owner, playId);
 	const present = new Set([...players, ...guests].map(({ name }) => textKey(name)));
 	const stranger = named ? winners.find((name) => !present.has(textKey(name))) : undefined;
 	if (stranger !== undefined) {
@@ -345,13 +346,13 @@ function setResult(db: Database, accountId: number, playId: number, { winners, w
 	const keys = new Set(winners.map(textKey));
 	const mine = 'play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)';
 	const player = db.prepare(`UPDATE play_players SET won = ? WHERE player_id = ? AND ${mine}`);
-	for (const { id, name } of players) player.run(keys.has(textKey(name)) ? 1 : 0, id, playId, accountId);
+	for (const { id, name } of players) player.run(keys.has(textKey(name)) ? 1 : 0, id, playId, owner.accountId);
 	const guest = db.prepare(`UPDATE play_guests SET won = ? WHERE id = ? AND ${mine}`);
-	for (const { id, name } of guests) guest.run(keys.has(textKey(name)) ? 1 : 0, id, playId, accountId);
+	for (const { id, name } of guests) guest.run(keys.has(textKey(name)) ? 1 : 0, id, playId, owner.accountId);
 	db.prepare('UPDATE plays SET won = ? WHERE id = ? AND account_id = ?').run(
 		won === null ? null : Number(won),
 		playId,
-		accountId
+		owner.accountId
 	);
 }
 
@@ -361,23 +362,23 @@ function setResult(db: Database, accountId: number, playId: number, { winners, w
  * or deleted. The same `requestId` returns the stored play without changing anything. All or nothing: if
  * something fails, no new player is left behind either.
  */
-export function createPlay(db: Database, accountId: number, input: PlayInput, now: Date): Play {
+export function createPlay(db: Database, owner: Owner, input: PlayInput, now: Date): Play {
 	const data = parseInput(playInputSchema, input);
 	return db
 		.transaction(() => {
 			if (data.requestId !== undefined) {
 				const stored = db
 					.prepare('SELECT id FROM plays WHERE account_id = ? AND request_id = ?')
-					.get(accountId, data.requestId) as { id: number } | undefined;
-				if (stored) return getPlay(db, accountId, stored.id);
+					.get(owner.accountId, data.requestId) as { id: number } | undefined;
+				if (stored) return getPlay(db, owner, stored.id);
 			}
-			const game = requireGame(db, accountId, data.gameId);
+			const game = requireGame(db, owner, data.gameId);
 			const playedOn = data.playedOn ?? todayInBerlin(now);
 			assertNotFuture(playedOn, now);
-			const location = chosenPlace(db, accountId, data) ?? resolveLocation(db, accountId, game.locationId);
+			const location = chosenPlace(db, owner, data) ?? resolveLocation(db, owner, game.locationId);
 			assertReasonsFit(data.outcome ?? null, data.outcomeReasons);
 			const result = resolveResult(game.mode, data);
-			const { playerIds, guests } = resolveTable(db, accountId, data);
+			const { playerIds, guests } = resolveTable(db, owner, data);
 			assertTableSize(playerIds.length, guests.length);
 
 			const id = Number(
@@ -388,7 +389,7 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 					)
 					.run(
-						accountId,
+						owner.accountId,
 						game.id,
 						playedOn,
 						location.id,
@@ -400,11 +401,11 @@ export function createPlay(db: Database, accountId: number, input: PlayInput, no
 						now.toISOString()
 					).lastInsertRowid
 			);
-			setPlayers(db, accountId, id, playerIds);
-			setGuests(db, accountId, id, guests);
-			setResult(db, accountId, id, result, true);
-			setExpansions(db, accountId, id, game.id, data.expansionIds ?? []);
-			return getPlay(db, accountId, id);
+			setPlayers(db, owner, id, playerIds);
+			setGuests(db, owner, id, guests);
+			setResult(db, owner, id, result, true);
+			setExpansions(db, owner, id, game.id, data.expansionIds ?? []);
+			return getPlay(db, owner, id);
 		})
 		.immediate();
 }
@@ -441,14 +442,14 @@ export interface PlayQuery {
 /** Checks the filters and builds the condition that `listPlays` and `countPlays` share. */
 function playFilter(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	query: PlayQuery
 ): { limit: number | undefined; where: string; params: (string | number)[] } {
 	const q = parseInput(playListSchema, query);
-	if (q.gameId !== undefined) requireGame(db, accountId, q.gameId);
+	if (q.gameId !== undefined) requireGame(db, owner, q.gameId);
 
 	const where = ['p.account_id = ?'];
-	const params: (string | number)[] = [accountId];
+	const params: (string | number)[] = [owner.accountId];
 	if (q.gameId !== undefined) {
 		where.push('p.game_id = ?');
 		params.push(q.gameId);
@@ -468,23 +469,23 @@ function playFilter(
  * The account's plays, newest first: by date, on the same day by the time they were logged (last logged
  * first), finally by id. `countPlays` says how many there would be without the limit.
  */
-export function listPlays(db: Database, accountId: number, query: PlayQuery): Play[] {
-	const { limit, where, params } = playFilter(db, accountId, query);
+export function listPlays(db: Database, owner: Owner, query: PlayQuery): Play[] {
+	const { limit, where, params } = playFilter(db, owner, query);
 	const rows = db
 		.prepare(
 			`${SELECT} WHERE ${where} ${NEWEST_FIRST} LIMIT ?`
 		)
 		.all(...params, limit ?? 100) as PlayRow[];
-	return withDetails(db, accountId, rows);
+	return withDetails(db, owner, rows);
 }
 
 /** The newest plays of the account in the order of `listPlays`, all of them without `limit`. */
-export function newestPlays(db: Database, accountId: number, limit?: number): Play[] {
+export function newestPlays(db: Database, owner: Owner, limit?: number): Play[] {
 	const rows = db
 		.prepare(`${SELECT} WHERE p.account_id = ? ${NEWEST_FIRST} LIMIT ?`)
 		// In SQLite a negative limit means: none.
-		.all(accountId, limit ?? -1) as PlayRow[];
-	return withDetails(db, accountId, rows);
+		.all(owner.accountId, limit ?? -1) as PlayRow[];
+	return withDetails(db, owner, rows);
 }
 
 /** A day with plays: how many, and the game of the newest one. */
@@ -495,10 +496,10 @@ export interface PlayDay {
 }
 
 /** The days from `from` on which something was played, newest first. */
-export function playDays(db: Database, accountId: number, from: string): PlayDay[] {
+export function playDays(db: Database, owner: Owner, from: string): PlayDay[] {
 	const rows = db
 		.prepare(`SELECT p.played_on AS day, p.game_id AS gameId FROM plays p WHERE p.account_id = ? AND p.played_on >= ? ${NEWEST_FIRST}`)
-		.all(accountId, from) as Omit<PlayDay, 'count'>[];
+		.all(owner.accountId, from) as Omit<PlayDay, 'count'>[];
 	const days: PlayDay[] = [];
 	for (const row of rows) {
 		const last = days.at(-1);
@@ -509,8 +510,8 @@ export function playDays(db: Database, accountId: number, from: string): PlayDay
 }
 
 /** How many plays match the filters of `listPlays`, regardless of the limit. */
-export function countPlays(db: Database, accountId: number, query: PlayQuery): number {
-	const { where, params } = playFilter(db, accountId, query);
+export function countPlays(db: Database, owner: Owner, query: PlayQuery): number {
+	const { where, params } = playFilter(db, owner, query);
 	const row = db
 		.prepare(`SELECT COUNT(*) AS n FROM plays p WHERE ${where}`)
 		.get(...params) as { n: number };
@@ -530,7 +531,7 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
  */
 export function updatePlay(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	id: number,
 	patch: PlayPatch,
 	now: Date = new Date()
@@ -539,7 +540,7 @@ export function updatePlay(
 		.transaction(() => {
 			const current = db
 				.prepare('SELECT location_id AS locationId, game_id AS gameId, outcome FROM plays WHERE id = ? AND account_id = ?')
-				.get(id, accountId) as Pick<PlayRow, 'locationId' | 'gameId' | 'outcome'> | undefined;
+				.get(id, owner.accountId) as Pick<PlayRow, 'locationId' | 'gameId' | 'outcome'> | undefined;
 			if (!current) throw new DomainError('not_found', 'This play doesn’t exist.');
 			const data = parseInput(playInputPatchSchema, patch);
 
@@ -547,7 +548,7 @@ export function updatePlay(
 			const params: (string | number | null)[] = [];
 			const gameId = data.gameId ?? current.gameId;
 			const otherGame = gameId !== current.gameId;
-			const { mode } = requireGame(db, accountId, gameId);
+			const { mode } = requireGame(db, owner, gameId);
 			if (data.gameId !== undefined) {
 				set.push('game_id = ?');
 				params.push(data.gameId);
@@ -557,7 +558,7 @@ export function updatePlay(
 				set.push('played_on = ?');
 				params.push(data.playedOn);
 			}
-			const location = chosenPlace(db, accountId, data);
+			const location = chosenPlace(db, owner, data);
 			if (location && (location.id === null || location.id !== current.locationId)) {
 				set.push('location_id = ?', 'location_name = ?');
 				params.push(location.id, location.name);
@@ -577,35 +578,35 @@ export function updatePlay(
 				set.push('outcome_reasons = ?');
 				params.push(JSON.stringify(reasons));
 			}
-			dropDoubleGuests(db, accountId, { playId: id });
-			const before = getPlay(db, accountId, id);
+			dropDoubleGuests(db, owner, { playId: id });
+			const before = getPlay(db, owner, id);
 			const result = resolveResult(mode, data, before, otherGame);
-			const table = resolveTable(db, accountId, data, before.players.map((player) => player.id));
+			const table = resolveTable(db, owner, data, before.players.map((player) => player.id));
 
 			if (set.length > 0) {
 				db.prepare(`UPDATE plays SET ${set.join(', ')} WHERE id = ? AND account_id = ?`).run(
 					...params,
 					id,
-					accountId
+					owner.accountId
 				);
 			}
-			setPlayers(db, accountId, id, table.playerIds);
-			if (data.guests) setGuests(db, accountId, id, table.guests);
-			dropDoubleGuests(db, accountId, { playId: id });
-			const { players, guests } = getPlay(db, accountId, id);
+			setPlayers(db, owner, id, table.playerIds);
+			if (data.guests) setGuests(db, owner, id, table.guests);
+			dropDoubleGuests(db, owner, { playId: id });
+			const { players, guests } = getPlay(db, owner, id);
 			assertTableSize(players.length, guests.length);
-			setResult(db, accountId, id, result, data.winners !== undefined);
+			setResult(db, owner, id, result, data.winners !== undefined);
 			if (otherGame || data.expansionIds !== undefined) {
-				setExpansions(db, accountId, id, gameId, data.expansionIds ?? [], otherGame);
+				setExpansions(db, owner, id, gameId, data.expansionIds ?? [], otherGame);
 			}
-			return getPlay(db, accountId, id);
+			return getPlay(db, owner, id);
 		})
 		.immediate();
 }
 
-export function deletePlay(db: Database, accountId: number, id: number): void {
+export function deletePlay(db: Database, owner: Owner, id: number): void {
 	db.transaction(() => {
-		getPlay(db, accountId, id);
-		db.prepare('DELETE FROM plays WHERE id = ? AND account_id = ?').run(id, accountId);
+		getPlay(db, owner, id);
+		db.prepare('DELETE FROM plays WHERE id = ? AND account_id = ?').run(id, owner.accountId);
 	}).immediate();
 }

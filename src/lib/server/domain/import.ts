@@ -2,6 +2,7 @@ import { cutText, importRowSchema, textKey, TITLE_MAX, type ImportRow } from '#l
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { createGame } from '#lib/server/domain/games.js';
+import type { Owner } from '#lib/server/scope.js';
 
 export type { ImportRow };
 
@@ -52,7 +53,7 @@ const quoted = (name: string) => `“${name}”`;
  */
 export function importGames(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	rows: unknown[],
 	dryRun: boolean
 ): ImportResult {
@@ -72,7 +73,7 @@ export function importGames(
 	try {
 		return db
 			.transaction((): ImportResult => {
-				const results = importAll(db, accountId, rows, dryRun);
+				const results = importAll(db, owner, rows, dryRun);
 				if (dryRun) throw new DryRunRollback(results);
 				return { dryRun, rows: results };
 			})
@@ -85,7 +86,7 @@ export function importGames(
 
 function importAll(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	rows: unknown[],
 	dryRun: boolean
 ): ImportRowResult[] {
@@ -94,7 +95,7 @@ function importAll(
 	const nameOf = new Map<number, string>();
 	for (const location of db
 		.prepare('SELECT id, name, name_key AS nameKey FROM locations WHERE account_id = ?')
-		.all(accountId) as { id: number; name: string; nameKey: string }[]) {
+		.all(owner.accountId) as { id: number; name: string; nameKey: string }[]) {
 		byName.set(location.nameKey, location.id);
 		nameOf.set(location.id, location.name);
 	}
@@ -108,7 +109,7 @@ function importAll(
 			 SELECT g.title_key, fl.location_id, g.archived_at IS NOT NULL
 			 FROM games g JOIN game_further_locations fl ON fl.game_id = g.id WHERE g.account_id = ?`
 		)
-		.all(accountId, accountId) as { titleKey: string; locationId: number | null; archived: number }[]) {
+		.all(owner.accountId, owner.accountId) as { titleKey: string; locationId: number | null; archived: number }[]) {
 		remember(game.titleKey, { locationId: game.locationId, archived: game.archived === 1 });
 	}
 	const collator = new Intl.Collator('en');
@@ -159,7 +160,7 @@ function importAll(
 			.sort(collator.compare);
 
 		try {
-			const created = createGame(db, accountId, { ...game, locationId });
+			const created = createGame(db, owner, { ...game, locationId });
 			remember(key, { locationId, archived: false });
 			const result: ImportRowResult = {
 				index,
