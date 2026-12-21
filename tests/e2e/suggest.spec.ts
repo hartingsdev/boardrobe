@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs } from '../support/api';
+import { todayInBerlin } from '../../src/lib/games/dates';
+import { addDays } from '../../src/lib/key-life';
 
 // The rules are covered by tests/unit/suggest.test.ts; here it is about the sheet. Where the order matters, the
 // recommendation for the number of players fixes it, so that no test depends on chance.
@@ -18,8 +20,8 @@ const suggested = (page: Page) => sheet(page).getByRole('heading', { level: 3 })
 const another = (page: Page) => sheet(page).getByRole('button', { name: 'Another one' });
 const play = (page: Page) => sheet(page).getByRole('link', { name: 'Let’s play this' });
 
-/** A calendar day about this many days ago; far enough from every limit for the time zone not to matter. */
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+/** The calendar day this many days ago, counted from today in Berlin like in the app. */
+const daysAgo = (days: number) => addDays(todayInBerlin(new Date()), -days);
 
 const four = { minPlayers: 2, maxPlayers: 4, maxMinutes: 45 };
 

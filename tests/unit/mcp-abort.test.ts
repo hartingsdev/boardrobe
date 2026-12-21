@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKey } from '#lib/server/auth/keys.js';
 import { loadConfig } from '#lib/server/config.js';
+import { until } from '../support/until';
 import { testDb } from '../support/db';
 import { startFakeOidc, type FakeOidc } from '../support/fake-oidc';
 
@@ -82,7 +83,7 @@ describe('/mcp with an aborted request', () => {
 		expect(toolSignal.aborted).toBe(false);
 		client.abort();
 
-		await vi.waitFor(() => expect(close).toHaveBeenCalled());
+		await until(() => close.mock.calls.length > 0);
 		expect(toolSignal.aborted).toBe(true);
 	});
 
@@ -97,10 +98,12 @@ describe('/mcp with an aborted request', () => {
 			close.mockRejectedValue(new Error('secret detail'));
 			client.abort();
 
-			await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
+			await until(() => log.mock.calls.length > 0);
+			expect(log).toHaveBeenCalledOnce();
 			// Without details from the error: messages can contain names and notes.
 			expect(JSON.stringify(log.mock.calls)).not.toContain('secret detail');
-			await new Promise((resolve) => setTimeout(resolve, 20));
+			// Node reports unhandled rejections before the next round of the event loop.
+			await new Promise((resolve) => setImmediate(resolve));
 			expect(unhandled).not.toHaveBeenCalled();
 		} finally {
 			process.off('unhandledRejection', unhandled);
@@ -114,11 +117,16 @@ describe('/mcp with an aborted request', () => {
 	});
 
 	it('leaves the server open as long as the caller is waiting', async () => {
-		const client = new AbortController();
-		void hangingCall(client.signal);
-		await started.promise;
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		expect(close).not.toHaveBeenCalled();
-		client.abort();
+		vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'Date'] });
+		try {
+			const client = new AbortController();
+			void hangingCall(client.signal);
+			await started.promise;
+			await vi.advanceTimersByTimeAsync(10 * 60_000);
+			expect(close).not.toHaveBeenCalled();
+			client.abort();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

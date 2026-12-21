@@ -207,3 +207,30 @@ describe('playersByLastPlay', () => {
 		);
 	});
 });
+
+describe('renaming a player to the name of a guest', () => {
+	const log = (accountId: number, input: { playerIds: number[]; guests: string[] }) => {
+		const locationId = createLocation(fx.db, accountId, `Place ${input.guests.join()} ${accountId}`);
+		const game = createGame(fx.db, accountId, { title: 'Azul', locationId });
+		return createPlay(fx.db, accountId, { gameId: game.id, ...input }, new Date('2026-12-18T12:00:00Z'));
+	};
+
+	it('is refused if both were in the same play: otherwise two people would become one', () => {
+		const ben = createPlayer(fx.db, fx.a, 'Ben');
+		log(fx.a, { playerIds: [ben], guests: ['Jonas'] });
+		const { message } = expectDomainError(() => renamePlayer(fx.db, fx.a, ben, ' JONAS '), 'conflict', 'name');
+		// Otherwise the person would have to look through the whole diary.
+		expect(message).toContain('“Azul” on 18 Dec 2026');
+		expect(names(listPlayers(fx.db, fx.a))).toEqual(['Ben']);
+		expect(names(newestPlays(fx.db, fx.a)[0].guests)).toEqual(['Jonas']);
+	});
+
+	it('is allowed if they never played together, also with such a guest in another account', () => {
+		const ben = createPlayer(fx.db, fx.a, 'Ben');
+		log(fx.a, { playerIds: [ben], guests: ['Eva'] });
+		log(fx.a, { playerIds: [], guests: ['Jonas'] });
+		log(fx.b, { playerIds: [createPlayer(fx.db, fx.b, 'Ben')], guests: ['Jonas'] });
+		renamePlayer(fx.db, fx.a, ben, 'Jonas');
+		expect(names(listPlayers(fx.db, fx.a))).toEqual(['Jonas']);
+	});
+});

@@ -64,8 +64,11 @@ export const lastPlayed = (db: Database, accountId: number): Map<number, string>
 function playerWins(db: Database, accountId: number): PlayerWins[] {
 	const rows = db
 		.prepare(
-			`SELECT pp.player_id AS id, SUM(COALESCE(p.won, pp.won)) AS won, COUNT(*) AS plays
+			// The win of a guest with the name of the player belongs to the player, as when reading the play.
+			`SELECT pp.player_id AS id, COUNT(*) AS plays, SUM(COALESCE(p.won, pp.won OR EXISTS (
+			   SELECT 1 FROM play_guests same WHERE same.play_id = p.id AND same.won = 1 AND text_key(same.name) = pl.name_key))) AS won
 			 FROM play_players pp JOIN plays p ON p.id = pp.play_id
+			 JOIN players pl ON pl.id = pp.player_id
 			 WHERE p.account_id = ? AND (p.won IS NOT NULL
 			   OR EXISTS (SELECT 1 FROM play_players other WHERE other.play_id = p.id AND other.won = 1)
 			   OR EXISTS (SELECT 1 FROM play_guests guest WHERE guest.play_id = p.id AND guest.won = 1))

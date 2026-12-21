@@ -1090,6 +1090,123 @@ test('the preview in the form follows title, categories, motif and colour immedi
 	expect(await detail(page).locator('article svg').first().evaluate((svg) => svg.outerHTML)).toBe(last);
 });
 
+test('two tabs: saving an older form undoes neither locations nor details changed in the meantime', async ({ page, context }) => {
+	const key = await account(page);
+	const [home, cellar, attic] = [await newLocation(key, 'Home'), await newLocation(key, 'Cellar'), await newLocation(key, 'Attic')];
+	const game = await newGame(key, home, { title: 'Azul', minPlayers: 2, maxPlayers: 4, tags: ['Tiles'], estimated: ['minPlayers', 'maxPlayers'] });
+	await page.goto(`/games/${game.id}/edit`);
+
+	const other = await context.newPage();
+	await other.goto(`/games/${game.id}/edit`);
+	await other.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Cellar' }).click();
+	await other.getByLabel('Maximum players').fill('5');
+	await other.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(other, 'Saved.')).toBeVisible();
+	await restOk(key, 'PATCH', `/games/${game.id}`, { tags: ['Tiles', 'Abstract'] });
+
+	await page.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Attic' }).click();
+	// Once rejected, the form still knows what it was opened with.
+	await page.getByLabel('Title').fill(' ');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByLabel('Title')).toBeFocused();
+	await page.getByLabel('Title').fill('Azul Mini');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		title: 'Azul Mini',
+		locationIds: [home, cellar, attic],
+		maxPlayers: 5,
+		tags: ['Tiles', 'Abstract'],
+		estimated: ['minPlayers']
+	});
+});
+
+test('two tabs: if both changes do not go together, the form shows what is stored and can be put right', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const game = await newGame(key, home, { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
+	await page.goto(`/games/${game.id}/edit`);
+	// Also a location that did not exist when the form was opened.
+	const cellar = await newLocation(key, 'Cellar');
+	await restOk(key, 'PATCH', `/games/${game.id}`, { minPlayers: 5, maxPlayers: 6, locationIds: [home, cellar], tags: ['Party'] });
+
+	await page.getByLabel('Maximum players').fill('3');
+	await page.getByRole('combobox', { name: 'Tags' }).fill('Solo');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByLabel('Minimum players')).toHaveValue('5');
+	await expect(page.getByLabel('Maximum players')).toHaveValue('3');
+	await expect(page.getByRole('button', { name: 'Remove Party' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Remove Solo' })).toBeVisible();
+	await expect(page.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Cellar' })).toHaveAttribute('aria-pressed', 'true');
+	await page.getByLabel('Minimum players').fill('2');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ minPlayers: 2, maxPlayers: 3, locationIds: [home, cellar], tags: ['Party', 'Solo'] });
+});
+
+for (const reload of [false, true]) {
+	test(`if the answer to a save got lost, saving again${reload ? ' after a reload' : ''} takes back what the person has undone since`, async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul', tags: ['Tiles'] });
+		await page.goto(`/games/${game.id}/edit`);
+		await page.getByLabel('Title').fill('Azul Mini');
+		await page.getByRole('combobox', { name: 'Tags' }).fill('Solo');
+		await page.getByRole('combobox', { name: 'Tags' }).press('Enter');
+		await page.getByLabel('Note').fill('Borrowed');
+		await page.route(/\/games\/\d+\/edit/, async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			await route.fetch({ maxRedirects: 0 });
+			await route.abort();
+		});
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByText('That didn’t work.')).toBeVisible();
+		expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ title: 'Azul Mini', tags: ['Tiles', 'Solo'], note: 'Borrowed' });
+		await page.unroute(/\/games\/\d+\/edit/);
+		if (reload) {
+			await page.reload();
+			await expect(page.getByText('Your entries are still here.')).toBeVisible();
+		}
+		await page.getByLabel('Title').fill('Azul');
+		await page.getByRole('button', { name: 'Remove Solo' }).click();
+		await page.getByLabel('Note').fill('');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(toast(page, 'Saved.')).toBeVisible();
+		expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ title: 'Azul', tags: ['Tiles'], note: null });
+	});
+}
+
+test('tags and explainers that nobody can see, from earlier: the form says what to do, at 320 px by touch and keyboard', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul', tags: ['Tiles', 'Old'], newExplainers: ['Ghost'] });
+	const blank = '\u2800';
+	withDb((db) => {
+		const { account_id: owner } = db.prepare('SELECT account_id FROM games WHERE id = ?').get(game.id) as { account_id: number };
+		db.prepare("UPDATE tags SET name = ?, name_key = ? WHERE account_id = ? AND name = 'Old'").run(blank, blank, owner);
+		db.prepare("UPDATE players SET name = ?, name_key = ? WHERE account_id = ? AND name = 'Ghost'").run(blank, blank, owner);
+	});
+	await page.setViewportSize({ width: 320, height: 700 });
+	await page.goto(`/games/${game.id}/edit`);
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('combobox', { name: 'Tags' })).toBeFocused();
+	await expect(page.getByRole('combobox', { name: 'Tags' })).toHaveAccessibleDescription(/Remove the entry “nothing visible”/);
+	const chips = page.getByRole('button', { name: /^Remove .*nothing visible/ });
+	await expect(chips.first()).toBeInViewport();
+	const box = (await chips.first().boundingBox())!;
+	expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+	// The keyboard reaches it from the field that has the focus.
+	await page.keyboard.press('Shift+Tab');
+	await expect(chips.first()).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('button', { name: 'Remove Tiles' })).toBeVisible();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByRole('combobox', { name: 'Who can explain the rules?' })).toBeFocused();
+	await expect(chips).toHaveCount(1);
+	await chips.click();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({ tags: ['Tiles'], explainerIds: [] });
+});
+
 test('if the game is gone in the meantime, the form says so and keeps the inputs', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });

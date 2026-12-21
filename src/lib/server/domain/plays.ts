@@ -16,7 +16,7 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
-import { playerByName, resolvePlayers, setRegular } from '#lib/server/domain/players.js';
+import { dropDoubleGuests, playerByName, resolvePlayers, setRegular } from '#lib/server/domain/players.js';
 
 export type { Play, PlayInput, PlayPatch };
 
@@ -61,12 +61,6 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	const byPlay = new Map<number, Play['players']>();
 	const winners = new Map<number, string[]>();
 	const won = (playId: number, name: string) => winners.set(playId, [...(winners.get(playId) ?? []), name]);
-	for (const { playId, id, name, won: winner } of links) {
-		const list = byPlay.get(playId);
-		if (list) list.push({ id, name });
-		else byPlay.set(playId, [{ id, name }]);
-		if (winner) won(playId, name);
-	}
 	const visitors = db
 		.prepare(
 			`SELECT pg.play_id AS playId, pg.id, pg.name, pg.won
@@ -79,8 +73,21 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		name: string;
 		won: number;
 	}[];
+	// Plays stored earlier can contain somebody as player and as guest. That is one person, the player, who also has
+	// the win of the guest. The next change of the play puts it right in the database (`dropDoubleGuests`).
+	const person = (playId: number, name: string) => `${playId} ${textKey(name)}`;
+	const guestsWon = new Set(visitors.filter((guest) => guest.won).map(({ playId, name }) => person(playId, name)));
+	const seated = new Set<string>();
+	for (const { playId, id, name, won: winner } of links) {
+		const list = byPlay.get(playId);
+		if (list) list.push({ id, name });
+		else byPlay.set(playId, [{ id, name }]);
+		seated.add(person(playId, name));
+		if (winner || guestsWon.has(person(playId, name))) won(playId, name);
+	}
 	const guests = new Map<number, Play['guests']>();
 	for (const { playId, id, name, won: winner } of visitors) {
+		if (seated.has(person(playId, name))) continue;
 		guests.set(playId, [...(guests.get(playId) ?? []), { id, name }]);
 		if (winner) won(playId, name);
 	}
@@ -511,7 +518,8 @@ export function countPlays(db: Database, accountId: number, query: PlayQuery): n
 
 /**
  * Changes the given details of a play. If the change names `playerIds` or `newPlayers`, the two together
- * are the complete new list of players; `guests` is the complete new list of guests. Without `locationId`, location and name stay. With
+ * are the complete new list of players; `guests` is the complete new list of guests. Without `guests` they stay, except
+ * for those who are players of this play now: they keep their win as a player. Without `locationId`, location and name stay. With
  * `locationId: null` both are emptied, even if the location has already been deleted and only the name was
  * left. A different id records the current name of the new location; the same id leaves the old name as it
  * is. `expansionIds` is the complete new list; a different game without it starts with none.
@@ -568,10 +576,10 @@ export function updatePlay(
 				set.push('outcome_reasons = ?');
 				params.push(JSON.stringify(reasons));
 			}
+			dropDoubleGuests(db, accountId, { playId: id });
 			const before = getPlay(db, accountId, id);
 			const result = resolveResult(mode, data, before, otherGame);
 			const table = resolveTable(db, accountId, data, before.players.map((player) => player.id));
-			assertTableSize(table.playerIds.length, data.guests ? table.guests.length : before.guests.length);
 
 			if (set.length > 0) {
 				db.prepare(`UPDATE plays SET ${set.join(', ')} WHERE id = ? AND account_id = ?`).run(
@@ -582,6 +590,9 @@ export function updatePlay(
 			}
 			setPlayers(db, accountId, id, table.playerIds);
 			if (data.guests) setGuests(db, accountId, id, table.guests);
+			dropDoubleGuests(db, accountId, { playId: id });
+			const { players, guests } = getPlay(db, accountId, id);
+			assertTableSize(players.length, guests.length);
 			setResult(db, accountId, id, result, data.winners !== undefined);
 			if (otherGame || data.expansionIds !== undefined) {
 				setExpansions(db, accountId, id, gameId, data.expansionIds ?? [], otherGame);

@@ -8,6 +8,7 @@ import { createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { conversionLoad, MAX_WAITING, saveImage } from '#lib/server/images.js';
 import { testDb } from '../support/db.js';
+import { until } from '../support/until.js';
 import { heic, inspect, picture } from '../support/pictures.js';
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
@@ -244,7 +245,8 @@ describe('POST', () => {
 			});
 			const config = vi.mocked(getRuntime)().config;
 			const pending = games.map((id) => saveImage(fx.db, config, fx.a, id, bytes));
-			await vi.waitFor(() => expect(conversionLoad()).toEqual({ running: 1, waiting: MAX_WAITING }));
+			await until(() => conversionLoad().waiting === MAX_WAITING);
+			expect(conversionLoad()).toEqual({ running: 1, waiting: MAX_WAITING });
 			return { bytes, finish: () => (release(), Promise.all(pending)) };
 		}
 

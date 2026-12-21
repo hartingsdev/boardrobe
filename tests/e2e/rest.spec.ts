@@ -903,6 +903,17 @@ test('guests over REST: in the play and the export of nobody else, never in the 
 	expect((await rest(fx.b, 'PATCH', `/plays/${play.id}`, { guests: ['X'] })).status).toBe(404);
 });
 
+test('a guest who becomes a player over REST is one person with one win, in the play, the list and the statistics', async () => {
+	const key = keyFor(freshUser('rest-guest-player'));
+	const game = await newGame(key, await newLocation(key));
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, guests: ['Jonas', 'Eva'], winners: ['Jonas'] }, 201);
+	const once = { players: [{ name: 'Jonas' }], guests: [{ name: 'Eva' }], winners: ['Jonas'] };
+	expect((await rest(fx.b, 'PATCH', `/plays/${play.id}`, { newPlayers: ['Jonas'] })).status).toBe(404);
+	expect(await restOk(key, 'PATCH', `/plays/${play.id}`, { newPlayers: ['Jonas'] })).toMatchObject(once);
+	expect((await restOk(key, 'GET', '/plays')).plays).toMatchObject([once]);
+	expect((await restOk(key, 'GET', '/statistics')).wins).toMatchObject([{ won: 1, plays: 1 }]);
+});
+
 test('who won over REST: only people of the play, a cooperative game together, counted in the statistics', async () => {
 	const key = keyFor(freshUser('rest-winners'));
 	const home = await newLocation(key);

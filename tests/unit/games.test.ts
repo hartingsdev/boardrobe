@@ -1,9 +1,16 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MOTIFS, type Game, type GameInput } from '#lib/games/types.js';
+import { openDb } from '#lib/server/db.js';
 import { createPlayer, deletePlayer, listPlayers } from '#lib/server/domain/players.js';
 import { createLocation, deleteLocation, listLocations } from '#lib/server/domain/locations.js';
 import {
 	archiveGame,
+	changeGame,
+	changeLocations,
+	confirmEstimates,
 	createGame,
 	deleteGame,
 	getGame,
@@ -188,8 +195,19 @@ describe('Further details', () => {
 		expect(change({ bggRating: 7.9 })).toBe('2027-03-01');
 		expect(change({ bggRatedOn: '2027-02-01' })).toBe('2027-02-01');
 		expect(change({ bggRating: null })).toBeNull();
-		expect(make_({ bggRatedOn: '2026-12-01' }).bggRatedOn).toBeNull();
 		expectDomainError(() => make_({ bggRating: 7, bggRatedOn: '2026-12-21' }), 'invalid', 'bggRatedOn');
+	});
+
+	it('rejects a day without a rating instead of dropping it, and leaves an unrated game as it is', () => {
+		const day = { bggRatedOn: '2026-12-01' };
+		const error = expectDomainError(() => make('New', day), 'invalid', 'bggRatedOn');
+		expect(error.message).toContain('rating');
+		const game = make('Azul');
+		expectDomainError(() => updateGame(fx.db, fx.a, game.id, day), 'invalid', 'bggRatedOn');
+		expect(updateGame(fx.db, fx.a, game.id, { bggRatedOn: null, bggRating: null }).bggRatedOn).toBeNull();
+		const rated = make('Catan', { bggRating: 7, ...day });
+		expectDomainError(() => updateGame(fx.db, fx.a, rated.id, { bggRating: null, ...day }), 'invalid', 'bggRatedOn');
+		expect(getGame(fx.db, fx.a, rated.id)).toMatchObject({ bggRating: 7, ...day });
 	});
 
 	it('orders fixed values, drops duplicates and treats blank text as empty', () => {
@@ -1301,11 +1319,67 @@ describe('deleteGame', () => {
 	});
 });
 
+describe('changes that start from what is stored', () => {
+	it('two locations added one after the other from the same view both stay', () => {
+		const attic = createLocation(fx.db, fx.a, 'Attic');
+		const game = make('Azul');
+		changeLocations(fx.db, fx.a, game.id, { add: cellarA });
+		expect(changeLocations(fx.db, fx.a, game.id, { add: attic }).locationIds).toEqual([homeA, cellarA, attic]);
+		// Meanwhile somebody takes one away; adding one that is there already changes nothing.
+		expect(changeLocations(fx.db, fx.a, game.id, { remove: homeA }).locationIds).toEqual([cellarA, attic]);
+		expect(changeLocations(fx.db, fx.a, game.id, { add: attic }).locationIds).toEqual([cellarA, attic]);
+		expect(changeLocations(fx.db, fx.a, game.id, { add: homeA, remove: attic }).locationIds).toEqual([cellarA, homeA]);
+	});
+
+	it('the last location cannot be taken away, a wrong one not be added, and an archived game not be moved', () => {
+		const game = make('Azul');
+		expectDomainError(() => changeLocations(fx.db, fx.a, game.id, { remove: homeA }), 'invalid', 'locationIds');
+		expectDomainError(() => changeLocations(fx.db, fx.a, game.id, { add: homeB }), 'not_found', 'locationIds');
+		expectDomainError(() => changeLocations(fx.db, fx.a, game.id, { add: NaN }), 'invalid', 'locationIds');
+		archiveGame(fx.db, fx.a, game.id);
+		expectDomainError(() => changeLocations(fx.db, fx.a, game.id, { add: cellarA }), 'invalid', 'locationIds');
+		expect(getGame(fx.db, fx.a, game.id).locationIds).toEqual([homeA]);
+	});
+
+	it('confirming one estimate leaves those that were confirmed or added in the meantime alone', () => {
+		const game = make('Azul', { minPlayers: 2, maxPlayers: 4, estimated: ['minPlayers', 'maxPlayers'] });
+		confirmEstimates(fx.db, fx.a, game.id, ['minPlayers']);
+		updateGame(fx.db, fx.a, game.id, { year: 2017, estimated: ['year'] });
+		expect(confirmEstimates(fx.db, fx.a, game.id, ['maxPlayers', 'nonsense']).estimated).toEqual(['year']);
+		expect(confirmEstimates(fx.db, fx.a, game.id, []).estimated).toEqual(['year']);
+	});
+
+	it('nobody else can write between reading and writing', () => {
+		const folder = mkdtempSync(join(tmpdir(), 'boardrobe-games-'));
+		const path = join(folder, 'app.db');
+		const [db, other] = [openDb(path), openDb(path)];
+		try {
+			other.pragma('busy_timeout = 0');
+			const account = Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'x')").run().lastInsertRowid);
+			const { id } = createGame(db, account, { title: 'Azul', locationId: createLocation(db, account, 'Home') });
+			const write = () => updateGame(other, account, id, { note: 'other' });
+			changeGame(db, account, id, () => {
+				expect(write).toThrow(/locked/);
+				return { year: 2017 };
+			});
+			write();
+			expect(getGame(db, account, id)).toMatchObject({ year: 2017, note: 'other' });
+		} finally {
+			db.close();
+			other.close();
+			rmSync(folder, { recursive: true, force: true });
+		}
+	});
+});
+
 describe('someone else’s games', () => {
 	type Call = (db: typeof fx.db, account: number, game: number) => unknown;
 	const calls: [string, Call][] = [
 		['getGame', (db, account, id) => getGame(db, account, id)],
 		['updateGame', (db, account, id) => updateGame(db, account, id, { note: 'x' })],
+		['changeGame', (db, account, id) => changeGame(db, account, id, () => ({ note: 'x' }))],
+		['changeLocations', (db, account, id) => changeLocations(db, account, id, { add: homeB })],
+		['confirmEstimates', (db, account, id) => confirmEstimates(db, account, id, ['minPlayers'])],
 		['archiveGame', (db, account, id) => archiveGame(db, account, id)],
 		['restoreGame', (db, account, id) => restoreGame(db, account, id, homeB)],
 		['deleteGame', (db, account, id) => deleteGame(db, noImages, account, id)],

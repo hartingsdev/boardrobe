@@ -188,14 +188,21 @@ export function cutText(value: string, max: number): string {
 	return value.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 }
 
+// Characters without a picture of their own: spaces, control characters, everything Unicode wants ignored when it
+// cannot be shown (zero-width characters, soft hyphen, Hangul fillers) and the empty Braille pattern.
+const INVISIBLE = /^[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]*$/u;
+/** Can at least one character of a name be seen? */
+export const isVisible = (value: string): boolean => !INVISIBLE.test(value);
+
 const text = (label: string, max: number, missing: string) =>
 	z
 		.string({ error: kind(`The ${label} must be text.`, missing) })
 		.trim()
 		.min(1, missing)
-		.max(max, `The ${label} is too long (at most ${max} characters).`);
+		.max(max, `The ${label} is too long (at most ${max} characters).`)
+		.refine(isVisible, missing);
 
-/** Name of a location or player: trimmed, 1 to 200 characters. */
+/** Name of a location or player: trimmed, 1 to 200 characters, at least one of them visible. */
 export const nameSchema = text('name', 200, 'Enter a name.');
 
 const whole = (message: string, min: number, max: number) =>
@@ -220,6 +227,7 @@ const labelSchema = (noun: string, plural: string) =>
 		.trim()
 		.min(1, `A ${noun} can’t be empty.`)
 		.max(40, `A ${noun} can have at most 40 characters.`)
+		.refine(isVisible, `A ${noun} can’t be empty.`)
 		// Everywhere several are listed with commas between them; one with a comma would look like two.
 		.refine(
 			(name) => !name.includes(','),
