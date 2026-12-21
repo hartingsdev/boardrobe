@@ -156,28 +156,32 @@ export function dropDoubleGuests(
 ): void {
 	const [column, id] = 'playId' in where ? ['play_id', where.playId] : ['player_id', where.playerId];
 	// Matched here and not in SQL, which would compare every player of a big round with every guest.
-	const rows = <Row>(sql: string) => db.prepare(sql).all(owner.accountId, id) as Row[];
-	const players = new Map(
-		rows<{ playId: number; playerId: number; key: string }>(
+	const seated = db
+		.prepare(
 			`SELECT pp.play_id AS playId, pp.player_id AS playerId, pl.name_key AS key
 			 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
-			 JOIN players pl ON pl.id = pp.player_id
+			 JOIN players pl ON pl.id = pp.player_id AND pl.account_id = p.account_id
 			 WHERE pp.${column} = ?`
-		).map(({ playId, playerId, key }) => [`${playId} ${key}`, playerId])
-	);
-	const doubled = rows<{ guestId: number; won: number; playId: number; name: string }>(
-		`SELECT pg.id AS guestId, pg.won, pg.play_id AS playId, pg.name
-		 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
-		 WHERE p.id IN (SELECT play_id FROM play_players WHERE ${column} = ?)`
-	).flatMap(({ name, ...guest }) => {
+		)
+		.all(owner.accountId, id) as { playId: number; playerId: number; key: string }[];
+	const players = new Map(seated.map(({ playId, playerId, key }) => [`${playId} ${key}`, playerId]));
+	const visitors = db
+		.prepare(
+			`SELECT pg.id AS guestId, pg.won, pg.play_id AS playId, pg.name
+			 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
+			 WHERE p.id IN (SELECT play_id FROM play_players WHERE ${column} = ?)`
+		)
+		.all(owner.accountId, id) as { guestId: number; won: number; playId: number; name: string }[];
+	const doubled = visitors.flatMap(({ name, ...guest }) => {
 		const playerId = players.get(`${guest.playId} ${textKey(name)}`);
 		return playerId === undefined ? [] : [{ ...guest, playerId }];
 	});
-	const win = db.prepare('UPDATE play_players SET won = 1 WHERE play_id = ? AND player_id = ?');
-	const drop = db.prepare('DELETE FROM play_guests WHERE id = ?');
+	const mine = 'play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)';
+	const win = db.prepare(`UPDATE play_players SET won = 1 WHERE player_id = ? AND ${mine}`);
+	const drop = db.prepare(`DELETE FROM play_guests WHERE id = ? AND ${mine}`);
 	for (const { guestId, won, playId, playerId } of doubled) {
-		if (won) win.run(playId, playerId);
-		drop.run(guestId);
+		if (won) win.run(playerId, playId, owner.accountId);
+		drop.run(guestId, playId, owner.accountId);
 	}
 }
 
@@ -196,7 +200,7 @@ export function renamePlayer(db: Database, owner: Owner, id: number, name: strin
 			.prepare(
 				`SELECT g.title, p.played_on AS playedOn
 				 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
-				 JOIN games g ON g.id = p.game_id
+				 JOIN games g ON g.id = p.game_id AND g.account_id = p.account_id
 				 JOIN play_guests pg ON pg.play_id = pp.play_id
 				 WHERE pp.player_id = ? AND text_key(pg.name) = ? ORDER BY p.played_on DESC, p.id DESC LIMIT 1`
 			)

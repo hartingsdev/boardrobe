@@ -242,8 +242,10 @@ function setGuests(db: Database, owner: Owner, playId: number, guests: string[])
 	db.prepare(
 		'DELETE FROM play_guests WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
 	).run(playId, owner.accountId);
-	const insert = db.prepare('INSERT INTO play_guests (play_id, name) VALUES (?, ?)');
-	for (const name of guests) insert.run(playId, name);
+	const insert = db.prepare(
+		'INSERT INTO play_guests (play_id, name) SELECT id, ? FROM plays WHERE id = ? AND account_id = ?'
+	);
+	for (const name of guests) insert.run(name, playId, owner.accountId);
 }
 
 /** Replaces the players of the play. */
@@ -251,8 +253,12 @@ function setPlayers(db: Database, owner: Owner, playId: number, playerIds: numbe
 	db.prepare(
 		'DELETE FROM play_players WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)'
 	).run(playId, owner.accountId);
-	const insert = db.prepare('INSERT INTO play_players (play_id, player_id) VALUES (?, ?)');
-	for (const playerId of playerIds) insert.run(playId, playerId);
+	const insert = db.prepare(
+		`INSERT INTO play_players (play_id, player_id)
+		 SELECT p.id, pl.id FROM plays p JOIN players pl ON pl.account_id = p.account_id
+		 WHERE p.id = ? AND pl.id = ? AND p.account_id = ?`
+	);
+	for (const playerId of playerIds) insert.run(playId, playerId, owner.accountId);
 }
 
 /**
@@ -279,8 +285,12 @@ function setExpansions(
 		`DELETE FROM play_expansions WHERE play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)
 		 ${clear ? '' : 'AND expansion_id IS NOT NULL'}`
 	).run(playId, owner.accountId);
-	const insert = db.prepare('INSERT INTO play_expansions (play_id, expansion_id, name) VALUES (?, ?, ?)');
-	for (const { id, name } of used) insert.run(playId, id, name);
+	const insert = db.prepare(
+		`INSERT INTO play_expansions (play_id, expansion_id, name)
+		 SELECT p.id, e.id, ? FROM plays p JOIN expansions e ON e.game_id = ? AND e.account_id = p.account_id
+		 WHERE p.id = ? AND e.id = ? AND p.account_id = ?`
+	);
+	for (const { id, name } of used) insert.run(name, gameId, playId, id, owner.accountId);
 }
 
 /** Reasons explain only why a play didn’t fit. */
@@ -439,7 +449,10 @@ export interface PlayQuery {
 	limit?: number;
 }
 
-/** Checks the filters and builds the condition that `listPlays` and `countPlays` share. */
+/**
+ * Checks the filters and builds the conditions that `listPlays` and `countPlays` share. They follow the one for the
+ * account, which each query has itself, and are empty without filters.
+ */
 function playFilter(
 	db: Database,
 	owner: Owner,
@@ -448,8 +461,8 @@ function playFilter(
 	const q = parseInput(playListSchema, query);
 	if (q.gameId !== undefined) requireGame(db, owner, q.gameId);
 
-	const where = ['p.account_id = ?'];
-	const params: (string | number)[] = [owner.accountId];
+	const where: string[] = [];
+	const params: (string | number)[] = [];
 	if (q.gameId !== undefined) {
 		where.push('p.game_id = ?');
 		params.push(q.gameId);
@@ -462,7 +475,7 @@ function playFilter(
 		where.push('p.played_on <= ?');
 		params.push(q.to);
 	}
-	return { limit: q.limit, where: where.join(' AND '), params };
+	return { limit: q.limit, where: where.map((condition) => ` AND ${condition}`).join(''), params };
 }
 
 /**
@@ -473,9 +486,9 @@ export function listPlays(db: Database, owner: Owner, query: PlayQuery): Play[] 
 	const { limit, where, params } = playFilter(db, owner, query);
 	const rows = db
 		.prepare(
-			`${SELECT} WHERE ${where} ${NEWEST_FIRST} LIMIT ?`
+			`${SELECT} WHERE p.account_id = ?${where} ${NEWEST_FIRST} LIMIT ?`
 		)
-		.all(...params, limit ?? 100) as PlayRow[];
+		.all(owner.accountId, ...params, limit ?? 100) as PlayRow[];
 	return withDetails(db, owner, rows);
 }
 
@@ -513,8 +526,8 @@ export function playDays(db: Database, owner: Owner, from: string): PlayDay[] {
 export function countPlays(db: Database, owner: Owner, query: PlayQuery): number {
 	const { where, params } = playFilter(db, owner, query);
 	const row = db
-		.prepare(`SELECT COUNT(*) AS n FROM plays p WHERE ${where}`)
-		.get(...params) as { n: number };
+		.prepare(`SELECT COUNT(*) AS n FROM plays p WHERE p.account_id = ?${where}`)
+		.get(owner.accountId, ...params) as { n: number };
 	return row.n;
 }
 

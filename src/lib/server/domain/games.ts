@@ -142,8 +142,12 @@ function setFurtherLocations(db: Database, owner: Owner, gameId: number, [, ...f
 	db.prepare(
 		'DELETE FROM game_further_locations WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
 	).run(gameId, owner.accountId);
-	const insert = db.prepare('INSERT INTO game_further_locations (game_id, location_id) VALUES (?, ?)');
-	for (const id of further) insert.run(gameId, id);
+	const insert = db.prepare(
+		`INSERT INTO game_further_locations (game_id, location_id)
+		 SELECT g.id, l.id FROM games g JOIN locations l ON l.account_id = g.account_id
+		 WHERE g.id = ? AND l.id = ? AND g.account_id = ?`
+	);
+	for (const id of further) insert.run(gameId, id, owner.accountId);
 }
 
 /** Replaces the players who can explain the game: the ids and the names together are the whole list. */
@@ -162,8 +166,12 @@ function setExplainers(
 	db.prepare(
 		'DELETE FROM game_explainers WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
 	).run(gameId, owner.accountId);
-	const insert = db.prepare('INSERT INTO game_explainers (game_id, player_id) VALUES (?, ?)');
-	for (const id of playerIds) insert.run(gameId, id);
+	const insert = db.prepare(
+		`INSERT INTO game_explainers (game_id, player_id)
+		 SELECT g.id, pl.id FROM games g JOIN players pl ON pl.account_id = g.account_id
+		 WHERE g.id = ? AND pl.id = ? AND g.account_id = ?`
+	);
+	for (const id of playerIds) insert.run(gameId, id, owner.accountId);
 }
 
 type PlayerFields = Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>;
@@ -323,14 +331,15 @@ export function createGame(
 			checkRanges(game);
 			checkPlayerLists(game, new Set(['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']));
 			const estimated = markEstimated(data.estimated ?? [], game);
-			const row = { account_id: owner.accountId, ...details({ ...game, estimated }) };
+			const row = details({ ...game, estimated });
 			const names = Object.keys(row);
 			const id = Number(
 				db
 					.prepare(
-						`INSERT INTO games (${names.join(', ')}) VALUES (${names.map((name) => `@${name}`).join(', ')})`
+						`INSERT INTO games (account_id, ${names.join(', ')})
+						 VALUES (@accountId, ${names.map((name) => `@${name}`).join(', ')})`
 					)
-					.run(row).lastInsertRowid
+					.run({ ...row, accountId: owner.accountId }).lastInsertRowid
 			);
 			setGameLabels(CATEGORIES, db, owner, id, game.categories);
 			setGameLabels(TAGS, db, owner, id, game.tags);
@@ -384,8 +393,8 @@ export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[
 	const q = parseInput(gameSearchSchema, query);
 	if (q.locationId !== undefined) requireLocation(db, owner, q.locationId, 'locationId');
 
-	const where = ['account_id = ?', q.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
-	const params: (string | number)[] = [owner.accountId];
+	const where = [q.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
+	const params: (string | number)[] = [];
 	const text = q.text === undefined ? '' : textKey(q.text);
 	// instr instead of LIKE: special characters such as % and _ are taken literally.
 	if (text) {
@@ -413,7 +422,9 @@ export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[
 	}
 
 	let games = (
-		db.prepare(`SELECT ${COLUMNS} FROM games WHERE ${where.join(' AND ')}`).all(...params) as GameRow[]
+		db
+			.prepare(`SELECT ${COLUMNS} FROM games WHERE account_id = ? AND ${where.join(' AND ')}`)
+			.all(owner.accountId, ...params) as GameRow[]
 	).map(toGame);
 	for (const [field, wanted] of [['categories', q.category], ['tags', q.tag]] as const) {
 		const key = wanted === undefined ? '' : textKey(wanted);

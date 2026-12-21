@@ -120,7 +120,10 @@ export function mergeLabel(kind: Labels, db: Database, owner: Owner, id: number,
 			throw new DomainError('invalid', `Choose another ${kind.noun} to merge with.`, 'targetId');
 		}
 		// A game that already has both keeps the one it has; the rest goes away with it.
-		db.prepare(`UPDATE OR IGNORE ${kind.links} SET ${kind.column} = ? WHERE ${kind.column} = ?`).run(targetId, id);
+		db.prepare(
+			`UPDATE OR IGNORE ${kind.links} SET ${kind.column} = ? WHERE ${kind.column} = ?
+			   AND game_id IN (SELECT id FROM games WHERE account_id = ?)`
+		).run(targetId, id, owner.accountId);
 		db.prepare(`DELETE FROM ${kind.table} WHERE id = ? AND account_id = ?`).run(id, owner.accountId);
 	}).immediate();
 }
@@ -152,10 +155,12 @@ export function setGameLabels(kind: Labels, db: Database, owner: Owner, gameId: 
 	).run(gameId, owner.accountId);
 	const find = db.prepare(`SELECT id FROM ${kind.table} WHERE account_id = ? AND name_key = ?`).pluck();
 	const insert = db.prepare(
-		`INSERT OR IGNORE INTO ${kind.links} (game_id, ${kind.column}, position) VALUES (?, ?, ?)`
+		`INSERT OR IGNORE INTO ${kind.links} (game_id, ${kind.column}, position)
+		 SELECT g.id, l.id, ? FROM games g JOIN ${kind.table} l ON l.account_id = g.account_id
+		 WHERE g.id = ? AND l.id = ? AND g.account_id = ?`
 	);
 	names.forEach((name, position) => {
 		const id = (find.get(owner.accountId, textKey(name)) as number | undefined) ?? insertLabel(kind, db, owner, name);
-		insert.run(gameId, id, position);
+		insert.run(position, gameId, id, owner.accountId);
 	});
 }
