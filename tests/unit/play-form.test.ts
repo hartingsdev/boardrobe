@@ -210,6 +210,13 @@ describe('with the domain logic', () => {
 });
 
 describe('seat', () => {
+	it('takes the first of two people whose names count as the same', () => {
+		const twins = [{ id: 1, name: 'Anna' }, { id: 2, name: 'ANNA' }];
+		expect(seat(['anna'], [], twins)).toEqual([{ id: 1, name: 'Anna', join: false, won: false }]);
+		const before = [{ id: null, name: 'Eva', join: true, won: true }, { id: null, name: 'EVA', join: false, won: false }];
+		expect(seat(['eva'], before, [])).toEqual([before[0]]);
+	});
+
 	const players = [{ id: 1, name: 'Anna' }, { id: 2, name: 'Ben' }];
 	const guest = (name: string, join = false) => ({ id: null, name, join, won: false });
 
