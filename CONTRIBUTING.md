@@ -60,7 +60,7 @@ The line that is live gets security fixes and serious bug fixes until its succes
 
 ## License of contributions
 
-Boardrobe is licensed under the [Functional Source License](LICENSE). By opening a pull request you agree that your contribution is offered under the same terms, and that you have the right to do so. Nothing else is signed.
+Boardrobe is licensed under the [GNU Affero General Public License, version 3](LICENSE). By opening a pull request you agree that your contribution is offered under the same terms, and that you have the right to do so. Nothing else is signed. A new production dependency needs a licence that works with the AGPL (MIT, ISC, BSD, Apache-2.0 do); run `npm run notices` afterwards.
 
 ## Security
 

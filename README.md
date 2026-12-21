@@ -78,7 +78,4 @@ The usual flow: send the AI a photo of the shelf; it creates the location with `
 
 ## License
 
-Boardrobe is source-available under the [Functional Source License, Version 1.1, with the Apache 2.0 future license](LICENSE) (FSL-1.1-ALv2). In short: you may use, change and share it for any purpose except a competing commercial product or service, so running it for yourself, your family or your company is fine, and offering it to others as a hosted service is not. Changes and copies you pass on carry the same terms. Two years after a version is released, that version also becomes available under Apache 2.0. The text in [LICENSE](LICENSE) is what counts, not this summary.
-
-The fonts in `static/fonts/` come with their own licences in [`static/licenses/`](static/licenses/). To report a security problem, see [SECURITY.md](SECURITY.md).
-
+Copyright (C) 2026 Boardrobe contributors. Boardrobe is free software under the [GNU Affero General Public License, version 3](LICENSE) (AGPL-3.0-only): you may use, change and share it, and everything you pass on, or offer to others over a network, has to stay under the same licence with its source available. The packages it uses and their licences are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) (`npm run notices` updates it); the fonts in `static/fonts/` come with their own licences in [`static/licenses/`](static/licenses/). To report a security problem, see [SECURITY.md](SECURITY.md).
