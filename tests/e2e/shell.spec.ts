@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '../support/test';
-
-const ui = 'http://127.0.0.1:4176';
+import { app, ui } from '../support/ports';
 
 async function signIn(page: Page, path = '/games') {
 	await page.goto(path);
@@ -168,7 +167,7 @@ test.describe('app frame', () => {
 		expect(loaded).toEqual(expect.arrayContaining(['Caprasimo', 'Instrument Sans Variable']));
 		await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('font-family', /^"?Caprasimo/);
 		expect(urls.some((url) => url.endsWith('.woff2'))).toBe(true);
-		expect(urls.filter((url) => !url.startsWith('http://127.0.0.1:4173/') && !url.startsWith('data:'))).toEqual([]);
+		expect(urls.filter((url) => !url.startsWith(`${app}/`) && !url.startsWith('data:'))).toEqual([]);
 	});
 
 	test('both fonts have umlauts, ß and English and German punctuation', async ({ page }) => {

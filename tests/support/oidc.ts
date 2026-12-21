@@ -5,12 +5,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import Provider from 'oidc-provider';
 import * as client from 'openid-client';
+import { app } from './ports.ts';
 
 /** The client the test service knows. The browser tests put the same values into the app. */
 export const testClient = {
 	clientId: 'boardrobe-test',
 	clientSecret: 'test-secret',
-	redirectUris: ['http://127.0.0.1:4173/auth/callback']
+	redirectUris: [`${app}/auth/callback`]
 };
 
 /** The separate client for agents, as in docs/operations.md: public and only for Claude. */
