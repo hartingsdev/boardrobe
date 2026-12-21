@@ -128,15 +128,27 @@ export const outcomeText = ({ outcome, outcomeReasons }: Pick<Play, 'outcome' | 
 		? ''
 		: [OUTCOME_LABELS[outcome], ...outcomeReasons.map((reason) => REASON_LABELS[reason].toLowerCase())].join(', ');
 
+/** As many names a list of plays shows of a longer list. */
+const NAMES_SHOWN = 8;
+
+/** The names in full, or the first ones and how many are left out; never just one, its name is as short as that. */
+function shortList(names: string[], inFull: (names: string[]) => string): string {
+	if (names.length <= NAMES_SHOWN + 1) return inFull(names);
+	return `${names.slice(0, NAMES_SHOWN).join(', ')} and ${names.length - NAMES_SHOWN} more`;
+}
+
 /** “Anna and Ben won”, or “Won together” for a cooperative game; empty if nothing was recorded. */
 export function resultText({ winners, won }: Pick<Play, 'winners' | 'won'>): string {
 	if (won !== null) return won ? 'Won together' : 'Lost together';
-	return winners.length === 0 ? '' : `${namesText(winners)} won`;
+	return winners.length === 0 ? '' : `${shortList(winners, namesText)} won`;
 }
 
 /** “Anna, Ben, Jonas”: everybody at the table, guests last. */
 export const companyText = ({ players, guests }: Pick<Play, 'players' | 'guests'>): string =>
-	[...players, ...guests].map(({ name }) => name).join(', ');
+	shortList(
+		[...players, ...guests].map(({ name }) => name),
+		(names) => names.join(', ')
+	);
 
 /** “6 players: didn’t fit, too many players”; without players only the answer, empty without an answer. */
 export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' | 'players' | 'guests'>): string {
@@ -145,6 +157,21 @@ export function tableOutcomeText(play: Pick<Play, 'outcome' | 'outcomeReasons' |
 	if (!text || !count) return text;
 	return `${count} ${count === 1 ? 'player' : 'players'}: ${text.toLowerCase()}`;
 }
+
+/**
+ * A play as the diary and the page of a game list it: the people already as text, so that a page does not
+ * carry the names it leaves out.
+ */
+export function listedPlay(play: Play) {
+	const { players, guests, winners, won, ...rest } = play;
+	return {
+		...rest,
+		company: companyText(play),
+		result: resultText(play),
+		tableOutcome: tableOutcomeText(play)
+	};
+}
+export type ListedPlay = ReturnType<typeof listedPlay>;
 
 const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 

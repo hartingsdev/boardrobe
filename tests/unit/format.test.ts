@@ -6,6 +6,7 @@ import {
 	editionText,
 	expansionFacts,
 	gamesText,
+	listedPlay,
 	minutesText,
 	namesText,
 	outcomeText,
@@ -80,6 +81,43 @@ describe('facts as text', () => {
 		expect(resultText({ winners: ['Anna', 'Ben'], won: null })).toBe('Anna and Ben won');
 		expect(resultText({ winners: [], won: true })).toBe('Won together');
 		expect(resultText({ winners: [], won: false })).toBe('Lost together');
+	});
+
+	it('shortens long lists of names to the first eight, but never hides just one', () => {
+		const names = (count: number) => Array.from({ length: count }, (_, index) => `P${index + 1}`);
+		const people = (count: number) => names(count).map((name, id) => ({ id, name }));
+		const eight = 'P1, P2, P3, P4, P5, P6, P7, P8';
+		expect(companyText({ players: people(9), guests: [] })).toBe(`${eight}, P9`);
+		expect(companyText({ players: people(10), guests: [] })).toBe(`${eight} and 2 more`);
+		// Players and guests are one list.
+		expect(companyText({ players: people(5), guests: people(94) })).toBe('P1, P2, P3, P4, P5, P1, P2, P3 and 91 more');
+		expect(resultText({ winners: names(9), won: null })).toBe('P1, P2, P3, P4, P5, P6, P7, P8 and P9 won');
+		expect(resultText({ winners: names(10), won: null })).toBe(`${eight} and 2 more won`);
+		expect(resultText({ winners: names(999), won: null })).toBe(`${eight} and 991 more won`);
+	});
+
+	it('hands a list of plays only the names it shows', () => {
+		const people = (prefix: string, count: number) => Array.from({ length: count }, (_, id) => ({ id, name: `${prefix}${id}` }));
+		const play = {
+			id: 1,
+			game: { id: 2, title: 'Werewolf' },
+			playedOn: '2026-12-20',
+			locationId: null,
+			locationName: null,
+			players: people('Player', 500),
+			guests: people('Guest', 499),
+			expansions: [],
+			note: null,
+			outcome: 'great' as const,
+			outcomeReasons: [],
+			winners: people('Player', 40).map(({ name }) => name),
+			won: null
+		};
+		const listed = listedPlay(play);
+		expect(listed).toMatchObject({ id: 1, playedOn: '2026-12-20', tableOutcome: '999 players: great' });
+		expect(listed.company).toMatch(/^Player0, .*, Player7 and 991 more$/u);
+		expect(listed.result).toMatch(/^Player0, .*, Player7 and 32 more won$/u);
+		expect(JSON.stringify(listed)).not.toMatch(/Player8|Guest/u);
 	});
 
 	it('names everybody at the table, guests last', () => {

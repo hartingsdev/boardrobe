@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { listedPlay } from '#lib/games/format.js';
 import { ESTIMABLE, type Estimable } from '#lib/games/types.js';
 import { archiveGame, deleteGame, getGame, updateGame } from '#lib/server/domain/games.js';
 import { allPlayers } from '#lib/server/domain/players.js';
@@ -19,7 +20,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
 				.filter((player) => game.explainerIds.includes(player.id))
 				.map(({ name }) => name),
 			rank: gameRank(db, accountId, id),
-			plays: listPlays(db, accountId, { gameId: id, limit: 5 })
+			plays: listPlays(db, accountId, { gameId: id, limit: 5 }).map(listedPlay)
 		};
 	});
 };
