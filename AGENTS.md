@@ -30,6 +30,7 @@ Changes to documentation alone need no local test run.
 | `src/lib/server/mcp.ts`, `src/routes/mcp/` | MCP tools and their access point |
 | `src/lib/server/auth/` | OIDC sign-in, sessions, personal keys, access tokens |
 | `src/lib/server/config.ts` | All environment variables with checks and defaults (`src/env.ts` only lists them) |
+| `src/lib/shared/` | What server and interface both need: schemas, types, limits, days |
 | `src/lib/ui/` | Theme and general building blocks |
 | `src/lib/games/` | Everything in the interface that is about board games |
 | `src/routes/(app)/` | Pages |
@@ -38,7 +39,16 @@ Changes to documentation alone need no local test run.
 
 ## Architecture
 
-The layers depend in one direction only. `src/lib/ui/` imports from neither `src/lib/games/` nor `src/lib/server/`. `src/lib/games/` is pure code (shared schemas, types, dates) that also runs in the browser and never imports from `src/lib/server/`. `src/lib/server/` may import from `src/lib/games/`.
+The layers depend in one direction only:
+
+| Layer | May import from |
+|---|---|
+| `src/lib/shared/` | no other layer; the only package is `zod`, because it runs on the server and in the browser |
+| `src/lib/ui/` | no other layer |
+| `src/lib/games/` | `shared/`, `ui/` |
+| `src/lib/server/` | `shared/` |
+
+None of them imports from `src/routes/` or from files directly in `src/lib/`; the routes may import from all of them. `tests/unit/layers.test.ts` checks this for every form of import. Code that server and interface both need goes to `shared/`; forms, drawing and wording only the interface needs stay in `games/`.
 
 ## Rules
 
@@ -61,7 +71,7 @@ The layers depend in one direction only. `src/lib/ui/` imports from neither `src
 **Interface**
 - Mobile first: no sideways scrolling from 320 px, tap targets of at least 44 px, WCAG AA contrast, usable with the keyboard, `prefers-reduced-motion` respected. `tests/e2e/layout.spec.ts` checks most of this.
 - Colours, type, spacing and radii only through the CSS variables in `src/lib/ui/theme.css`.
-- `src/lib/ui/` knows no board game terms and imports nothing from `src/lib/games/` or `src/lib/server/`.
+- `src/lib/ui/` knows no board game terms and imports nothing from the other layers.
 - Svelte 5 runes, no legacy syntax.
 
 **Tests**

@@ -1,6 +1,6 @@
 // Runs in the browser: send a game's own picture to its route or remove it. The picture is the body of
 // the request, not a form; that way the form of the game stays below 512 KB.
-import { IMAGE_MESSAGES, MAX_IMAGE_BYTES } from '#lib/games/picture.js';
+import { IMAGE_MESSAGES, MAX_IMAGE_BYTES } from '#lib/shared/picture.js';
 
 export type PictureResult = { ok: true } | { ok: false; message: string; expired?: true };
 

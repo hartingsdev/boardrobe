@@ -10,7 +10,7 @@ import { callerForKey } from '#lib/server/auth/keys.js';
 import { getGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
-import { COMPLEXITIES, MODES, MOTIFS, OUTCOMES } from '#lib/games/types.js';
+import { COMPLEXITIES, MODES, MOTIFS, OUTCOMES } from '#lib/shared/types.js';
 
 const names = (db: Database, sql: string, ...params: unknown[]) =>
 	db.prepare(sql).pluck().all(...params) as string[];

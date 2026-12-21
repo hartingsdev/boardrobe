@@ -2,7 +2,7 @@
 <script lang="ts">
 	import Poster from '#lib/games/Poster.svelte';
 	import { featuredPosters } from '#lib/games/poster.js';
-	import type { Game } from '#lib/games/types.js';
+	import type { Game } from '#lib/shared/types.js';
 
 	let { games, onclick }: { games: Game[]; onclick: () => void } = $props();
 

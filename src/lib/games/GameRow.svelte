@@ -7,7 +7,7 @@
 	import type { HTMLAnchorAttributes } from 'svelte/elements';
 	import Poster from '#lib/games/Poster.svelte';
 	import Words from '#lib/games/Words.svelte';
-	import type { PosterGame } from '#lib/games/poster.js';
+	import type { PosterGame } from '#lib/shared/poster-source.js';
 
 	interface Props extends Omit<HTMLAnchorAttributes, 'class'> {
 		game: PosterGame;

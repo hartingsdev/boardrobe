@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { rating } from '#lib/games/rating.js';
 import { buildShelves, type ShelfFilter } from '#lib/games/shelves.js';
-import type { Game } from '#lib/games/types.js';
+import type { Game } from '#lib/shared/types.js';
 
 let nextId = 1;
 const item = (title: string, over: Partial<Game> = {}): Game => ({
@@ -385,7 +385,7 @@ describe('modules in the browser', () => {
 		const imports = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gmu)].map(
 			(match) => match[1]
 		);
-		expect(imports.every((from) => from.startsWith('#lib/games/'))).toBe(true);
+		expect(imports.every((from) => /^#lib\/(?:games|shared)\//u.test(from))).toBe(true);
 		expect(source).not.toMatch(/\bnode:|better-sqlite3|#lib\/server/u);
 	});
 });

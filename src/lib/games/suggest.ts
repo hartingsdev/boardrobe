@@ -3,7 +3,7 @@ import { MINUTE_OPTIONS } from '#lib/games/filter.js';
 import { capital, playersText, ratingText } from '#lib/games/format.js';
 import { rating } from '#lib/games/rating.js';
 import { duration, fitsLocation, fitsMinutes, fitsPlayers, RANK, type ShelfFilter } from '#lib/games/shelves.js';
-import type { Game } from '#lib/games/types.js';
+import type { Game } from '#lib/shared/types.js';
 
 /** What the evening is like: the filters of the games view without the search. */
 export type Evening = Omit<ShelfFilter, 'text'>;

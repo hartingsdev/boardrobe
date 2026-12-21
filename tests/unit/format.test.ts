@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	bggText,
 	companyText,
-	dayText,
 	editionText,
 	expansionFacts,
 	gamesText,
@@ -187,8 +186,4 @@ describe('facts as text', () => {
 		});
 	});
 
-
-	it('writes days in British English and independently of the time zone', () => {
-		expect(dayText('2026-12-01')).toBe('1 Dec 2026');
-	});
 });

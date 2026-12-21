@@ -4,7 +4,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { playsText } from '#lib/games/format.js';
 	import GameRow from '#lib/games/GameRow.svelte';
-	import type { PosterGame } from '#lib/games/poster.js';
+	import type { PosterGame } from '#lib/shared/poster-source.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';

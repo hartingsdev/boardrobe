@@ -1,4 +1,4 @@
-import { todayInBerlin } from '#lib/games/dates.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
 import { exportAccount } from '#lib/server/domain/export.js';
 import { session } from '#lib/server/pages.js';
 import type { RequestHandler } from './$types';

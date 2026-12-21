@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { GameInput } from '#lib/games/types.js';
+import type { GameInput } from '#lib/shared/types.js';
 import { accountFor } from '#lib/server/auth/session.js';
 import {
 	CATEGORIES,

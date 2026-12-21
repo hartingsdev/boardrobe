@@ -16,7 +16,7 @@
 	import { asksTogether, ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
-	import { OUTCOME_REASONS, OUTCOMES, type Mode, type Outcome, type Play } from '#lib/games/types.js';
+	import { OUTCOME_REASONS, OUTCOMES, type Mode, type Outcome, type Play } from '#lib/shared/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';

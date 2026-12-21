@@ -4,7 +4,7 @@
 	import { gamesText } from '#lib/games/format.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
-	import type { MotifName } from '#lib/games/types.js';
+	import type { MotifName } from '#lib/shared/types.js';
 	import NamedList from './NamedList.svelte';
 	import SubPage from './SubPage.svelte';
 

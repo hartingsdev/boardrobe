@@ -1,7 +1,8 @@
 // The drawn poster of a game. Pure logic, also runs in the browser: import nothing from `src/lib/server`
 // and no Node modules.
 import { SCENES, type Random } from '#lib/games/scenes.js';
-import { MOTIFS, textKey, type Game, type MotifName } from '#lib/games/types.js';
+import type { PosterSource } from '#lib/shared/poster-source.js';
+import { MOTIFS, textKey, type Game, type MotifName } from '#lib/shared/types.js';
 
 /** A palette: five colours of the scene and the colours for text and button on an area in the sky colour. */
 export interface Palette {
@@ -15,23 +16,6 @@ export interface Palette {
 	button: string;
 	onButton: string;
 }
-
-/** What determines a drawn poster. */
-export type PosterSource = Pick<Game, 'id' | 'title' | 'motif' | 'categories' | 'tags' | 'color'>;
-
-/** What determines the picture of a game: its own or the poster. */
-export type PosterGame = PosterSource & Pick<Game, 'imageId'>;
-
-/** Only these fields, so that lists do not send the whole game to the browser. */
-export const posterOf = ({ id, title, motif, categories, tags, color, imageId }: PosterGame): PosterGame => ({
-	id,
-	title,
-	motif,
-	categories,
-	tags,
-	color,
-	imageId
-});
 
 /** The eight palettes; `color` of a game counts them from 1. */
 export const PALETTES: readonly Palette[] = [

@@ -8,7 +8,7 @@ import {
 	suggestions,
 	type Evening
 } from '#lib/games/suggest.js';
-import type { Game } from '#lib/games/types.js';
+import type { Game } from '#lib/shared/types.js';
 
 type Candidate = Pick<
 	Game,

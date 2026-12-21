@@ -1,6 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating } from '#lib/games/rating.js';
-import type { Complexity, Expansion, Feel, Game, Mode, Outcome, OutcomeReason, Play } from '#lib/games/types.js';
+import type { Complexity, Expansion, Feel, Game, Mode, Outcome, OutcomeReason, Play } from '#lib/shared/types.js';
 
 export const UNKNOWN = 'unknown';
 
@@ -182,13 +182,3 @@ export function bggText({ bggRating, bggRatedOn }: Pick<Game, 'bggRating' | 'bgg
 		.filter(Boolean)
 		.join(', ');
 }
-
-const day = new Intl.DateTimeFormat('en-GB', {
-	day: 'numeric',
-	month: 'short',
-	year: 'numeric',
-	timeZone: 'UTC'
-});
-
-/** A calendar day `YYYY-MM-DD` as “1 Dec 2026”. */
-export const dayText = (date: string): string => day.format(new Date(`${date}T00:00:00Z`));

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { asksTogether, ELSEWHERE, isStoredAs, isUnchanged, KEEP, playFromForm, playValues, reseat, seat, type PlayFormValues } from '#lib/games/play-form.js';
-import type { PlayInput } from '#lib/games/types.js';
+import type { PlayInput } from '#lib/shared/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation, renameLocation } from '#lib/server/domain/locations.js';
 import { createExpansion, deleteExpansion } from '#lib/server/domain/expansions.js';

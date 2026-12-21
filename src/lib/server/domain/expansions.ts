@@ -4,7 +4,7 @@ import {
 	textKey,
 	type Expansion,
 	type ExpansionInput
-} from '#lib/games/types.js';
+} from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';

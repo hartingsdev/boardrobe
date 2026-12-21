@@ -3,7 +3,7 @@
 // by `handle` (pages under `(app)`), which also says that this route is the only one that may accept a body
 // above 512 KB and let its answer be cached for a long time.
 import { error, json } from '@sveltejs/kit';
-import { IMAGE_MESSAGES, IMAGE_SIZES, MAX_IMAGE_BYTES, type ImageSize } from '#lib/games/picture.js';
+import { IMAGE_MESSAGES, IMAGE_SIZES, MAX_IMAGE_BYTES, type ImageSize } from '#lib/shared/picture.js';
 import { DomainError } from '#lib/server/domain/errors.js';
 import { ImageBusyError, isBusy, readImage, removeImage, requireGame, saveImage } from '#lib/server/images.js';
 import { gameId, session } from '#lib/server/pages.js';

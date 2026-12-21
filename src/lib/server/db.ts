@@ -1,5 +1,5 @@
 import BetterSqlite3 from 'better-sqlite3';
-import { textKey } from '#lib/games/types.js';
+import { textKey } from '#lib/shared/types.js';
 
 export type Database = BetterSqlite3.Database;
 

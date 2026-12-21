@@ -9,7 +9,7 @@ import {
 	playInputPatchSchema,
 	playInputSchema,
 	textKey
-} from '#lib/games/types.js';
+} from '#lib/shared/types.js';
 
 describe('textKey', () => {
 	it('collapses whitespace, trims and lower-cases', () => {
@@ -103,7 +103,7 @@ describe('cutText', () => {
 
 describe('types.ts in the browser', () => {
 	it('imports nothing from the server', () => {
-		const source = readFileSync(new URL('../../src/lib/games/types.ts', import.meta.url), 'utf8');
+		const source = readFileSync(new URL('../../src/lib/shared/types.ts', import.meta.url), 'utf8');
 		const imports = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gmu)];
 		expect(imports.map((match) => match[1]).every((name) => name === 'zod')).toBe(true);
 		expect(source).not.toMatch(/\bnode:|better-sqlite3|#lib\/server/u);

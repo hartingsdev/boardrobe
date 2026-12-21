@@ -1,4 +1,4 @@
-import type { Play } from '#lib/games/types.js';
+import type { Play } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { publicGame, searchGames, type PublicGame } from '#lib/server/domain/games.js';

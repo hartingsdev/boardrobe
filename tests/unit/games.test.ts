@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MOTIFS, type Game, type GameInput } from '#lib/games/types.js';
+import { MOTIFS, type Game, type GameInput } from '#lib/shared/types.js';
 import { openDb } from '#lib/server/db.js';
 import { createPlayer, deletePlayer, listPlayers } from '#lib/server/domain/players.js';
 import { createLocation, deleteLocation, listLocations } from '#lib/server/domain/locations.js';

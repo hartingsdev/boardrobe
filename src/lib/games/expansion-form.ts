@@ -1,6 +1,6 @@
 // Translates between the form for expansions and `ExpansionInput`. Also runs in the browser.
 import { wholeNumber } from '#lib/games/form.js';
-import type { Expansion, ExpansionInput } from '#lib/games/types.js';
+import type { Expansion, ExpansionInput } from '#lib/shared/types.js';
 
 /** What is in the form. */
 export type ExpansionFormValues = Record<keyof ExpansionInput, string>;

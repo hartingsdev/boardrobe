@@ -1,5 +1,5 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
-import type { Game } from '#lib/games/types.js';
+import type { Game } from '#lib/shared/types.js';
 
 export type Rating = 'best' | 'poor';
 

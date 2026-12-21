@@ -1,7 +1,7 @@
-import { todayInBerlin } from '#lib/games/dates.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
 import { monthOf, shownPlays } from '#lib/games/diary.js';
 import { listedPlay } from '#lib/games/format.js';
-import { posterOf } from '#lib/games/poster.js';
+import { posterOf } from '#lib/shared/poster-source.js';
 import { searchGames } from '#lib/server/domain/games.js';
 import { countPlays, newestPlays, playDays } from '#lib/server/domain/plays.js';
 import { session } from '#lib/server/pages.js';

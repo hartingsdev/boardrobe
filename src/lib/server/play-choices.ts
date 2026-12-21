@@ -1,6 +1,6 @@
-import { todayInBerlin } from '#lib/games/dates.js';
-import { posterOf } from '#lib/games/poster.js';
-import type { Game, Play } from '#lib/games/types.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
+import { posterOf } from '#lib/shared/poster-source.js';
+import type { Game, Play } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { searchGames } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';

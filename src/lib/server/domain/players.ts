@@ -1,5 +1,5 @@
-import { dayText } from '#lib/games/format.js';
-import { nameSchema, textKey } from '#lib/games/types.js';
+import { dayText } from '#lib/shared/dates.js';
+import { nameSchema, textKey } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 

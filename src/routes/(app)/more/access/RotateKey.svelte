@@ -3,7 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Sender } from '#lib/games/sender.svelte.js';
-	import type { Lifetime } from '#lib/key-life.js';
+	import type { Lifetime } from '#lib/shared/key-life.js';
 	import Button from '#lib/ui/Button.svelte';
 	import KeyLife from './KeyLife.svelte';
 

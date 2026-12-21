@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '../support/test';
 import { brokenWords, extraLines, lineOnHover, underlines } from '../support/words';
 import { app, keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
-import { todayInBerlin } from '../../src/lib/games/dates';
-import { addDays } from '../../src/lib/key-life';
+import { todayInBerlin } from '../../src/lib/shared/dates';
+import { addDays } from '../../src/lib/shared/key-life';
 
 async function account(page: Page) {
 	const user = unique('stats').replace(' ', '-');

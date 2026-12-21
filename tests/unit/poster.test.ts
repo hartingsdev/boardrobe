@@ -1,7 +1,8 @@
 import { describe, expect, it, test } from 'vitest';
-import { featuredPosters, paletteOf, PALETTES, posterOf, posterStyle, posterSvg, samplePoster, sceneOf } from '#lib/games/poster.js';
+import { featuredPosters, paletteOf, PALETTES, posterStyle, posterSvg, samplePoster, sceneOf } from '#lib/games/poster.js';
+import { posterOf } from '#lib/shared/poster-source.js';
 import { SCENES } from '#lib/games/scenes.js';
-import { MOTIFS, type Game, type MotifName } from '#lib/games/types.js';
+import { MOTIFS, type Game, type MotifName } from '#lib/shared/types.js';
 
 type Poster = Pick<Game, 'id' | 'title' | 'motif' | 'categories' | 'tags' | 'color'>;
 const game = (over: Partial<Poster> = {}): Poster => ({

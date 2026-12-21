@@ -1,6 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating, type Rating } from '#lib/games/rating.js';
-import { textKey, type Game } from '#lib/games/types.js';
+import { textKey, type Game } from '#lib/shared/types.js';
 
 export type ShelfKey = 'short' | 'medium' | 'long' | 'unknown';
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { todayInBerlin } from '#lib/games/dates.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
 import {
 	MAX_PLAYERS_PER_PLAY,
 	dateSchema,
@@ -12,7 +12,7 @@ import {
 	type Play,
 	type PlayInput,
 	type PlayPatch
-} from '#lib/games/types.js';
+} from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';

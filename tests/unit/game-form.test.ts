@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	afterLostAnswer,
 	chooseCount,
-	COLOR_NAMES,
 	countAvailable,
 	countChoices,
 	formValues,
@@ -15,9 +14,10 @@ import {
 	submittedValues,
 	weightComplexity
 } from '#lib/games/form.js';
+import { COLOR_NAMES } from '#lib/shared/poster-source.js';
 import { expansionFromForm, expansionValues } from '#lib/games/expansion-form.js';
 import { PALETTES, posterSvg } from '#lib/games/poster.js';
-import { MOTIFS } from '#lib/games/types.js';
+import { MOTIFS } from '#lib/shared/types.js';
 import { createExpansion } from '#lib/server/domain/expansions.js';
 import { createGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';

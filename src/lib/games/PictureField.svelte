@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { IMAGE_ACCEPT } from '#lib/games/picture.js';
+	import { IMAGE_ACCEPT } from '#lib/shared/picture.js';
 	import { chosenProblem } from '#lib/games/picture-upload.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';

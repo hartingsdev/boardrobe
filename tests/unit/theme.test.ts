@@ -163,7 +163,7 @@ describe.each(uiFiles)('src/lib/ui/%s', (name) => {
 
 	test('knows nothing about the app', () => {
 		expect(source).not.toMatch(/\b(?:games?|plays?|locations?)\b/i);
-		expect(source).not.toMatch(/#lib\/(?:games|server)|\$app\//);
+		expect(source).not.toMatch(/#lib\/(?:games|server|shared)|\$app\//);
 	});
 
 	test('only uses variables that exist in the theme', () => {
