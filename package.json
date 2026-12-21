@@ -2,6 +2,7 @@
 	"name": "boardrobe",
 	"version": "0.0.1",
 	"private": true,
+	"license": "SEE LICENSE IN LICENSE",
 	"repository": { "type": "git", "url": "git+https://github.com/hartingsdev/boardrobe.git" },
 	"bugs": "https://github.com/hartingsdev/boardrobe/issues",
 	"type": "module",

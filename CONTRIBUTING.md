@@ -58,6 +58,10 @@ The line that is live gets security fixes and serious bug fixes until its succes
 - The repository uses the SHA-256 object format. If your Git or editor cannot read it, update it first.
 - Commits are signed so far. If you want to sign yours too: [instructions from GitHub](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits).
 
+## License of contributions
+
+Boardrobe is licensed under the [Functional Source License](LICENSE). By opening a pull request you agree that your contribution is offered under the same terms, and that you have the right to do so. Nothing else is signed.
+
 ## Security
 
 Report security problems directly to each other, not with details in an issue. If a secret ends up in a commit, deleting it is not enough: replace it.
