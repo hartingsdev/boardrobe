@@ -1,6 +1,6 @@
 # Working on Boardrobe together
 
-The local setup is in the [README](README.md#developing). The rules for code, interface and data are in [AGENTS.md](AGENTS.md); they apply to people and AI agents alike.
+The local setup is in [docs/development.md](docs/development.md#developing). The rules for code, interface and data are in [AGENTS.md](AGENTS.md); they apply to people and AI agents alike.
 
 ## From the idea to the live app
 

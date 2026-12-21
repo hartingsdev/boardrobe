@@ -1,4 +1,4 @@
-> **Historical document.** It predates later features such as German i18n and key expiry. See [README](../../../README.md) and [docs/operations.md](../../operations.md) for the current state.
+> **Historical document.** It predates later features such as key expiry. See [README](../../../README.md) and [docs/operations.md](../../operations.md) for the current state.
 
 > Originally written in German under the working title “Brettspiele”.
 

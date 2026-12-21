@@ -2,7 +2,7 @@
 
 Boardrobe is a private web app for board game collections, used mostly on a phone: games, locations, play diary and statistics, plus REST and MCP so that an AI can fill in the data. SvelteKit (Svelte 5), TypeScript, SQLite (better-sqlite3), one container.
 
-Setup is in [README.md](README.md), working together in [CONTRIBUTING.md](CONTRIBUTING.md), operations in [docs/operations.md](docs/operations.md), the index of all documents in [docs/README.md](docs/README.md) (the design in `docs/superpowers/specs/` is historical).
+Setup is in [docs/development.md](docs/development.md), working together in [CONTRIBUTING.md](CONTRIBUTING.md), operations in [docs/operations.md](docs/operations.md), the index of all documents in [docs/README.md](docs/README.md) (the design in `docs/superpowers/specs/` is historical).
 
 ## Commands
 

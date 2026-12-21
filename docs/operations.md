@@ -76,7 +76,7 @@ Every version has an image of its own, `ghcr.io/<owner>/<repository>:<version>`.
     image: ghcr.io/<owner>/<repository>:1.0.0@sha256:<digest>
 ```
 
-Versions are never replaced. There are no moving tags such as `1.0` or `latest` on purpose: which version runs is decided here and not by the registry. This line replaces `build: .`. With a private repository the image is private too: the server then needs a one-off `docker login ghcr.io` with a token that may only read packages (`read:packages`). The build is for x86-64 (amd64); arm64 is untested.
+Versions are never replaced. There are no moving tags such as `1.0` or `latest` on purpose: which version runs is decided here and not by the registry. This line replaces `build: .`. The images of Boardrobe itself are public (`ghcr.io/hartingsdev/boardrobe`). If you build from a private copy, its images are private too, and the server needs a one-off `docker login ghcr.io` with a token that may only read packages (`read:packages`). The build is for x86-64 (amd64); arm64 is untested.
 
 ## Environment variables
 
