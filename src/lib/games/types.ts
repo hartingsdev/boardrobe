@@ -212,8 +212,8 @@ const whole = (message: string, min: number, max: number) =>
 		.min(min, message)
 		.max(max, message);
 
-/** Number of players: whole number from 1 to 99. */
-export const playerCountSchema = whole('The number of players must be a whole number from 1 to 99.', 1, 99);
+/** Number of players: whole number from 1 to 999. */
+export const playerCountSchema = whole('The number of players must be a whole number from 1 to 999.', 1, 999);
 /** Playing time: whole minutes from 1 to 6000. */
 export const minutesSchema = whole('The playing time must be a whole number of minutes from 1 to 6000.', 1, 6000);
 export const complexitySchema = z.enum(COMPLEXITIES, {
@@ -526,7 +526,7 @@ export interface Play {
 }
 
 /** A play has at most this many players. */
-export const MAX_PLAYERS_PER_PLAY = 50;
+export const MAX_PLAYERS_PER_PLAY = 999;
 const PLAYERS_MESSAGE = `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`;
 
 const EXPANSIONS_MESSAGE = 'The expansions must be given as a list of ids.';

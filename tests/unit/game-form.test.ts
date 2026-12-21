@@ -15,8 +15,10 @@ import {
 	submittedValues,
 	weightComplexity
 } from '#lib/games/form.js';
+import { expansionFromForm, expansionValues } from '#lib/games/expansion-form.js';
 import { PALETTES, posterSvg } from '#lib/games/poster.js';
 import { MOTIFS } from '#lib/games/types.js';
+import { createExpansion } from '#lib/server/domain/expansions.js';
 import { createGame, updateGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, listPlayers } from '#lib/server/domain/players.js';
@@ -376,6 +378,22 @@ describe('player counts in the form', () => {
 		const values = { minPlayers: '2', maxPlayers: '4', bestPlayers: [6], poorPlayers: [] };
 		expect(countAvailable(values, 'bestPlayers', 6)).toBe(true);
 		expect(countAvailable(values, 'poorPlayers', 6)).toBe(false);
+	});
+});
+
+describe('player counts in the forms', () => {
+	it('take up to 999 for a game and an expansion and name the limit beyond it', () => {
+		const { db, a } = testDb();
+		const values = { ...submittedValues(), title: 'Crowd', locationIds: [createLocation(db, a, 'Home')], minPlayers: '100', maxPlayers: '999' };
+		const submitted = (changes: object = {}) => inputFromForm(data({ ...values, ...changes, locations: '' }));
+		const game = createGame(db, a, submitted());
+		expect(formValues(game, [])).toMatchObject({ minPlayers: '100', maxPlayers: '999' });
+		const expansion = (maxPlayers: string) =>
+			createExpansion(db, a, game.id, expansionFromForm(data({ ...expansionValues(), name: `Up to ${maxPlayers}`, maxPlayers })));
+		expect(expansion('999').maxPlayers).toBe(999);
+		const message = 'The number of players must be a whole number from 1 to 999.';
+		expect(() => createGame(db, a, submitted({ maxPlayers: '1000' }))).toThrow(message);
+		expect(() => expansion('1000')).toThrow(message);
 	});
 });
 

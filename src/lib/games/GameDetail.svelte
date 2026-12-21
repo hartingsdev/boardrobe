@@ -11,27 +11,25 @@
 	import {
 		bggText,
 		capital,
-		companyText,
 		COMPLEXITY_LABELS,
 		dayText,
 		editionText,
 		expansionFacts,
+		type ListedPlay,
 		minutesText,
 		namesText,
 		playersText,
 		playsText,
 		plusText,
 		recommendationText,
-		resultText,
 		startText,
 		styleText,
-		tableOutcomeText,
 		UNKNOWN
 	} from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import Section from '#lib/games/Section.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
-	import type { Estimable, Game, Play } from '#lib/games/types.js';
+	import type { Estimable, Game } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
@@ -40,7 +38,7 @@
 		game: Game;
 		rank: { rank: number; of: number; count: number } | null;
 		/** The latest plays, newest first. */
-		plays: Play[];
+		plays: ListedPlay[];
 		/** Names of the players who can explain the rules. */
 		explainers: string[];
 		locations: { id: number; name: string }[];
@@ -305,14 +303,13 @@
 					<p>{played}</p>
 					<ul aria-label="Latest plays">
 						{#each plays as play (play.id)}
-							{@const people = companyText(play)}
 							<li>
 								<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
 								<span>
-									{[play.locationName, people && `with ${people}`, plusText(play)].filter(Boolean).join(', ')}
+									{[play.locationName, play.company && `with ${play.company}`, plusText(play)].filter(Boolean).join(', ')}
 								</span>
-								{#if resultText(play)}<p>{resultText(play)}</p>{/if}
-								{#if play.outcome}<p>{tableOutcomeText(play)}</p>{/if}
+								{#if play.result}<p>{play.result}</p>{/if}
+								{#if play.outcome}<p>{play.tableOutcome}</p>{/if}
 							</li>
 						{/each}
 					</ul>

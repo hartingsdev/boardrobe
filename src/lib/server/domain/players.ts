@@ -114,13 +114,10 @@ export function playerByName(db: Database, accountId: number, name: string): num
 		.get(accountId, textKey(name)) as number | undefined;
 }
 
-/** Both lists of players, of a play or of those who can explain a game, have at most this many entries. */
-const MAX_IN_LIST = 50;
-
 /**
  * The players from ids and names: ids have to belong to the account, names are matched to existing
- * players through `textKey` or created (once per name). Anyone who appears twice counts once. `fields`
- * names the fields for errors. Runs in the caller's transaction, so that a later error also undoes the
+ * players through `textKey` or created (once per name). Anyone who appears twice counts once, and there are
+ * at most `limit.max` of them. `limit` also names the fields for errors. Runs in the caller's transaction, so that a later error also undoes the
  * new players.
  */
 export function resolvePlayers(
@@ -128,11 +125,11 @@ export function resolvePlayers(
 	accountId: number,
 	playerIds: number[] = [],
 	newPlayers: string[] = [],
-	fields: { ids: string; names: string; tooMany: string }
+	limit: { ids: string; names: string; max: number; tooMany: string }
 ): number[] {
 	const ids = new Set<number>();
 	for (const id of playerIds) {
-		requirePlayer(db, accountId, id, fields.ids);
+		requirePlayer(db, accountId, id, limit.ids);
 		ids.add(id);
 	}
 	const toCreate = new Map<string, string>();
@@ -142,7 +139,7 @@ export function resolvePlayers(
 		if (existing !== undefined) ids.add(existing);
 		else if (!toCreate.has(key)) toCreate.set(key, name);
 	}
-	if (ids.size + toCreate.size > MAX_IN_LIST) throw new DomainError('invalid', fields.tooMany, fields.names);
+	if (ids.size + toCreate.size > limit.max) throw new DomainError('invalid', limit.tooMany, limit.names);
 	for (const name of toCreate.values()) ids.add(createPlayer(db, accountId, name));
 	return [...ids];
 }
@@ -157,15 +154,24 @@ export function dropDoubleGuests(
 	where: { playId: number } | { playerId: number }
 ): void {
 	const [column, id] = 'playId' in where ? ['play_id', where.playId] : ['player_id', where.playerId];
-	const doubled = db
-		.prepare(
-			`SELECT pg.id AS guestId, pg.won, pp.play_id AS playId, pp.player_id AS playerId
+	// Matched here and not in SQL, which would compare every player of a big round with every guest.
+	const rows = <Row>(sql: string) => db.prepare(sql).all(accountId, id) as Row[];
+	const players = new Map(
+		rows<{ playId: number; playerId: number; key: string }>(
+			`SELECT pp.play_id AS playId, pp.player_id AS playerId, pl.name_key AS key
 			 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
 			 JOIN players pl ON pl.id = pp.player_id
-			 JOIN play_guests pg ON pg.play_id = pp.play_id AND text_key(pg.name) = pl.name_key
 			 WHERE pp.${column} = ?`
-		)
-		.all(accountId, id) as { guestId: number; won: number; playId: number; playerId: number }[];
+		).map(({ playId, playerId, key }) => [`${playId} ${key}`, playerId])
+	);
+	const doubled = rows<{ guestId: number; won: number; playId: number; name: string }>(
+		`SELECT pg.id AS guestId, pg.won, pg.play_id AS playId, pg.name
+		 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
+		 WHERE p.id IN (SELECT play_id FROM play_players WHERE ${column} = ?)`
+	).flatMap(({ name, ...guest }) => {
+		const playerId = players.get(`${guest.playId} ${textKey(name)}`);
+		return playerId === undefined ? [] : [{ ...guest, playerId }];
+	});
 	const win = db.prepare('UPDATE play_players SET won = 1 WHERE play_id = ? AND player_id = ?');
 	const drop = db.prepare('DELETE FROM play_guests WHERE id = ?');
 	for (const { guestId, won, playId, playerId } of doubled) {

@@ -781,3 +781,22 @@ test('a player who is off the list stays in a play when it is changed', async ({
 	await expect(toast(page, '“Anna” is back on the list.')).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'No longer on the list' })).toHaveCount(0);
 });
+
+test('a big round is shortened in the diary and on the page of the game; the play itself shows everybody', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Werewolf' });
+	const names = Array.from({ length: 100 }, (_, index) => `Villager ${index + 1}x`);
+	const play = await restOk(key, 'POST', '/plays', { gameId: game.id, guests: names, winners: names.slice(0, 20) }, 201);
+	const company = `with ${names.slice(0, 8).join(', ')} and 92 more`;
+	const winners = `${names.slice(0, 8).join(', ')} and 12 more won`;
+	for (const path of ['/diary', `/games/${game.id}`]) {
+		const response = await page.goto(path);
+		// Not only hidden: the page does not carry them.
+		expect(await response!.text(), path).not.toContain('Villager 30x');
+		const list = path === '/diary' ? page.getByRole('main') : page.getByRole('dialog');
+		await expect(list.getByText(company), path).toBeAttached();
+		await expect(list.getByText(winners), path).toBeAttached();
+	}
+	await page.goto(`/diary/${play.id}`);
+	await expect(seated(page, 'Villager 100x, guest')).toBeAttached();
+});

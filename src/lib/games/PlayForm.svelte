@@ -152,7 +152,9 @@
 	const asked = $derived([...(expansions.length ? ['expansionIds'] : []), ...(asksResult ? ['winners', 'won'] : [])]);
 	const general = $derived(sender.problem && !sender.at(...fields, ...asked) ? sender.problem.message : null);
 
-	const companion = (name: string) => current.company.find((other) => other.name === name);
+	// Every chip asks for its person; with hundreds of them, searching the table each time is noticeable.
+	const companions = $derived(new Map(current.company.map((one) => [one.name, one])));
+	const companion = (name: string) => companions.get(name);
 	/** One answer at most; pressing it again removes it. The reasons belong only to the answer they were given for. */
 	function answer(outcome: Outcome, on: boolean) {
 		current.outcome = on ? outcome : '';

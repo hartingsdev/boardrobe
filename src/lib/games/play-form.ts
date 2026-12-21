@@ -151,11 +151,17 @@ export function isStoredAs(play: Play, input: PlayInput): boolean {
  */
 export function seat(names: string[], before: Seat[], players: { id: number; name: string }[]): Seat[] {
 	const seats = new Map<string, Seat>();
+	// Looked up by key: with hundreds of people at the table, a search through both lists per name is noticeable.
+	// Of two with the same key the first counts: a map keeps what was put in last.
+	const byName = <T extends { name: string }>(people: T[]) =>
+		new Map([...people].reverse().map((one) => [textKey(one.name), one]));
+	const listed = byName(players);
+	const seated = byName(before);
 	for (const name of names) {
 		const key = textKey(name);
 		if (!key || seats.has(key)) continue;
-		const player = players.find((other) => textKey(other.name) === key);
-		const known = before.find((other) => textKey(other.name) === key);
+		const player = listed.get(key);
+		const known = seated.get(key);
 		seats.set(
 			key,
 			player

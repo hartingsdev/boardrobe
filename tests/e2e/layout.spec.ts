@@ -67,8 +67,10 @@ function collection() {
 	const complexities = ['light', 'medium', 'heavy', null] as const;
 	const categories = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
 	return Array.from({ length: 100 }, (_, index) => {
-		const minPlayers = 1 + (index % 3);
-		const maxPlayers = minPlayers + 1 + (index % 4);
+		// Catan and the title without spaces are for crowds: the widest ranges a tile and a page can get.
+		const crowd = index === 1 || index === 11;
+		const minPlayers = crowd ? 100 : 1 + (index % 3);
+		const maxPlayers = crowd ? 999 : minPlayers + 1 + (index % 4);
 		const known = index % 9 !== 0;
 		return {
 			title: named[index] ?? `Game ${String(index + 1).padStart(3, '0')}`,
@@ -114,7 +116,6 @@ async function seed() {
 	for (const game of games.slice(60, 63)) await restOk(key, 'POST', `/games/${game.id}/archive`, {});
 	keyFor(user, true);
 	const long = games.find(({ title }) => title.startsWith('Nochmallang')) ?? games[0];
-	const play = (await restOk(key, 'GET', '/plays')).plays[0];
 	// A person with a long name and one to edit, plus an archived game without a location.
 	await restOk(key, 'POST', '/players', { name: 'Maximiliane-Theodora-Wilhelmine-von-Hohenlohe' }, 201);
 	const player: number = (await restOk(key, 'POST', '/players', { name: 'Dana' }, 201)).id;
@@ -134,6 +135,10 @@ async function seed() {
 	const people: { id: number }[] = (await restOk(key, 'GET', '/players')).players;
 	await restOk(key, 'PATCH', `/games/${full}`, {
 		edition: 'Second Edition',
+		minPlayers: 100,
+		maxPlayers: 999,
+		bestPlayers: [100, 250],
+		poorPlayers: [999],
 		year: 2020,
 		description: 'Draft cards and build a wonder of the world over three ages, right beside your neighbours.',
 		minAge: 10,
@@ -155,7 +160,7 @@ async function seed() {
 	// The last one has a name without spaces: the hardest case for narrow areas.
 	const added: { id: number }[] = [];
 	for (const body of [
-		{ name: 'Leaders', year: 2021, minPlayers: 3, maxPlayers: 7, maxMinutes: 60, rulesUrl: 'https://example.org/leaders.pdf' },
+		{ name: 'Leaders', year: 2021, minPlayers: 100, maxPlayers: 999, maxMinutes: 60, rulesUrl: 'https://example.org/leaders.pdf' },
 		{ name: 'Nochmallangeraneinandergeschriebenererweiterungsname' }
 	]) {
 		added.push(await restOk(key, 'POST', `/games/${full}/expansions`, body, 201));
@@ -164,14 +169,16 @@ async function seed() {
 	// Somebody off the list, for the page People.
 	const former = await restOk(key, 'POST', '/players', { name: 'Nochmallangergeschriebenernameohnepause' }, 201);
 	withDb((db) => db.prepare("UPDATE players SET retired_at = '2026-12-01T10:00:00.000Z' WHERE id = ?").run(former.id));
-	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], guests: ['Nochmallangergeschriebenergastohnepausen', 'Jonas'], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS], winners: ['Nochmallangergeschriebenergastohnepausen', 'Anna'] };
-	await restOk(key, 'POST', '/plays', unfit, 201);
+	// A huge round, for the form of a play and the diary.
+	const crowd = Array.from({ length: 96 }, (_, index) => `Villager ${index + 1}`);
+	const unfit = { gameId: full, playedOn: '2026-11-02', newPlayers: ['Anna', 'Ben'], guests: ['Nochmallangergeschriebenergastohnepausen', 'Jonas', ...crowd], outcome: 'didnt_fit', outcomeReasons: [...OUTCOME_REASONS], winners: ['Nochmallangergeschriebenergastohnepausen', 'Anna'] };
+	const huge: number = (await restOk(key, 'POST', '/plays', unfit, 201)).id;
 	// A winner with a long name, for the line in the stats.
 	await restOk(key, 'POST', '/plays', { gameId: full, playedOn: '2026-11-01', playerIds: people.map(({ id }) => id), winners: ['Maximiliane-Theodora-Wilhelmine-von-Hohenlohe'] }, 201);
 	const coop = games[41].id;
 	await restOk(key, 'PATCH', `/games/${coop}`, { mode: 'cooperative' });
 	await restOk(key, 'POST', '/plays', { gameId: coop, playedOn: '2026-11-03', won: false }, 201);
-	fx = { full, coop, expansion: added[0].id, play: play.id, player, archived: games[60].id, empty, single: one, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	fx = { full, coop, expansion: added[0].id, play: huge, player, archived: games[60].id, empty, single: one, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 /** Opens the groups of further details in the form for games. */

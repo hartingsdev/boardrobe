@@ -1,5 +1,6 @@
 import { todayInBerlin } from '#lib/games/dates.js';
 import { monthOf, shownPlays } from '#lib/games/diary.js';
+import { listedPlay } from '#lib/games/format.js';
 import { posterOf } from '#lib/games/poster.js';
 import { searchGames } from '#lib/server/domain/games.js';
 import { countPlays, newestPlays, playDays } from '#lib/server/domain/plays.js';
@@ -16,7 +17,7 @@ export const load: LayoutServerLoad = ({ locals, url }) => {
 	const used = new Set([...plays.map(({ game }) => game.id), ...days.map(({ gameId }) => gameId)]);
 	const games = [...shelf, ...searchGames(db, accountId, { archived: true })].filter(({ id }) => used.has(id));
 	return {
-		plays,
+		plays: plays.map(listedPlay),
 		days,
 		/** The pictures of the games, including archived ones, by number. */
 		posters: Object.fromEntries(games.map((game) => [game.id, posterOf(game)])),

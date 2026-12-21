@@ -172,7 +172,7 @@ describe('gameInputSchema', () => {
 		['locationId', 1.5],
 		['locationId', '1'],
 		['minPlayers', 0],
-		['minPlayers', 100],
+		['minPlayers', 1000],
 		['maxPlayers', 2.5],
 		['minMinutes', 0],
 		['maxMinutes', 6001],
@@ -186,14 +186,14 @@ describe('gameInputSchema', () => {
 		['estimated', ['motif']],
 		['playedBefore', 'yes'],
 		['bestPlayers', [0]],
-		['bestPlayers', [100]],
+		['bestPlayers', [1000]],
 		['bestPlayers', [2.5]],
 		['bestPlayers', ['3']],
 		['bestPlayers', 3],
 		['bestPlayers', null],
 		['bestPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
 		['poorPlayers', [-1]],
-		['poorPlayers', [1, 100]],
+		['poorPlayers', [1, 1000]],
 		['poorPlayers', 'many'],
 		['poorPlayers', null],
 		['poorPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
@@ -213,7 +213,8 @@ describe('gameInputSchema', () => {
 	it.each([
 		['title', 'x'.repeat(200)],
 		['minPlayers', 1],
-		['maxPlayers', 99],
+		['maxPlayers', 100],
+		['maxPlayers', 999],
 		['minMinutes', 1],
 		['maxMinutes', 6000],
 		['note', 'x'.repeat(2000)],
@@ -226,7 +227,7 @@ describe('gameInputSchema', () => {
 		['note', null],
 		['color', null],
 		['bestPlayers', []],
-		['bestPlayers', [1, 99]],
+		['bestPlayers', [1, 100, 999]],
 		['bestPlayers', Array.from({ length: 20 }, (_, i) => i + 1)],
 		['poorPlayers', []],
 		['poorPlayers', [8]],
@@ -299,8 +300,8 @@ describe('gameInputSchema', () => {
 		expect(message({ ...minimal, title: 'x'.repeat(201) })).toBe(
 			'The title is too long (at most 200 characters).'
 		);
-		expect(message({ ...minimal, minPlayers: 0 })).toMatch(/1 to 99/u);
-		expect(message({ ...minimal, bestPlayers: [0] })).toMatch(/1 to 99/u);
+		expect(message({ ...minimal, minPlayers: 0 })).toMatch(/1 to 999\./u);
+		expect(message({ ...minimal, bestPlayers: [0] })).toMatch(/1 to 999\./u);
 		expect(message({ ...minimal, bestPlayers: 3 })).toBe('The player counts must be a list.');
 		expect(message({ ...minimal, poorPlayers: Array.from({ length: 21 }, (_, i) => i + 1) })).toBe(
 			'You can give at most 20 player counts.'
@@ -390,14 +391,12 @@ describe('playInputSchema', () => {
 		['playerIds', 1],
 		['playerIds', ['1']],
 		['playerIds', [0]],
-		['playerIds', Array.from({ length: 51 }, (_, i) => i + 1)],
 		['guests', 'Anna'],
 		['guests', ['']],
 		['guests', [null]],
 		['newPlayers', 'Anna'],
 		['newPlayers', ['']],
 		['newPlayers', ['x'.repeat(201)]],
-		['newPlayers', Array.from({ length: 51 }, (_, i) => `P${i}`)],
 		['note', 'x'.repeat(2001)],
 		['note', 5],
 		['requestId', 'short'],
@@ -412,8 +411,6 @@ describe('playInputSchema', () => {
 		['playedOn', '2026-12-31'],
 		['locationId', null],
 		['playerIds', []],
-		['playerIds', Array.from({ length: 50 }, (_, i) => i + 1)],
-		['newPlayers', Array.from({ length: 50 }, (_, i) => `P${i}`)],
 		['note', 'x'.repeat(2000)],
 		['note', null],
 		['requestId', 'x'.repeat(8)],
@@ -434,6 +431,19 @@ describe('playInputSchema', () => {
 		);
 		expect(message({ ...minimal, requestId: 'short' })).toMatch(/8 to 100/u);
 		expect(message({ ...minimal, extra: 1 })).toMatch(/extra/u);
+	});
+});
+
+describe('the number of people in a play', () => {
+	it.each([
+		['playerIds', (i: number) => i + 1],
+		['newPlayers', (i: number) => `P${i}`],
+		['guests', (i: number) => `G${i}`],
+		['winners', (i: number) => `W${i}`]
+	])('allows 999 entries in %s, not 1000', (field, entry) => {
+		const parse = (length: number) => playInputSchema.safeParse({ gameId: 1, [field]: Array.from({ length }, (_, i) => entry(i)) });
+		expect(parse(999).success).toBe(true);
+		expect(parse(1000).error?.issues[0]).toMatchObject({ path: [field], message: 'A play can have at most 999 players.' });
 	});
 });
 

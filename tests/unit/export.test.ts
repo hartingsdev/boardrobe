@@ -7,11 +7,30 @@ import { archiveGame, createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer } from '#lib/server/domain/players.js';
 import { createPlay, newestPlays } from '#lib/server/domain/plays.js';
+import { importGames } from '#lib/server/domain/import.js';
 import { testDb } from '../support/db';
 
 const NOW = new Date('2026-12-18T12:00:00Z');
 
 describe('exportAccount', () => {
+	it('keeps player counts up to 999 through export and import', () => {
+		const { db, a, b } = testDb();
+		const counts = { minPlayers: 100, maxPlayers: 999, bestPlayers: [100], poorPlayers: [999] };
+		createGame(db, a, {
+			title: 'Crowd',
+			locationId: createLocation(db, a, 'Home'),
+			...counts,
+			expansions: [{ name: 'More', minPlayers: 100, maxPlayers: 999 }]
+		});
+		const [game] = exportAccount(db, a, NOW).games;
+		expect(game).toMatchObject({ ...counts, expansions: [{ minPlayers: 100, maxPlayers: 999 }] });
+
+		createLocation(db, b, 'Home');
+		const expansions = game.expansions.map(({ id: _, ...expansion }) => expansion);
+		importGames(db, b, [{ title: game.title, location: 'Home', ...counts, expansions }], false);
+		expect(exportAccount(db, b, NOW).games).toMatchObject([{ ...counts, expansions }]);
+	});
+
 	it('contains all of the account’s own data, including archived games and more than 500 plays', () => {
 		const { db, a } = testDb();
 		const home = createLocation(db, a, 'Home');
