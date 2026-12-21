@@ -912,6 +912,22 @@ test('up to 999 players over REST, for games and expansions', async () => {
 	}
 });
 
+test('a play with up to 999 people over REST, logged and changed', async () => {
+	const key = keyFor(freshUser('rest-big-play'));
+	const game = await newGame(key, await newLocation(key));
+	const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix} ${i}`);
+	const body = { gameId: game.id, newPlayers: many('Player', 500), guests: many('Guest', 499) };
+	const play = await restOk(key, 'POST', '/plays', body, 201);
+	expect([play.players.length, play.guests.length]).toEqual([500, 499]);
+	for (const [method, path, change] of [
+		['POST', '/plays', { ...body, guests: many('Guest', 500) }],
+		['PATCH', `/plays/${play.id}`, { guests: many('Guest', 500) }]
+	] as const) {
+		const refused = await rest(key, method, path, change);
+		expect([refused.status, refused.body.error.message]).toEqual([400, 'A play can have at most 999 players.']);
+	}
+});
+
 test('guests over REST: in the play and the export of nobody else, never in the list of players', async () => {
 	const key = keyFor(freshUser('rest-guests'));
 	const game = await newGame(key, await newLocation(key));

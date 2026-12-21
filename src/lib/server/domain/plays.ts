@@ -58,14 +58,17 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	}[];
 	const collator = new Intl.Collator('en');
 	links.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+	// Appends in place: a play can have hundreds of people, too many to copy the list for each of them.
+	const add = <T>(lists: Map<number, T[]>, playId: number, entry: T) => {
+		const list = lists.get(playId);
+		if (list) list.push(entry);
+		else lists.set(playId, [entry]);
+	};
 	const byPlay = new Map<number, Play['players']>();
 	const winners = new Map<number, string[]>();
-	const won = (playId: number, name: string) => winners.set(playId, [...(winners.get(playId) ?? []), name]);
 	for (const { playId, id, name, won: winner } of links) {
-		const list = byPlay.get(playId);
-		if (list) list.push({ id, name });
-		else byPlay.set(playId, [{ id, name }]);
-		if (winner) won(playId, name);
+		add(byPlay, playId, { id, name });
+		if (winner) add(winners, playId, name);
 	}
 	const visitors = db
 		.prepare(
@@ -81,8 +84,8 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 	}[];
 	const guests = new Map<number, Play['guests']>();
 	for (const { playId, id, name, won: winner } of visitors) {
-		guests.set(playId, [...(guests.get(playId) ?? []), { id, name }]);
-		if (winner) won(playId, name);
+		add(guests, playId, { id, name });
+		if (winner) add(winners, playId, name);
 	}
 	const used = db
 		.prepare(
@@ -96,11 +99,7 @@ function withDetails(db: Database, accountId: number, rows: PlayRow[]): Play[] {
 		name: string;
 	}[];
 	const expansions = new Map<number, Play['expansions']>();
-	for (const { playId, id, name } of used) {
-		const list = expansions.get(playId);
-		if (list) list.push({ id, name });
-		else expansions.set(playId, [{ id, name }]);
-	}
+	for (const { playId, id, name } of used) add(expansions, playId, { id, name });
 	return rows.map((row) => ({
 		id: row.id,
 		game: { id: row.gameId, title: row.title },
@@ -194,6 +193,7 @@ function assertNotFuture(playedOn: string, now: Date): void {
 const PLAYER_FIELDS = {
 	ids: 'playerIds',
 	names: 'newPlayers',
+	max: MAX_PLAYERS_PER_PLAY,
 	tooMany: `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`
 };
 

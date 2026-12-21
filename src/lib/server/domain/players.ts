@@ -113,13 +113,10 @@ export function playerByName(db: Database, accountId: number, name: string): num
 		.get(accountId, textKey(name)) as number | undefined;
 }
 
-/** Both lists of players, of a play or of those who can explain a game, have at most this many entries. */
-const MAX_IN_LIST = 50;
-
 /**
  * The players from ids and names: ids have to belong to the account, names are matched to existing
- * players through `textKey` or created (once per name). Anyone who appears twice counts once. `fields`
- * names the fields for errors. Runs in the caller's transaction, so that a later error also undoes the
+ * players through `textKey` or created (once per name). Anyone who appears twice counts once, and there are
+ * at most `limit.max` of them. `limit` also names the fields for errors. Runs in the caller's transaction, so that a later error also undoes the
  * new players.
  */
 export function resolvePlayers(
@@ -127,11 +124,11 @@ export function resolvePlayers(
 	accountId: number,
 	playerIds: number[] = [],
 	newPlayers: string[] = [],
-	fields: { ids: string; names: string; tooMany: string }
+	limit: { ids: string; names: string; max: number; tooMany: string }
 ): number[] {
 	const ids = new Set<number>();
 	for (const id of playerIds) {
-		requirePlayer(db, accountId, id, fields.ids);
+		requirePlayer(db, accountId, id, limit.ids);
 		ids.add(id);
 	}
 	const toCreate = new Map<string, string>();
@@ -141,7 +138,7 @@ export function resolvePlayers(
 		if (existing !== undefined) ids.add(existing);
 		else if (!toCreate.has(key)) toCreate.set(key, name);
 	}
-	if (ids.size + toCreate.size > MAX_IN_LIST) throw new DomainError('invalid', fields.tooMany, fields.names);
+	if (ids.size + toCreate.size > limit.max) throw new DomainError('invalid', limit.tooMany, limit.names);
 	for (const name of toCreate.values()) ids.add(createPlayer(db, accountId, name));
 	return [...ids];
 }

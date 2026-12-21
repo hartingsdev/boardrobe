@@ -148,6 +148,7 @@ function setExplainers(
 	const playerIds = resolvePlayers(db, accountId, explainerIds, newExplainers, {
 		ids: 'explainerIds',
 		names: 'newExplainers',
+		max: 50,
 		tooMany: 'You can give at most 50 players who can explain the rules.'
 	});
 	db.prepare(

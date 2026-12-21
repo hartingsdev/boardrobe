@@ -89,11 +89,11 @@ describe('guests', () => {
 
 	it('count towards the limit of a play, together with the players', () => {
 		const many = (n: number) => Array.from({ length: n }, (_, i) => `Guest ${i}`);
-		expect(play({ newPlayers: ['Anna'], guests: many(49) }).guests).toHaveLength(49);
-		expectDomainError(() => play({ newPlayers: ['Ben'], guests: many(50) }), 'invalid', 'guests');
-		const created = play({ guests: many(50) });
+		expect(play({ newPlayers: ['Anna'], guests: many(998) }).guests).toHaveLength(998);
+		expectDomainError(() => play({ newPlayers: ['Ben'], guests: many(999) }), 'invalid', 'guests');
+		const created = play({ guests: many(999) });
 		expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { newPlayers: ['Cem'] }, NOW), 'invalid', 'guests');
-		for (const wrong of [[''], 'Jonas', [5], [null], many(51)]) {
+		for (const wrong of [[''], 'Jonas', [5], [null], many(1000)]) {
 			expectDomainError(() => play({ guests: wrong as never }), 'invalid', 'guests');
 		}
 		expect(playerNames()).toEqual(['Anna']);
@@ -308,21 +308,41 @@ describe('createPlay', () => {
 			expect(listPlayers(fx.db, fx.b)[0].id).toBe(annaB);
 		});
 
-		it('allows at most 50 different players per play', () => {
-			const ids = Array.from({ length: 30 }, (_, i) => createPlayer(fx.db, fx.a, `P${i}`));
-			const fifty = play({
-				playerIds: ids,
-				newPlayers: Array.from({ length: 20 }, (_, i) => `N${i}`)
-			});
-			expect(fifty.players).toHaveLength(50);
-			expectDomainError(
-				() => play({ playerIds: ids, newPlayers: Array.from({ length: 21 }, (_, i) => `M${i}`) }),
+		const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+		const tooMany = 'A play can have at most 999 players.';
+
+		it('allows at most 999 different players per play', () => {
+			const ids = many('P', 30).map((name) => createPlayer(fx.db, fx.a, name));
+			const full = play({ playerIds: ids, newPlayers: many('N', 969), winners: many('N', 969) });
+			expect(full.players).toHaveLength(999);
+			expect(full.winners).toHaveLength(969);
+			const refused = expectDomainError(
+				() => play({ playerIds: ids, newPlayers: many('M', 970) }),
 				'invalid',
 				'newPlayers'
 			);
+			expect(refused.message).toBe(tooMany);
 			expect(playerNames().some((name) => name.startsWith('M'))).toBe(false);
 			// Duplicate names and ids count once.
 			expect(play({ playerIds: ids, newPlayers: ['p1', 'P2', 'X'] }).players).toHaveLength(31);
+		});
+
+		it('counts players, new players and guests together, when logging and when changing', () => {
+			const ids = many('P', 400).map((name) => createPlayer(fx.db, fx.a, name));
+			const table = { playerIds: ids, newPlayers: many('N', 300), guests: many('G', 299) };
+			const created = play(table);
+			expect([created.players.length, created.guests.length]).toEqual([700, 299]);
+			const over = { ...table, guests: many('G', 300) };
+			for (const change of [() => play(over), () => updatePlay(fx.db, fx.a, created.id, over, NOW)]) {
+				expect(expectDomainError(change, 'invalid', 'guests').message).toBe(tooMany);
+			}
+			// A change that names only one of the lists counts what the play has of the other.
+			expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { guests: many('G', 300) }, NOW), 'invalid', 'guests');
+			expect(updatePlay(fx.db, fx.a, created.id, table, NOW).guests).toHaveLength(299);
+		});
+
+		it('still allows only 50 players who can explain a game', () => {
+			expectDomainError(() => updateGame(fx.db, fx.a, azul.id, { newExplainers: many('E', 51) }), 'invalid', 'newExplainers');
 		});
 
 		it('leaves no new player behind if the input fails', () => {
@@ -561,14 +581,14 @@ describe('updatePlay', () => {
 			expect(count('play_players')).toBe(0);
 		});
 
-		it('takes only players of its own account and at most 50', () => {
+		it('takes only players of its own account and at most 999', () => {
 			const other = createPlayer(fx.db, fx.b, 'Other');
 			const created = play();
 			expectDomainError(() => updatePlay(fx.db, fx.a, created.id, { playerIds: [other] }), 'not_found', 'playerIds');
 			expectDomainError(
 				() =>
 					updatePlay(fx.db, fx.a, created.id, {
-						newPlayers: Array.from({ length: 51 }, (_, i) => `P${i}`)
+						newPlayers: Array.from({ length: 1000 }, (_, i) => `P${i}`)
 					}),
 				'invalid',
 				'newPlayers'

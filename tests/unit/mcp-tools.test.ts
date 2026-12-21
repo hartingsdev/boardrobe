@@ -410,6 +410,23 @@ describe('Errors', () => {
 		expect(foreign).toMatchObject({ isError: true, text: 'This location doesn’t exist. (Field: locationId)' });
 	});
 
+	it('take a play with up to 999 people and name the limit beyond it', async () => {
+		const client = await connect(fixture.a);
+		const game = await call(client, 'create_game', { title: 'Werewolf', locationId: place() });
+		const many = (n: number) => Array.from({ length: n }, (_, i) => `Guest ${i}`);
+		const logged = await call(client, 'log_play', { gameId: game.json.id, newPlayers: ['Anna'], guests: many(998) });
+		expect(logged.json.guests).toHaveLength(998);
+		for (const [name, args] of [
+			['log_play', { gameId: game.json.id, newPlayers: ['Anna'], guests: many(999) }],
+			['log_play', { gameId: game.json.id, guests: many(1000) }],
+			['update_play', { id: logged.json.id, guests: many(999) }]
+		] as const) {
+			const refused = await call(client, name, args);
+			expect(refused.isError, name).toBe(true);
+			expect(refused.text, name).toContain('A play can have at most 999 players.');
+		}
+	});
+
 	it('take up to 999 players for games and expansions and name the limit beyond it', async () => {
 		const client = await connect(fixture.a);
 		const where = place();

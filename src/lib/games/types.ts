@@ -518,7 +518,7 @@ export interface Play {
 }
 
 /** A play has at most this many players. */
-export const MAX_PLAYERS_PER_PLAY = 50;
+export const MAX_PLAYERS_PER_PLAY = 999;
 const PLAYERS_MESSAGE = `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`;
 
 const EXPANSIONS_MESSAGE = 'The expansions must be given as a list of ids.';
