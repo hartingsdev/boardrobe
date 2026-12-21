@@ -1090,6 +1090,37 @@ test('the preview in the form follows title, categories, motif and colour immedi
 	expect(await detail(page).locator('article svg').first().evaluate((svg) => svg.outerHTML)).toBe(last);
 });
 
+test('two tabs: saving an older form undoes neither locations nor details changed in the meantime', async ({ page, context }) => {
+	const key = await account(page);
+	const [home, cellar, attic] = [await newLocation(key, 'Home'), await newLocation(key, 'Cellar'), await newLocation(key, 'Attic')];
+	const game = await newGame(key, home, { title: 'Azul', minPlayers: 2, maxPlayers: 4, tags: ['Tiles'], estimated: ['minPlayers', 'maxPlayers'] });
+	await page.goto(`/games/${game.id}/edit`);
+
+	const other = await context.newPage();
+	await other.goto(`/games/${game.id}/edit`);
+	await other.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Cellar' }).click();
+	await other.getByLabel('Maximum players').fill('5');
+	await other.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(other, 'Saved.')).toBeVisible();
+	await restOk(key, 'PATCH', `/games/${game.id}`, { tags: ['Tiles', 'Abstract'] });
+
+	await page.getByRole('group', { name: 'Locations' }).getByRole('button', { name: 'Attic' }).click();
+	// Once rejected, the form still knows what it was opened with.
+	await page.getByLabel('Title').fill(' ');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByLabel('Title')).toBeFocused();
+	await page.getByLabel('Title').fill('Azul Mini');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(toast(page, 'Saved.')).toBeVisible();
+	expect(await restOk(key, 'GET', `/games/${game.id}`)).toMatchObject({
+		title: 'Azul Mini',
+		locationIds: [home, cellar, attic],
+		maxPlayers: 5,
+		tags: ['Tiles', 'Abstract'],
+		estimated: ['minPlayers']
+	});
+});
+
 test('if the game is gone in the meantime, the form says so and keeps the inputs', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });

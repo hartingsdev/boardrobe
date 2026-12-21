@@ -1,6 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { ESTIMABLE, type Estimable } from '#lib/games/types.js';
-import { archiveGame, deleteGame, getGame, updateGame } from '#lib/server/domain/games.js';
+import { archiveGame, changeLocations, confirmEstimates, deleteGame, getGame } from '#lib/server/domain/games.js';
 import { allPlayers } from '#lib/server/domain/players.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { gameRank } from '#lib/server/domain/stats.js';
@@ -43,20 +42,13 @@ export const actions = {
 	move: (event) =>
 		change(event, (db, accountId, id, form) => {
 			// Adds one location or takes one away; the last one cannot go.
-			const { locationIds } = getGame(db, accountId, id);
-			const [added, removed] = [form.get('add'), form.get('remove')];
-			const left = locationIds.filter((location) => removed === null || location !== Number(removed));
-			updateGame(db, accountId, id, { locationIds: added === null ? left : [...left, Number(added)] });
+			const location = (name: string) => (form.has(name) ? Number(form.get(name)) : undefined);
+			changeLocations(db, accountId, id, { add: location('add'), remove: location('remove') });
 		}),
 	/** “Looks right”: removes the “estimated” mark from the given fields. */
 	confirm: (event) =>
 		change(event, (db, accountId, id, form) => {
-			const confirmed = form.getAll('field');
-			const { estimated } = getGame(db, accountId, id);
-			const left: Estimable[] = ESTIMABLE.filter(
-				(field) => estimated.includes(field) && !confirmed.includes(field)
-			);
-			updateGame(db, accountId, id, { estimated: left });
+			confirmEstimates(db, accountId, id, form.getAll('field').map(String));
 		}),
 	archive: async (event) =>
 		(await change(event, (db, accountId, id) => void archiveGame(db, accountId, id))) ??

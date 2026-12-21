@@ -93,7 +93,7 @@ const LABELS =
 const DETAILS =
 	'Further details, all optional: edition and year describe the edition in the box; description says in one sentence what the game is about; minAge is the minimum age. ' +
 	'weight is the complexity as a number from 1 to 5, as on BoardGameGeek; complexity then follows from it (light below 2, medium below 3, heavy from 3), so leave complexity out. ' +
-	'bggRating is the rating on BoardGameGeek (1 to 10) and bggRatedOn the day you looked it up (YYYY-MM-DD, today if not given); give a rating only if you looked it up, never from memory. ' +
+	'bggRating is the rating on BoardGameGeek (1 to 10) and bggRatedOn the day you looked it up (YYYY-MM-DD, today if not given; only together with a rating); give a rating only if you looked it up, never from memory. ' +
 	`mode is one of ${MODES.join(', ')} (teams: teams against each other). ` +
 	`feel says what it is like to play, several are possible: ${FEELS.join(', ')} (sociable: people talk and laugh a lot; thinky: needs concentration; relaxed: easy-going, little pressure; tense: exciting to the end). ` +
 	'setupMinutes is the time to set up, explainMinutes the time to explain the rules to new players, explainerIds the players who can explain them (ids from list_players) and newExplainers names for the same list (known ones are matched, unknown ones are created as players); give them only if the user told you. ';
@@ -480,7 +480,7 @@ const TOOLS: Tool[] = [
 		description:
 			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, guests, expansionIds, note, outcome, outcomeReasons, winners, won); everything else stays. ' +
 			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
-			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. guests is the complete new list of guests. ' +
+			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. guests is the complete new list of guests; without it they stay, but a guest who is now a player of this play is no longer a guest and keeps the win. ' +
 			GUESTS +
 			'expansionIds is the complete new list of expansions and has to fit the game; if you change the game without it, the play has none. ' +
 			'note: null empties the note. ' +

@@ -35,6 +35,11 @@
 	interface Props {
 		/** Initial values; after that, whatever is in the form counts. */
 		values: GameFormValues;
+		/**
+		 * The values of the stored game when the form was opened, as JSON. They go along, so that saving does not undo
+		 * what others have changed in the meantime.
+		 */
+		before?: string;
 		/** Empty for archived games: they are not kept anywhere. */
 		locations: { id: number; name: string }[];
 		/** The names of the categories the account has. */
@@ -57,6 +62,7 @@
 
 	let {
 		values,
+		before,
 		locations,
 		categories,
 		tags,
@@ -72,6 +78,8 @@
 
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
+	// Belongs to the inputs: it stays as long as they do, even if the page loads its data again.
+	let basis = $state(untrack(() => before));
 	/** A category still in the field, not taken yet. */
 	let pendingCategory = $state('');
 	let pendingTag = $state('');
@@ -87,6 +95,7 @@
 		// After a reload, what was still in the field is a chip like the others.
 		() => ({
 			...$state.snapshot(current),
+			before: basis,
 			categories: adopt(categories, current.categories, [pendingCategory]),
 			tags: adopt(tags, current.tags, [pendingTag]),
 			explainers: adopt(
@@ -95,9 +104,10 @@
 				[pendingExplainer]
 			)
 		}),
-		(values) => {
+		({ before, ...values }) => {
 			// A draft from an older version may not know all fields.
 			current = { ...current, ...values };
+			basis = before;
 			restored = true;
 		}
 	);
@@ -311,6 +321,7 @@
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
 	{#if restored}<p role="status">{KEPT}{pictureLost ? ` ${PICTURE_NOT_KEPT}` : ''}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
+	{#if basis !== undefined}<input type="hidden" name="before" value={basis} />{/if}
 
 	<Field label="Title" error={errorAt('title')}>
 		{#snippet children(control)}

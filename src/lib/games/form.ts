@@ -298,3 +298,50 @@ export function keptEstimates(game: Game, input: Partial<GameInput>): Estimable[
 		JSON.stringify(canonical(game[field])) === JSON.stringify(canonical(input[field]));
 	return ESTIMABLE.filter((field) => game.estimated.includes(field) && same(field));
 }
+
+/** What the form was opened with, from its hidden field; empty if it is missing or unreadable. */
+function openedWith(data: FormData): Partial<Record<keyof GameFormValues, unknown>> {
+	try {
+		const before: unknown = JSON.parse(String(data.get('before') ?? 'null'));
+		return typeof before === 'object' && before !== null ? before : {};
+	} catch {
+		return {};
+	}
+}
+
+/** Text from a form has other line breaks than stored text, and the domain trims it. */
+const comparable = (value: unknown) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : canonical(value));
+const alike = (a: unknown, b: unknown) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
+
+/**
+ * The form on top of what is stored now (`current`), which others may have changed since it was opened. A field
+ * the person did not touch keeps the stored value; in a list they changed, only what they added and removed
+ * counts. If both changed the same single value, the form wins: it is the later decision. Without such changes by
+ * others the form stays exactly as it is.
+ */
+export function onTopOf(current: GameFormValues, data: FormData): FormData {
+	const before = openedWith(data);
+	const result = new FormData();
+	for (const [name, value] of data) result.append(name, value);
+	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
+		const [old, now] = [before[name], current[name]];
+		// Archived games: the form does not ask for locations.
+		if (name === 'locationIds' && !data.has('locations')) continue;
+		if (old === undefined || Array.isArray(now) !== Array.isArray(old)) continue;
+		// The form does not ask for every field at all times, for the complexity not beside a number, for example.
+		const asked = Array.isArray(now) || data.has(name);
+		if (asked && alike(old, now)) continue;
+		let next: (string | number)[];
+		if (Array.isArray(now)) {
+			const [was, mine] = [(old as unknown[]).map(String), data.getAll(name).map(String)];
+			const kept = now.map(String).filter((entry) => mine.includes(entry) || !was.includes(entry));
+			next = [...kept, ...mine.filter((entry) => !was.includes(entry) && !kept.includes(entry))];
+		} else {
+			if (asked && !alike(old, data.get(name))) continue;
+			next = [now];
+		}
+		result.delete(name);
+		for (const entry of next) result.append(name, String(entry));
+	}
+	return result;
+}

@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
-import { inputFromForm, keptEstimates, submittedValues } from '#lib/games/form.js';
+import { formValues, inputFromForm, keptEstimates, onTopOf, submittedValues } from '#lib/games/form.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
-import { getGame, updateGame } from '#lib/server/domain/games.js';
+import { changeGame, getGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { allPlayers, listPlayers } from '#lib/server/domain/players.js';
 import { gameRank } from '#lib/server/domain/stats.js';
@@ -31,11 +31,16 @@ export const actions = {
 		const id = gameId(params.id);
 		const data = await request.formData();
 		try {
-			const input = inputFromForm(data);
-			const estimated = keptEstimates(getGame(db, accountId, id), input);
-			updateGame(db, accountId, id, { ...input, estimated });
+			changeGame(db, accountId, id, (game) => {
+				const input = inputFromForm(onTopOf(formValues(game, allPlayers(db, accountId)), data));
+				return { ...input, estimated: keptEstimates(game, input) };
+			});
 		} catch (problem) {
-			return failed(problem, { values: submittedValues(data) });
+			const before = data.get('before');
+			return failed(problem, {
+				values: submittedValues(data),
+				before: typeof before === 'string' ? before : undefined
+			});
 		}
 		redirect(303, `/games/${id}${queryWithoutAction(url)}`);
 	}
