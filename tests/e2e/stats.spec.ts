@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { brokenWords, extraLines, lineOnHover, underlines } from '../support/words';
-import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+import { app, keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 async function account(page: Page) {
 	const user = unique('stats').replace(' ', '-');
@@ -294,7 +294,7 @@ test('games of others cannot be marked', async ({ page }) => {
 	const game = await newGame(foreign, await newLocation(foreign), { title: 'Secret' });
 	await account(page);
 	const response = await page.request.post('/stats?/mark', {
-		headers: { origin: 'http://127.0.0.1:4173' },
+		headers: { origin: app },
 		form: { game: String(game.id), played: 'no' },
 		maxRedirects: 0
 	});

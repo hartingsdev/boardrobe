@@ -5,9 +5,7 @@ import { expect, test } from '../support/test';
 import { createKey } from '../../src/lib/server/auth/keys';
 import { accountFor } from '../../src/lib/server/auth/session';
 import { tokensFor } from '../support/oidc';
-
-const provider = 'http://127.0.0.1:4174';
-const app = 'http://127.0.0.1:4173';
+import { agentProvider, app, provider } from '../support/ports';
 
 function withDb<T>(use: (db: Database.Database) => T): T {
 	const db = new Database('.e2e-data/data/app.db');
@@ -63,7 +61,7 @@ for (const path of ['', '/mcp']) {
 		expect(await response.json()).toMatchObject({
 			resource: `${app}/mcp`,
 			// Agents sign in with the separate client, which has an issuer of its own.
-			authorization_servers: ['http://127.0.0.1:4177']
+			authorization_servers: [agentProvider]
 		});
 	});
 }
