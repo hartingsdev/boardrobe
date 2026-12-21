@@ -3,6 +3,7 @@ import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 // Relative on purpose, see there.
 import { addStartCategories } from '../domain/start-categories.js';
+import { ownerOf, type Owner } from '../scope.js';
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -17,21 +18,21 @@ export function sessionCookieName(config: Config): string {
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** The id of the account for `(issuer, sub)`; the account is created the first time, with a list of categories. */
-export function accountFor(db: Database, issuer: string, sub: string): number {
+/** The owner of the account for `(issuer, sub)`; the account is created the first time, with a list of categories. */
+export function accountFor(db: Database, issuer: string, sub: string): Owner {
 	const find = db.prepare('SELECT id FROM accounts WHERE issuer = ? AND sub = ?').pluck();
 	const known = find.get(issuer, sub) as number | undefined;
-	if (known !== undefined) return known;
+	if (known !== undefined) return ownerOf(known);
 	return db
 		.transaction(() => {
 			// Look again with the lock in hand: another request may have created the account in the meantime.
 			const created = find.get(issuer, sub) as number | undefined;
-			if (created !== undefined) return created;
-			const id = Number(
-				db.prepare('INSERT INTO accounts (issuer, sub) VALUES (?, ?)').run(issuer, sub).lastInsertRowid
+			if (created !== undefined) return ownerOf(created);
+			const owner = ownerOf(
+				Number(db.prepare('INSERT INTO accounts (issuer, sub) VALUES (?, ?)').run(issuer, sub).lastInsertRowid)
 			);
-			addStartCategories(db, id);
-			return id;
+			addStartCategories(db, owner);
+			return owner;
 		})
 		.immediate();
 }
@@ -40,24 +41,24 @@ export function accountFor(db: Database, issuer: string, sub: string): number {
  * Creates a session and returns the token. Every session gets a new token. Expired sessions of all
  * accounts are deleted along the way.
  */
-export function createSession(db: Database, accountId: number, now: Date): string {
+export function createSession(db: Database, owner: Owner, now: Date): string {
 	db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now.toISOString());
 	const token = randomBytes(32).toString('base64url');
 	const expiresAt = new Date(now.getTime() + SESSION_LIFETIME_MS).toISOString();
 	db.prepare('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)').run(
 		hashToken(token),
-		accountId,
+		owner.accountId,
 		expiresAt
 	);
 	return token;
 }
 
-/** The account of the session, or `null` if the token is unknown or expired. */
-export function accountForSession(db: Database, token: string, now: Date): number | null {
+/** The owner of the account of the session, or `null` if the token is unknown or expired. */
+export function accountForSession(db: Database, token: string, now: Date): Owner | null {
 	const row = db
 		.prepare('SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?')
 		.get(hashToken(token), now.toISOString()) as { account_id: number } | undefined;
-	return row?.account_id ?? null;
+	return row ? ownerOf(row.account_id) : null;
 }
 
 export function deleteSession(db: Database, token: string): void {

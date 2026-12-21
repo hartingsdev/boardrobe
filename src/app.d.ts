@@ -4,8 +4,8 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
-			/** The account of the session, or `null` when nobody is signed in. */
-			accountId: number | null;
+			/** The owner of the account of the session, or `null` when nobody is signed in. */
+			owner: import('#lib/server/scope.js').Owner | null;
 		}
 		interface PageData {
 			/** The signed-in account, on all pages under `(app)`. Drafts belong to it. */

@@ -51,7 +51,7 @@ export async function authenticateBearer(
 	if (type === null) return null;
 	const claims = await verifyJwt(config, token);
 	if (!claims || isIdToken(type, claims)) return null;
-	return { accountId: accountFor(db, claims.accountIssuer, claims.sub), readOnly: false };
+	return { owner: accountFor(db, claims.accountIssuer, claims.sub), readOnly: false };
 }
 
 /**
