@@ -14,6 +14,7 @@ import { heic, inspect, picture } from '../support/pictures.js';
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 
 import { getRuntime } from '#lib/server/runtime.js';
+import type { Owner } from '#lib/server/scope.js';
 import { DELETE, GET, POST } from '../../src/routes/(app)/games/[id]/image/+server';
 
 const origin = 'https://games.example.org';
@@ -41,7 +42,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 type Handler = typeof GET;
 function call(
 	handler: Handler,
-	options: { account?: number | null; id?: string; query?: string; method?: string; body?: BodyInit | null; headers?: Record<string, string> } = {}
+	options: { account?: Owner | null; id?: string; query?: string; method?: string; body?: BodyInit | null; headers?: Record<string, string> } = {}
 ): Promise<Response> {
 	const url = new URL(`${origin}/games/${options.id ?? game}/image${options.query ?? ''}`);
 	const request = new Request(url, {
@@ -51,7 +52,7 @@ function call(
 		// @ts-expect-error Node demands `duplex` for streams, the DOM types do not know it.
 		duplex: 'half'
 	});
-	const locals = { accountId: options.account === undefined ? fx.a : options.account };
+	const locals = { owner: options.account === undefined ? fx.a : options.account };
 	return Promise.resolve(
 		handler({
 			request,
@@ -70,7 +71,7 @@ const upload = (bytes: Uint8Array, options: Parameters<typeof call>[1] = {}) =>
 		...options
 	});
 const imageId = () => getGame(fx.db, fx.a, game).imageId;
-const files = () => readdirSync(join(root, 'images', String(fx.a))).sort();
+const files = () => readdirSync(join(root, 'images', String(fx.a.accountId))).sort();
 const thrown = async (promise: Promise<unknown>) => {
 	try {
 		await promise;

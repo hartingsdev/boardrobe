@@ -32,6 +32,7 @@ vi.mock('$app/env', () => ({
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import type { Owner } from '#lib/server/scope.js';
 import { handle, handleError, init } from '../../src/hooks.server';
 
 function call(options: {
@@ -48,7 +49,7 @@ function call(options: {
 	resolve?: (event: RequestEvent) => Promise<Response>;
 }) {
 	const url = new URL(options.url ?? 'http://127.0.0.1:4173/games');
-	const locals: { accountId?: number | null } = {};
+	const locals: { owner?: Owner | null } = {};
 	const event = {
 		url,
 		locals,
@@ -95,7 +96,7 @@ describe('handle', () => {
 		for (const cookie of ['does-not-exist', stale]) {
 			const { response, resolve, locals } = call({ routeId: '/(app)/games', cookie });
 			expect((await response).status).toBe(303);
-			expect(locals.accountId).toBeNull();
+			expect(locals.owner).toBeNull();
 			expect(resolve).not.toHaveBeenCalled();
 		}
 	});
@@ -121,11 +122,11 @@ describe('handle', () => {
 		expect(resolve).not.toHaveBeenCalled();
 	});
 
-	it('lets pages under (app) through with a valid session and sets locals.accountId', async () => {
+	it('lets pages under (app) through with a valid session and sets locals.owner', async () => {
 		const token = createSession(fixture.db, fixture.b, new Date());
 		const { response, resolve, locals } = call({ routeId: '/(app)/games', cookie: token });
 		expect((await response).status).toBe(200);
-		expect(locals.accountId).toBe(fixture.b);
+		expect(locals.owner).toEqual(fixture.b);
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 
@@ -214,18 +215,18 @@ describe('handle', () => {
 		['/.well-known/oauth-protected-resource/[...path]'],
 		['/'],
 		[null]
-	])('does not protect %s itself, but sets locals.accountId = null without a session', async (routeId) => {
+	])('does not protect %s itself, but sets locals.owner = null without a session', async (routeId) => {
 		const { response, resolve, locals } = call({ routeId });
 		expect((await response).status).toBe(200);
-		expect(locals.accountId).toBeNull();
+		expect(locals.owner).toBeNull();
 		expect(resolve).toHaveBeenCalledOnce();
 	});
 
-	it('sets locals.accountId on pages outside (app), too', async () => {
+	it('sets locals.owner on pages outside (app), too', async () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
 		const { response, locals } = call({ routeId: '/api/v1/games', cookie: token });
 		await response;
-		expect(locals.accountId).toBe(fixture.a);
+		expect(locals.owner).toEqual(fixture.a);
 	});
 
 	it('reads the cookie __Host-brb_session with https and does not accept brb_session', async () => {
@@ -237,11 +238,11 @@ describe('handle', () => {
 
 		const secure = call({ routeId: '/(app)/games', cookie: token, cookieName: '__Host-brb_session' });
 		expect((await secure.response).status).toBe(200);
-		expect(secure.locals.accountId).toBe(fixture.a);
+		expect(secure.locals.owner).toEqual(fixture.a);
 
 		const plain = call({ routeId: '/(app)/games', cookie: token, cookieName: 'brb_session' });
 		expect((await plain.response).status).toBe(303);
-		expect(plain.locals.accountId).toBeNull();
+		expect(plain.locals.owner).toBeNull();
 	});
 
 	it('redirects to the sign-in with a faulty configuration instead of crashing itself', async () => {
@@ -250,7 +251,7 @@ describe('handle', () => {
 		});
 		const { response, locals } = call({ routeId: '/(app)/games' });
 		expect((await response).status).toBe(303);
-		expect(locals.accountId).toBeNull();
+		expect(locals.owner).toBeNull();
 	});
 
 	it('does not ask the database if there is no cookie', async () => {
@@ -259,7 +260,7 @@ describe('handle', () => {
 		});
 		const { response, locals } = call({ routeId: '/healthz' });
 		expect((await response).status).toBe(200);
-		expect(locals.accountId).toBeNull();
+		expect(locals.owner).toBeNull();
 	});
 });
 

@@ -10,6 +10,7 @@ import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation } from '#lib/server/domain/locations.js';
 import { createPlay } from '#lib/server/domain/plays.js';
 import { buildMcpServer } from '#lib/server/mcp.js';
+import type { Owner } from '#lib/server/scope.js';
 import { testDb } from '../support/db';
 
 const config = loadConfig({
@@ -77,8 +78,8 @@ afterEach(async () => {
 });
 
 /** Connects a client in the same process to the server for this account. */
-async function connect(accountId: number, readOnly = false, db: Database = fixture.db) {
-	const caller: Caller = { accountId, readOnly };
+async function connect(owner: Owner, readOnly = false, db: Database = fixture.db) {
+	const caller: Caller = { owner, readOnly };
 	const server = buildMcpServer(db, config, caller);
 	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
 	await server.connect(serverSide);

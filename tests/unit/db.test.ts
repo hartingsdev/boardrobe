@@ -230,8 +230,8 @@ describe('openDb', () => {
 describe('testDb', () => {
 	it('returns a migrated in-memory database with two different accounts', () => {
 		const { db, a, b } = testDb();
-		expect(a).not.toBe(b);
-		expect(db.prepare('SELECT id FROM accounts ORDER BY id').pluck().all()).toEqual([a, b]);
+		expect(a.accountId).not.toBe(b.accountId);
+		expect(db.prepare('SELECT id FROM accounts ORDER BY id').pluck().all()).toEqual([a.accountId, b.accountId]);
 		expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
 		expect(userVersion(db)).toBeGreaterThanOrEqual(1);
 	});
@@ -239,7 +239,7 @@ describe('testDb', () => {
 	it('returns a fresh, independent database every time', () => {
 		const first = testDb();
 		first.db.prepare('INSERT INTO locations(account_id, name, name_key) VALUES (?, ?, ?)').run(
-			first.a,
+			first.a.accountId,
 			'Shelf',
 			'shelf'
 		);
@@ -250,7 +250,8 @@ describe('testDb', () => {
 
 describe('Schema', () => {
 	const setup = () => {
-		const { db, a, b } = testDb();
+		// The rows are written straight to the tables, which hold ids.
+		const { db, a: { accountId: a }, b: { accountId: b } } = testDb();
 		const location = (account: number, name: string) =>
 			Number(
 				db

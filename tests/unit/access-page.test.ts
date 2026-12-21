@@ -27,7 +27,7 @@ function page(env: Record<string, string> = {}) {
 		...env
 	});
 	vi.mocked(getRuntime).mockReturnValue({ db, config });
-	return load({ locals: { accountId: a } } as unknown as Parameters<typeof load>[0]);
+	return load({ locals: { owner: a } } as unknown as Parameters<typeof load>[0]);
 }
 
 describe('the page “Connect agent”', () => {
@@ -53,9 +53,9 @@ describe('creating and rotating keys', () => {
 			db,
 			config: { origin: new URL('https://games.example.org'), mcpClient: null }
 		} as unknown as ReturnType<typeof getRuntime>);
-		const send = (action: 'create' | 'rotate', fields: Record<string, string>, accountId = a, background = true) =>
+		const send = (action: 'create' | 'rotate', fields: Record<string, string>, owner = a, background = true) =>
 			actions[action]({
-				locals: { accountId },
+				locals: { owner },
 				request: new Request('https://games.example.org/more/access', {
 					method: 'POST',
 					headers: background ? { 'x-sveltekit-action': 'true' } : {},
@@ -96,7 +96,7 @@ describe('creating and rotating keys', () => {
 		createKey(db, a, 'Picked', false, '2027-01-20');
 		// The database takes the time of creation from its own clock.
 		db.prepare('UPDATE api_keys SET created_at = ?').run(NOW);
-		const data = (await load({ locals: { accountId: a } } as unknown as Parameters<typeof load>[0])) as { keys: { lifetime: string }[] };
+		const data = (await load({ locals: { owner: a } } as unknown as Parameters<typeof load>[0])) as { keys: { lifetime: string }[] };
 		expect(data.keys.map(({ lifetime }) => lifetime)).toEqual(['30', '30', 'custom']);
 	});
 

@@ -43,11 +43,11 @@ describe('Keys', () => {
 		expect(first.secret).toMatch(/^brb_[A-Za-z0-9_-]{43}$/);
 		expect(second.secret).not.toBe(first.secret);
 		expect(await authenticateBearer(db, offline, `Bearer ${first.secret}`)).toEqual({
-			accountId: a,
+			owner: a,
 			readOnly: false
 		});
 		expect(await authenticateBearer(db, offline, `bearer ${second.secret}`)).toEqual({
-			accountId: b,
+			owner: b,
 			readOnly: true
 		});
 	});
@@ -158,7 +158,7 @@ describe('Keys that expire and are rotated', () => {
 	])('works through the whole last day in Berlin: %s', async (_name, lastDay, before, after) => {
 		const { db, a } = fixture;
 		const { secret } = createKey(db, a, 'Script', true, lastDay, new Date(before));
-		expect(await at(before, secret)).toEqual({ accountId: a, readOnly: true });
+		expect(await at(before, secret)).toEqual({ owner: a, readOnly: true });
 		expect(await at(after, secret)).toEqual(expired);
 		expect(listKeys(db, a)).toMatchObject([{ expiresOn: lastDay, lastUsedAt: before }]);
 	});
@@ -170,7 +170,7 @@ describe('Keys that expire and are rotated', () => {
 		const fresh = rotateKey(db, a, id, '2027-03-20', new Date(now));
 		expect(fresh).toEqual({ name: 'Script', secret: expect.stringMatching(/^brb_[A-Za-z0-9_-]{43}$/) });
 		expect(await at(now, secret)).toEqual(expired);
-		expect(await at(now, fresh.secret)).toEqual({ accountId: a, readOnly: true });
+		expect(await at(now, fresh.secret)).toEqual({ owner: a, readOnly: true });
 		expect(listKeys(db, a)).toMatchObject([
 			{ id, name: 'Script', readOnly: true, expiresOn: '2027-03-20', rotatedAt: now }
 		]);
@@ -187,7 +187,7 @@ describe('Keys that expire and are rotated', () => {
 		const { secret: third } = rotateKey(db, a, id, null, new Date(now));
 		expect(await at(now, first)).toBeNull();
 		expect(await at(now, second)).toEqual(expired);
-		expect(await at(now, third)).toEqual({ accountId: a, readOnly: false });
+		expect(await at(now, third)).toEqual({ owner: a, readOnly: false });
 		revokeKey(db, a, id);
 		for (const secret of [second, third]) expect(await at(now, secret)).toBeNull();
 	});
@@ -209,7 +209,7 @@ describe('Keys that expire and are rotated', () => {
 		expect(() => createKey(db, a, 'New', false, expiresOn as string, now)).toThrow(expect.objectContaining(wrong));
 		expect(() => rotateKey(db, a, id, expiresOn as string, now)).toThrow(expect.objectContaining(wrong));
 		expect(listKeys(db, a)).toMatchObject([{ name: 'Script', expiresOn: '2026-12-21', rotatedAt: null }]);
-		expect(await at(now.toISOString(), secret)).toEqual({ accountId: a, readOnly: false });
+		expect(await at(now.toISOString(), secret)).toEqual({ owner: a, readOnly: false });
 	});
 
 	it('keys of other accounts cannot be rotated', async () => {
@@ -246,13 +246,13 @@ describe('Access tokens of the test service', () => {
 
 		const anna = await tokensFor(oidc.issuer, 'anna');
 		expect(await authenticateBearer(db, config, `Bearer ${anna.accessToken}`)).toEqual({
-			accountId: web,
+			owner: web,
 			readOnly: false
 		});
 		const ben = await tokensFor(oidc.issuer, 'ben');
 		const caller = await authenticateBearer(db, config, `Bearer ${ben.accessToken}`);
 		expect(caller).not.toBeNull();
-		expect(caller!.accountId).not.toBe(web);
+		expect(caller!.owner.accountId).not.toBe(web.accountId);
 	});
 
 	it('are valid only for the registered audiences', async () => {
@@ -301,7 +301,7 @@ describe('JWT check', () => {
 
 	it('accepts a valid token and keeps the account under the issuer from discovery', async () => {
 		expect(await check(fake.idToken(claims()))).toEqual({
-			accountId: expect.any(Number),
+			owner: { right: 'owner', accountId: expect.any(Number) },
 			readOnly: false
 		});
 		// Not `config.oidcIssuer.href`: that would end in a slash here.
@@ -384,7 +384,7 @@ describe('JWT check', () => {
 		await fake.stop();
 		await expect(check(token)).rejects.toBeInstanceOf(ProviderError);
 		const { secret } = createKey(fixture.db, fixture.a, 'Script', false);
-		expect(await check(secret)).toEqual({ accountId: fixture.a, readOnly: false });
+		expect(await check(secret)).toEqual({ owner: fixture.a, readOnly: false });
 	});
 });
 
@@ -424,14 +424,14 @@ describe('A separate client for AI programs', () => {
 			const attempt = await startLogin(config, '/games', { forceLogin: false }, new Date());
 			const callback = await loginAtProvider(attempt.url, 'anna');
 			const identity = await finishLogin(config, callback, attempt.cookie, new Date());
-			const accountId = accountFor(fixture.db, identity.issuer, identity.sub);
+			const owner = accountFor(fixture.db, identity.issuer, identity.sub);
 
 			expect(await check(tokenOf(claude, claude.issuer, claudeId))).toEqual({
-				accountId,
+				owner,
 				readOnly: false
 			});
 			const ben = await check(tokenOf(claude, claude.issuer, claudeId, 'ben'));
-			expect(ben!.accountId).not.toBe(accountId);
+			expect(ben!.owner.accountId).not.toBe(owner.accountId);
 			expect(accounts()).toEqual([
 				{ issuer: oidc.issuer, sub: 'anna' },
 				{ issuer: oidc.issuer, sub: 'ben' }

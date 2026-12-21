@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runBackup } from '#lib/server/backup.js';
 import { openDb } from '#lib/server/db.js';
 import { removeOrphans, saveImage } from '#lib/server/images.js';
+import { ownerOf } from '#lib/server/scope.js';
 import { count, seed, workspace } from '../support/backup';
 import { picture } from '../support/pictures';
 
@@ -38,7 +39,7 @@ describe('Backup, restore and orphaned pictures', () => {
 		seed(w.db, { games: 2, plays: 0 });
 		const games = w.db.prepare('SELECT id FROM games ORDER BY id').pluck().all() as number[];
 		const ids = [] as string[];
-		for (const game of games) ids.push(await saveImage(w.db, w.config, 1, game, await picture('jpeg')));
+		for (const game of games) ids.push(await saveImage(w.db, w.config, ownerOf(1), game, await picture('jpeg')));
 		const folder = join(w.dataDir, 'images', '1');
 		const orphan = `${'a'.repeat(32)}-large.webp`;
 		writeFileSync(join(folder, orphan), 'orphaned');
