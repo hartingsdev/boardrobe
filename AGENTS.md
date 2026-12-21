@@ -25,6 +25,7 @@ Changes to documentation alone need no local test run.
 | Path | Contents |
 |---|---|
 | `src/lib/server/domain/` | Rules and SQL for games, locations, players, plays, statistics, import and export |
+| `src/lib/server/scope.ts` | Whose data a call is about, and with which right |
 | `src/lib/server/operations.ts` | Input schemas and helpers that REST and MCP share |
 | `src/lib/server/api.ts`, `src/routes/api/v1/` | REST interface |
 | `src/lib/server/mcp.ts`, `src/routes/mcp/` | MCP tools and their access point |
@@ -54,6 +55,9 @@ None of them imports from `src/routes/` or from files directly in `src/lib/`; th
 
 **Accounts and privacy**
 - Every query for data of a person contains `account_id`. Other people's records give `not_found`, never `forbidden`.
+- A function that touches data of an account takes `owner: Owner` (`src/lib/server/scope.ts`), never a plain id, and binds `owner.accountId`. An `Owner` comes only from a session, a key or a token (`auth/session.ts`, `auth/keys.ts`); pages get it from `session(locals)`, REST and MCP from their context, tests from `testDb()` or `ownerOf`. Whether a key may write is still decided at the entrance (`write: true` in REST and MCP).
+- `Owner` is the default and the only choice for everything that changes data or returns notes, plays, people, statistics or keys. A function that somebody with granted access may call as well says so with `Owner | GrantedReader` and is listed in `tests/unit/scope.test.ts`. Nobody has such access yet.
+- Each statement has its own condition on the account, even if the id was checked before: `WHERE id = ? AND account_id = ?`. Tables without that column go through their parent (`play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)`, `INSERT … SELECT … WHERE account_id = ?`). `tests/unit/account-queries.test.ts` finds statements without one and says at the top what it cannot find. Ids that are only stored as a value are checked with `requireLocation` and its like.
 - Logs contain no tokens, keys, names, titles or notes.
 - Apart from the OIDC provider, the app sends no requests to other services. Fonts ship with the app.
 
