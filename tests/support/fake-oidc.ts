@@ -15,6 +15,8 @@ export interface FakeOidc {
 	issuer: string;
 	/** Answer of the token endpoint; `'hang'` never answers the request. */
 	token: (request: IncomingMessage) => FakeReply | 'hang';
+	/** Status of the answer of the discovery endpoint; `'hang'` never answers the request. */
+	discovery: number | 'hang';
 	/** Status of the answer of the JWKS endpoint; 200 returns the public key. */
 	jwksStatus: number;
 	/**
@@ -28,6 +30,8 @@ export interface FakeOidc {
 	): string;
 	/** The paths of all requests so far. */
 	requests: string[];
+	/** Breaks off everything that still waits for an answer. */
+	dropConnections(): Promise<void>;
 	stop(): Promise<void>;
 }
 
@@ -54,6 +58,8 @@ export async function startFakeOidc(): Promise<FakeOidc> {
 		};
 		fake.requests.push(request.url ?? '');
 		if (request.url === '/.well-known/openid-configuration') {
+			if (fake.discovery === 'hang') return;
+			if (fake.discovery !== 200) return reply(fake.discovery, { error: 'server_error' });
 			reply(200, {
 				issuer: fake.issuer,
 				authorization_endpoint: `${fake.issuer}/auth`,
@@ -84,10 +90,12 @@ export async function startFakeOidc(): Promise<FakeOidc> {
 	const fake: FakeOidc = {
 		issuer: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
 		token: () => ({ status: 500, body: '{"error":"server_error"}' }),
+		discovery: 200,
 		jwksStatus: 200,
 		idToken: (claims, key = 'listed', header = {}) =>
 			signJwt(claims, (key === 'listed' ? listed : unlisted).privateKey, header),
 		requests: [],
+		dropConnections: async () => server.closeAllConnections(),
 		stop: () =>
 			new Promise<void>((resolve) => {
 				server.close(() => resolve());

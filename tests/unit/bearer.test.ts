@@ -2,11 +2,12 @@ import { createHash, createHmac } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authenticateBearer } from '#lib/server/auth/bearer.js';
 import { createKey, KeyExpiredError, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
-import { finishLogin, ProviderError, startLogin } from '#lib/server/auth/oidc.js';
+import { DISCOVERY_PAUSE_MS, finishLogin, ProviderError, startLogin } from '#lib/server/auth/oidc.js';
 import { accountFor } from '#lib/server/auth/session.js';
 import { loadConfig, type Config } from '#lib/server/config.js';
 import { testDb } from '../support/db';
 import { startFakeOidc, type FakeOidc } from '../support/fake-oidc';
+import { until } from '../support/until';
 import { loginAtProvider, startOidc, testClient, tokensFor, type TestOidc } from '../support/oidc';
 
 function configFor(issuer: string, overrides: Record<string, string> = {}): Config {
@@ -155,7 +156,7 @@ describe('Keys that expire and are rotated', () => {
 		['the day the clocks go back', '2026-10-25', '2026-10-25T22:59:59.999Z', '2026-10-25T23:00:00.000Z']
 	])('works through the whole last day in Berlin: %s', async (_name, lastDay, before, after) => {
 		const { db, a } = fixture;
-		const { secret } = createKey(db, a, 'Script', true, lastDay);
+		const { secret } = createKey(db, a, 'Script', true, lastDay, new Date(before));
 		expect(await at(before, secret)).toEqual({ accountId: a, readOnly: true });
 		expect(await at(after, secret)).toEqual(expired);
 		expect(listKeys(db, a)).toMatchObject([{ expiresOn: lastDay, lastUsedAt: before }]);
@@ -180,7 +181,7 @@ describe('Keys that expire and are rotated', () => {
 	it('an expired key works again with its new secret, and revoking ends everything', async () => {
 		const { db, a } = fixture;
 		const now = '2026-12-20T12:00:00.000Z';
-		const { id, secret: first } = createKey(db, a, 'Over', false, '2026-12-19');
+		const { id, secret: first } = createKey(db, a, 'Over', false, '2026-12-19', new Date('2026-12-19T12:00:00Z'));
 		const { secret: second } = rotateKey(db, a, id, null, new Date(now));
 		const { secret: third } = rotateKey(db, a, id, null, new Date(now));
 		expect(await at(now, first)).toBeNull();
@@ -188,6 +189,26 @@ describe('Keys that expire and are rotated', () => {
 		expect(await at(now, third)).toEqual({ accountId: a, readOnly: false });
 		revokeKey(db, a, id);
 		for (const secret of [second, third]) expect(await at(now, secret)).toBeNull();
+	});
+
+	it.each([
+		['garbage', 'YYYY-MM-DD'],
+		['', 'YYYY-MM-DD'],
+		['2027-02-30', 'YYYY-MM-DD'],
+		['2027-1-5', 'YYYY-MM-DD'],
+		['2027-01-05T00:00:00Z', 'YYYY-MM-DD'],
+		[20270105, 'YYYY-MM-DD'],
+		['2026-12-20', 'over']
+	])('no key ends on %j: neither a new one nor by rotating', async (expiresOn, reason) => {
+		const { db, a } = fixture;
+		// In Berlin it is already the 21st.
+		const now = new Date('2026-12-20T23:30:00.000Z');
+		const { id, secret } = createKey(db, a, 'Script', false, '2026-12-21', now);
+		const wrong = { name: 'DomainError', code: 'invalid', field: 'expiresOn', message: expect.stringContaining(reason) };
+		expect(() => createKey(db, a, 'New', false, expiresOn as string, now)).toThrow(expect.objectContaining(wrong));
+		expect(() => rotateKey(db, a, id, expiresOn as string, now)).toThrow(expect.objectContaining(wrong));
+		expect(listKeys(db, a)).toMatchObject([{ name: 'Script', expiresOn: '2026-12-21', rotatedAt: null }]);
+		expect(await at(now.toISOString(), secret)).toEqual({ accountId: a, readOnly: false });
 	});
 
 	it('keys of other accounts cannot be rotated', async () => {
@@ -466,5 +487,87 @@ describe('A separate client for AI programs', () => {
 		const token = tokenOf(claude, claude.issuer, claudeId);
 		await claude.stop();
 		await expect(check(token)).rejects.toBeInstanceOf(ProviderError);
+	});
+});
+
+describe('While the provider cannot be reached', () => {
+	let fake: FakeOidc;
+	let config: Config;
+	const discoveries = () => fake.requests.filter((path) => path.startsWith('/.well-known/')).length;
+	/** Any text of the right shape, as anybody can send it. */
+	const forged = (iss = 'https://evil.example') => {
+		const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+		return `${encode({ alg: 'RS256' })}.${encode({ iss, sub: 'x' })}.${encode(Math.random())}`;
+	};
+	const check = (token: string) => authenticateBearer(fixture.db, config, `Bearer ${token}`);
+	const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+	const signIn = () => startLogin(config, '/games', { forceLogin: false }, new Date());
+	const valid = () => {
+		const now = Math.floor(Date.now() / 1000);
+		return fake.idToken({ iss: fake.issuer, aud: testClient.clientId, sub: 'anna', iat: now, exp: now + 300 });
+	};
+	beforeEach(async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		fake = await startFakeOidc();
+		fake.discovery = 503;
+		config = configFor(fake.issuer);
+	});
+	afterEach(() => fake.stop());
+
+	it('any number of tokens causes a single request, and all get the same answer', async () => {
+		await Promise.all(Array.from({ length: 20 }, () => expect(check(forged())).rejects.toBeInstanceOf(ProviderError)));
+		for (let index = 0; index < 20; index += 1) await expect(check(forged(fake.issuer))).rejects.toBeInstanceOf(ProviderError);
+		expect(discoveries()).toBe(1);
+	});
+
+	it('it is asked again after a few seconds, so that access soon works again', async () => {
+		await expect(check(valid())).rejects.toBeInstanceOf(ProviderError);
+		fake.discovery = 200;
+		later(DISCOVERY_PAUSE_MS - 1);
+		await expect(check(valid())).rejects.toBeInstanceOf(ProviderError);
+		later(1);
+		expect(await check(valid())).not.toBeNull();
+		expect(discoveries()).toBe(2);
+		expect(DISCOVERY_PAUSE_MS).toBeLessThanOrEqual(30_000);
+	});
+
+	it('a sign-in asks at once, and with it access works again too', async () => {
+		await expect(check(forged())).rejects.toBeInstanceOf(ProviderError);
+		await expect(signIn()).rejects.toBeInstanceOf(ProviderError);
+		expect(discoveries()).toBe(2);
+		fake.discovery = 200;
+		expect((await signIn()).url.href).toContain(fake.issuer);
+		expect(await check(valid())).not.toBeNull();
+		expect(discoveries()).toBe(3);
+	});
+
+	it('a sign-in does not wait for a request that a token has started and that hangs', async () => {
+		fake.discovery = 'hang';
+		const hanging = check(forged()).catch((problem: unknown) => problem);
+		await until(() => discoveries() === 1);
+		fake.discovery = 200;
+		expect((await signIn()).url.href).toContain(fake.issuer);
+		// Nor does its late failure take anything away again.
+		await fake.dropConnections();
+		expect(await hanging).toBeInstanceOf(ProviderError);
+		expect(await check(valid())).not.toBeNull();
+		expect(discoveries()).toBe(2);
+	});
+
+	it('a failure of the separate client for AI programs does not touch the sign-in or its tokens', async () => {
+		const claude = await startFakeOidc();
+		try {
+			claude.discovery = 503;
+			fake.discovery = 200;
+			config = configFor(fake.issuer, { MCP_OIDC_ISSUER: claude.issuer, MCP_OIDC_CLIENT_ID: 'agent' });
+			for (let index = 0; index < 5; index += 1) await expect(check(forged())).rejects.toBeInstanceOf(ProviderError);
+			expect(claude.requests).toHaveLength(1);
+			expect((await signIn()).url.href).toContain(fake.issuer);
+			claude.discovery = 200;
+			later(DISCOVERY_PAUSE_MS);
+			expect(await check(forged())).toBeNull();
+		} finally {
+			await claude.stop();
+		}
 	});
 });

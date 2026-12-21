@@ -47,7 +47,7 @@ export const OPTIONS: RequestHandler = () =>
 async function issuerOf(config: Config): Promise<string> {
 	const { mcpClient } = config;
 	try {
-		const oidc = await (mcpClient ? getMcpOidcConfiguration(mcpClient) : getOidcConfiguration(config));
+		const oidc = await (mcpClient ? getMcpOidcConfiguration(mcpClient) : getOidcConfiguration(config, 'anybody'));
 		return oidc.serverMetadata().issuer;
 	} catch (problem) {
 		if (problem instanceof ProviderError) return mcpClient?.issuerText ?? config.oidcIssuerText;

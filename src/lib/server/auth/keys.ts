@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '#lib/server/db.js';
 // Relative, because tests/e2e loads this module without Vite, where no `#lib` is resolved.
 import { todayInBerlin } from '../../games/dates.js';
-import { DomainError } from '../domain/errors.js';
+import { dateSchema } from '../../games/types.js';
+import { DomainError, parseInput } from '../domain/errors.js';
 
 /** Who makes a request to MCP or REST. */
 export interface Caller {
@@ -39,18 +40,33 @@ const hashSecret = (secret: string) => createHash('sha256').update(secret).diges
 
 const hasExpired = (expiresOn: string | null, now: Date) => expiresOn !== null && expiresOn < todayInBerlin(now);
 
-/** Creates a key. `expiresOn` is the last day on which it works. `secret` exists only here; only the hash is stored. */
+/**
+ * Checks the last day of a key: a calendar day, today (Berlin) or later; `null` for no end. Anything else could give a
+ * key that never expires, because days are compared as text. `field` names the field for errors.
+ */
+export function checkLastDay(expiresOn: string | null, now: Date, field = 'expiresOn'): string | null {
+	if (expiresOn === null) return null;
+	const day = parseInput(dateSchema, expiresOn, field);
+	if (day < todayInBerlin(now)) {
+		throw new DomainError('invalid', 'This day is over. Pick today or a later one.', field);
+	}
+	return day;
+}
+
+/** Creates a key. `expiresOn` is the last day on which it works, see `checkLastDay`. `secret` exists only here; only the hash is stored. */
 export function createKey(
 	db: Database,
 	accountId: number,
 	name: string,
 	readOnly: boolean,
-	expiresOn: string | null = null
+	expiresOn: string | null = null,
+	now: Date = new Date()
 ): { id: number; secret: string } {
+	const lastDay = checkLastDay(expiresOn, now);
 	const secret = newSecret();
 	const { lastInsertRowid } = db
 		.prepare('INSERT INTO api_keys (account_id, name, key_hash, read_only, expires_on) VALUES (?, ?, ?, ?, ?)')
-		.run(accountId, name, hashSecret(secret), readOnly ? 1 : 0, expiresOn);
+		.run(accountId, name, hashSecret(secret), readOnly ? 1 : 0, lastDay);
 	return { id: Number(lastInsertRowid), secret };
 }
 
@@ -67,7 +83,7 @@ export function listKeys(db: Database, accountId: number): ApiKey[] {
 }
 
 /**
- * Gives a key a new secret and a new end; name and rights stay. The old secret stops at once. `secret` exists only
+ * Gives a key a new secret and a new end (see `checkLastDay`); name and rights stay. The old secret stops at once. `secret` exists only
  * here.
  */
 export function rotateKey(
@@ -81,12 +97,13 @@ export function rotateKey(
 		.prepare('SELECT name FROM api_keys WHERE id = ? AND account_id = ?')
 		.get(id, accountId) as { name: string } | undefined;
 	if (!row) throw new DomainError('not_found', 'This key doesn’t exist.');
+	const lastDay = checkLastDay(expiresOn, now);
 	const secret = newSecret();
 	db.prepare(
 		`UPDATE api_keys
 		 SET previous_hash = key_hash, key_hash = ?, expires_on = ?, rotated_at = ?
 		 WHERE id = ? AND account_id = ?`
-	).run(hashSecret(secret), expiresOn, now.toISOString(), id, accountId);
+	).run(hashSecret(secret), lastDay, now.toISOString(), id, accountId);
 	return { name: row.name, secret };
 }
 
