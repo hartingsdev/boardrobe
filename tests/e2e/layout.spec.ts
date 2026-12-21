@@ -67,8 +67,10 @@ function collection() {
 	const complexities = ['light', 'medium', 'heavy', null] as const;
 	const categories = [[], ['Tile-laying'], ['Card game'], ['Dice game'], ['Hexagons'], ['Family', 'Children'], ['Strategy']];
 	return Array.from({ length: 100 }, (_, index) => {
-		const minPlayers = 1 + (index % 3);
-		const maxPlayers = minPlayers + 1 + (index % 4);
+		// Catan and the title without spaces are for crowds: the widest ranges a tile and a page can get.
+		const crowd = index === 1 || index === 11;
+		const minPlayers = crowd ? 100 : 1 + (index % 3);
+		const maxPlayers = crowd ? 999 : minPlayers + 1 + (index % 4);
 		const known = index % 9 !== 0;
 		return {
 			title: named[index] ?? `Game ${String(index + 1).padStart(3, '0')}`,
@@ -134,6 +136,10 @@ async function seed() {
 	const people: { id: number }[] = (await restOk(key, 'GET', '/players')).players;
 	await restOk(key, 'PATCH', `/games/${full}`, {
 		edition: 'Second Edition',
+		minPlayers: 100,
+		maxPlayers: 999,
+		bestPlayers: [100, 250],
+		poorPlayers: [999],
 		year: 2020,
 		description: 'Draft cards and build a wonder of the world over three ages, right beside your neighbours.',
 		minAge: 10,
@@ -155,7 +161,7 @@ async function seed() {
 	// The last one has a name without spaces: the hardest case for narrow areas.
 	const added: { id: number }[] = [];
 	for (const body of [
-		{ name: 'Leaders', year: 2021, minPlayers: 3, maxPlayers: 7, maxMinutes: 60, rulesUrl: 'https://example.org/leaders.pdf' },
+		{ name: 'Leaders', year: 2021, minPlayers: 100, maxPlayers: 999, maxMinutes: 60, rulesUrl: 'https://example.org/leaders.pdf' },
 		{ name: 'Nochmallangeraneinandergeschriebenererweiterungsname' }
 	]) {
 		added.push(await restOk(key, 'POST', `/games/${full}/expansions`, body, 201));

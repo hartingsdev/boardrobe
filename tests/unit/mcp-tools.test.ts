@@ -410,6 +410,27 @@ describe('Errors', () => {
 		expect(foreign).toMatchObject({ isError: true, text: 'This location doesn’t exist. (Field: locationId)' });
 	});
 
+	it('take up to 999 players for games and expansions and name the limit beyond it', async () => {
+		const client = await connect(fixture.a);
+		const where = place();
+		const game = await call(client, 'create_game', { title: 'Crowd', locationId: where, minPlayers: 1, maxPlayers: 100 });
+		expect(game.json).toMatchObject({ maxPlayers: 100 });
+		const added = await call(client, 'add_expansion', { gameId: game.json.id, name: 'More', maxPlayers: 999 });
+		expect(added.json).toMatchObject({ maxPlayers: 999 });
+		expect((await call(client, 'search_games', { players: 100 })).json.games).toMatchObject([{ title: 'Crowd' }]);
+		const message = 'The number of players must be a whole number from 1 to 999.';
+		for (const count of [0, 1000]) {
+			for (const [name, args] of [
+				['update_game', { id: game.json.id, maxPlayers: count }],
+				['update_expansion', { id: added.json.id, maxPlayers: count }]
+			] as const) {
+				const refused = await call(client, name, args);
+				expect(refused.isError, name).toBe(true);
+				expect(refused.text, name).toContain(message);
+			}
+		}
+	});
+
 	it('check arguments strictly and with our own messages', async () => {
 		const client = await connect(fixture.a);
 		const where = place();
@@ -421,7 +442,7 @@ describe('Errors', () => {
 			['update_game', { id: 'x' }, 'Choose a game.'],
 			['search_games', { limit: 0 }, 'The limit must be a whole number from 1 to 500.'],
 			['search_games', { limit: 501 }, 'The limit must be a whole number from 1 to 500.'],
-			['search_games', { players: 'four' }, 'The number of players must be a whole number from 1 to 99.'],
+			['search_games', { players: 'four' }, 'The number of players must be a whole number from 1 to 999.'],
 			['import_games', { rows: 'many' }, 'The games must be given as a list.'],
 			['import_games', { rows: [], dryRun: 'yes' }, 'dryRun must be true or false.'],
 			['import_games', {}, 'The games must be given as a list.'],

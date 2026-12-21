@@ -366,7 +366,7 @@ describe('createGame', () => {
 		['title', '', 'title'],
 		['title', 'x'.repeat(201), 'title'],
 		['minPlayers', 0, 'minPlayers'],
-		['maxPlayers', 100, 'maxPlayers'],
+		['maxPlayers', 1000, 'maxPlayers'],
 		['minMinutes', 0, 'minMinutes'],
 		['maxMinutes', 6001, 'maxMinutes'],
 		['complexity', 'extreme', 'complexity'],
@@ -395,7 +395,7 @@ describe('createGame', () => {
 		['estimated', ['motif'], 'estimated'],
 		['bestPlayers', [0], 'bestPlayers'],
 		['bestPlayers', 3, 'bestPlayers'],
-		['poorPlayers', [100], 'poorPlayers'],
+		['poorPlayers', [1000], 'poorPlayers'],
 		['poorPlayers', null, 'poorPlayers'],
 		['estimated', ['title'], 'estimated'],
 		['id', 5, 'id'],
@@ -403,6 +403,18 @@ describe('createGame', () => {
 	])('rejects %s = %j with the field %s', (key, value, field) => {
 		expectDomainError(() => make('Azul', { [key]: value }), 'invalid', field);
 		expect(searchGames(fx.db, fx.a, {})).toEqual([]);
+	});
+
+	it('allows up to 999 players, also in the lists and in the filter, and names the limit beyond it', () => {
+		const welcome = make('Welcome To', { minPlayers: 1, maxPlayers: 100, bestPlayers: [100] });
+		const crowd = make('Crowd', { minPlayers: 100, maxPlayers: 999, poorPlayers: [999] });
+		expect(crowd).toMatchObject({ minPlayers: 100, maxPlayers: 999, poorPlayers: [999] });
+		expect(searchGames(fx.db, fx.a, { players: 100 })).toEqual([crowd, welcome]);
+		expect(searchGames(fx.db, fx.a, { players: 999 })).toEqual([crowd]);
+		for (const players of [0, 1000]) {
+			const refused = expectDomainError(() => searchGames(fx.db, fx.a, { players }), 'invalid', 'players');
+			expect(refused.message).toBe('The number of players must be a whole number from 1 to 999.');
+		}
 	});
 
 	it('rejects a missing or wrong title', () => {

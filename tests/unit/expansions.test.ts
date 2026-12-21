@@ -65,6 +65,18 @@ describe('expansions of a game', () => {
 		expect(names()).toEqual(['Leaders']);
 	});
 
+	it('allows up to 999 players and names the limit beyond it', () => {
+		const { id } = add('Crowd', { minPlayers: 100, maxPlayers: 999 });
+		expect(getExpansion(fx.db, fx.a, id)).toMatchObject({ minPlayers: 100, maxPlayers: 999 });
+		expect(updateExpansion(fx.db, fx.a, id, { maxPlayers: 100 }).maxPlayers).toBe(100);
+		for (const count of [0, 1000]) {
+			for (const change of [() => add('New', { maxPlayers: count }), () => updateExpansion(fx.db, fx.a, id, { minPlayers: count })]) {
+				expect(change).toThrow('The number of players must be a whole number from 1 to 999.');
+			}
+		}
+		expect(names()).toEqual(['Crowd']);
+	});
+
 	it('rejects reversed ranges, also across a change', () => {
 		expectDomainError(() => add('Cities', { minPlayers: 5, maxPlayers: 3 }), 'invalid', 'maxPlayers');
 		const { id } = add('Cities', { minPlayers: 3 });

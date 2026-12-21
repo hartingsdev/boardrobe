@@ -348,14 +348,14 @@ describe('Errors in individual rows', () => {
 		expect(statuses(result)).toEqual([...Array(13).fill('error'), 'created']);
 		expect(result.rows[0]).toMatchObject({ title: '', message: 'Enter a title.' });
 		expect(result.rows[1]).toMatchObject({ title: 'Azul', message: expect.stringMatching(/location/u) });
-		expect(result.rows[3].message).toMatch(/1 to 99/u);
+		expect(result.rows[3].message).toMatch(/1 to 999\./u);
 		expect(result.rows[4].message).toMatch(/locationId/u);
 		expect(result.rows[5].message).toMatch(/imageId/u);
 		expect(result.rows[6].message).toMatch(/location/u);
 		expect(result.rows[8].message).toMatch(/light, medium or heavy/u);
 		expect(result.rows[9].message).toMatch(/2000/u);
 		expect(result.rows[10].message).toMatch(/minPlayers/u);
-		expect(result.rows[11].message).toMatch(/1 to 99/u);
+		expect(result.rows[11].message).toMatch(/1 to 999\./u);
 		expect(result.rows[12].message).toBe('The player counts must be a list.');
 		for (const r of result.rows.slice(0, 13)) expect(r.message).toMatch(/\S/u);
 		expect(gameCount()).toBe(1);

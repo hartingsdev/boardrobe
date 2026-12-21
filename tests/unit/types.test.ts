@@ -113,7 +113,7 @@ describe('gameInputSchema', () => {
 		['locationId', 1.5],
 		['locationId', '1'],
 		['minPlayers', 0],
-		['minPlayers', 100],
+		['minPlayers', 1000],
 		['maxPlayers', 2.5],
 		['minMinutes', 0],
 		['maxMinutes', 6001],
@@ -127,14 +127,14 @@ describe('gameInputSchema', () => {
 		['estimated', ['motif']],
 		['playedBefore', 'yes'],
 		['bestPlayers', [0]],
-		['bestPlayers', [100]],
+		['bestPlayers', [1000]],
 		['bestPlayers', [2.5]],
 		['bestPlayers', ['3']],
 		['bestPlayers', 3],
 		['bestPlayers', null],
 		['bestPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
 		['poorPlayers', [-1]],
-		['poorPlayers', [1, 100]],
+		['poorPlayers', [1, 1000]],
 		['poorPlayers', 'many'],
 		['poorPlayers', null],
 		['poorPlayers', Array.from({ length: 21 }, (_, i) => i + 1)],
@@ -154,7 +154,8 @@ describe('gameInputSchema', () => {
 	it.each([
 		['title', 'x'.repeat(200)],
 		['minPlayers', 1],
-		['maxPlayers', 99],
+		['maxPlayers', 100],
+		['maxPlayers', 999],
 		['minMinutes', 1],
 		['maxMinutes', 6000],
 		['note', 'x'.repeat(2000)],
@@ -167,7 +168,7 @@ describe('gameInputSchema', () => {
 		['note', null],
 		['color', null],
 		['bestPlayers', []],
-		['bestPlayers', [1, 99]],
+		['bestPlayers', [1, 100, 999]],
 		['bestPlayers', Array.from({ length: 20 }, (_, i) => i + 1)],
 		['poorPlayers', []],
 		['poorPlayers', [8]],
@@ -240,8 +241,8 @@ describe('gameInputSchema', () => {
 		expect(message({ ...minimal, title: 'x'.repeat(201) })).toBe(
 			'The title is too long (at most 200 characters).'
 		);
-		expect(message({ ...minimal, minPlayers: 0 })).toMatch(/1 to 99/u);
-		expect(message({ ...minimal, bestPlayers: [0] })).toMatch(/1 to 99/u);
+		expect(message({ ...minimal, minPlayers: 0 })).toMatch(/1 to 999\./u);
+		expect(message({ ...minimal, bestPlayers: [0] })).toMatch(/1 to 999\./u);
 		expect(message({ ...minimal, bestPlayers: 3 })).toBe('The player counts must be a list.');
 		expect(message({ ...minimal, poorPlayers: Array.from({ length: 21 }, (_, i) => i + 1) })).toBe(
 			'You can give at most 20 player counts.'

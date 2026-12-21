@@ -890,6 +890,28 @@ test('expansions: added, changed, used in a play and deleted', async () => {
 	expect((await rest(key, 'DELETE', `/expansions/${added.id}`)).status).toBe(404);
 });
 
+test('up to 999 players over REST, for games and expansions', async () => {
+	const key = keyFor(freshUser('rest-crowd'));
+	const location = await newLocation(key);
+	const game = await newGame(key, location, { title: 'Crowd', minPlayers: 1, maxPlayers: 100 });
+	expect(game.maxPlayers).toBe(100);
+	const added = await restOk(key, 'POST', `/games/${game.id}/expansions`, { name: 'More', maxPlayers: 999 }, 201);
+	expect(added.maxPlayers).toBe(999);
+	expect((await restOk(key, 'GET', '/games?players=100')).games).toMatchObject([{ id: game.id }]);
+	const message = 'The number of players must be a whole number from 1 to 999.';
+	for (const count of [0, 1000]) {
+		for (const [method, path, body] of [
+			['POST', '/games', { title: 'No', locationId: location, maxPlayers: count }],
+			['PATCH', `/games/${game.id}`, { maxPlayers: count }],
+			['PATCH', `/expansions/${added.id}`, { maxPlayers: count }],
+			['GET', `/games?players=${count}`, undefined]
+		] as const) {
+			const refused = await rest(key, method, path, body);
+			expect([refused.status, refused.body.error.message], `${method} ${path}`).toEqual([400, message]);
+		}
+	}
+});
+
 test('guests over REST: in the play and the export of nobody else, never in the list of players', async () => {
 	const key = keyFor(freshUser('rest-guests'));
 	const game = await newGame(key, await newLocation(key));
