@@ -218,7 +218,9 @@ describe('renaming a player to the name of a guest', () => {
 	it('is refused if both were in the same play: otherwise two people would become one', () => {
 		const ben = createPlayer(fx.db, fx.a, 'Ben');
 		log(fx.a, { playerIds: [ben], guests: ['Jonas'] });
-		expectDomainError(() => renamePlayer(fx.db, fx.a, ben, ' JONAS '), 'conflict', 'name');
+		const { message } = expectDomainError(() => renamePlayer(fx.db, fx.a, ben, ' JONAS '), 'conflict', 'name');
+		// Otherwise the person would have to look through the whole diary.
+		expect(message).toContain('“Azul” on 18 Dec 2026');
 		expect(names(listPlayers(fx.db, fx.a))).toEqual(['Ben']);
 		expect(names(newestPlays(fx.db, fx.a)[0].guests)).toEqual(['Jonas']);
 	});

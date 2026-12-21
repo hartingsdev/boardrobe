@@ -2,10 +2,11 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { SubmitFunction } from '$app/forms';
 	import {
+		afterLostAnswer,
 		chooseCount,
 		COLOR_NAMES,
 		countAvailable,
@@ -14,6 +15,7 @@
 		posterPreview,
 		type CountList,
 		type GameFormValues,
+		mergedValues,
 		weightComplexity
 	} from '#lib/games/form.js';
 	import { COMPLEXITY_LABELS, dayText, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
@@ -23,7 +25,7 @@
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
-	import { FEELS, MODES, type Estimable } from '#lib/games/types.js';
+	import { FEELS, isVisible, MODES, type Estimable } from '#lib/games/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -80,6 +82,8 @@
 	let current = $state(untrack(() => ({ ...values })));
 	// Belongs to the inputs: it stays as long as they do, even if the page loads its data again.
 	let basis = $state(untrack(() => before));
+	/** What was sent when no answer came: it may be saved or not. */
+	let unanswered: GameFormValues | null = null;
 	/** A category still in the field, not taken yet. */
 	let pendingCategory = $state('');
 	let pendingTag = $state('');
@@ -90,24 +94,27 @@
 	let problem = $state<string | null>(null);
 	/** The inputs come from a draft. */
 	let restored = $state(false);
+	/** Everything in the form. What is still in a field for several entries counts as one of them. */
+	const entered = (): GameFormValues => ({
+		...$state.snapshot(current),
+		categories: adopt(categories, current.categories, [pendingCategory]),
+		tags: adopt(tags, current.tags, [pendingTag]),
+		explainers: adopt(
+			players.map(({ name }) => name),
+			current.explainers,
+			[pendingExplainer]
+		)
+	});
 	const draft = keepDraft(
 		'game',
 		// After a reload, what was still in the field is a chip like the others.
-		() => ({
-			...$state.snapshot(current),
-			before: basis,
-			categories: adopt(categories, current.categories, [pendingCategory]),
-			tags: adopt(tags, current.tags, [pendingTag]),
-			explainers: adopt(
-				players.map(({ name }) => name),
-				current.explainers,
-				[pendingExplainer]
-			)
-		}),
+		() => ({ ...entered(), before: basis }),
 		({ before, ...values }) => {
 			// A draft from an older version may not know all fields.
 			current = { ...current, ...values };
 			basis = before;
+			// It was stored just before sending, and the answer never arrived here.
+			unanswered = $state.snapshot(current);
 			restored = true;
 		}
 	);
@@ -194,6 +201,10 @@
 		problem ??
 			(error && !fields.includes(error.field ?? '') && !(Object.keys(groups) as Group[]).some((group) => holds(group, error.field)) ? error.message : null)
 	);
+	/** Entries from earlier can consist of characters nobody can see; the chip has to say so. */
+	const unseen = (entry: string) => (isVisible(entry) ? undefined : 'nothing visible');
+	const errorAtList = (field: string, sent: string[]) =>
+		errorAt(field) && !sent.every(isVisible) ? 'Nobody can see one of the names. Remove the entry “nothing visible”.' : errorAt(field);
 	const hint = (field: Estimable, text?: string) =>
 		[text, estimated.includes(field) && 'Estimated. If you change it, your value counts.']
 			.filter(Boolean)
@@ -235,7 +246,7 @@
 	/** The address of this page, which also leads back to it after signing in. */
 	const here = () => page.url.pathname + page.url.search;
 
-	const submit: SubmitFunction = ({ formElement, cancel }) => {
+	const submit: SubmitFunction = ({ formElement, formData, cancel }) => {
 		if (busy) return cancel();
 		busy = true;
 		problem = null;
@@ -243,6 +254,12 @@
 		notice = null;
 		restored = false;
 		pictureLost = false;
+		const sent = entered();
+		if (basis !== undefined) {
+			if (unanswered) basis = JSON.stringify(afterLostAnswer(JSON.parse(basis), unanswered, sent));
+			formData.set('before', basis);
+			unanswered = sent;
+		}
 		draft.save();
 		pictureDraft.save();
 		// Read now: by the time the answer arrives, the form may already be a different one.
@@ -263,6 +280,10 @@
 				// that would create a second game).
 				draft.clear();
 				pictureDraft.clear();
+				// If the form stays open, what was just saved is the new starting point. It need not contain what others
+				// have changed: saving again finds that by itself, because this form did not touch it.
+				if (basis !== undefined) basis = JSON.stringify(sent);
+				unanswered = null;
 				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
 				// When adding, the way leads to the form of the new game; when editing it stays this page.
 				const editUrl = picture ? here() : `/games/${saved}/edit`;
@@ -310,7 +331,17 @@
 			busy = false;
 			draft.clear();
 			pictureDraft.clear();
+			unanswered = null;
 			await update({ reset: false });
+			// Rejected: the message is about these values, which also contain what others have changed.
+			if (result.type === 'failure' && basis !== undefined && result.data?.before) {
+				const merged = result.data.values as GameFormValues;
+				current = mergedValues(merged, sent, entered());
+				pendingCategory = pendingTag = pendingExplainer = '';
+				basis = result.data.before as string;
+				// A location added elsewhere can only be shown, and thus sent again, once the page knows it.
+				if (merged.locationIds.some((id) => !locations.some((location) => location.id === id))) await invalidateAll();
+			}
 			await tick();
 			formElement.querySelector<HTMLElement>('[aria-invalid=true], fieldset[data-invalid]')?.focus();
 		};
@@ -452,7 +483,8 @@
 		options={categories}
 		maxlength={40}
 		hint={hint('categories', 'What kind of game is it? Type to find one or to create a new one.')}
-		error={errorAt('categories')}
+		error={errorAtList('categories', values.categories)}
+		note={unseen}
 		bind:value={current.categories}
 		bind:text={pendingCategory}
 	/>
@@ -463,7 +495,8 @@
 		options={tags}
 		maxlength={40}
 		hint={hint('tags', 'Whatever else you want to find again, for example Drafting, Card game or Two-player.')}
-		error={errorAt('tags')}
+		error={errorAtList('tags', values.tags)}
+		note={unseen}
 		bind:value={current.tags}
 		bind:text={pendingTag}
 	/>
@@ -534,7 +567,8 @@
 					options={players.map(({ name }) => name)}
 					maxlength={200}
 					hint="Type to find a player or to add a new one."
-					error={errorAt('newExplainers')}
+					error={errorAtList('newExplainers', values.explainers)}
+					note={unseen}
 					bind:value={current.explainers}
 					bind:text={pendingExplainer}
 				/>

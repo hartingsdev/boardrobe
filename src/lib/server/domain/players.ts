@@ -1,3 +1,4 @@
+import { dayText } from '#lib/games/format.js';
 import { nameSchema, textKey } from '#lib/games/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
@@ -186,15 +187,17 @@ export function renamePlayer(db: Database, accountId: number, id: number, name: 
 		dropDoubleGuests(db, accountId, { playerId: id });
 		const met = db
 			.prepare(
-				`SELECT 1 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
+				`SELECT g.title, p.played_on AS playedOn
+				 FROM play_players pp JOIN plays p ON p.id = pp.play_id AND p.account_id = ?
+				 JOIN games g ON g.id = p.game_id
 				 JOIN play_guests pg ON pg.play_id = pp.play_id
-				 WHERE pp.player_id = ? AND text_key(pg.name) = ? LIMIT 1`
+				 WHERE pp.player_id = ? AND text_key(pg.name) = ? ORDER BY p.played_on DESC, p.id DESC LIMIT 1`
 			)
-			.get(accountId, id, textKey(clean));
+			.get(accountId, id, textKey(clean)) as { title: string; playedOn: string } | undefined;
 		if (met) {
 			throw new DomainError(
 				'conflict',
-				`A guest called “${clean}” was in a play together with this player. Change that play first or choose another name.`,
+				`A guest called “${clean}” played “${met.title}” on ${dayText(met.playedOn)} together with this player. Change that play first or choose another name.`,
 				'name'
 			);
 		}

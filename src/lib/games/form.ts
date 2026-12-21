@@ -1,5 +1,6 @@
 // Translates between the form for games and `GameInput`. Also runs in the browser.
 import type { PosterSource } from '#lib/games/poster.js';
+import { key } from '#lib/ui/suggestions.js';
 import {
 	complexityOf,
 	ESTIMABLE,
@@ -299,49 +300,86 @@ export function keptEstimates(game: Game, input: Partial<GameInput>): Estimable[
 	return ESTIMABLE.filter((field) => game.estimated.includes(field) && same(field));
 }
 
-/** What the form was opened with, from its hidden field; empty if it is missing or unreadable. */
-function openedWith(data: FormData): Partial<Record<keyof GameFormValues, unknown>> {
-	try {
-		const before: unknown = JSON.parse(String(data.get('before') ?? 'null'));
-		return typeof before === 'object' && before !== null ? before : {};
-	} catch {
-		return {};
-	}
-}
-
 /** Text from a form has other line breaks than stored text, and the domain trims it. */
 const comparable = (value: unknown) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : canonical(value));
 const alike = (a: unknown, b: unknown) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 
+/** The entries of a list for comparing: names in another spelling (“solo” and “Solo”) are the same. */
+const keysOf = (list: unknown[]) => new Set(list.map((entry) => key(String(entry))));
+
+/** The number and the level that goes with it: they are one detail, given in one of two ways. */
+const complexityPair = (weight: string, complexity: string) => [weight.replace(',', '.'), weightComplexity(weight) ?? complexity];
+
 /**
- * The form on top of what is stored now (`current`), which others may have changed since it was opened. A field
- * the person did not touch keeps the stored value; in a list they changed, only what they added and removed
- * counts. If both changed the same single value, the form wins: it is the later decision. Without such changes by
- * others the form stays exactly as it is.
+ * The form on top of what is stored now (`current`), which others may have changed since it was opened (`before`,
+ * empty if that is not known). A field the person did not touch keeps the stored value; in a list they changed, only
+ * what they added and removed counts. If both changed the same single value, the form wins: it is the later decision.
+ * Without such changes by others the form stays exactly as it is.
  */
-export function onTopOf(current: GameFormValues, data: FormData): FormData {
-	const before = openedWith(data);
+export function onTopOf(current: GameFormValues, before: Partial<GameFormValues>, data: FormData): FormData {
 	const result = new FormData();
 	for (const [name, value] of data) result.append(name, value);
+	const take = (name: keyof GameFormValues, entries: (string | number)[]) => {
+		result.delete(name);
+		for (const entry of entries) result.append(name, String(entry));
+	};
 	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
+		if (name === 'complexity' || name === 'weight') continue;
 		const [old, now] = [before[name], current[name]];
 		// Archived games: the form does not ask for locations.
 		if (name === 'locationIds' && !data.has('locations')) continue;
-		if (old === undefined || Array.isArray(now) !== Array.isArray(old)) continue;
-		// The form does not ask for every field at all times, for the complexity not beside a number, for example.
+		if (old === undefined) continue;
 		const asked = Array.isArray(now) || data.has(name);
 		if (asked && alike(old, now)) continue;
-		let next: (string | number)[];
-		if (Array.isArray(now)) {
-			const [was, mine] = [(old as unknown[]).map(String), data.getAll(name).map(String)];
-			const kept = now.map(String).filter((entry) => mine.includes(entry) || !was.includes(entry));
-			next = [...kept, ...mine.filter((entry) => !was.includes(entry) && !kept.includes(entry))];
-		} else {
-			if (asked && !alike(old, data.get(name))) continue;
-			next = [now];
+		if (Array.isArray(now) && Array.isArray(old)) {
+			const mine = data.getAll(name).map(String);
+			const [was, chosen] = [keysOf(old), keysOf(mine)];
+			const kept = now.map(String).filter((entry) => chosen.has(key(entry)) || !was.has(key(entry)));
+			const there = keysOf(kept);
+			take(name, [...kept, ...mine.filter((entry) => !was.has(key(entry)) && !there.has(key(entry)))]);
+		} else if (!asked || alike(old, data.get(name))) take(name, [now as string]);
+	}
+	// The form does not ask for the level beside a number; whoever changes one of the two decides about both.
+	if (before.weight !== undefined && before.complexity !== undefined) {
+		const old = complexityPair(before.weight, before.complexity);
+		const mine = complexityPair(String(data.get('weight') ?? ''), String(data.get('complexity') ?? ''));
+		if (alike(old, mine) && !alike(old, complexityPair(current.weight, current.complexity))) {
+			take('weight', [current.weight]);
+			take('complexity', [current.complexity]);
 		}
-		result.delete(name);
-		for (const entry of next) result.append(name, String(entry));
+	}
+	return result;
+}
+
+/** `onTopOf` for values in the browser: `mine` on top of `current`, both coming from `before`. */
+export function mergedValues(current: GameFormValues, before: GameFormValues, mine: GameFormValues): GameFormValues {
+	const data = new FormData();
+	data.append('locations', '');
+	for (const [name, value] of Object.entries(mine)) for (const entry of [value].flat()) data.append(name, String(entry));
+	return submittedValues(onTopOf(current, before, data));
+}
+
+/**
+ * The starting point for the next attempt if nobody knows whether the last one (`attempt`) was saved, because the
+ * answer got lost. What the person has changed since then counts as a change to that attempt, so that taking something
+ * back is not mistaken for “not touched”; the rest still counts from `before`.
+ */
+export function afterLostAnswer(
+	before: Partial<GameFormValues>,
+	attempt: GameFormValues,
+	mine: GameFormValues
+): Partial<GameFormValues> {
+	const result: Record<string, unknown> = {};
+	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
+		const [old, tried, now] = [before[name], attempt[name], mine[name]];
+		if (old === undefined) continue;
+		if (Array.isArray(old) && Array.isArray(tried) && Array.isArray(now)) {
+			const [was, sent, chosen] = [keysOf(old), keysOf(tried), keysOf(now)];
+			const all = new Map([...old, ...tried, ...now].map((entry) => [key(String(entry)), entry]));
+			result[name] = [...all]
+				.filter(([entry]) => (chosen.has(entry) === sent.has(entry) ? was : sent).has(entry))
+				.map(([, entry]) => entry);
+		} else result[name] = alike(tried, now) ? old : tried;
 	}
 	return result;
 }

@@ -42,7 +42,7 @@ const opened = () => formValues(game(), allPlayers(fx.db, fx.a));
 /** Sends the form as the browser does; `before` is what it was opened with. */
 async function save(values: GameFormValues, changes: Partial<GameFormValues>, before: unknown = values, account = fx.a) {
 	const form = new FormData();
-	if (values.locationIds.length > 0) form.append('locations', '');
+	if (values.locationIds.length > 0 || changes.locationIds?.length) form.append('locations', '');
 	if (before !== null) form.append('before', typeof before === 'string' ? before : JSON.stringify(before));
 	for (const [name, value] of Object.entries({ ...values, ...changes })) {
 		for (const entry of Array.isArray(value) ? value : [value]) form.append(name, String(entry).replace(/\n/g, '\r\n'));
@@ -108,13 +108,54 @@ describe('saving the form of a game that somebody else has changed since it was 
 		expect(game()).toMatchObject({ title: 'Azul Mini', weight: null, complexity: 'light' });
 	});
 
-	it('gives a rejected form back as it was sent, together with what it was opened with', async () => {
+	it.each([
+		['a limit of the other change', { minPlayers: 5, maxPlayers: 6, bestPlayers: [] }, { maxPlayers: '3' }, { minPlayers: '5', maxPlayers: '3' }, { minPlayers: '2' }],
+		['the last location', {}, { locationIds: [] }, { locationIds: [] }, {}],
+		['a number in both lists', { bestPlayers: [], poorPlayers: [4] }, { bestPlayers: [3, 4] }, { bestPlayers: [4], poorPlayers: [4] }, { poorPlayers: [] }],
+		[
+			'too many tags',
+			{ tags: ['Drafting', 'Tiles', ...Array.from({ length: 18 }, (_, n) => `Tag ${n}`)] },
+			{ tags: ['Drafting', 'Tiles', 'Mine'] },
+			{ tags: ['Drafting', 'Tiles', ...Array.from({ length: 18 }, (_, n) => `Tag ${n}`), 'Mine'] },
+			{ tags: ['Mine'] }
+		]
+	] as [string, Partial<GameInput>, Partial<GameFormValues>, Partial<GameFormValues>, Partial<GameFormValues>][])(
+		'gives back what is really stored together with the change, so that it can be put right: %s',
+		async (_, other, mine, shown, fix) => {
+			const form = opened();
+			change(other);
+			const stored = opened();
+			const answer = await save(form, mine);
+			expect(answer).toMatchObject({ status: 400, data: { values: shown } });
+			expect(game()).toMatchObject(other);
+			const { values, before } = (answer as unknown as { data: { values: GameFormValues; before: string } }).data;
+			expect(JSON.parse(before)).toEqual(stored);
+			const put = Object.keys(fix).length > 0 ? fix : { locationIds: [attic] };
+			expect(await save(values, put, before)).toMatchObject(SAVED);
+			expect(formValues(game(), allPlayers(fx.db, fx.a))).toMatchObject({ ...shown, ...put });
+		}
+	);
+
+	it('takes complexity and number together: the choice in the form wins over a number set elsewhere', async () => {
 		const form = opened();
-		change({ maxPlayers: 5 });
-		const before = JSON.stringify(form);
-		const answer = await save(form, { title: ' ', maxPlayers: '4' }, before);
-		expect(answer).toMatchObject({ status: 400, data: { field: 'title', values: { maxPlayers: '4' }, before } });
-		expect(game().maxPlayers).toBe(5);
+		change({ weight: 3.5 });
+		await save(form, { complexity: 'medium' });
+		expect(game()).toMatchObject({ complexity: 'medium', weight: null });
+	});
+
+	it('takes complexity and number together: a number in the form wins over a choice made elsewhere', async () => {
+		const form = opened();
+		change({ complexity: 'heavy' });
+		await save(form, { weight: '2.5' });
+		expect(game()).toMatchObject({ complexity: 'medium', weight: 2.5 });
+	});
+
+	it('takes complexity and number together: whoever empties the number keeps the level they saw', async () => {
+		change({ weight: 2.5 });
+		const form = opened();
+		change({ weight: 3.5 });
+		await save(form, { weight: '' });
+		expect(game()).toMatchObject({ complexity: 'medium', weight: null });
 	});
 });
 
@@ -141,6 +182,20 @@ describe('saving the form of a game that nobody else has changed', () => {
 			expect(await save(opened(), { title: `Azul ${String(before).length}` }, before)).toMatchObject(SAVED);
 			expect(game()).toMatchObject({ title: `Azul ${String(before).length}`, locationIds: [home], tags: ['Drafting', 'Tiles'] });
 		}
+	});
+
+	it('treats a tampered starting point as missing', async () => {
+		const nested = '['.repeat(100_000) + ']'.repeat(100_000);
+		for (const before of ['{"tags":[{"toString":1}]}', `{"tags":${nested}}`, `{"title":${nested}}`, nested, '{"locationIds":["x"]}', '{"title":{"a":1}}', '{"__proto__":[1]}']) {
+			expect(await save(opened(), { title: `Azul ${before.length}` }, before)).toMatchObject(SAVED);
+			expect(game()).toMatchObject({ title: `Azul ${before.length}`, locationIds: [home], tags: ['Drafting', 'Tiles'] });
+		}
+	});
+
+	it('gives a rejected form back as it was sent', async () => {
+		const form = opened();
+		const answer = await save(form, { title: ' ', maxPlayers: '4', tags: ['Tiles'] });
+		expect(answer).toMatchObject({ status: 400, data: { field: 'title', values: { title: ' ', maxPlayers: '4', tags: ['Tiles'] }, before: JSON.stringify(form) } });
 	});
 
 	it('does not show or change the game of another account', async () => {

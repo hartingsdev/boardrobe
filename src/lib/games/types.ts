@@ -192,7 +192,7 @@ export function cutText(value: string, max: number): string {
 // cannot be shown (zero-width characters, soft hyphen, Hangul fillers) and the empty Braille pattern.
 const INVISIBLE = /^[\s\p{Cc}\p{Default_Ignorable_Code_Point}\u2800]*$/u;
 /** Can at least one character of a name be seen? */
-const isVisible = (value: string): boolean => !INVISIBLE.test(value);
+export const isVisible = (value: string): boolean => !INVISIBLE.test(value);
 
 const text = (label: string, max: number, missing: string) =>
 	z
