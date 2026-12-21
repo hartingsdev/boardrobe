@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '../support/test';
 import { brokenWords, extraLines, lineOnHover, underlines } from '../support/words';
 import { app, keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+import { todayInBerlin } from '../../src/lib/games/dates';
+import { addDays } from '../../src/lib/key-life';
 
 async function account(page: Page) {
 	const user = unique('stats').replace(' ', '-');
@@ -10,7 +12,8 @@ async function account(page: Page) {
 
 const list = (page: Page, name: string) => page.getByRole('region', { name });
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
-const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+/** The calendar day this many days ago, counted from today in Berlin like in the app. */
+const daysAgo = (days: number) => addDays(todayInBerlin(new Date()), -days);
 
 /** Games `Game 01` to `Game n`; the first with 9 plays, then 8, 6, after that 3 and fewer. */
 async function collection(key: string, n: number) {
