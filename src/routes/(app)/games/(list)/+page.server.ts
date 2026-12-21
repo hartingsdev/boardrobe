@@ -5,10 +5,10 @@ import type { Actions } from './$types';
 export const actions = {
 	/** The first location, created from the empty view. */
 	location: async ({ locals, request }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const name = String((await request.formData()).get('name') ?? '');
 		try {
-			createLocation(db, accountId, name);
+			createLocation(db, owner, name);
 		} catch (problem) {
 			return failed(problem, {});
 		}

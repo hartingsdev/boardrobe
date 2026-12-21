@@ -12,28 +12,28 @@ import type { Actions, PageServerLoad } from './$types';
 const playId = (value: string) => orNotFound(() => restId(value, NO_PLAY));
 
 export const load: PageServerLoad = ({ locals, params }) => {
-	const { db, accountId } = session(locals);
-	const play = orNotFound(() => getPlay(db, accountId, playId(params.id)));
-	return { play, ...playChoices(db, accountId, getGame(db, accountId, play.game.id), play) };
+	const { db, owner } = session(locals);
+	const play = orNotFound(() => getPlay(db, owner, playId(params.id)));
+	return { play, ...playChoices(db, owner, getGame(db, owner, play.game.id), play) };
 };
 
 export const actions = {
 	save: async ({ locals, params, request, url }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const id = playId(params.id);
 		// The request id belongs only to logging.
 		const { requestId: _, ...patch } = playFromForm(await request.formData());
 		try {
-			updatePlay(db, accountId, id, patch);
+			updatePlay(db, owner, id, patch);
 		} catch (problem) {
 			return failed(problem, {});
 		}
 		redirect(303, backTo(url));
 	},
 	delete: ({ locals, params, url }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const id = playId(params.id);
-		orNotFound(() => deletePlay(db, accountId, id));
+		orNotFound(() => deletePlay(db, owner, id));
 		redirect(303, backTo(url));
 	}
 } satisfies Actions;

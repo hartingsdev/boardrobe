@@ -7,15 +7,15 @@ import { APP_VERSION } from '#lib/server/version.js';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	return {
-		locations: listLocations(db, accountId).map(({ name }) => name),
+		locations: listLocations(db, owner).map(({ name }) => name),
 		version: APP_VERSION,
-		players: listPlayers(db, accountId).map(({ name }) => name),
-		categories: listLabels(CATEGORIES, db, accountId).map(({ name }) => name),
-		tags: listLabels(TAGS, db, accountId).map(({ name }) => name),
+		players: listPlayers(db, owner).map(({ name }) => name),
+		categories: listLabels(CATEGORIES, db, owner).map(({ name }) => name),
+		tags: listLabels(TAGS, db, owner).map(({ name }) => name),
 		/** Counted here: a game kept at several locations is in the number of each. */
-		shelved: searchGames(db, accountId, {}).length,
-		archived: searchGames(db, accountId, { archived: true }).length
+		shelved: searchGames(db, owner, {}).length,
+		archived: searchGames(db, owner, { archived: true }).length
 	};
 };

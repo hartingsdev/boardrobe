@@ -26,7 +26,7 @@ function end(expiresOn: string | null, today: string): { text: string; state: 'f
 }
 
 export const load: PageServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const { config } = getRuntime();
 	const today = todayInBerlin(new Date());
 	return {
@@ -34,7 +34,7 @@ export const load: PageServerLoad = ({ locals }) => {
 		/** Only with a separate client for AI programs: the id of the app's own client helps nobody without its secret. */
 		clientId: config.mcpClient?.clientId ?? null,
 		today,
-		keys: listKeys(db, accountId).map((key) => ({
+		keys: listKeys(db, owner).map((key) => ({
 			id: key.id,
 			name: key.name,
 			readOnly: key.readOnly,
@@ -69,19 +69,19 @@ function onlyInBackground(request: Request): void {
 export const actions = {
 	create: (event) => {
 		onlyInBackground(event.request);
-		return formAction(event, ({ db, accountId, form }) => {
+		return formAction(event, ({ db, owner, form }) => {
 			const name = parseInput(nameSchema, String(form.get('name') ?? ''), 'name');
 			const now = new Date();
 			const end = expiresOn(form, now);
-			return { name, secret: createKey(db, accountId, name, form.has('readOnly'), end, now).secret };
+			return { name, secret: createKey(db, owner, name, form.has('readOnly'), end, now).secret };
 		});
 	},
 	rotate: (event) => {
 		onlyInBackground(event.request);
-		return formAction(event, ({ db, accountId, form, id }) => {
+		return formAction(event, ({ db, owner, form, id }) => {
 			const now = new Date();
-			return rotateKey(db, accountId, id(), expiresOn(form, now), now);
+			return rotateKey(db, owner, id(), expiresOn(form, now), now);
 		});
 	},
-	revoke: (event) => formAction(event, ({ db, accountId, id }) => revokeKey(db, accountId, id()))
+	revoke: (event) => formAction(event, ({ db, owner, id }) => revokeKey(db, owner, id()))
 } satisfies Actions;

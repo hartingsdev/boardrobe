@@ -8,10 +8,10 @@ import { playChoices } from '#lib/server/play-choices.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const wanted = url.searchParams.get('game');
-	const game = wanted === null ? undefined : orNotFound(() => getGame(db, accountId, gameId(wanted)));
-	const choices = playChoices(db, accountId, game);
+	const game = wanted === null ? undefined : orNotFound(() => getGame(db, owner, gameId(wanted)));
+	const choices = playChoices(db, owner, game);
 	// It does not work without a game; the empty diary explains the way.
 	if (choices.games.length === 0) redirect(303, '/diary');
 	return { ...choices, gameId: game?.id };
@@ -19,11 +19,11 @@ export const load: PageServerLoad = ({ locals, url }) => {
 
 export const actions = {
 	default: async ({ locals, request, url }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const input = playFromForm(await request.formData());
 		let play;
 		try {
-			play = createPlay(db, accountId, input, new Date());
+			play = createPlay(db, owner, input, new Date());
 		} catch (problem) {
 			return failed(problem, {});
 		}

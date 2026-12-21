@@ -23,14 +23,14 @@ async function orMissing<T>(work: Promise<T>): Promise<T> {
 }
 
 export const GET: RequestHandler = async ({ locals, params, url }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const id = gameId(params.id);
 	const size = url.searchParams.get('size') ?? 'large';
 	// The identifier is part of the address: only that way may the answer be cached for a long time, because
 	// a different picture has a different address.
 	const version = url.searchParams.get('v');
 	if (!isSize(size) || !version) error(404, IMAGE_MESSAGES.missing);
-	const bytes = await orMissing(readImage(db, getRuntime().config, accountId, id, size, version));
+	const bytes = await orMissing(readImage(db, getRuntime().config, owner, id, size, version));
 	return new Response(new Uint8Array(bytes), {
 		headers: {
 			'content-type': 'image/webp',
@@ -93,15 +93,15 @@ async function readBody(request: Request): Promise<Uint8Array> {
  * SvelteKit would take the request for a form and not turn away other sites.
  */
 export const POST: RequestHandler = async ({ locals, params, request }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const id = gameId(params.id);
 	const { config } = getRuntime();
 	try {
 		// The game first: if it is not yours, the body is not read. Nor is it when the queue of conversions is
 		// full: until a slot is free, it would only take up memory.
-		requireGame(db, accountId, id);
+		requireGame(db, owner, id);
 		if (isBusy()) return busy();
-		const imageId = await saveImage(db, config, accountId, id, await readBody(request));
+		const imageId = await saveImage(db, config, owner, id, await readBody(request));
 		return json({ imageId });
 	} catch (problem) {
 		return failure(problem);
@@ -109,10 +109,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 };
 
 export const DELETE: RequestHandler = async ({ locals, params }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const id = gameId(params.id);
 	try {
-		await removeImage(db, getRuntime().config, accountId, id);
+		await removeImage(db, getRuntime().config, owner, id);
 		return new Response(null, { status: 204 });
 	} catch (problem) {
 		return failure(problem);

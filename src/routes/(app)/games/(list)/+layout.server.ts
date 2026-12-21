@@ -6,11 +6,11 @@ import type { LayoutServerLoad } from './$types';
 
 // Deliberately reads nothing from the address: filtering happens in the browser, without a new request.
 export const load: LayoutServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	return {
-		games: searchGames(db, accountId, {}),
-		locations: listLocations(db, accountId),
+		games: searchGames(db, owner, {}),
+		locations: listLocations(db, owner),
 		/** For “What shall we play?”. */
-		lastPlayed: lastPlayed(db, accountId)
+		lastPlayed: lastPlayed(db, owner)
 	};
 };

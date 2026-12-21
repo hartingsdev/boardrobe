@@ -6,10 +6,10 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = api(
 	{ write: true, body: 'optional' },
-	({ db, accountId, params, body }) => {
+	({ db, owner, params, body }) => {
 		const id = restId(params.id, NO_GAME);
 		const { locationId } = parseInput(restoreBodySchema, body ?? {});
-		return publicGame(restoreGame(db, accountId, id, locationId));
+		return publicGame(restoreGame(db, owner, id, locationId));
 	}
 );
 

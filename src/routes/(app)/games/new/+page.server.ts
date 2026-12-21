@@ -9,8 +9,8 @@ import { failed, session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, url }) => {
-	const { db, accountId } = session(locals);
-	const locations = listLocations(db, accountId);
+	const { db, owner } = session(locals);
+	const locations = listLocations(db, owner);
 	// It does not work without a location; the games view guides you through adding one.
 	if (locations.length === 0) redirect(303, '/games');
 	// From a search that found nothing (games view). Only a suggestion: saving checks it like any input.
@@ -18,19 +18,19 @@ export const load: PageServerLoad = ({ locals, url }) => {
 	return {
 		locations,
 		title,
-		categories: listLabels(CATEGORIES, db, accountId).map(({ name }) => name),
-		tags: listLabels(TAGS, db, accountId).map(({ name }) => name),
-		players: listPlayers(db, accountId)
+		categories: listLabels(CATEGORIES, db, owner).map(({ name }) => name),
+		tags: listLabels(TAGS, db, owner).map(({ name }) => name),
+		players: listPlayers(db, owner)
 	};
 };
 
 export const actions = {
 	default: async ({ locals, request }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const data = await request.formData();
 		let id;
 		try {
-			id = createGame(db, accountId, inputFromForm(data)).id;
+			id = createGame(db, owner, inputFromForm(data)).id;
 		} catch (problem) {
 			return failed(problem, { values: submittedValues(data) });
 		}

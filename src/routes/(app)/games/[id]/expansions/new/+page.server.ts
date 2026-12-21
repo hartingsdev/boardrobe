@@ -6,18 +6,18 @@ import { failed, gameId, orNotFound, queryWithoutAction, session } from '#lib/se
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params }) => {
-	const { db, accountId } = session(locals);
-	const { id, title } = orNotFound(() => getGame(db, accountId, gameId(params.id)));
+	const { db, owner } = session(locals);
+	const { id, title } = orNotFound(() => getGame(db, owner, gameId(params.id)));
 	return { game: { id, title } };
 };
 
 export const actions = {
 	default: async ({ locals, params, request, url }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const id = gameId(params.id);
 		const data = await request.formData();
 		try {
-			createExpansion(db, accountId, id, expansionFromForm(data));
+			createExpansion(db, owner, id, expansionFromForm(data));
 		} catch (problem) {
 			return failed(problem, {});
 		}

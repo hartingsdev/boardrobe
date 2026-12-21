@@ -9,33 +9,33 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 /** The expansion from the path; it has to belong to the game in the path. */
 function fromPath({ locals, params }: Pick<RequestEvent, 'locals' | 'params'>) {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const id = gameId(params.id);
-	const expansion = orNotFound(() => getExpansion(db, accountId, restId(params.expansion, NO_EXPANSION)));
+	const expansion = orNotFound(() => getExpansion(db, owner, restId(params.expansion, NO_EXPANSION)));
 	if (expansion.gameId !== id) error(404, NO_EXPANSION);
-	return { db, accountId, expansion };
+	return { db, owner, expansion };
 }
 
 export const load: PageServerLoad = (event) => {
-	const { db, accountId, expansion } = fromPath(event);
-	const { id, title } = getGame(db, accountId, expansion.gameId);
+	const { db, owner, expansion } = fromPath(event);
+	const { id, title } = getGame(db, owner, expansion.gameId);
 	return { game: { id, title }, expansion };
 };
 
 export const actions = {
 	save: async (event) => {
-		const { db, accountId, expansion } = fromPath(event);
+		const { db, owner, expansion } = fromPath(event);
 		const data = await event.request.formData();
 		try {
-			updateExpansion(db, accountId, expansion.id, expansionFromForm(data));
+			updateExpansion(db, owner, expansion.id, expansionFromForm(data));
 		} catch (problem) {
 			return failed(problem, {});
 		}
 		redirect(303, `/games/${expansion.gameId}${queryWithoutAction(event.url)}`);
 	},
 	delete: (event) => {
-		const { db, accountId, expansion } = fromPath(event);
-		orNotFound(() => deleteExpansion(db, accountId, expansion.id));
+		const { db, owner, expansion } = fromPath(event);
+		orNotFound(() => deleteExpansion(db, owner, expansion.id));
 		redirect(303, `/games/${expansion.gameId}${queryWithoutAction(event.url)}`);
 	}
 } satisfies Actions;

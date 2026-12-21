@@ -11,6 +11,7 @@ import { createLocation, listLocations, type LocationSummary } from '#lib/server
 import { createPlayer, listPlayers, type Player } from '#lib/server/domain/players.js';
 import { countPlays, listPlays, type Play, type PlayQuery } from '#lib/server/domain/plays.js';
 import { statistics, type Statistics } from '#lib/server/domain/stats.js';
+import type { Owner } from '#lib/server/scope.js';
 
 const recordId = (message: string) => z.number({ error: message }).int(message).positive(message);
 
@@ -114,17 +115,17 @@ export const briefGame = (game: Game): BriefGame => ({
 });
 
 /** The location that `createLocation` created, in the form of the list. */
-export function addLocation(db: Database, accountId: number, name: string): LocationSummary {
-	const id = createLocation(db, accountId, name);
-	const created = listLocations(db, accountId).find((location) => location.id === id);
+export function addLocation(db: Database, owner: Owner, name: string): LocationSummary {
+	const id = createLocation(db, owner, name);
+	const created = listLocations(db, owner).find((location) => location.id === id);
 	if (!created) throw new DomainError('not_found', 'This location doesn’t exist.');
 	return created;
 }
 
 /** The player that `createPlayer` created, in the form of the list. */
-export function addPlayer(db: Database, accountId: number, name: string): Player {
-	const id = createPlayer(db, accountId, name);
-	const created = listPlayers(db, accountId).find((player) => player.id === id);
+export function addPlayer(db: Database, owner: Owner, name: string): Player {
+	const id = createPlayer(db, owner, name);
+	const created = listPlayers(db, owner).find((player) => player.id === id);
 	if (!created) throw new DomainError('not_found', 'This player doesn’t exist.');
 	return created;
 }
@@ -147,22 +148,22 @@ export function publicStatistics({ mostPlayed, longestAgo, neverPlayed, noPlayYe
 /** The statistics for today (Berlin), including the day. */
 export function statisticsToday(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	now: Date
 ): Statistics & { today: string } {
 	const today = todayInBerlin(now);
-	return { today, ...statistics(db, accountId, today) };
+	return { today, ...statistics(db, owner, today) };
 }
 
 /** The plays matching the filters and, in `total`, the number of all matches even if `limit` shortens the list. */
 export function playsPage(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	filters: PlayQuery
 ): { plays: Play[]; total: number } {
 	// One transaction, so that list and number see the same state.
 	return db.transaction(() => ({
-		plays: listPlays(db, accountId, filters),
-		total: countPlays(db, accountId, filters)
+		plays: listPlays(db, owner, filters),
+		total: countPlays(db, owner, filters)
 	}))();
 }

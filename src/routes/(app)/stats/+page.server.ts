@@ -8,20 +8,20 @@ import type { Actions, PageServerLoad } from './$types';
 const BATCH = 200;
 
 export const load: PageServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
-	return statisticsRows(statistics(db, accountId, todayInBerlin(new Date())));
+	const { db, owner } = session(locals);
+	return statisticsRows(statistics(db, owner, todayInBerlin(new Date())));
 };
 
 export const actions = {
 	/** Sets for several games whether they had been played before the app. */
 	mark: (event) =>
-		formAction(event, ({ db, accountId, form }) => {
+		formAction(event, ({ db, owner, form }) => {
 			const ids = form.getAll('game').map(Number);
 			const played = form.get('played') === 'yes';
 			// The domain logic takes at most 200 per call; together it is still all or nothing.
 			db.transaction(() => {
 				for (let start = 0; start < ids.length; start += BATCH) {
-					setPlayedBefore(db, accountId, ids.slice(start, start + BATCH), played);
+					setPlayedBefore(db, owner, ids.slice(start, start + BATCH), played);
 				}
 			}).immediate();
 		})

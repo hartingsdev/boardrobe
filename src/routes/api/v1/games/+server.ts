@@ -16,12 +16,12 @@ export const GET: RequestHandler = api(
 			archived: 'bool'
 		}
 	},
-	({ db, accountId, filters }) => ({ games: searchGames(db, accountId, filters as GameQuery).map(publicGame) })
+	({ db, owner, filters }) => ({ games: searchGames(db, owner, filters as GameQuery).map(publicGame) })
 );
 
 export const POST: RequestHandler = api(
 	{ write: true, body: 'required', status: 201 },
-	({ db, accountId, body }) => publicGame(createGame(db, accountId, body as GameInput))
+	({ db, owner, body }) => publicGame(createGame(db, owner, body as GameInput))
 );
 
 export const fallback = methodNotAllowed('GET', 'POST');

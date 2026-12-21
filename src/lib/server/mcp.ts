@@ -55,6 +55,7 @@ import {
 	restoreBodySchema,
 	statisticsToday
 } from '#lib/server/operations.js';
+import type { Owner } from '#lib/server/scope.js';
 import { APP_VERSION } from '#lib/server/version.js';
 
 // The inputs of the tools have the same field names as the body of the REST API and come from the same
@@ -124,7 +125,7 @@ const GUESTS =
 
 interface ToolContext {
 	db: Database;
-	accountId: number;
+	owner: Owner;
 	readOnly: boolean;
 	now: Date;
 }
@@ -175,8 +176,8 @@ const TOOLS: Tool[] = [
 			`limit caps the list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}). get_game returns everything about a game.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
-		run: ({ limit, ...filters }, { db, accountId }) => {
-			const games = searchGames(db, accountId, filters);
+		run: ({ limit, ...filters }, { db, owner }) => {
+			const games = searchGames(db, owner, filters);
 			return {
 				total: games.length,
 				games: games.slice(0, limit ?? LIST_LIMIT.default).map(compactGame)
@@ -193,7 +194,7 @@ const TOOLS: Tool[] = [
 			'playedBefore and, in estimated, the fields that are estimated and do not come from a person.',
 		input: strict({ id: gameIdSchema }),
 		write: false,
-		run: ({ id }, { db, accountId }) => publicGame(getGame(db, accountId, id))
+		run: ({ id }, { db, owner }) => publicGame(getGame(db, owner, id))
 	}),
 
 	tool({
@@ -216,7 +217,7 @@ const TOOLS: Tool[] = [
 		input: newGameObjectSchema,
 		write: true,
 		destructive: false,
-		run: (args, { db, accountId }) => publicGame(createGame(db, accountId, args))
+		run: (args, { db, owner }) => publicGame(createGame(db, owner, args))
 	}),
 
 	tool({
@@ -245,7 +246,7 @@ const TOOLS: Tool[] = [
 		input: gameObjectSchema.partial().extend({ id: gameIdSchema }),
 		write: true,
 		destructive: true,
-		run: ({ id, ...patch }, { db, accountId }) => publicGame(updateGame(db, accountId, id, patch))
+		run: ({ id, ...patch }, { db, owner }) => publicGame(updateGame(db, owner, id, patch))
 	}),
 
 	tool({
@@ -258,7 +259,7 @@ const TOOLS: Tool[] = [
 		input: expansionObjectSchema.extend({ gameId: gameIdSchema }),
 		write: true,
 		destructive: false,
-		run: ({ gameId, ...input }, { db, accountId }) => createExpansion(db, accountId, gameId, input)
+		run: ({ gameId, ...input }, { db, owner }) => createExpansion(db, owner, gameId, input)
 	}),
 
 	tool({
@@ -272,7 +273,7 @@ const TOOLS: Tool[] = [
 		input: expansionObjectSchema.partial().extend({ id: expansionIdSchema }),
 		write: true,
 		destructive: true,
-		run: ({ id, ...patch }, { db, accountId }) => updateExpansion(db, accountId, id, patch)
+		run: ({ id, ...patch }, { db, owner }) => updateExpansion(db, owner, id, patch)
 	}),
 
 	tool({
@@ -284,8 +285,8 @@ const TOOLS: Tool[] = [
 		input: strict({ id: expansionIdSchema }),
 		write: true,
 		destructive: true,
-		run: ({ id }, { db, accountId }) => {
-			deleteExpansion(db, accountId, id);
+		run: ({ id }, { db, owner }) => {
+			deleteExpansion(db, owner, id);
 			return { deleted: true, id };
 		}
 	}),
@@ -301,7 +302,7 @@ const TOOLS: Tool[] = [
 		write: true,
 		destructive: true,
 		idempotent: true,
-		run: ({ id }, { db, accountId }) => publicGame(archiveGame(db, accountId, id))
+		run: ({ id }, { db, owner }) => publicGame(archiveGame(db, owner, id))
 	}),
 
 	tool({
@@ -314,7 +315,7 @@ const TOOLS: Tool[] = [
 		write: true,
 		destructive: false,
 		idempotent: true,
-		run: ({ id, locationId }, { db, accountId }) => publicGame(restoreGame(db, accountId, id, locationId))
+		run: ({ id, locationId }, { db, owner }) => publicGame(restoreGame(db, owner, id, locationId))
 	}),
 
 	tool({
@@ -327,8 +328,8 @@ const TOOLS: Tool[] = [
 		write: true,
 		destructive: true,
 		idempotent: true,
-		run: ({ ids, value }, { db, accountId }) => ({
-			updated: setPlayedBefore(db, accountId, ids, value)
+		run: ({ ids, value }, { db, owner }) => ({
+			updated: setPlayedBefore(db, owner, ids, value)
 		})
 	}),
 
@@ -365,7 +366,7 @@ const TOOLS: Tool[] = [
 		}),
 		write: true,
 		destructive: false,
-		run: ({ dryRun, rows }, { db, accountId }) => importGames(db, accountId, rows, dryRun)
+		run: ({ dryRun, rows }, { db, owner }) => importGames(db, owner, rows, dryRun)
 	}),
 
 	tool({
@@ -375,7 +376,7 @@ const TOOLS: Tool[] = [
 			'Lists the locations (shelves, rooms) with id, name, isMain (main location) and gameCount (games on the shelf, without archived ones).',
 		input: strict({}),
 		write: false,
-		run: (_args, { db, accountId }) => ({ locations: listLocations(db, accountId) })
+		run: (_args, { db, owner }) => ({ locations: listLocations(db, owner) })
 	}),
 
 	tool({
@@ -386,7 +387,7 @@ const TOOLS: Tool[] = [
 		input: nameBodySchema,
 		write: true,
 		destructive: false,
-		run: ({ name }, { db, accountId }) => addLocation(db, accountId, name)
+		run: ({ name }, { db, owner }) => addLocation(db, owner, name)
 	}),
 
 	tool({
@@ -397,7 +398,7 @@ const TOOLS: Tool[] = [
 			'Call it before you give a game categories. The user renames, merges and deletes them in the app under “My stuff”.',
 		input: strict({}),
 		write: false,
-		run: (_args, { db, accountId }) => ({ categories: listLabels(CATEGORIES, db, accountId) })
+		run: (_args, { db, owner }) => ({ categories: listLabels(CATEGORIES, db, owner) })
 	}),
 
 	tool({
@@ -408,7 +409,7 @@ const TOOLS: Tool[] = [
 			'Call it before you give a game tags. The user renames, merges and deletes them in the app under “My stuff”.',
 		input: strict({}),
 		write: false,
-		run: (_args, { db, accountId }) => ({ tags: listLabels(TAGS, db, accountId) })
+		run: (_args, { db, owner }) => ({ tags: listLabels(TAGS, db, owner) })
 	}),
 
 	tool({
@@ -419,9 +420,9 @@ const TOOLS: Tool[] = [
 			'Guests of a single play are only in that play.',
 		input: strict({}),
 		write: false,
-		run: (_args, { db, accountId }) => ({
-			players: listPlayers(db, accountId),
-			former: formerPlayers(db, accountId)
+		run: (_args, { db, owner }) => ({
+			players: listPlayers(db, owner),
+			former: formerPlayers(db, owner)
 		})
 	}),
 
@@ -434,7 +435,7 @@ const TOOLS: Tool[] = [
 		input: nameBodySchema,
 		write: true,
 		destructive: false,
-		run: ({ name }, { db, accountId }) => addPlayer(db, accountId, name)
+		run: ({ name }, { db, owner }) => addPlayer(db, owner, name)
 	}),
 
 	tool({
@@ -450,7 +451,7 @@ const TOOLS: Tool[] = [
 			'total is the number of all plays that match the filters; if it is larger than the list, limit has shortened the list.',
 		input: playListSchema,
 		write: false,
-		run: (filters, { db, accountId }) => playsPage(db, accountId, filters)
+		run: (filters, { db, owner }) => playsPage(db, owner, filters)
 	}),
 
 	tool({
@@ -471,7 +472,7 @@ const TOOLS: Tool[] = [
 		input: playObjectSchema,
 		write: true,
 		destructive: false,
-		run: (args, { db, accountId, now }) => createPlay(db, accountId, args, now)
+		run: (args, { db, owner, now }) => createPlay(db, owner, args, now)
 	}),
 
 	tool({
@@ -493,7 +494,7 @@ const TOOLS: Tool[] = [
 		input: playObjectSchema.omit({ requestId: true }).partial().extend({ id: playIdSchema }),
 		write: true,
 		destructive: true,
-		run: ({ id, ...patch }, { db, accountId, now }) => updatePlay(db, accountId, id, patch, now)
+		run: ({ id, ...patch }, { db, owner, now }) => updatePlay(db, owner, id, patch, now)
 	}),
 
 	tool({
@@ -504,8 +505,8 @@ const TOOLS: Tool[] = [
 		input: strict({ id: playIdSchema }),
 		write: true,
 		destructive: true,
-		run: ({ id }, { db, accountId }) => {
-			deletePlay(db, accountId, id);
+		run: ({ id }, { db, owner }) => {
+			deletePlay(db, owner, id);
 			return { deleted: true, id };
 		}
 	}),
@@ -521,8 +522,8 @@ const TOOLS: Tool[] = [
 			`totals says how many entries each list has in full; limit shortens every list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}).`,
 		input: strict({ limit: limitSchema.optional() }),
 		write: false,
-		run: ({ limit }, { db, accountId, now }) => {
-			const stats = statisticsToday(db, accountId, now);
+		run: ({ limit }, { db, owner, now }) => {
+			const stats = statisticsToday(db, owner, now);
 			const size = limit ?? LIST_LIMIT.default;
 			const withBrief = <T extends { game: Parameters<typeof briefGame>[0] }>(entries: T[]) =>
 				entries.slice(0, size).map(({ game, ...rest }) => ({ game: briefGame(game), ...rest }));
@@ -625,7 +626,7 @@ export function buildMcpServer(db: Database, _config: Config, caller: Caller): M
 	server.server.setRequestHandler(CallToolRequestSchema, ({ params }) =>
 		callTool(params.name, params.arguments, {
 			db,
-			accountId: caller.accountId,
+			owner: caller.owner,
 			readOnly: caller.readOnly,
 			now: new Date()
 		})

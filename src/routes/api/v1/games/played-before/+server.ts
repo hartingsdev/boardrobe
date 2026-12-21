@@ -3,9 +3,9 @@ import { parseInput } from '#lib/server/domain/errors.js';
 import { playedBeforeSchema, setPlayedBefore } from '#lib/server/domain/games.js';
 import type { RequestHandler } from './$types';
 
-export const POST: RequestHandler = api({ write: true, body: 'required' }, ({ db, accountId, body }) => {
+export const POST: RequestHandler = api({ write: true, body: 'required' }, ({ db, owner, body }) => {
 	const { ids, value } = parseInput(playedBeforeSchema, body);
-	return { updated: setPlayedBefore(db, accountId, ids, value) };
+	return { updated: setPlayedBefore(db, owner, ids, value) };
 });
 
 export const fallback = methodNotAllowed('POST');

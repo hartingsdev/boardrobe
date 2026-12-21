@@ -56,33 +56,33 @@ function openedWith(data: FormData): Partial<GameFormValues> | null {
 }
 
 export const load: PageServerLoad = ({ locals, params }) => {
-	const { db, accountId } = session(locals);
-	const game = orNotFound(() => getGame(db, accountId, gameId(params.id)));
+	const { db, owner } = session(locals);
+	const game = orNotFound(() => getGame(db, owner, gameId(params.id)));
 	// An archived game cannot be moved, so the form does not ask for it.
 	return {
 		game,
 		/** With plays it can only be archived, without them deleted. */
-		hasPlays: gameRank(db, accountId, game.id) !== null,
-		locations: game.archivedAt ? [] : listLocations(db, accountId),
-		categories: listLabels(CATEGORIES, db, accountId).map(({ name }) => name),
-		tags: listLabels(TAGS, db, accountId).map(({ name }) => name),
-		players: listPlayers(db, accountId),
+		hasPlays: gameRank(db, owner, game.id) !== null,
+		locations: game.archivedAt ? [] : listLocations(db, owner),
+		categories: listLabels(CATEGORIES, db, owner).map(({ name }) => name),
+		tags: listLabels(TAGS, db, owner).map(({ name }) => name),
+		players: listPlayers(db, owner),
 		/** Also those who were taken off the list: they can still explain the game. */
-		everybody: allPlayers(db, accountId)
+		everybody: allPlayers(db, owner)
 	};
 };
 
 export const actions = {
 	default: async ({ locals, params, request, url }) => {
-		const { db, accountId } = session(locals);
+		const { db, owner } = session(locals);
 		const id = gameId(params.id);
 		const data = await request.formData();
 		const before = openedWith(data);
 		let merged = data;
 		let stored: GameFormValues | undefined;
 		try {
-			changeGame(db, accountId, id, (game) => {
-				stored = formValues(game, allPlayers(db, accountId));
+			changeGame(db, owner, id, (game) => {
+				stored = formValues(game, allPlayers(db, owner));
 				merged = onTopOf(stored, before ?? {}, data);
 				const input = inputFromForm(merged);
 				return { ...input, estimated: keptEstimates(game, input) };
