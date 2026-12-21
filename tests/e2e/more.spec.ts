@@ -12,11 +12,26 @@ async function account(page: Page) {
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 const entry = (page: Page, name: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: name });
 
+test('“About and licences” names the licence, links to the source and lists the packages', async ({ page }) => {
+	await account(page);
+	await page.goto('/more');
+	await page.getByRole('link', { name: /About and licences/ }).click();
+	await expect(page).toHaveURL('/more/about');
+	const main = page.getByRole('main');
+	await expect(main).toContainText('GNU Affero General Public License');
+	await expect(main.getByRole('link', { name: 'Source code and licence text' })).toHaveAttribute('href', /^https:\/\/github\.com\//);
+	const list = main.locator('details');
+	await expect(list.getByRole('listitem')).toHaveCount(0);
+	await list.getByText(/\d+ packages/).click();
+	await expect(list.getByRole('listitem').filter({ hasText: 'better-sqlite3' })).toHaveCount(1);
+	await expect(list.getByRole('listitem').filter({ hasText: 'svelte' }).first()).toBeVisible();
+});
+
 test('“My stuff” names all areas in a fixed order, each has its page', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'People', 'Connect agent', 'Save a copy', 'Sign out'];
+	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'People', 'Connect agent', 'Save a copy', 'About and licences', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
 	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Who you play with', 'Your account']);
