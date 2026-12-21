@@ -51,6 +51,14 @@ describe('Dockerfile', () => {
 		expect(dockerfile).toMatch(/^\s+BODY_SIZE_LIMIT=11M(\s|$)/m);
 	});
 
+	it('takes the licences along, so that they reach whoever gets the image', () => {
+		expect(dockerfile).toMatch(/^COPY LICENSE THIRD-PARTY-NOTICES\.md \.\/$/m);
+		expect(dockerfile).toMatch(/^LABEL org\.opencontainers\.image\.licenses=AGPL-3\.0-only$/m);
+		const ignored = readFileSync(new URL('../../.dockerignore', import.meta.url), 'utf8');
+		expect(ignored).toMatch(/^\*\.md$[\s\S]*^!THIRD-PARTY-NOTICES\.md$/m);
+		expect(ignored).not.toMatch(/^LICENSE$/m);
+	});
+
 	it('installs sharp with the runtime packages and with scripts blocked', () => {
 		expect(packageJson.dependencies.sharp).toBeTruthy();
 		expect(packageJson.devDependencies?.sharp).toBeUndefined();
