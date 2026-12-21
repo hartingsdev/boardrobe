@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs } from '../support/api';
-import { todayInBerlin } from '../../src/lib/games/dates';
-import { addDays } from '../../src/lib/key-life';
+import { todayInBerlin } from '../../src/lib/shared/dates';
+import { addDays } from '../../src/lib/shared/key-life';
 
 // The rules are covered by tests/unit/suggest.test.ts; here it is about the sheet. Where the order matters, the
 // recommendation for the number of players fixes it, so that no test depends on chance.

@@ -1,9 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { z } from 'zod';
-import { todayInBerlin } from '#lib/games/dates.js';
-import { dayText } from '#lib/games/format.js';
-import { dateSchema, nameSchema } from '#lib/games/types.js';
-import { daysBetween, lastDay, LIFETIMES, lifetimeOf } from '#lib/key-life.js';
+import { dayText, todayInBerlin } from '#lib/shared/dates.js';
+import { dateSchema, nameSchema } from '#lib/shared/types.js';
+import { daysBetween, lastDay, LIFETIMES, lifetimeOf } from '#lib/shared/key-life.js';
 import { checkLastDay, createKey, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { formAction, session } from '#lib/server/pages.js';

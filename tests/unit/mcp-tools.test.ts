@@ -1,11 +1,11 @@
-import { COLOR_NAMES } from '#lib/games/form.js';
+import { COLOR_NAMES } from '#lib/shared/poster-source.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import { loadConfig } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
-import { ESTIMABLE, FEELS, MODES } from '#lib/games/types.js';
+import { ESTIMABLE, FEELS, MODES } from '#lib/shared/types.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { createLocation, deleteLocation } from '#lib/server/domain/locations.js';
 import { createPlay } from '#lib/server/domain/plays.js';

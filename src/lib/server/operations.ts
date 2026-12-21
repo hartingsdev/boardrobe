@@ -2,8 +2,8 @@
 // The domain logic itself checks every input once more; here is only what both interfaces describe in the
 // same way.
 import { z } from 'zod';
-import { todayInBerlin } from '#lib/games/dates.js';
-import { nameSchema, type Game } from '#lib/games/types.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
+import { nameSchema, type Game } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, strict } from '#lib/server/domain/errors.js';
 import { publicGame } from '#lib/server/domain/games.js';

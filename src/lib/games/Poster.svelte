@@ -3,8 +3,9 @@
 	load. Without `fill` in 3:4 format as wide as the space, with `fill` it fills it completely.
 -->
 <script lang="ts">
-	import { imageUrl, type ImageSize } from '#lib/games/picture.js';
-	import { posterSvg, type PosterSource } from '#lib/games/poster.js';
+	import { imageUrl, type ImageSize } from '#lib/shared/picture.js';
+	import { posterSvg } from '#lib/games/poster.js';
+	import type { PosterSource } from '#lib/shared/poster-source.js';
 
 	interface Props {
 		game: PosterSource & { imageId?: string | null };

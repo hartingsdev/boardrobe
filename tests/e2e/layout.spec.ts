@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../support/test';
-import { OUTCOME_REASONS } from '../../src/lib/games/types';
+import { OUTCOME_REASONS } from '../../src/lib/shared/types';
 import { freshUser, keyFor, restOk, signInAs, withDb } from '../support/api';
 
 // Quality of the layout, independent of the current look: it applies to every design of the app. The check

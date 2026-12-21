@@ -1,4 +1,4 @@
-import type { GameInput } from '#lib/games/types.js';
+import type { GameInput } from '#lib/shared/types.js';
 import { api, methodNotAllowed, restId } from '#lib/server/api.js';
 import { getGame, publicGame, updateGame } from '#lib/server/domain/games.js';
 import { NO_GAME } from '#lib/server/operations.js';

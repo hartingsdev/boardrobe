@@ -6,7 +6,7 @@ import {
 	type Tool as ProtocolTool
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { COLOR_NAMES } from '#lib/games/form.js';
+import { COLOR_NAMES } from '#lib/shared/poster-source.js';
 import {
 	ESTIMABLE,
 	FEELS,
@@ -17,7 +17,7 @@ import {
 	importRowSchema,
 	newGameObjectSchema,
 	playObjectSchema
-} from '#lib/games/types.js';
+} from '#lib/shared/types.js';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';

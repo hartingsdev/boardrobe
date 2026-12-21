@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '#lib/server/db.js';
 // Relative, because tests/e2e loads this module without Vite, where no `#lib` is resolved.
-import { todayInBerlin } from '../../games/dates.js';
-import { dateSchema } from '../../games/types.js';
+import { todayInBerlin } from '../../shared/dates.js';
+import { dateSchema } from '../../shared/types.js';
 import { DomainError, parseInput } from '../domain/errors.js';
 
 /** Who makes a request to MCP or REST. */

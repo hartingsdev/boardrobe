@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formValues, type GameFormValues } from '#lib/games/form.js';
-import type { GameInput } from '#lib/games/types.js';
+import type { GameInput } from '#lib/shared/types.js';
 import { testDb } from '../support/db';
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));

@@ -3,7 +3,7 @@ import { constants, type Dirent } from 'node:fs';
 import { access, copyFile, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
-import { todayInBerlin } from '#lib/games/dates.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 

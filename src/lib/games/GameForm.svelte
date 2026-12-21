@@ -8,7 +8,6 @@
 	import {
 		afterLostAnswer,
 		chooseCount,
-		COLOR_NAMES,
 		countAvailable,
 		countChoices,
 		MOTIF_CHOICES,
@@ -18,14 +17,16 @@
 		mergedValues,
 		weightComplexity
 	} from '#lib/games/form.js';
-	import { COMPLEXITY_LABELS, dayText, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
+	import { COLOR_NAMES } from '#lib/shared/poster-source.js';
+	import { COMPLEXITY_LABELS, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
+	import { dayText } from '#lib/shared/dates.js';
 	import PictureField from '#lib/games/PictureField.svelte';
-	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/games/picture.js';
+	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/shared/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
-	import { FEELS, isVisible, MODES, type Estimable } from '#lib/games/types.js';
+	import { FEELS, isVisible, MODES, type Estimable } from '#lib/shared/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';

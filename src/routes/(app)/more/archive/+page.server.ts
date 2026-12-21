@@ -1,5 +1,5 @@
-import { todayInBerlin } from '#lib/games/dates.js';
-import { posterOf } from '#lib/games/poster.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
+import { posterOf } from '#lib/shared/poster-source.js';
 import { deleteGame, restoreGame, searchGames } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { statistics } from '#lib/server/domain/stats.js';

@@ -5,7 +5,7 @@
 // `random` and is always the same for the same game; the order of the calls is therefore part of
 // the picture.
 import type { Palette } from '#lib/games/poster.js';
-import type { MotifName } from '#lib/games/types.js';
+import type { MotifName } from '#lib/shared/types.js';
 
 /** Returns the next number from 0 to below 1 on each call. */
 export type Random = () => number;

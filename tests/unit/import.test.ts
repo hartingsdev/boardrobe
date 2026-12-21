@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { archiveGame, createGame, getGame, searchGames } from '#lib/server/domain/games.js';
 import { importGames, type ImportResult } from '#lib/server/domain/import.js';
 import { createLocation, listLocations } from '#lib/server/domain/locations.js';
-import { TITLE_MAX } from '#lib/games/types.js';
+import { TITLE_MAX } from '#lib/shared/types.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 

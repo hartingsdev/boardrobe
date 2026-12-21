@@ -4,7 +4,7 @@
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft, KEPT } from '#lib/games/submit.js';
-	import { DEFAULT_LIFETIME, type Lifetime } from '#lib/key-life.js';
+	import { DEFAULT_LIFETIME, type Lifetime } from '#lib/shared/key-life.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import CopyButton from '#lib/ui/CopyButton.svelte';

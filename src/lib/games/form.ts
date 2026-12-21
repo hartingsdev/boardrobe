@@ -1,5 +1,5 @@
 // Translates between the form for games and `GameInput`. Also runs in the browser.
-import type { PosterSource } from '#lib/games/poster.js';
+import { COLOR_NAMES, type PosterSource } from '#lib/shared/poster-source.js';
 import { key } from '#lib/ui/suggestions.js';
 import {
 	complexityOf,
@@ -11,7 +11,7 @@ import {
 	type GameInput,
 	type Mode,
 	type MotifName
-} from '#lib/games/types.js';
+} from '#lib/shared/types.js';
 
 /**
  * The fields of the form as they are in the browser: text, and for lists to choose from what is chosen.
@@ -109,9 +109,6 @@ const MOTIF_LABELS: Record<MotifName, string> = {
 export const MOTIF_CHOICES = Object.entries(MOTIF_LABELS)
 	.map(([value, label]) => ({ value, label }))
 	.sort((a, b) => a.label.localeCompare(b.label, 'en'));
-
-/** The names of the poster colours 1 to 8, in the order of `PALETTES`. */
-export const COLOR_NAMES = ['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac'];
 
 /** The two lists of the recommended player count. */
 export type CountList = 'bestPlayers' | 'poorPlayers';

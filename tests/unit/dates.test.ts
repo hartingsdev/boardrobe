@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { todayInBerlin } from '#lib/games/dates.js';
+import { dayText, todayInBerlin } from '#lib/shared/dates.js';
+
+describe('dayText', () => {
+	it('writes days in British English and independently of the time zone', () => {
+		expect(dayText('2026-12-01')).toBe('1 Dec 2026');
+	});
+});
 
 describe('todayInBerlin', () => {
 	it('uses Berlin time, in winter and in summer', () => {
@@ -20,7 +26,7 @@ describe('todayInBerlin', () => {
 	});
 
 	it('belongs in a module without server and Node imports, so that the browser can use it', () => {
-		const source = readFileSync(new URL('../../src/lib/games/dates.ts', import.meta.url), 'utf8');
+		const source = readFileSync(new URL('../../src/lib/shared/dates.ts', import.meta.url), 'utf8');
 		expect(source).not.toMatch(/^\s*import\b/mu);
 		expect(source).not.toMatch(/\bnode:|better-sqlite3|#lib\/server/u);
 	});

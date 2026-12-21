@@ -1,8 +1,8 @@
 <!-- How long a key should work: a template or a day of one's own. Fields `lifetime` and `until` of the form around it. -->
 <script lang="ts">
-	import { dayText } from '#lib/games/format.js';
+	import { dayText } from '#lib/shared/dates.js';
 	import type { Sender } from '#lib/games/sender.svelte.js';
-	import { lastDay, LIFETIME_LABELS, LIFETIMES, type Lifetime } from '#lib/key-life.js';
+	import { lastDay, LIFETIME_LABELS, LIFETIMES, type Lifetime } from '#lib/shared/key-life.js';
 	import Field from '#lib/ui/Field.svelte';
 
 	interface Props {

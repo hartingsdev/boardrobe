@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IMAGE_MESSAGES, imageUrl, MAX_IMAGE_BYTES, savedWithoutPicture } from '#lib/games/picture.js';
+import { IMAGE_MESSAGES, imageUrl, MAX_IMAGE_BYTES, savedWithoutPicture } from '#lib/shared/picture.js';
 import { applyPicture, chosenProblem, deletePicture, gameIdFromLocation, uploadPicture } from '#lib/games/picture-upload.js';
 
 describe('imageUrl', () => {

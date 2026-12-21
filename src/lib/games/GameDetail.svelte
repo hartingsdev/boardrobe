@@ -12,7 +12,6 @@
 		bggText,
 		capital,
 		COMPLEXITY_LABELS,
-		dayText,
 		editionText,
 		expansionFacts,
 		type ListedPlay,
@@ -26,10 +25,11 @@
 		styleText,
 		UNKNOWN
 	} from '#lib/games/format.js';
+	import { dayText } from '#lib/shared/dates.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import Section from '#lib/games/Section.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
-	import type { Estimable, Game } from '#lib/games/types.js';
+	import type { Estimable, Game } from '#lib/shared/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';

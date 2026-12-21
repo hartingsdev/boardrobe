@@ -18,7 +18,7 @@ import {
 	MAX_IMAGE_BYTES,
 	MAX_IMAGE_PIXELS,
 	type ImageSize
-} from '#lib/games/picture.js';
+} from '#lib/shared/picture.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';

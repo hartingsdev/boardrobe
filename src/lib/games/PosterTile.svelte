@@ -3,7 +3,7 @@
 	import { ratingText, shortFacts } from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import Words from '#lib/games/Words.svelte';
-	import type { Game } from '#lib/games/types.js';
+	import type { Game } from '#lib/shared/types.js';
 
 	interface Props {
 		game: Game;

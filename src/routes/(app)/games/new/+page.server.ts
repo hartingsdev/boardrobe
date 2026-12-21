@@ -1,6 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { inputFromForm, submittedValues } from '#lib/games/form.js';
-import { cutText, TITLE_MAX } from '#lib/games/types.js';
+import { cutText, TITLE_MAX } from '#lib/shared/types.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { createGame } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';

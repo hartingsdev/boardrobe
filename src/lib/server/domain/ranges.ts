@@ -1,4 +1,4 @@
-import type { Game } from '#lib/games/types.js';
+import type { Game } from '#lib/shared/types.js';
 import { DomainError } from '#lib/server/domain/errors.js';
 
 /** The upper limit of a range must not be below the lower one; for games and expansions. */

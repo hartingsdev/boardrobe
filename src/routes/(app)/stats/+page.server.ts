@@ -1,4 +1,4 @@
-import { todayInBerlin } from '#lib/games/dates.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
 import { statisticsRows } from '#lib/games/statistics-rows.js';
 import { setPlayedBefore } from '#lib/server/domain/games.js';
 import { statistics } from '#lib/server/domain/stats.js';

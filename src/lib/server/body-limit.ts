@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { MAX_IMAGE_BYTES } from '#lib/games/picture.js';
+import { MAX_IMAGE_BYTES } from '#lib/shared/picture.js';
 
 /**
  * The body of a request may be this large, except when uploading a picture: 512 KB. The Node server has

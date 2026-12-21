@@ -1,4 +1,4 @@
-import { cutText, importRowSchema, textKey, TITLE_MAX, type ImportRow } from '#lib/games/types.js';
+import { cutText, importRowSchema, textKey, TITLE_MAX, type ImportRow } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { createGame } from '#lib/server/domain/games.js';

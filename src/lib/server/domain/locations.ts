@@ -1,4 +1,4 @@
-import { nameSchema, textKey } from '#lib/games/types.js';
+import { nameSchema, textKey } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 

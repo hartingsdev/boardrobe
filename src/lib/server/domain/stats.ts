@@ -1,4 +1,4 @@
-import { dateSchema, type Game } from '#lib/games/types.js';
+import { dateSchema, type Game } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { getGame, searchGames } from '#lib/server/domain/games.js';
 import { listPlayers, type Player } from '#lib/server/domain/players.js';

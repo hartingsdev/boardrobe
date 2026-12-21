@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Game, GameInput, PlayInput } from '#lib/games/types.js';
+import type { Game, GameInput, PlayInput } from '#lib/shared/types.js';
 import { archiveGame, createGame, getGame } from '#lib/server/domain/games.js';
 import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, setRegular } from '#lib/server/domain/players.js';

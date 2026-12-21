@@ -1,5 +1,5 @@
 // Translates between the form for plays and `PlayInput`. Also runs in the browser.
-import { textKey, type Game, type Outcome, type OutcomeReason, type Play, type PlayInput } from '#lib/games/types.js';
+import { textKey, type Game, type Outcome, type OutcomeReason, type Play, type PlayInput } from '#lib/shared/types.js';
 
 /** The option “location stays as it is saved”, even if it no longer exists. */
 export const KEEP = 'keep';

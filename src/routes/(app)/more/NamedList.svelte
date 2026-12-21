@@ -12,7 +12,7 @@
 	import Poster from '#lib/games/Poster.svelte';
 	import { samplePoster } from '#lib/games/poster.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
-	import type { MotifName } from '#lib/games/types.js';
+	import type { MotifName } from '#lib/shared/types.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';

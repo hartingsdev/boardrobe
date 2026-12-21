@@ -5,7 +5,7 @@
 <script lang="ts">
 	import { monthGrid, WEEKDAYS } from '#lib/games/diary.js';
 	import Poster from '#lib/games/Poster.svelte';
-	import type { PosterGame } from '#lib/games/poster.js';
+	import type { PosterGame } from '#lib/shared/poster-source.js';
 
 	interface Props {
 		/** `YYYY-MM` */

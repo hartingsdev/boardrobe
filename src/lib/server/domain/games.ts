@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { todayInBerlin } from '#lib/games/dates.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
 import {
 	ESTIMABLE,
 	complexityOf,
@@ -14,7 +14,7 @@ import {
 	type Game,
 	type GameInput,
 	type NewGameInput
-} from '#lib/games/types.js';
+} from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { CATEGORIES, TAGS, namesJson, setGameLabels } from '#lib/server/domain/labels.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';

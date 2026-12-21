@@ -5,10 +5,10 @@
 -->
 <script lang="ts">
 	import { MINUTE_OPTIONS, PLAYER_OPTIONS, type GameFilter } from '#lib/games/filter.js';
-	import { todayInBerlin } from '#lib/games/dates.js';
+	import { todayInBerlin } from '#lib/shared/dates.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { missingText, obstacle, obstacleText, reasonText, suggestions } from '#lib/games/suggest.js';
-	import type { Game } from '#lib/games/types.js';
+	import type { Game } from '#lib/shared/types.js';
 	import Words from '#lib/games/Words.svelte';
 	import Button from '#lib/ui/Button.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
