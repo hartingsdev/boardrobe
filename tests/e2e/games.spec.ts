@@ -1,7 +1,7 @@
 import { photo } from '../support/pictures';
 import { brokenWords, splitWords } from '../support/words';
 import { expect, test, type Page } from '../support/test';
-import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+import { app, keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
 
 // Every test has an account of its own (games-*); other files run in parallel on the same database.
 async function account(page: Page) {
@@ -867,7 +867,7 @@ test('without JavaScript, an invalid motif or an invalid colour gives the form w
 	const locationId = String(await newLocation(key));
 	for (const wrong of <Record<string, string>[]>[{ color: '99' }, { motif: 'dragon' }, { motif: 'constructor' }]) {
 		const response = await page.request.post('/games/new', {
-			headers: { origin: 'http://127.0.0.1:4173', accept: 'text/html' },
+			headers: { origin: app, accept: 'text/html' },
 			form: { title: 'Azul', locationId, ...wrong }
 		});
 		expect(response.status(), JSON.stringify(wrong)).toBe(400);
@@ -1391,7 +1391,7 @@ test('other people’s games do not exist, not even for changing', async ({ page
 	expect((await page.goto('/games/abc'))!.status()).toBe(404);
 	for (const action of ['move', 'confirm', 'archive', 'delete']) {
 		const response = await page.request.post(`/games/${game.id}?/${action}`, {
-			headers: { origin: 'http://127.0.0.1:4173' },
+			headers: { origin: app },
 			form: { locationId: String(own), field: 'categories' },
 			maxRedirects: 0
 		});

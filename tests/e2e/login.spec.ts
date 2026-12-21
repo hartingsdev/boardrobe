@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { expect, test, type Page } from '../support/test';
-
-const provider = 'http://127.0.0.1:4174';
-const app = 'http://127.0.0.1:4173';
+import { app, provider } from '../support/ports';
 
 /** Completes the sign-in as `user` on the page of the test service. */
 async function signIn(page: Page, user: string) {
