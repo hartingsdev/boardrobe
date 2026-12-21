@@ -7,6 +7,7 @@
 // - READS: whatever shows data and can be called without somebody else’s id.
 // - FOREIGN: every id that can be given, in the address or in the input, once as one of Anna’s.
 // - NAMES: whatever takes a name. The same name in another account must not matter.
+// - OWN: every other change, made to one’s own records. It has to work and must not reach any further.
 // - EXCEPTIONS: the few that have nothing to do with accounts, with the reason.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -17,9 +18,11 @@ import {
 	offered,
 	page,
 	rest,
+	spreadIds,
 	startApp,
 	tool,
 	visitor,
+	type Answer,
 	type App,
 	type Call,
 	type Form,
@@ -28,8 +31,15 @@ import {
 } from '../support/isolation';
 import { picture } from '../support/pictures';
 
-/** Is in every text Anna stores. Ben only ever writes it in lower case, so it can only come from her. */
+/** Is in every text Anna stores. Everybody else only ever writes it in capitals, see `same` and `leaked`. */
 const MARK = 'Zebrafalcon';
+
+/** A name as Anna has it, in the spelling of the others. */
+const same = (what: string) => `${MARK} ${what}`.toUpperCase();
+
+/** Is there anything of Anna’s in the answer, in her spelling or as a key for comparison (`name_key`)? */
+const leaked = ({ all }: Answer): boolean =>
+	all.replaceAll(MARK.toUpperCase(), '').toLowerCase().includes(MARK.toLowerCase());
 
 /** The records of an account that can be named by id, plus its names. */
 interface Ids {
@@ -43,11 +53,20 @@ interface Ids {
 	key: Id;
 	/** Identifier of a picture, part of its address. */
 	image: Id;
-	/** Name of a player and of a location. */
-	name: string;
+	playerName: string;
+	locationName: string;
 }
 
-const RECORDS = ['location', 'game', 'expansion', 'player', 'play', 'category', 'tag', 'key', 'image', 'name'] as const;
+/** Records nothing else refers to, so that they can be deleted, merged or added. */
+interface Own extends Ids {
+	/** The main location; no game is there. */
+	mainLocation: Id;
+	spareLocation: Id;
+	spareGame: Id;
+	sparePlayer: Id;
+	spareCategory: Id;
+	spareTag: Id;
+}
 
 /** What nobody has. The answer to one of Anna’s ids has to be the same as to these. */
 const NOTHING: Ids = {
@@ -60,7 +79,8 @@ const NOTHING: Ids = {
 	tag: 900007,
 	key: 900008,
 	image: '0'.repeat(32),
-	name: 'somebody unheard of'
+	playerName: 'somebody unheard of',
+	locationName: 'somewhere unheard of'
 };
 
 const LIST = '/(app)/games/(list)';
@@ -90,9 +110,9 @@ const READS = (mine: Ids): Call[] => [
 	rest('GET', '/categories'),
 	rest('GET', '/games'),
 	rest('GET', '/games', {}, undefined, { archived: true }),
-	rest('GET', '/games', {}, undefined, { text: MARK.toLowerCase() }),
-	rest('GET', '/games', {}, undefined, { category: `${MARK} category`.toLowerCase() }),
-	rest('GET', '/games', {}, undefined, { tag: `${MARK} tag`.toLowerCase() }),
+	rest('GET', '/games', {}, undefined, { text: MARK.toUpperCase() }),
+	rest('GET', '/games', {}, undefined, { category: same('category') }),
+	rest('GET', '/games', {}, undefined, { tag: same('tag') }),
 	rest('GET', '/games/[id]', { id: mine.game }),
 	rest('GET', '/locations'),
 	rest('GET', '/players'),
@@ -101,7 +121,7 @@ const READS = (mine: Ids): Call[] => [
 	rest('GET', '/tags'),
 	tool('search_games'),
 	tool('search_games', { archived: true }),
-	tool('search_games', { text: MARK.toLowerCase() }),
+	tool('search_games', { text: MARK.toUpperCase() }),
 	tool('get_game', { id: mine.game }),
 	tool('list_locations'),
 	tool('list_categories'),
@@ -143,7 +163,7 @@ const playLinks = (theirs: Ids, mine: Ids): Form[] => [
 	{ locationId: theirs.location },
 	{ playerIds: [mine.player, theirs.player] },
 	{ expansionIds: [mine.expansion, theirs.expansion] },
-	{ winners: [theirs.name] }
+	{ winners: [theirs.playerName] }
 ];
 
 const playForm = (mine: Ids, change: Form = {}): Form => ({
@@ -233,7 +253,7 @@ const FOREIGN = (theirs: Ids, mine: Ids, image: Uint8Array): Call[] => {
 		rest('PATCH', '/plays/[id]', { id: theirs.play }, { note: 'Taken' }),
 		rest('DELETE', '/plays/[id]', { id: theirs.play }),
 		rest('POST', '/games/import', {}, { dryRun: false, rows: [{ ...row, explainerIds: [theirs.player] }] }),
-		rest('POST', '/games/import', {}, { dryRun: false, rows: [{ ...row, location: theirs.name }] }),
+		rest('POST', '/games/import', {}, { dryRun: false, rows: [{ ...row, location: theirs.locationName }] }),
 
 		// MCP
 		tool('search_games', { locationId: theirs.location }),
@@ -247,7 +267,7 @@ const FOREIGN = (theirs: Ids, mine: Ids, image: Uint8Array): Call[] => {
 		tool('restore_game', { id: mine.game, locationId: theirs.location }),
 		tool('set_played_before', { ids: [mine.game, theirs.game], value: true }),
 		tool('import_games', { dryRun: false, rows: [{ ...row, explainerIds: [theirs.player] }] }),
-		tool('import_games', { dryRun: false, rows: [{ ...row, location: theirs.name }] }),
+		tool('import_games', { dryRun: false, rows: [{ ...row, location: theirs.locationName }] }),
 		tool('list_plays', { gameId: theirs.game }),
 		tool('update_play', { id: theirs.play, note: 'Taken' }),
 		tool('delete_play', { id: theirs.play }),
@@ -270,9 +290,6 @@ const FOREIGN = (theirs: Ids, mine: Ids, image: Uint8Array): Call[] => {
 		])
 	];
 };
-
-/** A name as Anna has it, in the spelling of Ben. */
-const same = (what: string) => `${MARK} ${what}`.toLowerCase();
 
 /** Each of these works in a fresh account, although Anna uses the same names (and the same request id). */
 const NAMES = (mine: Ids): Call[] => {
@@ -331,10 +348,63 @@ const NAMES = (mine: Ids): Call[] => {
 		tool('add_expansion', { gameId: mine.game, name: same('expansion') }),
 		tool('update_expansion', { id: mine.expansion, name: same('expansion') }),
 		tool('log_play', { ...play, gameId: mine.game, requestId: same('request') }),
-		tool('update_play', { id: mine.play, ...play }),
+		tool('update_play', { id: mine.play, ...play })
+	];
+};
+
+/**
+ * Changes to one’s own records that work, each in a fresh account. The last call is the one that counts, those before
+ * it prepare something. With NAMES this has to contain everything that changes data.
+ */
+const OWN = (mine: Own, image: Uint8Array): Call[][] => {
+	const archive = (id: Id) => rest('POST', '/games/[id]/archive', { id });
+	const upload = http('POST', `${GAME}/image`, { id: mine.game }, { bytes: image });
+	const labels = (route: string, id: Id, spare: Id) => [
+		[action(route, 'merge', {}, { id, targetId: spare })],
+		[action(route, 'delete', {}, { id })]
+	];
+	const played = [true, false].flatMap((value) => [
+		[action('/(app)/stats', 'mark', {}, { game: mine.game, played: value ? 'yes' : 'no' })],
+		[rest('POST', '/games/played-before', {}, { ids: [mine.game], value })],
+		[tool('set_played_before', { ids: [mine.game], value })]
+	]);
+	return [
+		[action('/(app)/diary/[id]', 'delete', { id: mine.play })],
+		[action(`${LIST}/[id]`, 'move', { id: mine.game }, { add: mine.spareLocation })],
+		[action(`${LIST}/[id]`, 'confirm', { id: mine.game }, { field: 'minPlayers' })],
+		[action(`${LIST}/[id]`, 'archive', { id: mine.game })],
+		[action(`${LIST}/[id]`, 'delete', { id: mine.spareGame })],
+		[action(EXPANSION, 'delete', { id: mine.game, expansion: mine.expansion })],
+		[action(`${MORE}/access`, 'rotate', {}, { id: mine.key, lifetime: 'custom', until: '2999-12-31' })],
+		[action(`${MORE}/access`, 'revoke', {}, { id: mine.key })],
+		[archive(mine.game), action(`${MORE}/archive`, 'restore', {}, { id: mine.game })],
+		[archive(mine.game), action(`${MORE}/archive`, 'restore', {}, { id: mine.game, locationId: mine.spareLocation })],
+		[archive(mine.spareGame), action(`${MORE}/archive`, 'delete', {}, { id: mine.spareGame })],
+		...labels(`${MORE}/categories`, mine.category, mine.spareCategory),
+		...labels(`${MORE}/tags`, mine.tag, mine.spareTag),
+		[action(`${MORE}/locations`, 'main', {}, { id: mine.spareLocation })],
+		[action(`${MORE}/locations`, 'delete', {}, { id: mine.spareLocation })],
+		// Another one becomes the main location.
+		[action(`${MORE}/locations`, 'delete', {}, { id: mine.mainLocation })],
+		[action(`${MORE}/players`, 'retire', {}, { id: mine.player })],
+		[action(`${MORE}/players`, 'retire', {}, { id: mine.player }), action(`${MORE}/players`, 'restore', {}, { id: mine.player })],
+		[action(`${MORE}/players`, 'delete', {}, { id: mine.sparePlayer })],
+		...played,
+		[upload],
+		[upload, http('DELETE', `${GAME}/image`, { id: mine.game })],
+
+		[archive(mine.game)],
+		[archive(mine.game), rest('POST', '/games/[id]/restore', { id: mine.game })],
+		[rest('DELETE', '/expansions/[id]', { id: mine.expansion })],
+		[rest('DELETE', '/plays/[id]', { id: mine.play })],
+
+		[tool('archive_game', { id: mine.game })],
+		[archive(mine.game), tool('restore_game', { id: mine.game })],
+		[tool('delete_expansion', { id: mine.expansion })],
+		[tool('delete_play', { id: mine.play })],
 
 		// Signing out ends the own session and no other.
-		http('POST', '/auth/logout')
+		[http('POST', '/auth/logout')]
 	];
 };
 
@@ -345,32 +415,53 @@ async function done(who: Visitor, call: Call): Promise<any> {
 	return call.surface.startsWith('action') || answer.body === '' ? null : JSON.parse(answer.body);
 }
 
-/** One of everything, all of it small. */
-async function little(who: Visitor): Promise<Ids> {
-	const location = (await done(who, rest('POST', '/locations', {}, { name: 'Ben’s shelf' }))).id;
-	const player = (await done(who, rest('POST', '/players', {}, { name: 'Ben' }))).id;
-	const game = await done(
-		who,
-		rest('POST', '/games', {}, { title: 'Small game', locationId: location, tags: ['Small'], expansions: [{ name: 'More' }] })
-	);
+/** One of everything, all of it small, and the spare ones. */
+async function little(who: Visitor): Promise<Own> {
+	const named = async (route: string, name: string): Promise<number> => (await done(who, rest('POST', route, {}, { name }))).id;
+	const mainLocation = await named('/locations', 'Ben’s hall');
+	const location = await named('/locations', 'Ben’s shelf');
+	const spareLocation = await named('/locations', 'Ben’s cellar');
+	const player = await named('/players', 'Ben');
+	const sparePlayer = await named('/players', 'Bea');
+	const create = (title: string, extra: object = {}) =>
+		done(who, rest('POST', '/games', {}, { title, locationId: location, ...extra }));
+	const game = await create('Small game', {
+		minPlayers: 2,
+		estimated: ['minPlayers'],
+		categories: ['Family', 'Party'],
+		tags: ['Small', 'Spare'],
+		expansions: [{ name: 'More' }]
+	});
+	const spareGame = await create('Spare game');
 	const play = await done(who, rest('POST', '/plays', {}, { gameId: game.id, playedOn: '2026-01-05', playerIds: [player] }));
 	const { categories } = await done(who, rest('GET', '/categories'));
 	const { tags } = await done(who, rest('GET', '/tags'));
+	const idOf = (list: { id: number; name: string }[], wanted: string) => list.find(({ name }) => name === wanted)!.id;
 	return {
+		mainLocation,
 		location,
+		spareLocation,
 		player,
+		sparePlayer,
 		game: game.id,
+		spareGame: spareGame.id,
 		expansion: game.expansions[0].id,
 		play: play.id,
-		category: categories[0].id,
-		tag: tags[0].id,
+		category: idOf(categories, 'Family'),
+		spareCategory: idOf(categories, 'Party'),
+		tag: idOf(tags, 'Small'),
+		spareTag: idOf(tags, 'Spare'),
 		key: who.keyId,
 		image: NOTHING.image,
-		name: 'Ben'
+		playerName: 'Ben',
+		locationName: 'Ben’s shelf'
 	};
 }
 
-/** Everything the app can store, MARK in every text. */
+/**
+ * Everything the app can store, MARK in every text, and in every state a change by somebody else could overwrite:
+ * a main location, games on the shelf and archived, played before or not or unknown, players on and off the list.
+ */
 async function everything(who: Visitor, image: Uint8Array): Promise<Ids> {
 	const named = async (route: string, what: string): Promise<number> =>
 		(await done(who, rest('POST', route, {}, { name: `${MARK} ${what}` }))).id;
@@ -391,7 +482,7 @@ async function everything(who: Visitor, image: Uint8Array): Promise<Ids> {
 		bggUrl: `https://example.org/${MARK}`,
 		rulesUrl: `https://example.org/${MARK}/rules`,
 		explainerIds: [explainer, former],
-		estimated: ['minPlayers']
+		estimated: ['minPlayers', 'categories', 'tags']
 	};
 	const expansions = [{ name: `${MARK} expansion`, rulesUrl: `https://example.org/${MARK}/expansion` }];
 	const create = (title: string, extra: object = {}) =>
@@ -399,6 +490,7 @@ async function everything(who: Visitor, image: Uint8Array): Promise<Ids> {
 	const game = await create('game', { expansions });
 	const archived = await create('archived');
 	await create('unplayed', { playedBefore: false });
+	await create('classic', { playedBefore: true });
 	const log = (input: object) => done(who, rest('POST', '/plays', {}, { playedOn: '2026-01-04', note: `${MARK} play`, ...input }));
 	const play = await log({
 		gameId: game.id,
@@ -424,7 +516,8 @@ async function everything(who: Visitor, image: Uint8Array): Promise<Ids> {
 		tag: await idOf('tags'),
 		key: who.keyId,
 		image: imageId,
-		name: same('cabin')
+		playerName: same('player'),
+		locationName: same('cabin')
 	};
 }
 
@@ -454,10 +547,13 @@ const fallbacks = Object.entries(endpoints).flatMap(([file, exports]) =>
 	'fallback' in exports ? [{ route: routeOf(file), method: METHODS.find((method) => method !== 'HEAD' && !(method in exports))! }] : []
 );
 
-const fill = (value: string): Ids => Object.fromEntries(RECORDS.map((record) => [record, value])) as unknown as Ids;
+/** The same word for every record. */
+const fill = (value: string) => new Proxy({}, { get: () => value }) as Own;
 const blank = new Uint8Array();
 /** FOREIGN with words in place of the ids, to look at without sending it. */
 const written = FOREIGN(fill('THEIRS'), fill('mine'), blank);
+/** Every change that works, the same way. */
+const changes = [...NAMES(fill('mine')), ...OWN(fill('mine'), blank).map((calls) => calls.at(-1)!)];
 const theirsIn = (value: unknown): boolean => JSON.stringify(value).includes('THEIRS');
 const describeCall = ({ surface, given }: Call) => `${surface} ${JSON.stringify([given.params, given.input])}`;
 /** The calls of a list as rows for `it.each`: only the position counts, the ids are not known yet. */
@@ -467,22 +563,35 @@ let app: App;
 let anna: Visitor;
 let ben: Visitor;
 let hers: Ids;
-let his: Ids;
+let his: Own;
 let image: Uint8Array;
 /** The answers to READS and IMPERSONAL when Ben was still alone. */
 let alone: string[];
+/** Anna’s own READS that fail or lack the mark. */
+let unmarked: string[];
 let before: ReturnType<typeof belongings>;
 
 beforeAll(async () => {
 	for (const method of ['info', 'error'] as const) vi.spyOn(console, method).mockImplementation(() => {});
 	app = await startApp();
 	image = await picture('png', 60, 40);
+	await little(visitor(app, 'first', 'Key'));
+	spreadIds(app);
 	ben = visitor(app, 'ben', 'Ben’s key');
 	his = await little(ben);
 	alone = [];
 	for (const call of [...READS(his), ...IMPERSONAL]) alone.push((await call.send(ben)).body);
 	anna = visitor(app, 'anna', `${MARK} key`);
 	hers = await everything(anna, image);
+	unmarked = [];
+	for (const call of READS(hers)) {
+		const answer = await call.send(anna);
+		if (!answer.ok || !answer.body.includes(MARK)) unmarked.push(describeCall(call));
+	}
+	const own = await http('GET', `${GAME}/image`, { id: hers.game }, { query: { v: hers.image } }).send(anna);
+	if (own.status !== 200) unmarked.push('picture');
+	// Only now, because reading with a key notes when it was last used. From here on Anna does nothing any more.
+	before = belongings(app, anna.account);
 }, 120_000);
 
 afterAll(async () => {
@@ -504,7 +613,7 @@ describe('the test itself', () => {
 		expect(kinds).toEqual(['tools']);
 		const present = [...routes, ...tools.map(({ name }) => `tool ${name}`)];
 		const covered = new Set([
-			...[...READS(his), ...IMPERSONAL, ...written, ...NAMES(his)].map(({ surface }) => surface),
+			...[...READS(his), ...IMPERSONAL, ...written, ...changes].map(({ surface }) => surface),
 			...Object.keys(EXCEPTIONS),
 			// Every tool goes through it.
 			'POST /mcp'
@@ -513,6 +622,15 @@ describe('the test itself', () => {
 		expect([...covered].filter((surface) => !present.includes(surface)), 'no longer exist').toEqual([]);
 		// The files are found at all.
 		expect(present.length).toBeGreaterThan(80);
+	});
+
+	it('makes every change once to one’s own records', async () => {
+		const changing = [
+			...routes.filter((surface) => /^(action|POST|PUT|PATCH|DELETE) /.test(surface) && surface !== 'POST /mcp'),
+			...(await offered(ben)).tools.filter(({ annotations }) => !annotations?.readOnlyHint).map(({ name }) => `tool ${name}`)
+		].filter((surface) => !(surface in EXCEPTIONS) && !IMPERSONAL.some((call) => call.surface === surface));
+		const made = new Set(changes.map(({ surface }) => surface));
+		expect(changing.filter((surface) => !made.has(surface)), 'add a call that works to OWN or NAMES').toEqual([]);
 	});
 
 	it('gives every id once as somebody else’s, in the address and to the tools', async () => {
@@ -539,28 +657,16 @@ describe('the test itself', () => {
 		expect(empty.map(([table]) => table), 'add it to everything()').toEqual([]);
 	});
 
-	it('finds the mark in whatever Anna reads', async () => {
-		const without: string[] = [];
-		for (const call of READS(hers)) {
-			const answer = await call.send(anna);
-			if (!answer.ok || !answer.body.includes(MARK)) without.push(describeCall(call));
-		}
-		expect(without).toEqual([]);
-		const own = await http('GET', `${GAME}/image`, { id: hers.game }, { query: { v: hers.image } }).send(anna);
-		expect(own.status).toBe(200);
+	it('finds the mark in whatever Anna reads', () => {
+		expect(unmarked).toEqual([]);
 	});
 });
 
 describe('Ben', () => {
-	// Only now, because reading with a key notes when it was last used. Anna does nothing any more from here on.
-	beforeAll(() => {
-		before = belongings(app, anna.account);
-	});
-
 	it.each(rows([...READS(fill('mine')), ...IMPERSONAL]))('reads the same as before Anna came: %s', async (_, index) => {
 		const answer = await [...READS(his), ...IMPERSONAL][index].send(ben);
 		untouched();
-		expect(answer.all).not.toContain(MARK);
+		expect(leaked(answer), answer.all).toBe(false);
 		expect(answer.body).toBe(alone[index]);
 	});
 
@@ -570,33 +676,48 @@ describe('Ben', () => {
 		const answer = await FOREIGN(hers, his, image)[index].send(ben);
 		untouched();
 		expect(own(), 'Ben’s data').toEqual(mine);
-		expect(answer.all).not.toContain(MARK);
+		expect(leaked(answer), answer.all).toBe(false);
 		expect(answer.body).toMatch(/doesn’t exist|is not in this play/);
 		expect(answer.status).not.toBe(403);
-		// Not even the wording tells that the record exists. Forms return what was sent, ids included, so those
-		// are left out of the comparison.
+		// Not even the wording tells that the record exists. Forms return what was sent, so the ids and names that were
+		// sent are made the same first; `spreadIds` sees to it that no other number looks like them.
 		const unknown = await FOREIGN(NOTHING, his, image)[index].send(ben);
-		const neutral = (body: string) =>
-			body.replaceAll(hers.name, 'NAME').replaceAll(NOTHING.name, 'NAME').replace(/\d+/g, 'NUMBER');
-		expect([answer.status, neutral(answer.body)]).toEqual([unknown.status, neutral(unknown.body)]);
+		const neutral = (body: string, sent: Ids) =>
+			Object.entries(sent).reduce((text, [record, value]) => text.replaceAll(String(value), record), body);
+		expect([answer.status, neutral(answer.body, hers)]).toEqual([unknown.status, neutral(unknown.body, NOTHING)]);
 	});
 
 	it.each(fallbacks)('gets nowhere with $method $route', async ({ route, method }) => {
 		const answer = await http(method, route, { id: hers.game }, method === 'GET' ? {} : { json: {} }).send(ben);
 		untouched();
 		expect(answer.status).toBe(405);
-		expect(answer.all).not.toContain(MARK);
+		expect(leaked(answer), answer.all).toBe(false);
 	});
 });
 
 describe('A new account', () => {
-	it.each(rows(NAMES(fill('mine'))))('can use the names Anna uses: %s', async (_, index) => {
-		const somebody = visitor(app, `newcomer-${index}`, 'Key');
-		const answer = await NAMES(await little(somebody))[index].send(somebody);
+	/** Sends the last call and checks that it changes something here and nothing of Anna’s. */
+	async function change(name: string, choose: (mine: Own) => Call[]): Promise<Answer> {
+		const somebody = visitor(app, name, 'Key');
+		const calls = choose(await little(somebody));
+		for (const call of calls.slice(0, -1)) await done(somebody, call);
+		const own = () => belongings(app, somebody.account, ['last_used_at']);
+		const mine = own();
+		const answer = await calls.at(-1)!.send(somebody);
 		untouched();
 		expect(answer.ok, answer.body).toBe(true);
+		expect(own(), 'the change itself').not.toEqual(mine);
+		expect(leaked(answer), answer.all).toBe(false);
+		return answer;
+	}
+
+	it.each(rows(NAMES(fill('mine'))))('can use the names Anna uses: %s', async (_, index) => {
+		const answer = await change(`names-${index}`, (mine) => [NAMES(mine)[index]]);
 		// The import reports what is wrong with a row inside a successful answer.
 		expect(answer.body).not.toMatch(/"status\\?":\\?"(error|duplicate|created_elsewhere)/);
-		expect(answer.all).not.toContain(MARK);
+	});
+
+	it.each(rows(OWN(fill('mine'), blank).map((calls) => calls.at(-1)!)))('changes only its own: %s', async (_, index) => {
+		await change(`own-${index}`, (mine) => OWN(mine, image)[index]);
 	});
 });

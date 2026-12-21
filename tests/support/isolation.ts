@@ -62,6 +62,27 @@ export async function startApp(): Promise<App> {
 	};
 }
 
+/**
+ * Moves all records there are to high ids, each table to a range of its own; what comes later follows on. An id then
+ * cannot be mistaken for a count or for the id of another kind of record.
+ */
+export function spreadIds({ db }: App): void {
+	const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").pluck().all() as string[];
+	const start = (table: string) => (tables.indexOf(table) + 1) * 1_000_000;
+	db.pragma('foreign_keys = OFF');
+	db.transaction(() => {
+		for (const table of tables) {
+			const links = db.pragma(`foreign_key_list(${table})`) as { table: string; from: string }[];
+			const moved = links.map(({ table: target, from }) => `${from} = ${from} + ${start(target)}`);
+			const columns = db.pragma(`table_info(${table})`) as { name: string }[];
+			if (columns.some(({ name }) => name === 'id')) moved.push(`id = id + ${start(table)}`);
+			if (moved.length > 0) db.exec(`UPDATE ${table} SET ${moved.join(', ')}`);
+		}
+	})();
+	db.pragma('foreign_keys = ON');
+	if ((db.pragma('foreign_key_check') as unknown[]).length > 0) throw new Error('spreadIds broke a link');
+}
+
 /** Somebody with an account: signed in to the web interface and with a key for REST and MCP. */
 export interface Visitor {
 	app: App;
@@ -250,8 +271,14 @@ interface JsonSchema {
 	[key: string]: unknown;
 }
 
+interface Tool {
+	name: string;
+	inputSchema: JsonSchema;
+	annotations?: { readOnlyHint?: boolean };
+}
+
 /** What the MCP server offers: the kinds of things (`tools` and so on) and the tools with their input. */
-export async function offered(who: Visitor): Promise<{ kinds: string[]; tools: { name: string; inputSchema: JsonSchema }[] }> {
+export async function offered(who: Visitor): Promise<{ kinds: string[]; tools: Tool[] }> {
 	const hello = await protocol(who, 'initialize', {
 		protocolVersion: '2025-06-18',
 		capabilities: {},

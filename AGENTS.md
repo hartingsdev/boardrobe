@@ -66,6 +66,7 @@ The layers depend in one direction only. `src/lib/ui/` imports from neither `src
 
 **Tests**
 - New behaviour and every fixed bug get a test. Check rejections too (other account, wrong input), not only the success case.
+- `tests/unit/account-isolation.test.ts` calls every page, action, endpoint and tool with two accounts and fails when you add one, or a table, that it does not know. Add the new one to the lists at the top of that file (a table to `everything()`); an exception needs a reason.
 
 ## Language and style
 
