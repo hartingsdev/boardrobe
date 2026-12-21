@@ -2,7 +2,7 @@
 # first, then image, tag, upload and a draft of the release. If something fails before the tag, the number stays
 # free. The rules are in scripts/release.ts, the steps for people in CONTRIBUTING.md.
 #
-# Without `paths-ignore`, unlike image.yml: creating a branch changes no files and would start nothing.
+# Without `paths-ignore`: creating a branch changes no files and would start nothing.
 name: Release
 
 on:

@@ -335,6 +335,17 @@ test('only the picture may send more than 512 KB; REST, MCP and forms reject it'
 	expect(reply.status).toBe(413);
 	expect(reply.body.error.code).toBe('too_large');
 
+	// The same if the sender does not say how long the body is: it is counted while reading.
+	const unannounced = await fetch(`${app}/api/v1/games`, {
+		method: 'POST',
+		headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+		body: new Blob([body]).stream(),
+		// @ts-expect-error Node demands `duplex` for streams, the DOM types do not know it.
+		duplex: 'half'
+	});
+	expect(unannounced.status).toBe(413);
+	expect((await unannounced.json()).error.code).toBe('too_large');
+
 	// MCP: the tool does not run, the request is rejected.
 	const mcp = await fetch(`${app}/mcp`, {
 		method: 'POST',

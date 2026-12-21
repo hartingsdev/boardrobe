@@ -108,7 +108,7 @@ async function sourceOf(config: Config, token: string): Promise<Source | null> {
 		}
 	}
 	if (config.acceptsWebClientTokens) {
-		const oidc = await getOidcConfiguration(config);
+		const oidc = await getOidcConfiguration(config, 'anybody');
 		const { issuer } = oidc.serverMetadata();
 		if (claimed === issuer) {
 			return { oidc, issuer, address: config.oidcIssuer, audiences: config.mcpAudiences };
@@ -136,7 +136,7 @@ async function verifyJwt(
 		if (typeof payload.sub !== 'string' || payload.sub === '') return null;
 		// Accounts always belong to the issuer of the web sign-in, spelled as in its discovery document. The
 		// operator vouches with `MCP_OIDC_ISSUER` that `sub` means the same person at both issuers.
-		const accountIssuer = (await getOidcConfiguration(config)).serverMetadata().issuer;
+		const accountIssuer = (await getOidcConfiguration(config, 'anybody')).serverMetadata().issuer;
 		return { ...payload, sub: payload.sub, accountIssuer };
 	} catch (error) {
 		if (error instanceof errors.JOSEError) return null;

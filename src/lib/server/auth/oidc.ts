@@ -143,34 +143,56 @@ export function surplusLoginCookies(
 
 // --- Provider ------------------------------------------------------------------------------
 
-type Discovered = WeakMap<object, { at: number; configuration: Promise<client.Configuration> }>;
-const discovered: Discovered = new WeakMap();
+/**
+ * After a failed discovery, requests that anybody can send (tokens nobody has checked yet, the public description of
+ * `/mcp`) do not ask the provider again for this long. Otherwise each of them would cause a request to it. Short,
+ * because it is also how long access tokens stay without effect once the provider is back.
+ */
+export const DISCOVERY_PAUSE_MS = 15_000;
+
+/** Who needs the settings: a person who signs in, or a request that anybody can send. */
+type Caller = 'sign-in' | 'anybody';
+
+interface Attempt {
+	/** When it began; after a failure, when it failed. */
+	at: number;
+	by: Caller;
+	state: 'open' | 'done' | 'failed';
+	configuration: Promise<client.Configuration>;
+}
+/** The latest attempt per client. There are at most two clients, whatever the requests contain. */
+const attempts = new WeakMap<object, Attempt>();
+
+/** Can this caller use the attempt, or does it need a new one? */
+function isUsable({ at, by, state }: Attempt, caller: Caller, now: number): boolean {
+	if (state === 'done') return now - at < DISCOVERY_LIFETIME_MS;
+	// A sign-in never suffers from the others: it neither accepts a failure nor waits for an attempt of theirs.
+	if (caller === 'sign-in') return state === 'open' && by === 'sign-in';
+	return state === 'open' || (now >= at && now - at < DISCOVERY_PAUSE_MS);
+}
 
 /**
  * The provider's settings from its discovery document. `OIDC_ISSUER` determines where it is, and the
- * document has to name the same issuer, otherwise it is rejected. The result is cached for an hour;
- * failures are not.
+ * document has to name the same issuer, otherwise it is rejected. The result is cached for an hour. A failure counts
+ * only for `anybody`, for `DISCOVERY_PAUSE_MS`; a sign-in always tries again.
  */
-export function getOidcConfiguration(config: Config, now = Date.now()): Promise<client.Configuration> {
+export function getOidcConfiguration(config: Config, caller: Caller = 'sign-in'): Promise<client.Configuration> {
 	return discover(
 		config,
 		config.oidcIssuer,
 		config.oidcClientId,
 		// Every provider has to support client_secret_basic (RFC 6749, 2.3.1).
 		client.ClientSecretBasic(config.oidcClientSecret),
-		now
+		caller
 	);
 }
 
 /**
  * The same for the separate client of the AI programs. The app never signs in through it, it only checks
- * its access tokens; that is why it knows no secret for it.
+ * its access tokens; that is why it knows no secret for it, and why the caller is always `anybody`.
  */
-export function getMcpOidcConfiguration(
-	mcpClient: McpClient,
-	now = Date.now()
-): Promise<client.Configuration> {
-	return discover(mcpClient, mcpClient.issuer, mcpClient.clientId, client.None(), now);
+export function getMcpOidcConfiguration(mcpClient: McpClient): Promise<client.Configuration> {
+	return discover(mcpClient, mcpClient.issuer, mcpClient.clientId, client.None(), 'anybody');
 }
 
 /** `owner` is the object the result is cached for. */
@@ -179,10 +201,10 @@ function discover(
 	issuer: URL,
 	clientId: string,
 	authentication: client.ClientAuth,
-	now: number
+	caller: Caller
 ): Promise<client.Configuration> {
-	const cached = discovered.get(owner);
-	if (cached && now - cached.at < DISCOVERY_LIFETIME_MS) return cached.configuration;
+	const last = attempts.get(owner);
+	if (last && isUsable(last, caller, Date.now())) return last.configuration;
 
 	const configuration = client
 		.discovery(
@@ -200,11 +222,19 @@ function discover(
 				]
 			}
 		)
-		.catch((error: unknown) => {
-			if (discovered.get(owner)?.configuration === configuration) discovered.delete(owner);
-			throw new ProviderError(`Discovery failed: ${describe(error)}`);
-		});
-	discovered.set(owner, { at: now, configuration });
+		.then(
+			(found) => {
+				attempt.state = 'done';
+				return found;
+			},
+			(error: unknown) => {
+				attempt.state = 'failed';
+				attempt.at = Date.now();
+				throw new ProviderError(`Discovery failed: ${describe(error)}`);
+			}
+		);
+	const attempt: Attempt = { at: Date.now(), by: caller, state: 'open', configuration };
+	attempts.set(owner, attempt);
 	return configuration;
 }
 

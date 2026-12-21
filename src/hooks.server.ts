@@ -47,7 +47,9 @@ export const init: ServerInit = async () => {
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.accountId = null;
 	// The Node server allows up to 11 MB for all routes (because of the pictures); everywhere else 512 KB apply.
-	// (`request` is read-only only in its type; SvelteKit does not read it from the event until later.)
+	// SvelteKit offers no way to replace the request, its type is read-only. The event is an ordinary object, and form
+	// actions and routes read the request from it only later. If an update changes that, tests/e2e/images.spec.ts
+	// (“only the picture may send more than 512 KB”) fails: it sends such requests to the real server.
 	if (event.route.id !== IMAGE_ROUTE) (event as { request: Request }).request = limitBody(event.request);
 	// The production server does not start at all with a faulty configuration, and the development server
 	// skips this function after an error in `init` (see there). Should `getRuntime()` fail to answer anyway,
