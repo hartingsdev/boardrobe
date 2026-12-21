@@ -4,7 +4,7 @@ import type { Database } from '#lib/server/db.js';
 import { todayInBerlin } from '../../shared/dates.js';
 import { dateSchema } from '../../shared/types.js';
 import { DomainError, parseInput } from '../domain/errors.js';
-import { ownerOf, type Owner } from '../scope.js';
+import { accountOf, ownerOf, type Owner } from '../scope.js';
 
 /** Who makes a request to MCP or REST. */
 export interface Caller {
@@ -67,7 +67,7 @@ export function createKey(
 	const secret = newSecret();
 	const { lastInsertRowid } = db
 		.prepare('INSERT INTO api_keys (account_id, name, key_hash, read_only, expires_on) VALUES (?, ?, ?, ?, ?)')
-		.run(owner.accountId, name, hashSecret(secret), readOnly ? 1 : 0, lastDay);
+		.run(accountOf(owner), name, hashSecret(secret), readOnly ? 1 : 0, lastDay);
 	return { id: Number(lastInsertRowid), secret };
 }
 
@@ -79,7 +79,7 @@ export function listKeys(db: Database, owner: Owner): ApiKey[] {
 			 expires_on AS expiresOn, rotated_at AS rotatedAt
 			 FROM api_keys WHERE account_id = ? ORDER BY id`
 		)
-		.all(owner.accountId) as (Omit<ApiKey, 'readOnly'> & { readOnly: number })[];
+		.all(accountOf(owner)) as (Omit<ApiKey, 'readOnly'> & { readOnly: number })[];
 	return rows.map((row) => ({ ...row, readOnly: row.readOnly === 1 }));
 }
 
@@ -96,7 +96,7 @@ export function rotateKey(
 ): { name: string; secret: string } {
 	const row = db
 		.prepare('SELECT name FROM api_keys WHERE id = ? AND account_id = ?')
-		.get(id, owner.accountId) as { name: string } | undefined;
+		.get(id, accountOf(owner)) as { name: string } | undefined;
 	if (!row) throw new DomainError('not_found', 'This key doesn’t exist.');
 	const lastDay = checkLastDay(expiresOn, now);
 	const secret = newSecret();
@@ -104,7 +104,7 @@ export function rotateKey(
 		`UPDATE api_keys
 		 SET previous_hash = key_hash, key_hash = ?, expires_on = ?, rotated_at = ?
 		 WHERE id = ? AND account_id = ?`
-	).run(hashSecret(secret), lastDay, now.toISOString(), id, owner.accountId);
+	).run(hashSecret(secret), lastDay, now.toISOString(), id, accountOf(owner));
 	return { name: row.name, secret };
 }
 
@@ -112,7 +112,7 @@ export function rotateKey(
 export function revokeKey(db: Database, owner: Owner, id: number): void {
 	const { changes } = db
 		.prepare('DELETE FROM api_keys WHERE id = ? AND account_id = ?')
-		.run(id, owner.accountId);
+		.run(id, accountOf(owner));
 	if (changes === 0) throw new DomainError('not_found', 'This key doesn’t exist.');
 }
 

@@ -23,7 +23,7 @@ import { requireLocation } from '#lib/server/domain/locations.js';
 import { resolvePlayers } from '#lib/server/domain/players.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';
 import { removeImageFiles, type ImageConfig } from '#lib/server/images.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 const COLUMNS = `id, title, location_id AS locationId, min_players AS minPlayers,
 	max_players AS maxPlayers, best_players AS bestPlayers, poor_players AS poorPlayers,
@@ -141,13 +141,13 @@ function chosenLocations(
 function setFurtherLocations(db: Database, owner: Owner, gameId: number, [, ...further]: number[]): void {
 	db.prepare(
 		'DELETE FROM game_further_locations WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
-	).run(gameId, owner.accountId);
+	).run(gameId, accountOf(owner));
 	const insert = db.prepare(
 		`INSERT INTO game_further_locations (game_id, location_id)
 		 SELECT g.id, l.id FROM games g JOIN locations l ON l.account_id = g.account_id
 		 WHERE g.id = ? AND l.id = ? AND g.account_id = ?`
 	);
-	for (const id of further) insert.run(gameId, id, owner.accountId);
+	for (const id of further) insert.run(gameId, id, accountOf(owner));
 }
 
 /** Replaces the players who can explain the game: the ids and the names together are the whole list. */
@@ -165,13 +165,13 @@ function setExplainers(
 	});
 	db.prepare(
 		'DELETE FROM game_explainers WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
-	).run(gameId, owner.accountId);
+	).run(gameId, accountOf(owner));
 	const insert = db.prepare(
 		`INSERT INTO game_explainers (game_id, player_id)
 		 SELECT g.id, pl.id FROM games g JOIN players pl ON pl.account_id = g.account_id
 		 WHERE g.id = ? AND pl.id = ? AND g.account_id = ?`
 	);
-	for (const id of playerIds) insert.run(gameId, id, owner.accountId);
+	for (const id of playerIds) insert.run(gameId, id, accountOf(owner));
 }
 
 type PlayerFields = Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>;
@@ -246,7 +246,7 @@ export function publicGame({ imageId, ...game }: Game): PublicGame {
 export function getGame(db: Database, owner: Owner, id: number): Game {
 	const row = db
 		.prepare(`SELECT ${COLUMNS} FROM games WHERE id = ? AND account_id = ?`)
-		.get(id, owner.accountId) as GameRow | undefined;
+		.get(id, accountOf(owner)) as GameRow | undefined;
 	if (!row) throw new DomainError('not_found', 'This game doesn’t exist.');
 	return toGame(row);
 }
@@ -339,7 +339,7 @@ export function createGame(
 						`INSERT INTO games (account_id, ${names.join(', ')})
 						 VALUES (@accountId, ${names.map((name) => `@${name}`).join(', ')})`
 					)
-					.run({ ...row, accountId: owner.accountId }).lastInsertRowid
+					.run({ ...row, accountId: accountOf(owner) }).lastInsertRowid
 			);
 			setGameLabels(CATEGORIES, db, owner, id, game.categories);
 			setGameLabels(TAGS, db, owner, id, game.tags);
@@ -424,7 +424,7 @@ export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[
 	let games = (
 		db
 			.prepare(`SELECT ${COLUMNS} FROM games WHERE account_id = ? AND ${where.join(' AND ')}`)
-			.all(owner.accountId, ...params) as GameRow[]
+			.all(accountOf(owner), ...params) as GameRow[]
 	).map(toGame);
 	for (const [field, wanted] of [['categories', q.category], ['tags', q.tag]] as const) {
 		const key = wanted === undefined ? '' : textKey(wanted);
@@ -503,7 +503,7 @@ export function updateGame(
 				`UPDATE games SET ${Object.keys(row)
 					.map((name) => `${name} = @${name}`)
 					.join(', ')} WHERE id = @id AND account_id = @accountId`
-			).run({ ...row, id, accountId: owner.accountId });
+			).run({ ...row, id, accountId: accountOf(owner) });
 			if (fields.categories) setGameLabels(CATEGORIES, db, owner, id, next.categories);
 			if (fields.tags) setGameLabels(TAGS, db, owner, id, next.tags);
 			if (locationIds) setFurtherLocations(db, owner, id, locationIds);
@@ -573,7 +573,7 @@ export function setPlayedBefore(
 				.prepare(
 					'SELECT COUNT(*) AS n FROM games WHERE account_id = ? AND id IN (SELECT value FROM json_each(?))'
 				)
-				.get(owner.accountId, unique) as { n: number };
+				.get(accountOf(owner), unique) as { n: number };
 			if (owned.n !== (JSON.parse(unique) as number[]).length) {
 				throw new DomainError('not_found', 'At least one of the games doesn’t exist.', 'ids');
 			}
@@ -581,7 +581,7 @@ export function setPlayedBefore(
 				.prepare(
 					'UPDATE games SET played_before = ? WHERE account_id = ? AND id IN (SELECT value FROM json_each(?))'
 				)
-				.run(input.value === null ? null : Number(input.value), owner.accountId, unique).changes;
+				.run(input.value === null ? null : Number(input.value), accountOf(owner), unique).changes;
 		})
 		.immediate();
 }
@@ -598,7 +598,7 @@ export function archiveGame(db: Database, owner: Owner, id: number): Game {
 			db.prepare(
 				`UPDATE games SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 				 WHERE id = ? AND account_id = ?`
-			).run(id, owner.accountId);
+			).run(id, accountOf(owner));
 			return getGame(db, owner, id);
 		})
 		.immediate();
@@ -625,7 +625,7 @@ export function restoreGame(db: Database, owner: Owner, id: number, locationId?:
 			db.prepare('UPDATE games SET archived_at = NULL, location_id = ? WHERE id = ? AND account_id = ?').run(
 				target,
 				id,
-				owner.accountId
+				accountOf(owner)
 			);
 			if (locationId !== undefined) setFurtherLocations(db, owner, id, [locationId]);
 			return getGame(db, owner, id);
@@ -643,11 +643,11 @@ export function deleteGame(db: Database, config: ImageConfig, owner: Owner, id: 
 			const game = getGame(db, owner, id);
 			const played = db
 				.prepare('SELECT 1 FROM plays WHERE account_id = ? AND game_id = ? LIMIT 1')
-				.get(owner.accountId, id);
+				.get(accountOf(owner), id);
 			if (played) {
 				throw new DomainError('conflict', 'This game has plays. Archive it instead.');
 			}
-			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, owner.accountId);
+			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, accountOf(owner));
 			return game.imageId;
 		})
 		.immediate();

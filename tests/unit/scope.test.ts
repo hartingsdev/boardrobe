@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseSync } from 'vite';
 import { describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db.js';
 import { createKey, listKeys, revokeKey } from '#lib/server/auth/keys.js';
@@ -10,76 +11,15 @@ import { allPlayers, createPlayer } from '#lib/server/domain/players.js';
 import { createPlay, listPlays } from '#lib/server/domain/plays.js';
 import { statistics } from '#lib/server/domain/stats.js';
 import { removeImage, type ImageConfig } from '#lib/server/images.js';
-import { ownerOf, type GrantedReader, type Owner } from '#lib/server/scope.js';
+import { accountOf, ownerOf, type GrantedReader, type Owner } from '#lib/server/scope.js';
+import { testDb } from '../support/db';
 
-// The types are the guard, so most of this file is checked by `npm run check` and not when the tests run.
-
-/** Every module with functions that take an account. A new file in domain/ has to be added (checked below). */
-interface Modules {
-	'auth/keys': typeof import('#lib/server/auth/keys.js');
-	'auth/session': typeof import('#lib/server/auth/session.js');
-	'domain/errors': typeof import('#lib/server/domain/errors.js');
-	'domain/expansions': typeof import('#lib/server/domain/expansions.js');
-	'domain/export': typeof import('#lib/server/domain/export.js');
-	'domain/games': typeof import('#lib/server/domain/games.js');
-	'domain/import': typeof import('#lib/server/domain/import.js');
-	'domain/labels': typeof import('#lib/server/domain/labels.js');
-	'domain/locations': typeof import('#lib/server/domain/locations.js');
-	'domain/players': typeof import('#lib/server/domain/players.js');
-	'domain/plays': typeof import('#lib/server/domain/plays.js');
-	'domain/ranges': typeof import('#lib/server/domain/ranges.js');
-	'domain/start-categories': typeof import('#lib/server/domain/start-categories.js');
-	'domain/stats': typeof import('#lib/server/domain/stats.js');
-	images: typeof import('#lib/server/images.js');
-	operations: typeof import('#lib/server/operations.js');
-	'play-choices': typeof import('#lib/server/play-choices.js');
-}
-
-/** `true` if one of the parameters accepts a granted reader. `unknown` does not count: it accepts everything. */
-type Accepts<Parameters extends unknown[]> = {
-	[Index in keyof Parameters]: unknown extends Parameters[Index]
-		? never
-		: GrantedReader extends Parameters[Index]
-			? true
-			: never;
-}[number];
-
-/** The names of the functions of a module that a granted reader may call. */
-type OpenTo<Module> = {
-	[Name in keyof Module]: Module[Name] extends (...parameters: infer Parameters) => unknown
-		? true extends Accepts<Parameters>
-			? Name
-			: never
-		: never;
-}[keyof Module];
-
-/**
- * The functions a granted reader may call, today none. `npm run check` fails if one is missing here or listed
- * without being open. Before you add one, make sure that it returns nothing private: no notes, plays, people,
- * statistics or keys.
- */
-const OPEN: { [Path in keyof Modules]: Record<OpenTo<Modules[Path]>, true> } = {
-	'auth/keys': {},
-	'auth/session': {},
-	'domain/errors': {},
-	'domain/expansions': {},
-	'domain/export': {},
-	'domain/games': {},
-	'domain/import': {},
-	'domain/labels': {},
-	'domain/locations': {},
-	'domain/players': {},
-	'domain/plays': {},
-	'domain/ranges': {},
-	'domain/start-categories': {},
-	'domain/stats': {},
-	images: {},
-	operations: {},
-	'play-choices': {}
-};
+// The types are the guard: `refused` below is checked by `npm run check`, not when the tests run. The tests cover what
+// the types leave open. Neither finds a reader handed on without its type being named: through `unknown`, a type
+// parameter, or a type derived from a function (`Parameters<…>`).
 
 /** Never called. Each line has to be a type error; if one no longer is, `npm run check` reports the comment above it. */
-export function refused(db: Database, config: ImageConfig, reader: GrantedReader): void {
+export function refused(db: Database, config: ImageConfig, owner: Owner, reader: GrantedReader): void {
 	const now = new Date();
 	// Changes
 	// @ts-expect-error
@@ -122,9 +62,21 @@ export function refused(db: Database, config: ImageConfig, reader: GrantedReader
 	getGame(db, 1, 1);
 	// @ts-expect-error
 	getGame(db, { right: 'owner', accountId: 1 }, 1);
+	const parsed = { right: 'owner' as const, accountId: 1 };
 	// @ts-expect-error
-	const owner: Owner = JSON.parse('{}') as { right: 'owner'; accountId: number };
-	void owner;
+	getGame(db, parsed, 1);
+	// Nor is a copy with another account, or a reader who calls themselves an owner.
+	// @ts-expect-error
+	getGame(db, { ...owner, accountId: 2 }, 1);
+	// @ts-expect-error
+	getGame(db, { ...owner }, 1);
+	// @ts-expect-error
+	getGame(db, { ...reader, right: 'owner' }, 1);
+	// @ts-expect-error
+	const promoted: Owner = reader;
+	// @ts-expect-error
+	const demoted: GrantedReader = owner;
+	void [promoted, demoted];
 }
 
 /** Never called: a function that says so accepts both. */
@@ -134,17 +86,88 @@ export function accepted(owner: Owner, reader: GrantedReader): void {
 	shared(reader);
 }
 
-const server = fileURLToPath(new URL('../../src/lib/server/', import.meta.url));
+/**
+ * Every declaration in src/ that mentions `GrantedReader`, or a type that does, as “file: name”; today none. A new
+ * one has to be added here. Before you do, make sure that it gives the reader nothing private: no notes, plays,
+ * people, statistics or keys.
+ */
+const FOR_READERS: string[] = [];
+
+type Node = { type: string; [key: string]: unknown };
+interface Source {
+	file: string;
+	text: string;
+}
+
 const src = fileURLToPath(new URL('../../src/', import.meta.url));
-const sources = readdirSync(src, { recursive: true, encoding: 'utf8' })
-	.filter((name) => /\.(?:ts|svelte)$/.test(name))
-	.map((name) => ({ name, text: readFileSync(src + name, 'utf8') }));
-const containing = (pattern: RegExp) =>
-	sources.filter(({ text }) => pattern.test(text)).map(({ name }) => name).sort();
+const sources: Source[] = readdirSync(src, { recursive: true, encoding: 'utf8' })
+	.filter((file) => /\.(?:ts|svelte)$/.test(file))
+	.map((file) => ({ file, text: readFileSync(src + file, 'utf8') }));
+const withoutScope = sources.filter(({ file }) => file !== 'lib/server/scope.ts');
+const containing = (pattern: RegExp) => sources.filter(({ text }) => pattern.test(text)).map(({ file }) => file).sort();
+
+/** All nodes of the tree, the outer ones first. */
+function nodes(value: unknown): Node[] {
+	if (typeof value !== 'object' || value === null) return [];
+	const inner = Object.values(value).flatMap(nodes);
+	return typeof (value as Node).type === 'string' ? [value as Node, ...inner] : inner;
+}
+
+function parse({ file, text }: Source): Node[] {
+	const { program, errors } = parseSync(file, text);
+	if (errors.length > 0) throw new Error(`${file}: ${errors[0].message}`);
+	return program.body as unknown as Node[];
+}
+
+const nameOf = (node: unknown) => (node as { name?: string } | null | undefined)?.name;
+
+/** The top-level declarations that mention `GrantedReader`, directly or through a type that does. */
+function forReaders(files: Source[]): string[] {
+	const statements = files
+		.filter(({ file }) => file.endsWith('.ts'))
+		.flatMap((source) => parse(source).map((statement) => ({ file: source.file, statement })));
+	const names = new Set(['GrantedReader']);
+	const found = new Set<string>();
+	for (let before = -1; before < names.size; ) {
+		before = names.size;
+		for (const { file, statement } of statements) {
+			const inside = nodes(statement);
+			// Importing under the same name is harmless; what the file does with it is found on its own.
+			const mentions = inside.some((node) =>
+				node.type === 'ImportSpecifier'
+					? names.has(nameOf(node.imported) ?? '') && nameOf(node.imported) !== nameOf(node.local)
+					: statement.type !== 'ImportDeclaration' && node.type === 'Identifier' && names.has(node.name as string)
+			);
+			if (!mentions) continue;
+			const declared = (statement.declaration as Node | null | undefined) ?? statement;
+			const name = nameOf(declared.id) ?? nameOf((declared.declarations as Node[] | undefined)?.[0].id);
+			found.add(`${file}: ${name ?? statement.type}`);
+			if (name && /^(?:TS(?:TypeAlias|Interface)|Class)Declaration$/.test(declared.type)) names.add(name);
+		}
+	}
+	return [...found].sort();
+}
+
+const usesAny = (source: Source) => parse(source).some((statement) => nodes(statement).some(({ type }) => type === 'TSAnyKeyword'));
 
 describe('the scope of a call', () => {
 	it('names the account and the right', () => {
-		expect(ownerOf(7)).toEqual({ right: 'owner', accountId: 7 });
+		expect(ownerOf(7)).toMatchObject({ right: 'owner', accountId: 7 });
+		expect(accountOf(ownerOf(7))).toBe(7);
+	});
+
+	it('cannot be made from parsed data or a copy, even past the compiler', () => {
+		const owner = ownerOf(7);
+		const forged: unknown[] = [
+			JSON.parse('{"right":"owner","accountId":7}'),
+			{ ...owner, accountId: 8 },
+			Object.assign({}, owner, { accountId: 8 }),
+			structuredClone(owner)
+		];
+		for (const value of forged) expect(() => accountOf(value as Owner)).toThrow(TypeError);
+		expect(() => Object.assign(owner, { accountId: 8 })).toThrow(TypeError);
+		const { db, a } = testDb();
+		expect(() => searchGames(db, { ...a } as unknown as Owner, {})).toThrow(TypeError);
 	});
 
 	it('is created only where a session, a key or a token has been checked', () => {
@@ -153,15 +176,48 @@ describe('the scope of a call', () => {
 			'lib/server/auth/session.ts',
 			'lib/server/scope.ts'
 		]);
-		expect(containing(/\bas (?:unknown as )?(?:Owner|GrantedReader)\b/)).toEqual(['lib/server/scope.ts']);
+		expect(containing(/\bas (?:unknown as )?(?:Owner|GrantedReader)\b/)).toEqual([]);
 	});
 
 	it('is never replaced by a plain number', () => {
 		expect(containing(/\baccountId\??: number\b/)).toEqual(['lib/server/scope.ts']);
 	});
 
-	it('is checked for every file in domain/', () => {
-		const files = readdirSync(`${server}domain`).map((name) => `domain/${name.replace(/\.ts$/, '')}`);
-		expect(Object.keys(OPEN).filter((path) => path.startsWith('domain/')).sort()).toEqual(files.sort());
+	it('is read only through accountOf, which checks it', () => {
+		expect(containing(/\.accountId\b|\{[^{}]*\baccountId\b[^{}]*\} = /)).toEqual(['lib/server/scope.ts']);
+	});
+});
+
+describe('granted readers', () => {
+	it('are mentioned only where the list says so', () => {
+		expect(forReaders(withoutScope)).toEqual(FOR_READERS);
+		expect(sources.filter(({ file, text }) => file.endsWith('.svelte') && text.includes('GrantedReader'))).toEqual([]);
+	});
+
+	it('cannot slip through a parameter of type any: the server code has none', () => {
+		expect(sources.filter(({ file }) => /^lib\/server\/.*\.ts$/.test(file)).filter(usesAny).map(({ file }) => file)).toEqual([]);
+		expect(usesAny({ file: 'a.ts', text: 'export function read(viewer: any) {}' })).toBe(true);
+	});
+
+	it.each([
+		['export function share(db: Db, viewer: Owner | GrantedReader) {}', ['share']],
+		['export function share(ctx: { viewer: Owner | GrantedReader }) {}', ['share']],
+		['export const share = (viewer: GrantedReader) => 1;', ['share']],
+		['type Viewer = Owner | GrantedReader; function share(viewer: Viewer) {}', ['Viewer', 'share']],
+		['interface Context { viewer: GrantedReader } const share = (context: Context) => 1;', ['Context', 'share']],
+		["import type { GrantedReader as Guest } from '#lib/server/scope.js';", ['ImportDeclaration']],
+		["export type { GrantedReader } from '#lib/server/scope.js';", ['ExportNamedDeclaration']],
+		["export function share(viewer: import('#lib/server/scope.js').GrantedReader) {}", ['share']],
+		["import type { GrantedReader } from '#lib/server/scope.js';", []]
+	])('are found in %s', (text, expected) => {
+		expect(forReaders([{ file: 'a.ts', text }])).toEqual(expected.map((name) => `a.ts: ${name}`));
+	});
+
+	it('are found through a type from another file', () => {
+		const files = [
+			{ file: 'a.ts', text: 'export type Viewer = GrantedReader;' },
+			{ file: 'b.ts', text: "import type { Viewer } from './a.js'; export function share(viewer: Viewer) {}" }
+		];
+		expect(forReaders(files)).toEqual(['a.ts: Viewer', 'b.ts: share']);
 	});
 });

@@ -3,7 +3,7 @@ import type { Database } from '#lib/server/db.js';
 import { getGame, searchGames } from '#lib/server/domain/games.js';
 import { listPlayers, type Player } from '#lib/server/domain/players.js';
 import { parseInput } from '#lib/server/domain/errors.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export interface PlayedGame {
 	game: Game;
@@ -54,7 +54,7 @@ function totals(db: Database, owner: Owner): Map<number, Totals> {
 			`SELECT game_id AS gameId, COUNT(*) AS count, MAX(played_on) AS lastPlayed
 			 FROM plays WHERE account_id = ? GROUP BY game_id`
 		)
-		.all(owner.accountId) as { gameId: number; count: number; lastPlayed: string }[];
+		.all(accountOf(owner)) as { gameId: number; count: number; lastPlayed: string }[];
 	return new Map(rows.map(({ gameId, ...rest }) => [gameId, rest]));
 }
 
@@ -75,7 +75,7 @@ function playerWins(db: Database, owner: Owner): PlayerWins[] {
 			   OR EXISTS (SELECT 1 FROM play_guests guest WHERE guest.play_id = p.id AND guest.won = 1))
 			 GROUP BY pp.player_id`
 		)
-		.all(owner.accountId) as { id: number; won: number; plays: number }[];
+		.all(accountOf(owner)) as { id: number; won: number; plays: number }[];
 	const byPlayer = new Map(rows.map(({ id, won, plays }) => [id, { won, plays }]));
 	return listPlayers(db, owner).flatMap((player) => {
 		const counted = byPlayer.get(player.id);

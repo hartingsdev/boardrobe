@@ -8,7 +8,7 @@ import {
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 /** The expansions of the game in the row of `games`, as a JSON array for `sortExpansions`. */
 export const EXPANSIONS_JSON = `(SELECT json_group_array(json_object(
@@ -34,7 +34,7 @@ export function getExpansion(db: Database, owner: Owner, id: number): Expansion 
 			   max_players AS maxPlayers, min_minutes AS minMinutes, max_minutes AS maxMinutes
 			 FROM expansions WHERE id = ? AND account_id = ?`
 		)
-		.get(id, owner.accountId) as (Expansion & { gameId: number }) | undefined;
+		.get(id, accountOf(owner)) as (Expansion & { gameId: number }) | undefined;
 	if (!row) throw new DomainError('not_found', 'This expansion doesn’t exist.');
 	return row;
 }
@@ -42,7 +42,7 @@ export function getExpansion(db: Database, owner: Owner, id: number): Expansion 
 function assertNameFree(db: Database, owner: Owner, gameId: number, name: string, exceptId: number, field: string) {
 	const taken = db
 		.prepare('SELECT 1 FROM expansions WHERE account_id = ? AND game_id = ? AND name_key = ? AND id <> ?')
-		.get(owner.accountId, gameId, textKey(name), exceptId);
+		.get(accountOf(owner), gameId, textKey(name), exceptId);
 	if (taken) {
 		throw new DomainError('conflict', `This game already has an expansion called “${name}”.`, field);
 	}
@@ -80,7 +80,7 @@ export function insertExpansion(
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 			)
 			.run(
-				owner.accountId,
+				accountOf(owner),
 				gameId,
 				data.name,
 				textKey(data.name),
@@ -103,7 +103,7 @@ export function createExpansion(
 ): Expansion & { gameId: number } {
 	return db
 		.transaction(() => {
-			if (!db.prepare('SELECT 1 FROM games WHERE id = ? AND account_id = ?').get(gameId, owner.accountId)) {
+			if (!db.prepare('SELECT 1 FROM games WHERE id = ? AND account_id = ?').get(gameId, accountOf(owner))) {
 				throw new DomainError('not_found', 'This game doesn’t exist.');
 			}
 			const data = parseInput(expansionInputSchema, input);
@@ -142,12 +142,12 @@ export function updateExpansion(
 				next.minMinutes,
 				next.maxMinutes,
 				id,
-				owner.accountId
+				accountOf(owner)
 			);
 			db.prepare(
 				`UPDATE play_expansions SET name = ? WHERE expansion_id = ?
 				   AND play_id IN (SELECT id FROM plays WHERE account_id = ?)`
-			).run(next.name, id, owner.accountId);
+			).run(next.name, id, accountOf(owner));
 			return getExpansion(db, owner, id);
 		})
 		.immediate();
@@ -157,6 +157,6 @@ export function updateExpansion(
 export function deleteExpansion(db: Database, owner: Owner, id: number): void {
 	db.transaction(() => {
 		getExpansion(db, owner, id);
-		db.prepare('DELETE FROM expansions WHERE id = ? AND account_id = ?').run(id, owner.accountId);
+		db.prepare('DELETE FROM expansions WHERE id = ? AND account_id = ?').run(id, accountOf(owner));
 	}).immediate();
 }

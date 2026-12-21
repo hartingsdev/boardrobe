@@ -3,7 +3,7 @@ import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 // Relative on purpose, see there.
 import { addStartCategories } from '../domain/start-categories.js';
-import { ownerOf, type Owner } from '../scope.js';
+import { accountOf, ownerOf, type Owner } from '../scope.js';
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -47,7 +47,7 @@ export function createSession(db: Database, owner: Owner, now: Date): string {
 	const expiresAt = new Date(now.getTime() + SESSION_LIFETIME_MS).toISOString();
 	db.prepare('INSERT INTO sessions (token_hash, account_id, expires_at) VALUES (?, ?, ?)').run(
 		hashToken(token),
-		owner.accountId,
+		accountOf(owner),
 		expiresAt
 	);
 	return token;

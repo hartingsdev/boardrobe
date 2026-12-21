@@ -2,7 +2,7 @@ import { dayText } from '#lib/shared/dates.js';
 import { nameSchema, textKey } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export interface Player {
 	id: number;
@@ -18,7 +18,7 @@ export interface KnownPlayer extends Player {
 export function requirePlayer(db: Database, owner: Owner, id: number, field?: string): void {
 	const found =
 		Number.isSafeInteger(id) &&
-		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, owner.accountId) !==
+		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, accountOf(owner)) !==
 			undefined;
 	if (!found) throw new DomainError('not_found', 'This player doesn’t exist.', field);
 }
@@ -26,7 +26,7 @@ export function requirePlayer(db: Database, owner: Owner, id: number, field?: st
 function assertNameFree(db: Database, owner: Owner, name: string, exceptId: number): void {
 	const taken = db
 		.prepare('SELECT retired_at AS retiredAt FROM players WHERE account_id = ? AND name_key = ? AND id <> ?')
-		.get(owner.accountId, textKey(name), exceptId) as { retiredAt: string | null } | undefined;
+		.get(accountOf(owner), textKey(name), exceptId) as { retiredAt: string | null } | undefined;
 	if (taken) {
 		const where = taken.retiredAt === null ? '' : ' It is no longer on the list, but still in old plays.';
 		throw new DomainError('conflict', `There is already a player called “${name}”.${where}`, 'name');
@@ -37,7 +37,7 @@ function assertNameFree(db: Database, owner: Owner, name: string, exceptId: numb
 export function allPlayers(db: Database, owner: Owner): KnownPlayer[] {
 	const rows = db
 		.prepare('SELECT id, name, retired_at IS NULL AS regular FROM players WHERE account_id = ?')
-		.all(owner.accountId) as (Player & { regular: number })[];
+		.all(accountOf(owner)) as (Player & { regular: number })[];
 	const collator = new Intl.Collator('en');
 	return rows
 		.map((row) => ({ ...row, regular: row.regular === 1 }))
@@ -61,7 +61,7 @@ export function playersByLastPlay(db: Database, owner: Owner): Player[] {
 			 FROM play_players pp JOIN plays p ON p.id = pp.play_id
 			 WHERE p.account_id = ? GROUP BY pp.player_id`
 		)
-		.all(owner.accountId) as { id: number; lastPlayed: string }[];
+		.all(accountOf(owner)) as { id: number; lastPlayed: string }[];
 	const last = new Map(rows.map(({ id, lastPlayed }) => [id, lastPlayed]));
 	const value = ({ id }: Player) => last.get(id) ?? '';
 	// `sort` is stable: ties stay in the order of the names.
@@ -78,7 +78,7 @@ export function createPlayer(db: Database, owner: Owner, name: string): number {
 			const former = db
 				.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ? AND retired_at IS NOT NULL')
 				.pluck()
-				.get(owner.accountId, textKey(clean)) as number | undefined;
+				.get(accountOf(owner), textKey(clean)) as number | undefined;
 			if (former !== undefined) {
 				setRegular(db, owner, former, true);
 				return former;
@@ -87,7 +87,7 @@ export function createPlayer(db: Database, owner: Owner, name: string): number {
 			return Number(
 				db
 					.prepare('INSERT INTO players (account_id, name, name_key) VALUES (?, ?, ?)')
-					.run(owner.accountId, clean, textKey(clean)).lastInsertRowid
+					.run(accountOf(owner), clean, textKey(clean)).lastInsertRowid
 			);
 		})
 		.immediate();
@@ -103,7 +103,7 @@ export function setRegular(db: Database, owner: Owner, id: number, regular: bool
 		db.prepare(
 			`UPDATE players SET retired_at = ${regular ? 'NULL' : "COALESCE(retired_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"}
 			 WHERE id = ? AND account_id = ?`
-		).run(id, owner.accountId);
+		).run(id, accountOf(owner));
 	}).immediate();
 }
 
@@ -112,7 +112,7 @@ export function playerByName(db: Database, owner: Owner, name: string): number |
 	return db
 		.prepare('SELECT id FROM players WHERE account_id = ? AND name_key = ?')
 		.pluck()
-		.get(owner.accountId, textKey(name)) as number | undefined;
+		.get(accountOf(owner), textKey(name)) as number | undefined;
 }
 
 /**
@@ -163,7 +163,7 @@ export function dropDoubleGuests(
 			 JOIN players pl ON pl.id = pp.player_id AND pl.account_id = p.account_id
 			 WHERE pp.${column} = ?`
 		)
-		.all(owner.accountId, id) as { playId: number; playerId: number; key: string }[];
+		.all(accountOf(owner), id) as { playId: number; playerId: number; key: string }[];
 	const players = new Map(seated.map(({ playId, playerId, key }) => [`${playId} ${key}`, playerId]));
 	const visitors = db
 		.prepare(
@@ -171,7 +171,7 @@ export function dropDoubleGuests(
 			 FROM play_guests pg JOIN plays p ON p.id = pg.play_id AND p.account_id = ?
 			 WHERE p.id IN (SELECT play_id FROM play_players WHERE ${column} = ?)`
 		)
-		.all(owner.accountId, id) as { guestId: number; won: number; playId: number; name: string }[];
+		.all(accountOf(owner), id) as { guestId: number; won: number; playId: number; name: string }[];
 	const doubled = visitors.flatMap(({ name, ...guest }) => {
 		const playerId = players.get(`${guest.playId} ${textKey(name)}`);
 		return playerId === undefined ? [] : [{ ...guest, playerId }];
@@ -180,8 +180,8 @@ export function dropDoubleGuests(
 	const win = db.prepare(`UPDATE play_players SET won = 1 WHERE player_id = ? AND ${mine}`);
 	const drop = db.prepare(`DELETE FROM play_guests WHERE id = ? AND ${mine}`);
 	for (const { guestId, won, playId, playerId } of doubled) {
-		if (won) win.run(playerId, playId, owner.accountId);
-		drop.run(guestId, playId, owner.accountId);
+		if (won) win.run(playerId, playId, accountOf(owner));
+		drop.run(guestId, playId, accountOf(owner));
 	}
 }
 
@@ -204,7 +204,7 @@ export function renamePlayer(db: Database, owner: Owner, id: number, name: strin
 				 JOIN play_guests pg ON pg.play_id = pp.play_id
 				 WHERE pp.player_id = ? AND text_key(pg.name) = ? ORDER BY p.played_on DESC, p.id DESC LIMIT 1`
 			)
-			.get(owner.accountId, id, textKey(clean)) as { title: string; playedOn: string } | undefined;
+			.get(accountOf(owner), id, textKey(clean)) as { title: string; playedOn: string } | undefined;
 		if (met) {
 			throw new DomainError(
 				'conflict',
@@ -216,7 +216,7 @@ export function renamePlayer(db: Database, owner: Owner, id: number, name: strin
 			clean,
 			textKey(clean),
 			id,
-			owner.accountId
+			accountOf(owner)
 		);
 	}).immediate();
 }
@@ -230,13 +230,13 @@ export function deletePlayer(db: Database, owner: Owner, id: number): void {
 				`SELECT 1 FROM play_players pp JOIN plays p ON p.id = pp.play_id
 				 WHERE pp.player_id = ? AND p.account_id = ? LIMIT 1`
 			)
-			.get(id, owner.accountId);
+			.get(id, accountOf(owner));
 		if (played) {
 			throw new DomainError(
 				'conflict',
 				'This player appears in logged plays. Take them off the list instead; the plays keep the name.'
 			);
 		}
-		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, owner.accountId);
+		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, accountOf(owner));
 	}).immediate();
 }

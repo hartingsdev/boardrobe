@@ -1,7 +1,7 @@
 import { nameSchema, textKey } from '#lib/shared/types.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export interface LocationSummary {
 	id: number;
@@ -19,7 +19,7 @@ export function requireLocation(
 	field?: string
 ): string {
 	const row = Number.isSafeInteger(id)
-		? (db.prepare('SELECT name FROM locations WHERE id = ? AND account_id = ?').get(id, owner.accountId) as
+		? (db.prepare('SELECT name FROM locations WHERE id = ? AND account_id = ?').get(id, accountOf(owner)) as
 				| { name: string }
 				| undefined)
 		: undefined;
@@ -30,7 +30,7 @@ export function requireLocation(
 function assertNameFree(db: Database, owner: Owner, name: string, exceptId: number): void {
 	const taken = db
 		.prepare('SELECT 1 FROM locations WHERE account_id = ? AND name_key = ? AND id <> ?')
-		.get(owner.accountId, textKey(name), exceptId);
+		.get(accountOf(owner), textKey(name), exceptId);
 	if (taken) throw new DomainError('conflict', `There is already a location called “${name}”.`, 'name');
 }
 
@@ -47,7 +47,7 @@ export function listLocations(db: Database, owner: Owner): LocationSummary[] {
 			 WHERE l.account_id = ?
 			 ORDER BY l.id`
 		)
-		.all(owner.accountId) as { id: number; name: string; isMain: number; gameCount: number }[];
+		.all(accountOf(owner)) as { id: number; name: string; isMain: number; gameCount: number }[];
 	return rows.map((row) => ({ ...row, isMain: row.isMain === 1 }));
 }
 
@@ -60,11 +60,11 @@ export function createLocation(db: Database, owner: Owner, name: string): number
 			const id = Number(
 				db
 					.prepare('INSERT INTO locations (account_id, name, name_key) VALUES (?, ?, ?)')
-					.run(owner.accountId, clean, textKey(clean)).lastInsertRowid
+					.run(accountOf(owner), clean, textKey(clean)).lastInsertRowid
 			);
 			db.prepare('UPDATE accounts SET main_location_id = ? WHERE id = ? AND main_location_id IS NULL').run(
 				id,
-				owner.accountId
+				accountOf(owner)
 			);
 			return id;
 		})
@@ -80,7 +80,7 @@ export function renameLocation(db: Database, owner: Owner, id: number, name: str
 			clean,
 			textKey(clean),
 			id,
-			owner.accountId
+			accountOf(owner)
 		);
 	}).immediate();
 }
@@ -88,7 +88,7 @@ export function renameLocation(db: Database, owner: Owner, id: number, name: str
 export function setMainLocation(db: Database, owner: Owner, id: number): void {
 	db.transaction(() => {
 		requireLocation(db, owner, id);
-		db.prepare('UPDATE accounts SET main_location_id = ? WHERE id = ?').run(id, owner.accountId);
+		db.prepare('UPDATE accounts SET main_location_id = ? WHERE id = ?').run(id, accountOf(owner));
 	}).immediate();
 }
 
@@ -105,7 +105,7 @@ export function deleteLocation(db: Database, owner: Owner, id: number): void {
 				   AND (g.location_id = ? OR EXISTS (
 				     SELECT 1 FROM game_further_locations fl WHERE fl.game_id = g.id AND fl.location_id = ?)) LIMIT 1`
 			)
-			.get(owner.accountId, id, id);
+			.get(accountOf(owner), id, id);
 		if (shelved) {
 			throw new DomainError('conflict', 'There are still games at this location. Move them first.');
 		}
@@ -114,20 +114,20 @@ export function deleteLocation(db: Database, owner: Owner, id: number): void {
 			`UPDATE games SET location_id = (
 			   SELECT MIN(fl.location_id) FROM game_further_locations fl WHERE fl.game_id = games.id AND fl.location_id <> ?)
 			 WHERE account_id = ? AND location_id = ?`
-		).run(id, owner.accountId, id);
+		).run(id, accountOf(owner), id);
 		db.prepare(
 			`DELETE FROM game_further_locations WHERE EXISTS (
 			   SELECT 1 FROM games g WHERE g.id = game_further_locations.game_id AND g.account_id = ?
 			     AND g.location_id = game_further_locations.location_id)`
-		).run(owner.accountId);
-		const main = db.prepare('SELECT main_location_id AS id FROM accounts WHERE id = ?').get(owner.accountId) as
+		).run(accountOf(owner));
+		const main = db.prepare('SELECT main_location_id AS id FROM accounts WHERE id = ?').get(accountOf(owner)) as
 			| { id: number | null }
 			| undefined;
-		db.prepare('DELETE FROM locations WHERE id = ? AND account_id = ?').run(id, owner.accountId);
+		db.prepare('DELETE FROM locations WHERE id = ? AND account_id = ?').run(id, accountOf(owner));
 		if (main?.id === id) {
 			db.prepare(
 				'UPDATE accounts SET main_location_id = (SELECT MIN(id) FROM locations WHERE account_id = ?) WHERE id = ?'
-			).run(owner.accountId, owner.accountId);
+			).run(accountOf(owner), accountOf(owner));
 		}
 	}).immediate();
 }

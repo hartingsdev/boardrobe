@@ -2,7 +2,7 @@ import { cutText, importRowSchema, textKey, TITLE_MAX, type ImportRow } from '#l
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { createGame } from '#lib/server/domain/games.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export type { ImportRow };
 
@@ -95,7 +95,7 @@ function importAll(
 	const nameOf = new Map<number, string>();
 	for (const location of db
 		.prepare('SELECT id, name, name_key AS nameKey FROM locations WHERE account_id = ?')
-		.all(owner.accountId) as { id: number; name: string; nameKey: string }[]) {
+		.all(accountOf(owner)) as { id: number; name: string; nameKey: string }[]) {
 		byName.set(location.nameKey, location.id);
 		nameOf.set(location.id, location.name);
 	}
@@ -109,7 +109,7 @@ function importAll(
 			 SELECT g.title_key, fl.location_id, g.archived_at IS NOT NULL
 			 FROM games g JOIN game_further_locations fl ON fl.game_id = g.id WHERE g.account_id = ?`
 		)
-		.all(owner.accountId, owner.accountId) as { titleKey: string; locationId: number | null; archived: number }[]) {
+		.all(accountOf(owner), accountOf(owner)) as { titleKey: string; locationId: number | null; archived: number }[]) {
 		remember(game.titleKey, { locationId: game.locationId, archived: game.archived === 1 });
 	}
 	const collator = new Intl.Collator('en');

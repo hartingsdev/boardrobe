@@ -22,7 +22,7 @@ import {
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';
-import type { Owner } from '#lib/server/scope.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export type ImageConfig = Pick<Config, 'dataDir'>;
 
@@ -149,15 +149,15 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 
 const accountFolder = (config: ImageConfig, owner: Owner): string => {
 	// Only a number becomes part of the path.
-	if (!Number.isSafeInteger(owner.accountId) || owner.accountId < 1) throw new Error('Invalid account id');
-	return join(config.dataDir, 'images', String(owner.accountId));
+	if (!Number.isSafeInteger(accountOf(owner)) || accountOf(owner) < 1) throw new Error('Invalid account id');
+	return join(config.dataDir, 'images', String(accountOf(owner)));
 };
 const fileName = (imageId: string, size: ImageSize, temporary = false) =>
 	`${temporary ? TEMP_PREFIX : ''}${imageId}-${size}.webp`;
 
 /** Identifier of the picture of a game in the account; `undefined` if the game does not exist there. */
 function currentImageId(db: Database, owner: Owner, gameId: number): string | null | undefined {
-	const row = db.prepare('SELECT image_id AS imageId FROM games WHERE id = ? AND account_id = ?').get(gameId, owner.accountId) as
+	const row = db.prepare('SELECT image_id AS imageId FROM games WHERE id = ? AND account_id = ?').get(gameId, accountOf(owner)) as
 		| { imageId: string | null }
 		| undefined;
 	return row === undefined ? undefined : row.imageId;
@@ -241,7 +241,7 @@ export async function saveImage(
 				const before = currentImageId(db, owner, gameId);
 				// The game has been deleted in the meantime.
 				if (before === undefined) throw new DomainError('not_found', NO_GAME);
-				db.prepare('UPDATE games SET image_id = ? WHERE id = ? AND account_id = ?').run(imageId, gameId, owner.accountId);
+				db.prepare('UPDATE games SET image_id = ? WHERE id = ? AND account_id = ?').run(imageId, gameId, accountOf(owner));
 				return before;
 			})
 			.immediate();
@@ -286,7 +286,7 @@ export async function removeImage(db: Database, config: ImageConfig, owner: Owne
 			const before = currentImageId(db, owner, gameId);
 			if (before === undefined) throw new DomainError('not_found', NO_GAME);
 			if (before !== null) {
-				db.prepare('UPDATE games SET image_id = NULL WHERE id = ? AND account_id = ?').run(gameId, owner.accountId);
+				db.prepare('UPDATE games SET image_id = NULL WHERE id = ? AND account_id = ?').run(gameId, accountOf(owner));
 			}
 			return before;
 		})
