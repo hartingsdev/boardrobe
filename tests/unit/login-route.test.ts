@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadConfig, type Config } from '#lib/server/config.js';
 import { testDb } from '../support/db';
 import { loginAtProvider, startOidc, testClient } from '../support/oidc';
+import { app } from '../support/ports';
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 
@@ -14,7 +15,7 @@ let config: Config;
 beforeAll(async () => {
 	oidc = await startOidc(0, ['anna', 'ben']);
 	config = loadConfig({
-		ORIGIN: 'http://127.0.0.1:4173',
+		ORIGIN: app,
 		DATA_DIR: '/tmp/unused',
 		BACKUP_DIR: '/tmp/unused',
 		OIDC_ISSUER: oidc.issuer,
