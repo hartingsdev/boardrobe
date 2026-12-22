@@ -18,18 +18,26 @@
 		/** Number of what is being renamed. */
 		id?: number;
 		value?: string;
-		done: (name: string) => void | Promise<void>;
+		/** `left`: the form has been left while the name was being sent. */
+		done: (name: string, left: boolean) => void | Promise<void>;
 		/** Whether the name differs from the initial value, so that the field holds something closing would lose. */
 		changed?: boolean;
+		/** Whether exactly this name is being sent. */
+		onItsWay?: boolean;
 	}
 
-	let { action, label, submitLabel, id, value = '', done, changed = $bindable(false) }: Props = $props();
+	let { action, label, submitLabel, id, value = '', done, changed = $bindable(false), onItsWay = $bindable(false) }: Props = $props();
 
 	let name = $state(untrack(() => value));
 	let restored = $state(false);
 	const sender = new Sender(t);
 	$effect(() => {
 		changed = name.trim() !== value.trim();
+	});
+	/** What was sent last. */
+	let sent = $state<string | null>(null);
+	$effect(() => {
+		onItsWay = sender.busy && name.trim() === sent;
 	});
 	const draft = keepDraft(
 		untrack(() => `name-${action}`),
@@ -47,12 +55,16 @@
 	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
+		if (!sender.busy) sent = name.trim();
 		return sender.send(async () => {
 			const saved = name.trim();
-			name = value;
-			// Right away, not only on the next run: `done` may already close a sheet that would otherwise still ask.
-			changed = false;
-			await done(saved);
+			// Once left, `changed` may already stand for another name.
+			if (!draft.left) {
+				name = value;
+				// Right away, not only on the next run: `done` may already close a sheet that would otherwise still ask.
+				changed = false;
+			}
+			await done(saved, draft.left);
 		}, draft)(input);
 	}}
 >

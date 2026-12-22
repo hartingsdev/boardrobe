@@ -401,6 +401,80 @@ for (const form of ['new game', 'game', 'expansion', 'play'] as const) {
 	});
 }
 
+test('a name that is being sent is not asked about', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Basement');
+	await visit(page, '/more/locations');
+	await page.getByRole('main').getByRole('link', { name: /Basement/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Basement' });
+	await sheet.getByLabel('Name').fill('Cabin');
+	const sending = await holdSending(page);
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await sending.sent();
+	await back(page);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page).toHaveURL('/more/locations');
+	await sending.release();
+	await expect(page.getByRole('main').getByRole('link', { name: /Cabin/ })).toBeVisible();
+});
+
+test('the message opens the form with the entries, also while the same form is open for another game', async ({ page }) => {
+	const key = await account(page);
+	const location = await newLocation(key);
+	const first = await newGame(key, location, { title: 'Azul' });
+	const second = await newGame(key, location, { title: 'Carcassonne' });
+	const note = page.getByLabel('Note');
+	await openWithin(page, `/games/${first.id}/edit`);
+	await note.fill('For the first');
+	const sending = await holdSending(page);
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await sending.sent();
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await expect(page).not.toHaveURL(`/games/${first.id}/edit`);
+	await page.getByRole('main').evaluate((main, href) => {
+		const link = Object.assign(document.createElement('a'), { href });
+		main.append(link);
+		link.click();
+		link.remove();
+	}, `/games/${second.id}/edit`);
+	await expect(page).toHaveURL(`/games/${second.id}/edit`);
+	await sending.release(true);
+	await page.getByRole('link', { name: 'Open the form again' }).click();
+	await expect(page).toHaveURL(`/games/${first.id}/edit`);
+	await expect(page.getByLabel('Title')).toHaveValue('Azul');
+	await expect(note).toHaveValue('For the first');
+});
+
+test('entries that could not be saved do not come back over newer ones', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/games/${game.id}/edit`;
+	const note = page.getByLabel('Note');
+	await openWithin(page, path);
+	await note.fill('Older');
+	const sending = await holdSending(page);
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await sending.sent();
+	await page.getByRole('link', { name: 'Cancel' }).click();
+	await expect(page).not.toHaveURL(path);
+	// Open again before the answer is there: this form does not have the older entries.
+	await page.getByRole('main').evaluate((main, href) => {
+		const link = Object.assign(document.createElement('a'), { href });
+		main.append(link);
+		link.click();
+		link.remove();
+	}, path);
+	await expect(page).toHaveURL(path);
+	await sending.release(true);
+	await expect(lost(page)).toBeVisible();
+	await note.fill('Newer');
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(page).not.toHaveURL(path);
+	await visit(page, path);
+	await expect(note).toHaveValue('Newer');
+	await expect(page.getByText('Your entries are still here. Save them again.')).toHaveCount(0);
+});
+
 test('whoever is already on the way to another page when the answer comes gets there', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });

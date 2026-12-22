@@ -15,11 +15,13 @@
 <script module lang="ts">
 	const DURATION = 5000;
 
-	/** Leads to the page a message is about. `reload` loads it anew even if it is already open. */
+	/**
+	 * Leads to the page a message is about and loads it anew: the same form may be open, for this or for something else,
+	 * and only a new one takes the inputs that were kept.
+	 */
 	export interface MessageLink {
 		href: string;
 		label: string;
-		reload?: boolean;
 	}
 	interface Message {
 		id: number;
@@ -148,7 +150,7 @@
 		{#if shown}
 			{#if repeated}<p>{shown.text}</p>{/if}
 			{#if shown.link}
-				<a href={shown.link.href} data-sveltekit-reload={shown.link.reload ? '' : undefined}>{shown.link.label}</a>
+				<a href={shown.link.href} data-sveltekit-reload>{shown.link.label}</a>
 			{/if}
 			<button type="button" aria-label={t.dismissMessage} onclick={close}>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">

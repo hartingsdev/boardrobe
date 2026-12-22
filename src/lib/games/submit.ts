@@ -21,7 +21,7 @@ function problemText(result: Extract<ActionResult, { type: 'error' }>, otherwise
 export interface Draft {
 	/** Stores the current inputs; `false` if the browser does not allow it. Belongs right before sending. */
 	save(): boolean;
-	/** After a response from the app: the draft is outdated. */
+	/** After a response from the app: the draft is outdated, and so is one brought back for what was sent. */
 	clear(): void;
 	/** The form is no longer there; an answer that comes now must not touch the page. */
 	readonly left: boolean;
@@ -47,9 +47,14 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 	const place = () => ({ account, url: page.url.pathname + page.url.search });
 	let left = false;
 	let sent: { at: ReturnType<typeof place>; values: T } | null = null;
-	const clear = () => {
+	const discard = () => {
 		// By now the draft may belong to another form of this kind.
 		if (!left) dropDraft(tabStorage(), form);
+	};
+	// What was sent from an address replaces what could not be saved from there before. Otherwise those older entries
+	// would come back the next time, over newer ones.
+	const dropLeft = () => {
+		if (sent) dropDraft(tabStorage(), leftDraft(form, sent.at.url));
 	};
 	onMount(() => {
 		account = page.data.account ?? 0;
@@ -62,16 +67,20 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 		}
 		if (stored !== null) restore(stored);
 		return () => {
-			clear();
+			discard();
 			left = true;
 		};
 	});
 	return {
 		save: () => {
 			sent = { at: place(), values: values() };
+			dropLeft();
 			return writeDraft(tabStorage(), form, sent.at, sent.values);
 		},
-		clear,
+		clear: () => {
+			discard();
+			dropLeft();
+		},
 		get left() {
 			return left;
 		},
@@ -112,9 +121,7 @@ export function reportUnsaved(
 
 /** `text` with a link to the form at `url`. */
 export function showUnsaved(t: Texts, text: string, url: string | null): void {
-	// The form may be open again, without the inputs. Only loading it anew brings them back.
-	const reload = url === location.pathname + location.search;
-	showProblem(text, url === null ? undefined : { href: url, label: t.common.openFormAgain, reload });
+	showProblem(text, url === null ? undefined : { href: url, label: t.common.openFormAgain });
 }
 
 /**

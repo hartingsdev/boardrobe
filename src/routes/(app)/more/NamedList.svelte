@@ -57,6 +57,8 @@
 	});
 	/** The sheet holds a changed name that closing would lose. */
 	let renaming = $state(false);
+	/** That name is being sent, so that closing loses nothing. */
+	let renameOnItsWay = $state(false);
 
 	/**
 	 * Closes the sheet after an action. Saving and deleting mean to close the sheet; a changed name is then done
@@ -107,7 +109,7 @@
 
 {#if editing}
 	{#key editing.id}
-		<LinkedSheet title={editing.name} back={page.url.pathname} unsaved={renaming}>
+		<LinkedSheet title={editing.name} back={page.url.pathname} unsaved={renaming} onItsWay={renameOnItsWay}>
 			{#snippet children(close)}
 				{@const item = editing}
 				{#if item}
@@ -119,7 +121,13 @@
 							id={item.id}
 							value={item.name}
 							bind:changed={renaming}
-							done={() => finish(close, t.common.saved)}
+							bind:onItsWay={renameOnItsWay}
+							done={async (_, left) => {
+								if (!left) return finish(close, t.common.saved);
+								// Whoever has left may have another name open by now: that one stays as it is.
+								await refreshAll();
+								showToast(t.common.saved);
+							}}
 						/>
 						{@render extra?.(item, (message) => finish(close, message, false), sender)}
 						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
