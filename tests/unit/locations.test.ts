@@ -8,6 +8,7 @@ import {
 	setMainLocation
 } from '#lib/server/domain/locations.js';
 import { archiveGame, createGame, getGame, restoreGame, updateGame } from '#lib/server/domain/games.js';
+import type { Owner } from '#lib/server/scope.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -215,7 +216,7 @@ describe('deleteLocation', () => {
 		const game = createGame(db, a, { title: 'Azul', locationId: home });
 		db.prepare(
 			"INSERT INTO plays(account_id, game_id, played_on, location_id, location_name) VALUES (?, ?, '2026-12-01', ?, 'Cellar')"
-		).run(a, game.id, cellar);
+		).run(a.accountId, game.id, cellar);
 		deleteLocation(db, a, cellar);
 		expect(db.prepare('SELECT location_id, location_name FROM plays').get()).toEqual({
 			location_id: null,
@@ -266,7 +267,7 @@ describe('deleteLocation', () => {
 });
 
 describe('someone else’s locations', () => {
-	type Call = (db: typeof fx.db, account: number, id: number) => void;
+	type Call = (db: typeof fx.db, account: Owner, id: number) => void;
 	const calls: [string, Call][] = [
 		['renameLocation', (db, account, id) => renameLocation(db, account, id, 'New')],
 		['setMainLocation', (db, account, id) => setMainLocation(db, account, id)],

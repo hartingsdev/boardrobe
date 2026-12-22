@@ -6,6 +6,7 @@ import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, type DomainErrorCode } from '#lib/server/domain/errors.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import type { Owner } from '#lib/server/scope.js';
 
 // What all routes under `/api/v1` share: checking origin and access, turning away read-only keys,
 // reading the JSON body, bringing errors into one format and logging. Access needs a key or an access
@@ -17,7 +18,7 @@ import { getRuntime } from '#lib/server/runtime.js';
 export interface ApiContext<Params extends Record<string, string>> {
 	db: Database;
 	config: Config;
-	accountId: number;
+	owner: Owner;
 	params: Params;
 	/** The search parameters as described by `ApiOptions.query`, converted but not yet checked by the domain logic. */
 	filters: Record<string, string | number | boolean>;
@@ -163,7 +164,7 @@ export function api<Params extends Record<string, string> = Record<string, strin
 			const result = await run({
 				db,
 				config,
-				accountId: caller.accountId,
+				owner: caller.owner,
 				params: event.params,
 				filters,
 				body,

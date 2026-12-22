@@ -20,19 +20,19 @@ describe('accountFor', () => {
 	it('returns the same id for the same (issuer, sub)', () => {
 		const { db } = testDb();
 		const first = accountFor(db, 'https://id.example.org', 'user-1');
-		expect(accountFor(db, 'https://id.example.org', 'user-1')).toBe(first);
+		expect(accountFor(db, 'https://id.example.org', 'user-1')).toEqual(first);
 	});
 
 	it('returns a different id for the same sub with another issuer', () => {
 		const { db } = testDb();
 		const first = accountFor(db, 'https://id.example.org', 'user-1');
 		const second = accountFor(db, 'https://other-provider.example.org', 'user-1');
-		expect(second).not.toBe(first);
+		expect(second).not.toEqual(first);
 	});
 
 	it('returns a different id for another sub with the same issuer', () => {
 		const { db } = testDb();
-		expect(accountFor(db, 'https://id.example.org', 'user-1')).not.toBe(
+		expect(accountFor(db, 'https://id.example.org', 'user-1')).not.toEqual(
 			accountFor(db, 'https://id.example.org', 'user-2')
 		);
 	});
@@ -46,9 +46,9 @@ describe('accountFor', () => {
 		expect(after.n).toBe(before.n + 1);
 	});
 
-	it('returns the id of an existing account', () => {
+	it('returns the owner of an existing account', () => {
 		const { db, a } = testDb();
-		expect(accountFor(db, 'https://id.test', 'account-a')).toBe(a);
+		expect(accountFor(db, 'https://id.test', 'account-a')).toEqual(a);
 	});
 });
 
@@ -86,15 +86,15 @@ describe('Sessions', () => {
 		const { db, a, b } = testDb();
 		const tokenA = createSession(db, a, start);
 		const tokenB = createSession(db, b, start);
-		expect(accountForSession(db, tokenA, start)).toBe(a);
-		expect(accountForSession(db, tokenB, start)).toBe(b);
+		expect(accountForSession(db, tokenA, start)).toEqual(a);
+		expect(accountForSession(db, tokenB, start)).toEqual(b);
 	});
 
 	it('is still valid after 29 days and no longer after 30 days', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
-		expect(accountForSession(db, token, after(29 * DAY))).toBe(a);
-		expect(accountForSession(db, token, after(30 * DAY - 1))).toBe(a);
+		expect(accountForSession(db, token, after(29 * DAY))).toEqual(a);
+		expect(accountForSession(db, token, after(30 * DAY - 1))).toEqual(a);
 		expect(accountForSession(db, token, after(30 * DAY))).toBeNull();
 		expect(accountForSession(db, token, after(31 * DAY))).toBeNull();
 	});
@@ -109,7 +109,7 @@ describe('Sessions', () => {
 		const other = createSession(db, a, start);
 		deleteSession(db, token);
 		expect(accountForSession(db, token, start)).toBeNull();
-		expect(accountForSession(db, other, start)).toBe(a);
+		expect(accountForSession(db, other, start)).toEqual(a);
 	});
 
 	it('deleteSession ignores unknown tokens', () => {
@@ -132,7 +132,7 @@ describe('Sessions', () => {
 		const rows = db.prepare('SELECT * FROM sessions').all() as Record<string, unknown>[];
 		expect(rows).toHaveLength(1);
 		expect(rows[0].token_hash).toBe(createHash('sha256').update(token).digest('hex'));
-		expect(rows[0].account_id).toBe(a);
+		expect(rows[0].account_id).toBe(a.accountId);
 		expect(rows[0].expires_at).toBe(after(30 * DAY).toISOString());
 		expect(JSON.stringify(rows)).not.toContain(token);
 	});
@@ -140,7 +140,7 @@ describe('Sessions', () => {
 	it('disappears together with the account', () => {
 		const { db, a } = testDb();
 		const token = createSession(db, a, start);
-		db.prepare('DELETE FROM accounts WHERE id = ?').run(a);
+		db.prepare('DELETE FROM accounts WHERE id = ?').run(a.accountId);
 		expect(accountForSession(db, token, start)).toBeNull();
 	});
 });

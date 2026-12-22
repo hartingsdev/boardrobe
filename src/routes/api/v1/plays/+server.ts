@@ -5,12 +5,12 @@ import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = api(
 	{ query: { gameId: 'int', from: 'text', to: 'text', limit: 'int' } },
-	({ db, accountId, filters }) => playsPage(db, accountId, filters as PlayQuery)
+	({ db, owner, filters }) => playsPage(db, owner, filters as PlayQuery)
 );
 
 export const POST: RequestHandler = api(
 	{ write: true, body: 'required', status: 201 },
-	({ db, accountId, body, now }) => createPlay(db, accountId, body as PlayInput, now)
+	({ db, owner, body, now }) => createPlay(db, owner, body as PlayInput, now)
 );
 
 export const fallback = methodNotAllowed('GET', 'POST');

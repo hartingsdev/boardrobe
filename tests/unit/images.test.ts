@@ -74,7 +74,7 @@ afterEach(() => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-const folder = (account = fx.a) => join(root, 'images', String(account));
+const folder = (account = fx.a) => join(root, 'images', String(account.accountId));
 const files = (account = fx.a) => (existsSync(folder(account)) ? readdirSync(folder(account)).sort() : []);
 const imageId = (id = game, account = fx.a) => getGame(fx.db, account, id).imageId;
 
@@ -466,7 +466,7 @@ describe('deleteGame and pictures', () => {
 
 	it('deletes neither the game nor the picture for a game with plays', async () => {
 		const id = await saveImage(fx.db, config, fx.a, game, await picture('jpeg'));
-		fx.db.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')").run(fx.a, game);
+		fx.db.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')").run(fx.a.accountId, game);
 		expect(() => deleteGame(fx.db, config, fx.a, game)).toThrow();
 		expect(imageId()).toBe(id);
 		expect(files()).toHaveLength(2);
@@ -580,10 +580,10 @@ describe('removeOrphans', () => {
 
 	it('does nothing as long as the database knows not a single game: an empty or wrong database must not cost any pictures', async () => {
 		const empty = testDb();
-		put(join(root, 'images', String(empty.a), `${hex('a')}-large.webp`), 90);
-		put(join(root, 'images', String(empty.a), `.tmp-${hex('b')}-large.webp`), 90);
+		put(join(root, 'images', String(empty.a.accountId), `${hex('a')}-large.webp`), 90);
+		put(join(root, 'images', String(empty.a.accountId), `.tmp-${hex('b')}-large.webp`), 90);
 		expect(await removeOrphans(empty.db, config, now)).toBe(0);
-		expect(readdirSync(join(root, 'images', String(empty.a)))).toHaveLength(2);
+		expect(readdirSync(join(root, 'images', String(empty.a.accountId)))).toHaveLength(2);
 		// With a game (even without a picture) it clears up.
 		createGame(empty.db, empty.a, { title: 'Azul', locationId: createLocation(empty.db, empty.a, 'Home') });
 		expect(await removeOrphans(empty.db, config, now)).toBe(2);

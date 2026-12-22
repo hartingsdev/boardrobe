@@ -40,12 +40,12 @@ export const init: ServerInit = async () => {
 };
 
 /**
- * Loads the session into `event.locals.accountId` and protects all pages under `(app)`.
+ * Loads the session into `event.locals.owner` and protects all pages under `(app)`.
  * `/auth`, `/healthz`, `/api`, `/mcp` and `/.well-known` are outside `(app)` and control access to
  * themselves.
  */
 export const handle: Handle = async ({ event, resolve }) => {
-	event.locals.accountId = null;
+	event.locals.owner = null;
 	// The Node server allows up to 11 MB for all routes (because of the pictures); everywhere else 512 KB apply.
 	// SvelteKit offers no way to replace the request, its type is read-only. The event is an ordinary object, and form
 	// actions and routes read the request from it only later. If an update changes that, tests/e2e/images.spec.ts
@@ -58,11 +58,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const runtime = tryRuntime();
 	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
 	if (runtime && token) {
-		event.locals.accountId = accountForSession(runtime.db, token, new Date());
+		event.locals.owner = accountForSession(runtime.db, token, new Date());
 	}
 
 	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
-	const response = isPrivate && event.locals.accountId === null ? signedOut(event) : await resolve(event);
+	const response = isPrivate && event.locals.owner === null ? signedOut(event) : await resolve(event);
 	// Pages and data of an account belong in no cache, not even the browser's. The browser may keep only a
 	// picture (whose address contains its identifier), and only if the route itself has said so.
 	const keep = event.route.id === IMAGE_ROUTE && response.ok && response.headers.has('cache-control');

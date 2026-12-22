@@ -62,7 +62,7 @@ function call(
 		params: init.params ?? { id: '7' },
 		url: new URL(request.url),
 		route: { id: ROUTE },
-		locals: { accountId: fixture.a }
+		locals: { owner: fixture.a }
 	};
 	return (handler as (event: unknown) => Promise<Response> | Response)(event);
 }
@@ -71,7 +71,7 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const errorOf = async (response: Response) => (await response.json()).error;
 
 describe('api: access', () => {
-	const read = api({}, ({ accountId }) => ({ accountId }));
+	const read = api({}, ({ owner }) => ({ accountId: owner.accountId }));
 
 	it('says so if a key has expired', async () => {
 		const { secret } = createKey(fixture.db, fixture.a, 'Old', false, '2026-01-01', new Date('2026-01-01T12:00:00Z'));
@@ -101,7 +101,7 @@ describe('api: access', () => {
 		expect(response.headers.get('www-authenticate')).toBe('Bearer error="invalid_token"');
 	});
 
-	it('does not accept a session cookie or locals.accountId as sufficient', async () => {
+	it('does not accept a session cookie or locals.owner as sufficient', async () => {
 		const token = createSession(fixture.db, fixture.a, new Date());
 		expect((await call(read, { headers: { cookie: `__Host-brb_session=${token}` } })).status).toBe(401);
 		expect((await call(read, { headers: bearer(token) })).status).toBe(401);
@@ -110,7 +110,7 @@ describe('api: access', () => {
 	it('gives the handler the account of the key', async () => {
 		const response = await call(read, { headers: bearer(key) });
 		expect(response.status).toBe(200);
-		expect(await response.json()).toEqual({ accountId: fixture.a });
+		expect(await response.json()).toEqual({ accountId: fixture.a.accountId });
 	});
 
 	it('lets a read-only key read but not write', async () => {

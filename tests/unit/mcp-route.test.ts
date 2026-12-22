@@ -57,7 +57,7 @@ async function call(
 		body: method === 'POST' ? body : undefined
 	});
 	// A session in locals must have no effect.
-	const locals = { accountId: fixture.a };
+	const locals = { owner: fixture.a };
 	return handlers[method]({ request, locals } as unknown as Parameters<typeof POST>[0]);
 }
 

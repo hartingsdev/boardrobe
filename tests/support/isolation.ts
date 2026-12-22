@@ -93,12 +93,12 @@ export interface Visitor {
 }
 
 export function visitor(app: App, name: string, keyName: string): Visitor {
-	const account = accountFor(app.db, 'https://id.test', name);
-	const { id, secret } = createKey(app.db, account, keyName, false);
+	const owner = accountFor(app.db, 'https://id.test', name);
+	const { id, secret } = createKey(app.db, owner, keyName, false);
 	return {
 		app,
-		account,
-		cookie: `brb_session=${createSession(app.db, account, new Date())}`,
+		account: owner.accountId,
+		cookie: `brb_session=${createSession(app.db, owner, new Date())}`,
 		key: secret,
 		keyId: id
 	};

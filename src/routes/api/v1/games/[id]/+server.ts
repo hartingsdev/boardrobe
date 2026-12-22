@@ -4,14 +4,14 @@ import { getGame, publicGame, updateGame } from '#lib/server/domain/games.js';
 import { NO_GAME } from '#lib/server/operations.js';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = api({}, ({ db, accountId, params }) =>
-	publicGame(getGame(db, accountId, restId(params.id, NO_GAME)))
+export const GET: RequestHandler = api({}, ({ db, owner, params }) =>
+	publicGame(getGame(db, owner, restId(params.id, NO_GAME)))
 );
 
 export const PATCH: RequestHandler = api(
 	{ write: true, body: 'required' },
-	({ db, accountId, params, body }) =>
-		publicGame(updateGame(db, accountId, restId(params.id, NO_GAME), body as Partial<GameInput>))
+	({ db, owner, params, body }) =>
+		publicGame(updateGame(db, owner, restId(params.id, NO_GAME), body as Partial<GameInput>))
 );
 
 // Games are deleted for good only in the web interface.

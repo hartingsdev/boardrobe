@@ -40,7 +40,7 @@ describe('the list of an account', () => {
 			expectDomainError(() => createLabel(CATEGORIES, fx.db, account, name.toUpperCase()), 'conflict', 'name');
 		}
 		deleteLabel(CATEGORIES, fx.db, account, listLabels(CATEGORIES, fx.db, account)[0].id);
-		expect(accountFor(fx.db, 'https://id.test', 'new')).toBe(account);
+		expect(accountFor(fx.db, 'https://id.test', 'new')).toEqual(account);
 		expect(list(account)).toEqual(sorted.slice(1));
 	});
 

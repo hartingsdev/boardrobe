@@ -3,21 +3,21 @@ import { formAction, session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
-	return { players: listPlayers(db, accountId), former: formerPlayers(db, accountId) };
+	const { db, owner } = session(locals);
+	return { players: listPlayers(db, owner), former: formerPlayers(db, owner) };
 };
 
 export const actions = {
 	create: (event) =>
-		formAction(event, ({ db, accountId, form }) => {
-			createPlayer(db, accountId, String(form.get('name') ?? ''));
+		formAction(event, ({ db, owner, form }) => {
+			createPlayer(db, owner, String(form.get('name') ?? ''));
 		}),
 	rename: (event) =>
-		formAction(event, ({ db, accountId, form, id }) =>
-			renamePlayer(db, accountId, id(), String(form.get('name') ?? ''))
+		formAction(event, ({ db, owner, form, id }) =>
+			renamePlayer(db, owner, id(), String(form.get('name') ?? ''))
 		),
 	/** Off the list; plays and games keep the player. */
-	retire: (event) => formAction(event, ({ db, accountId, id }) => setRegular(db, accountId, id(), false)),
-	restore: (event) => formAction(event, ({ db, accountId, id }) => setRegular(db, accountId, id(), true)),
-	delete: (event) => formAction(event, ({ db, accountId, id }) => deletePlayer(db, accountId, id()))
+	retire: (event) => formAction(event, ({ db, owner, id }) => setRegular(db, owner, id(), false)),
+	restore: (event) => formAction(event, ({ db, owner, id }) => setRegular(db, owner, id(), true)),
+	delete: (event) => formAction(event, ({ db, owner, id }) => deletePlayer(db, owner, id()))
 } satisfies Actions;

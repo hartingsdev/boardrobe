@@ -3,6 +3,7 @@ import type { Database } from '#lib/server/db.js';
 import { getGame, searchGames } from '#lib/server/domain/games.js';
 import { listPlayers, type Player } from '#lib/server/domain/players.js';
 import { parseInput } from '#lib/server/domain/errors.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export interface PlayedGame {
 	game: Game;
@@ -47,36 +48,36 @@ interface Totals {
 }
 
 /** Plays per game of the account: number and day of the last one. */
-function totals(db: Database, accountId: number): Map<number, Totals> {
+function totals(db: Database, owner: Owner): Map<number, Totals> {
 	const rows = db
 		.prepare(
 			`SELECT game_id AS gameId, COUNT(*) AS count, MAX(played_on) AS lastPlayed
 			 FROM plays WHERE account_id = ? GROUP BY game_id`
 		)
-		.all(accountId) as { gameId: number; count: number; lastPlayed: string }[];
+		.all(accountOf(owner)) as { gameId: number; count: number; lastPlayed: string }[];
 	return new Map(rows.map(({ gameId, ...rest }) => [gameId, rest]));
 }
 
 /** Day of the last play per game of the account, including archived ones; games without a play are missing. */
-export const lastPlayed = (db: Database, accountId: number): Map<number, string> =>
-	new Map([...totals(db, accountId)].map(([gameId, { lastPlayed }]) => [gameId, lastPlayed]));
+export const lastPlayed = (db: Database, owner: Owner): Map<number, string> =>
+	new Map([...totals(db, owner)].map(([gameId, { lastPlayed }]) => [gameId, lastPlayed]));
 
-function playerWins(db: Database, accountId: number): PlayerWins[] {
+function playerWins(db: Database, owner: Owner): PlayerWins[] {
 	const rows = db
 		.prepare(
 			// The win of a guest with the name of the player belongs to the player, as when reading the play.
 			`SELECT pp.player_id AS id, COUNT(*) AS plays, SUM(COALESCE(p.won, pp.won OR EXISTS (
 			   SELECT 1 FROM play_guests same WHERE same.play_id = p.id AND same.won = 1 AND text_key(same.name) = pl.name_key))) AS won
 			 FROM play_players pp JOIN plays p ON p.id = pp.play_id
-			 JOIN players pl ON pl.id = pp.player_id
+			 JOIN players pl ON pl.id = pp.player_id AND pl.account_id = p.account_id
 			 WHERE p.account_id = ? AND (p.won IS NOT NULL
 			   OR EXISTS (SELECT 1 FROM play_players other WHERE other.play_id = p.id AND other.won = 1)
 			   OR EXISTS (SELECT 1 FROM play_guests guest WHERE guest.play_id = p.id AND guest.won = 1))
 			 GROUP BY pp.player_id`
 		)
-		.all(accountId) as { id: number; won: number; plays: number }[];
+		.all(accountOf(owner)) as { id: number; won: number; plays: number }[];
 	const byPlayer = new Map(rows.map(({ id, won, plays }) => [id, { won, plays }]));
-	return listPlayers(db, accountId).flatMap((player) => {
+	return listPlayers(db, owner).flatMap((player) => {
 		const counted = byPlayer.get(player.id);
 		return counted ? [{ player, ...counted }] : [];
 	});
@@ -98,12 +99,12 @@ const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
  * The lists of the statistics. Among equal values the games are sorted by title. Archived games count only
  * in `mostPlayed`.
  */
-export function statistics(db: Database, accountId: number, today: string): Statistics {
+export function statistics(db: Database, owner: Owner, today: string): Statistics {
 	parseInput(dateSchema, today, 'today');
-	const byGame = totals(db, accountId);
+	const byGame = totals(db, owner);
 	const collator = new Intl.Collator('en');
-	const shelf = searchGames(db, accountId, {});
-	const archived = searchGames(db, accountId, { archived: true });
+	const shelf = searchGames(db, owner, {});
+	const archived = searchGames(db, owner, { archived: true });
 
 	const mostPlayed = [...shelf, ...archived]
 		.filter((game) => byGame.has(game.id))
@@ -135,7 +136,7 @@ export function statistics(db: Database, accountId: number, today: string): Stat
 		})),
 		neverPlayed: unplayed.filter((game) => game.playedBefore === false),
 		noPlayYet: unplayed.filter((game) => game.playedBefore !== false),
-		wins: playerWins(db, accountId)
+		wins: playerWins(db, owner)
 	};
 }
 
@@ -146,11 +147,11 @@ export function statistics(db: Database, accountId: number, today: string): Stat
  */
 export function gameRank(
 	db: Database,
-	accountId: number,
+	owner: Owner,
 	gameId: number
 ): { rank: number; of: number; count: number } | null {
-	getGame(db, accountId, gameId);
-	const byGame = totals(db, accountId);
+	getGame(db, owner, gameId);
+	const byGame = totals(db, owner);
 	const mine = byGame.get(gameId);
 	if (!mine) return null;
 	const better = [...byGame.values()].filter((other) => other.count > mine.count).length;

@@ -50,7 +50,7 @@ async function save(values: GameFormValues, changes: Partial<GameFormValues>, be
 	const url = new URL(`https://games.example.org/games/${id}/edit`);
 	try {
 		return await actions.default({
-			locals: { accountId: account },
+			locals: { owner: account },
 			params: { id: String(id) },
 			request: new Request(url, { method: 'POST', body: form }),
 			url

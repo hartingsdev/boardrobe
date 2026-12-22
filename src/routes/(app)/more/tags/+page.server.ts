@@ -4,8 +4,8 @@ import { session } from '#lib/server/pages.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
-	return { items: listLabels(TAGS, db, accountId) };
+	const { db, owner } = session(locals);
+	return { items: listLabels(TAGS, db, owner) };
 };
 
 export const actions = labelActions(TAGS) satisfies Actions;

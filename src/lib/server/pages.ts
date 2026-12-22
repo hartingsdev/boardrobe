@@ -5,11 +5,12 @@ import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';
 import { NO_GAME } from '#lib/server/operations.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import type { Owner } from '#lib/server/scope.js';
 
 /** Database and account of the request. `handle` lets only signed-in people reach pages under `(app)`. */
-export function session(locals: App.Locals): { db: Database; accountId: number } {
-	if (locals.accountId === null) error(401, 'Please sign in.');
-	return { db: getRuntime().db, accountId: locals.accountId };
+export function session(locals: App.Locals): { db: Database; owner: Owner } {
+	if (locals.owner === null) error(401, 'Please sign in.');
+	return { db: getRuntime().db, owner: locals.owner };
 }
 
 /** Runs `run`; whatever does not exist in the account becomes the 404 error page. */
@@ -40,7 +41,7 @@ export function failed<T extends Record<string, unknown>>(problem: unknown, extr
 
 interface FormContext {
 	db: Database;
-	accountId: number;
+	owner: Owner;
 	form: FormData;
 	/** The id from the field `id`; if it is missing or not an id, the result is 404. */
 	id: () => number;
@@ -51,10 +52,10 @@ export async function formAction<T>(
 	{ locals, request }: { locals: App.Locals; request: Request },
 	run: (context: FormContext) => T
 ) {
-	const { db, accountId } = session(locals);
+	const { db, owner } = session(locals);
 	const form = await request.formData();
 	try {
-		return run({ db, accountId, form, id: () => restId(String(form.get('id')), 'This no longer exists.') });
+		return run({ db, owner, form, id: () => restId(String(form.get('id')), 'This no longer exists.') });
 	} catch (problem) {
 		return failed(problem, {});
 	}

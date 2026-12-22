@@ -22,6 +22,7 @@ import {
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';
+import { accountOf, type Owner } from '#lib/server/scope.js';
 
 export type ImageConfig = Pick<Config, 'dataDir'>;
 
@@ -146,33 +147,33 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 	});
 }
 
-const accountFolder = (config: ImageConfig, accountId: number): string => {
+const accountFolder = (config: ImageConfig, owner: Owner): string => {
 	// Only a number becomes part of the path.
-	if (!Number.isSafeInteger(accountId) || accountId < 1) throw new Error('Invalid account id');
-	return join(config.dataDir, 'images', String(accountId));
+	if (!Number.isSafeInteger(accountOf(owner)) || accountOf(owner) < 1) throw new Error('Invalid account id');
+	return join(config.dataDir, 'images', String(accountOf(owner)));
 };
 const fileName = (imageId: string, size: ImageSize, temporary = false) =>
 	`${temporary ? TEMP_PREFIX : ''}${imageId}-${size}.webp`;
 
 /** Identifier of the picture of a game in the account; `undefined` if the game does not exist there. */
-function currentImageId(db: Database, accountId: number, gameId: number): string | null | undefined {
-	const row = db.prepare('SELECT image_id AS imageId FROM games WHERE id = ? AND account_id = ?').get(gameId, accountId) as
+function currentImageId(db: Database, owner: Owner, gameId: number): string | null | undefined {
+	const row = db.prepare('SELECT image_id AS imageId FROM games WHERE id = ? AND account_id = ?').get(gameId, accountOf(owner)) as
 		| { imageId: string | null }
 		| undefined;
 	return row === undefined ? undefined : row.imageId;
 }
 
 /** Throws `not_found` if the game does not exist in the account; this way an upload can be rejected before it is read. */
-export function requireGame(db: Database, accountId: number, gameId: number): void {
-	if (currentImageId(db, accountId, gameId) === undefined) throw new DomainError('not_found', NO_GAME);
+export function requireGame(db: Database, owner: Owner, gameId: number): void {
+	if (currentImageId(db, owner, gameId) === undefined) throw new DomainError('not_found', NO_GAME);
 }
 
 /** Deletes both files of a picture without waiting. If that fails, an orphan is left; that is no reason to let the request fail. */
-export function removeImageFiles(config: ImageConfig, accountId: number, imageId: string | null): void {
+export function removeImageFiles(config: ImageConfig, owner: Owner, imageId: string | null): void {
 	if (imageId === null || !ID.test(imageId)) return;
 	for (const size of ['large', 'small'] as const) {
 		try {
-			rmSync(join(accountFolder(config, accountId), fileName(imageId, size)), { force: true });
+			rmSync(join(accountFolder(config, owner), fileName(imageId, size)), { force: true });
 		} catch (problem) {
 			// Only the kind of error: paths and identifiers do not belong in the log.
 			console.error(`Pictures: a file could not be deleted (${(problem as NodeJS.ErrnoException).code ?? 'error'}).`);
@@ -199,15 +200,15 @@ async function writeFile(path: string, data: Buffer): Promise<void> {
 export async function saveImage(
 	db: Database,
 	config: ImageConfig,
-	accountId: number,
+	owner: Owner,
 	gameId: number,
 	bytes: Uint8Array
 ): Promise<string> {
-	requireGame(db, accountId, gameId);
+	requireGame(db, owner, gameId);
 	const sizes = await convert(bytes);
 
 	const imageId = randomBytes(16).toString('hex');
-	const folder = accountFolder(config, accountId);
+	const folder = accountFolder(config, owner);
 	const place = (size: ImageSize, temporary = false) => join(folder, fileName(imageId, size, temporary));
 	const clean = () => {
 		for (const size of ['large', 'small'] as const) {
@@ -237,10 +238,10 @@ export async function saveImage(
 	try {
 		previous = db
 			.transaction(() => {
-				const before = currentImageId(db, accountId, gameId);
+				const before = currentImageId(db, owner, gameId);
 				// The game has been deleted in the meantime.
 				if (before === undefined) throw new DomainError('not_found', NO_GAME);
-				db.prepare('UPDATE games SET image_id = ? WHERE id = ? AND account_id = ?').run(imageId, gameId, accountId);
+				db.prepare('UPDATE games SET image_id = ? WHERE id = ? AND account_id = ?').run(imageId, gameId, accountOf(owner));
 				return before;
 			})
 			.immediate();
@@ -248,7 +249,7 @@ export async function saveImage(
 		clean();
 		throw problem;
 	}
-	removeImageFiles(config, accountId, previous);
+	removeImageFiles(config, owner, previous);
 	return imageId;
 }
 
@@ -260,18 +261,18 @@ export async function saveImage(
 export async function readImage(
 	db: Database,
 	config: ImageConfig,
-	accountId: number,
+	owner: Owner,
 	gameId: number,
 	size: ImageSize,
 	imageId?: string
 ): Promise<Buffer> {
-	const current = currentImageId(db, accountId, gameId);
+	const current = currentImageId(db, owner, gameId);
 	if (current === undefined) throw new DomainError('not_found', NO_GAME);
 	if (current === null || !ID.test(current) || (imageId !== undefined && imageId !== current)) {
 		throw new DomainError('not_found', IMAGE_MESSAGES.missing);
 	}
 	try {
-		return await readFile(join(accountFolder(config, accountId), fileName(current, size)));
+		return await readFile(join(accountFolder(config, owner), fileName(current, size)));
 	} catch (problem) {
 		if ((problem as NodeJS.ErrnoException).code === 'ENOENT') throw new DomainError('not_found', IMAGE_MESSAGES.missing);
 		throw problem;
@@ -279,18 +280,18 @@ export async function readImage(
 }
 
 /** Removes the picture of the game. Without a picture nothing happens; a game that is unknown or belongs to someone else gives `not_found`. */
-export async function removeImage(db: Database, config: ImageConfig, accountId: number, gameId: number): Promise<void> {
+export async function removeImage(db: Database, config: ImageConfig, owner: Owner, gameId: number): Promise<void> {
 	const previous = db
 		.transaction(() => {
-			const before = currentImageId(db, accountId, gameId);
+			const before = currentImageId(db, owner, gameId);
 			if (before === undefined) throw new DomainError('not_found', NO_GAME);
 			if (before !== null) {
-				db.prepare('UPDATE games SET image_id = NULL WHERE id = ? AND account_id = ?').run(gameId, accountId);
+				db.prepare('UPDATE games SET image_id = NULL WHERE id = ? AND account_id = ?').run(gameId, accountOf(owner));
 			}
 			return before;
 		})
 		.immediate();
-	removeImageFiles(config, accountId, previous);
+	removeImageFiles(config, owner, previous);
 }
 
 /**

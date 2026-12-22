@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 
 const gameCount = (account = fx.a) =>
-	(fx.db.prepare('SELECT COUNT(*) AS n FROM games WHERE account_id = ?').get(account) as { n: number }).n;
+	(fx.db.prepare('SELECT COUNT(*) AS n FROM games WHERE account_id = ?').get(account.accountId) as { n: number }).n;
 const run = (rows: unknown[], dryRun = false, account = fx.a) =>
 	importGames(fx.db, account, rows, dryRun);
 const row = (title: string, location = 'Home', extra: Record<string, unknown> = {}) => ({

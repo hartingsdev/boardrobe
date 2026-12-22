@@ -13,6 +13,7 @@ import {
 } from '#lib/server/domain/players.js';
 import { createGame, getGame, updateGame } from '#lib/server/domain/games.js';
 import { createPlay, newestPlays } from '#lib/server/domain/plays.js';
+import type { Owner } from '#lib/server/scope.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -24,11 +25,11 @@ beforeEach(() => {
 const names = (rows: { name: string }[]) => rows.map((row) => row.name);
 
 /** Logs a play with the player. */
-function addPlay(accountId: number, playerId: number): void {
+function addPlay(owner: Owner, playerId: number): void {
 	const { db } = fx;
-	const location = listLocations(db, accountId)[0]?.id ?? createLocation(db, accountId, 'Home');
-	const game = createGame(db, accountId, { title: 'Azul', locationId: location });
-	createPlay(db, accountId, { gameId: game.id, playerIds: [playerId] }, new Date());
+	const location = listLocations(db, owner)[0]?.id ?? createLocation(db, owner, 'Home');
+	const game = createGame(db, owner, { title: 'Azul', locationId: location });
+	createPlay(db, owner, { gameId: game.id, playerIds: [playerId] }, new Date());
 }
 
 describe('createPlayer and listPlayers', () => {
@@ -176,7 +177,7 @@ describe('requirePlayer', () => {
 });
 
 describe('someone else’s players', () => {
-	type Call = (db: typeof fx.db, account: number, id: number) => void;
+	type Call = (db: typeof fx.db, account: Owner, id: number) => void;
 	const calls: [string, Call][] = [
 		['renamePlayer', (db, account, id) => renamePlayer(db, account, id, 'New')],
 		['deletePlayer', (db, account, id) => deletePlayer(db, account, id)],
@@ -209,10 +210,10 @@ describe('playersByLastPlay', () => {
 });
 
 describe('renaming a player to the name of a guest', () => {
-	const log = (accountId: number, input: { playerIds: number[]; guests: string[] }) => {
-		const locationId = createLocation(fx.db, accountId, `Place ${input.guests.join()} ${accountId}`);
-		const game = createGame(fx.db, accountId, { title: 'Azul', locationId });
-		return createPlay(fx.db, accountId, { gameId: game.id, ...input }, new Date('2026-12-18T12:00:00Z'));
+	const log = (owner: Owner, input: { playerIds: number[]; guests: string[] }) => {
+		const locationId = createLocation(fx.db, owner, `Place ${input.guests.join()} ${owner.accountId}`);
+		const game = createGame(fx.db, owner, { title: 'Azul', locationId });
+		return createPlay(fx.db, owner, { gameId: game.id, ...input }, new Date('2026-12-18T12:00:00Z'));
 	};
 
 	it('is refused if both were in the same play: otherwise two people would become one', () => {

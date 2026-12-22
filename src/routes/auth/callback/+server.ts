@@ -36,13 +36,13 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		);
 	}
 
-	const accountId = accountFor(db, identity.issuer, identity.sub);
+	const owner = accountFor(db, identity.issuer, identity.sub);
 
 	// Every sign-in gets a new token; an earlier session of this browser ends.
 	const cookieName = sessionCookieName(config);
 	const previous = cookies.get(cookieName);
 	if (previous) deleteSession(db, previous);
-	const token = createSession(db, accountId, new Date());
+	const token = createSession(db, owner, new Date());
 	cookies.set(cookieName, token, sessionCookieOptions(config));
 	cookies.delete(RELOGIN_COOKIE, { path: '/auth' });
 

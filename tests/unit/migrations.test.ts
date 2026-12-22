@@ -10,6 +10,7 @@ import { callerForKey } from '#lib/server/auth/keys.js';
 import { getGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
+import { ownerOf } from '#lib/server/scope.js';
 import { COMPLEXITIES, MODES, MOTIFS, OUTCOMES } from '#lib/shared/types.js';
 
 const names = (db: Database, sql: string, ...params: unknown[]) =>
@@ -559,7 +560,7 @@ describe('Migration 5: further details of a game', () => {
 			['complexity']
 		]);
 		expect(columns(db, 'games')).not.toContain('tags');
-		expect(getGame(newest(db), accounts[0], wonders)).toMatchObject({
+		expect(getGame(newest(db), ownerOf(accounts[0]), wonders)).toMatchObject({
 			categories: [],
 			tags: ['Kartenspiel', 'Drafting', 'Antike'],
 			estimated: ['minPlayers', 'complexity', 'tags']
@@ -584,7 +585,7 @@ describe('Migration 6: expansions', () => {
 		migrate(db, migrations.filter(({ version }) => version <= 6));
 		expect(everything()).toEqual(before);
 		expect(tables(db).filter((table) => !old.includes(table))).toEqual(['expansions', 'play_expansions']);
-		expect(getGame(newest(db), Number(account), Number(game)).expansions).toEqual([]);
+		expect(getGame(newest(db), ownerOf(Number(account)), Number(game)).expansions).toEqual([]);
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		db.close();
 	});
@@ -607,15 +608,15 @@ describe('Migration 8: tags again, several locations', () => {
 		const only = add(a, ['Strategy'], ['tags']);
 		const other = add(b, ['Drafting'], ['complexity', 'tags']);
 		migrate(db, migrations);
-		expect(getGame(db, a, mixed)).toMatchObject({
+		expect(getGame(db, ownerOf(a), mixed)).toMatchObject({
 			categories: ['Family'],
 			tags: ['Würfel', 'Drafting'],
 			estimated: ['minPlayers', 'categories', 'tags'],
 			locationId: home,
 			locationIds: [home]
 		});
-		expect(getGame(db, a, only)).toMatchObject({ categories: ['Strategy'], tags: [], estimated: ['categories'] });
-		expect(getGame(db, b, other)).toMatchObject({ categories: [], tags: ['Drafting'], estimated: ['complexity', 'tags'], locationIds: [] });
+		expect(getGame(db, ownerOf(a), only)).toMatchObject({ categories: ['Strategy'], tags: [], estimated: ['categories'] });
+		expect(getGame(db, ownerOf(b), other)).toMatchObject({ categories: [], tags: ['Drafting'], estimated: ['complexity', 'tags'], locationIds: [] });
 		const lists = (table: string) => [a, b].map((account) => names(db, `SELECT name FROM ${table} WHERE account_id = ? ORDER BY id`, account));
 		expect(lists('categories')).toEqual([START_CATEGORIES, START_CATEGORIES]);
 		expect(lists('tags')).toEqual([['Würfel', 'Drafting'], ['Drafting']]);
@@ -645,7 +646,7 @@ describe('Migration 7: how a play went', () => {
 		migrate(db, migrations.filter(({ version }) => version <= 7));
 		expect(rows(db, 'SELECT * FROM plays')).toEqual(plays.map((play) => ({ ...play, outcome: null, outcome_reasons: '[]' })));
 		expect(everything()).toEqual(rest);
-		expect(listPlays(newest(db), account, {})).toMatchObject([
+		expect(listPlays(newest(db), ownerOf(account), {})).toMatchObject([
 			{ playedOn: '2026-12-02', note: null, outcome: null, outcomeReasons: [] },
 			{ playedOn: '2026-12-01', note: 'Close', outcome: null, outcomeReasons: [] }
 		]);
@@ -682,8 +683,8 @@ describe('Migration 9: guests', () => {
 		migrate(db, migrations.filter(({ version }) => version <= 9));
 		expect(['plays', 'play_players'].map((table) => rows(db, `SELECT * FROM ${table}`))).toEqual(before);
 		newest(db);
-		expect(allPlayers(db, account)).toEqual([{ id: player, name: 'Anna', regular: true }]);
-		expect(newestPlays(db, account)).toMatchObject([{ players: [{ id: player, name: 'Anna' }], guests: [] }]);
+		expect(allPlayers(db, ownerOf(account))).toEqual([{ id: player, name: 'Anna', regular: true }]);
+		expect(newestPlays(db, ownerOf(account))).toMatchObject([{ players: [{ id: player, name: 'Anna' }], guests: [] }]);
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		db.close();
 	});
@@ -708,7 +709,7 @@ describe('Migration 10: who won', () => {
 			players.map((row) => ({ ...row, won: 0 })),
 			guests.map((row) => ({ ...row, won: 0 }))
 		]);
-		expect(newestPlays(newest(db), account)).toMatchObject([{ winners: [], won: null, outcome: 'great' }]);
+		expect(newestPlays(newest(db), ownerOf(account))).toMatchObject([{ winners: [], won: null, outcome: 'great' }]);
 		for (const table of ['plays', 'play_players', 'play_guests']) {
 			expect(() => db.prepare(`UPDATE ${table} SET won = 2`).run(), table).toThrow(/CHECK/);
 		}
@@ -731,7 +732,7 @@ describe('Migration 11: keys that expire', () => {
 		expect(rows(db, 'SELECT * FROM api_keys')).toEqual(
 			before.map((row) => ({ ...row, expires_on: null, rotated_at: null, previous_hash: null }))
 		);
-		expect(callerForKey(newest(db), secret, new Date('2099-01-01'))).toEqual({ accountId: account, readOnly: true });
+		expect(callerForKey(newest(db), secret, new Date('2099-01-01'))).toEqual({ owner: ownerOf(account), readOnly: true });
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
 		db.close();
 	});
@@ -769,6 +770,6 @@ it('an old database goes all the way to the newest version, and the domain logic
 		.run(account).lastInsertRowid;
 	migrate(db, migrations);
 	expect(db.pragma('user_version', { simple: true })).toBe(Math.max(...migrations.map(({ version }) => version)));
-	expect(getGame(db, Number(account), Number(game))).toMatchObject({ title: 'Azul', color: 1, complexity: 'medium', motif: null, bestPlayers: [] });
+	expect(getGame(db, ownerOf(Number(account)), Number(game))).toMatchObject({ title: 'Azul', color: 1, complexity: 'medium', motif: null, bestPlayers: [] });
 	db.close();
 });

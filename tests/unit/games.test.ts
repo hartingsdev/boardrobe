@@ -19,6 +19,7 @@ import {
 	setPlayedBefore,
 	updateGame
 } from '#lib/server/domain/games.js';
+import { ownerOf, type Owner } from '#lib/server/scope.js';
 import { testDb } from '../support/db.js';
 import { expectDomainError } from '../support/domain.js';
 
@@ -39,7 +40,7 @@ const titles = (games: Game[]) => games.map((game) => game.title);
 const addPlay = (gameId: number, account = fx.a) =>
 	fx.db
 		.prepare("INSERT INTO plays(account_id, game_id, played_on) VALUES (?, ?, '2026-12-01')")
-		.run(account, gameId);
+		.run(account.accountId, gameId);
 
 describe('Motif', () => {
 	it('comes with search and details, also in the archive, and can be changed and emptied', () => {
@@ -1367,7 +1368,7 @@ describe('changes that start from what is stored', () => {
 		const [db, other] = [openDb(path), openDb(path)];
 		try {
 			other.pragma('busy_timeout = 0');
-			const account = Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'x')").run().lastInsertRowid);
+			const account = ownerOf(Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'x')").run().lastInsertRowid));
 			const { id } = createGame(db, account, { title: 'Azul', locationId: createLocation(db, account, 'Home') });
 			const write = () => updateGame(other, account, id, { note: 'other' });
 			changeGame(db, account, id, () => {
@@ -1385,7 +1386,7 @@ describe('changes that start from what is stored', () => {
 });
 
 describe('someone else’s games', () => {
-	type Call = (db: typeof fx.db, account: number, game: number) => unknown;
+	type Call = (db: typeof fx.db, account: Owner, game: number) => unknown;
 	const calls: [string, Call][] = [
 		['getGame', (db, account, id) => getGame(db, account, id)],
 		['updateGame', (db, account, id) => updateGame(db, account, id, { note: 'x' })],

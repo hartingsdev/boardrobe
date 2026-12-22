@@ -8,13 +8,13 @@ import { getRuntime } from '#lib/server/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
-	const { db, accountId } = session(locals);
-	const locations = listLocations(db, accountId).map(({ id, name }) => ({ id, name }));
-	const { mostPlayed } = statistics(db, accountId, todayInBerlin(new Date()));
+	const { db, owner } = session(locals);
+	const locations = listLocations(db, owner).map(({ id, name }) => ({ id, name }));
+	const { mostPlayed } = statistics(db, owner, todayInBerlin(new Date()));
 	const counts = new Map(mostPlayed.map(({ game, count }) => [game.id, count]));
 	return {
 		locations,
-		games: searchGames(db, accountId, { archived: true }).map((game) => ({
+		games: searchGames(db, owner, { archived: true }).map((game) => ({
 			...posterOf(game),
 			plays: counts.get(game.id) ?? 0,
 			location:
@@ -28,10 +28,10 @@ export const load: PageServerLoad = ({ locals }) => {
 
 export const actions = {
 	restore: (event) =>
-		formAction(event, ({ db, accountId, form, id }) => {
+		formAction(event, ({ db, owner, form, id }) => {
 			const place = form.get('locationId');
-			restoreGame(db, accountId, id(), place ? Number(place) : undefined);
+			restoreGame(db, owner, id(), place ? Number(place) : undefined);
 		}),
 	delete: (event) =>
-		formAction(event, ({ db, accountId, id }) => deleteGame(db, getRuntime().config, accountId, id()))
+		formAction(event, ({ db, owner, id }) => deleteGame(db, getRuntime().config, owner, id()))
 } satisfies Actions;
