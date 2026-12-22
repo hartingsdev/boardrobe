@@ -17,7 +17,7 @@ export const stats: Texts['stats'] = {
 	allPlayed: 'Jedes Spiel war schon auf dem Tisch.',
 	showAll: (total) => `Alle ${total} Spiele zeigen`,
 	wins: 'Wer gewonnen hat',
-	winsText: 
+	winsText:
 		'Wie oft jede Person gewonnen hat. Es zählen nur Partien, bei denen sie dabei war und das Ergebnis eingetragen ist.',
 	selectFirst: 'Wähle zuerst ein paar Spiele aus.',
 	markedPlayed: (games) => `${count.games(games)} als schon gespielt markiert.`,

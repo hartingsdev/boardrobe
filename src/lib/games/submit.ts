@@ -44,11 +44,12 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 
 /**
  * A form was rejected, and the message is in another language than the page (see page-language.ts): loads the page anew,
- * and the inputs come back from the drafts. `false` if the languages are the same or the inputs could not be kept.
+ * and the inputs come back from the draft. `false` if the languages are the same, or if the form has no draft or could
+ * not store it: then the message is shown as it is, because a reload would take the reason and other inputs with it.
  */
 export function reloadedForLanguage(language: Language | undefined, ...drafts: (Draft | undefined)[]): boolean {
 	if (language) serverAnsweredIn(language);
-	if (!isOutdated() || !drafts.every((draft) => !draft || draft.save())) return false;
+	if (!isOutdated() || !drafts.every((draft) => draft?.save())) return false;
 	location.reload();
 	return true;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { clearDrafts, tabStorage } from '#lib/games/drafts.js';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { useTexts } from '#lib/texts/context.js';
@@ -21,6 +22,14 @@
 		{ value: '', label: t.more.language.browser }
 	];
 	let language = $state(untrack(() => data.chosen));
+
+	let choice = $state<HTMLElement>();
+	// After a choice the page is new. Whoever made it goes on from there, also with keyboard and screen reader.
+	afterNavigate(({ type }) => {
+		if (type !== 'enter' || location.hash !== '#language') return;
+		choice?.querySelector<HTMLElement>(':checked')?.focus({ preventScroll: true });
+		choice?.scrollIntoView({ block: 'center' });
+	});
 
 	/**
 	 * A tap applies the language at once. The arrow keys pass through the options, and loading the page at every step
@@ -143,7 +152,7 @@
 					</li>
 				{/each}
 				{#if index === groups.length - 1}
-					<li class="language">
+					<li class="language" id="language" bind:this={choice}>
 						<!-- An ordinary form without `enhance`: the texts of a page are loaded once, so another language needs the page
 							 anew. Drafts are in the storage of the tab and stay. -->
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->

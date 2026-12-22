@@ -321,7 +321,10 @@ test.describe('The choice of a language', () => {
 		await choose(phone, 'English');
 		await expect(at(phone)).toHaveText('My stuff');
 		await expect(phone.locator('html')).toHaveAttribute('lang', 'en');
+		// Back where it was chosen, not at the top.
 		await expect(phone.getByRole('radio', { name: 'English' })).toBeChecked();
+		await expect(phone.getByRole('radio', { name: 'English' })).toBeFocused();
+		await expect(phone.getByRole('group', { name: 'Language' })).toBeInViewport();
 		// Also after moving on inside the app, without loading the page again.
 		await phone.getByRole('link', { name: /^People/ }).click();
 		await expect(at(phone)).toHaveText('People');
@@ -412,6 +415,27 @@ test.describe('The choice of a language', () => {
 		await page.locator('form').getByRole('button', { name: 'Spiel hinzufügen' }).click();
 		await expect(page.locator('[aria-invalid=true]').first()).toBeVisible();
 		await expectGerman(page);
+	});
+
+	test('leaves a page as it is when a form without a draft is rejected', async ({ page, context }) => {
+		const user = freshUser('language-rejected');
+		const key = keyFor(user);
+		const { id } = await restOk(key, 'POST', '/locations', { name: 'Zuhause' }, 201);
+		await restOk(key, 'POST', '/games', { title: 'Azul', locationId: id }, 201);
+		await signInAs(context, user);
+		await page.goto(`/more/locations?edit=${id}`);
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		const name = page.getByRole('dialog').getByLabel('Name');
+		await name.fill('Dachboden');
+		const other = await context.newPage();
+		await other.goto('/more');
+		await choose(other, 'English');
+		await expect(at(other)).toHaveText('My stuff');
+		await page.getByRole('dialog').getByRole('button', { name: 'Löschen', exact: true }).click();
+		await button(page, 'Ja, löschen').click();
+		// The one sentence is in the new language already, but the reason is there and so is what was typed.
+		await expect(page.getByText('There are still games at this location.')).toBeVisible();
+		await expect(name).toHaveValue('Dachboden');
 	});
 
 	test('keeps the draft of a form', async ({ page }) => {
