@@ -741,8 +741,10 @@ describe('Whoever has a link of Anna’s', () => {
 		untouched();
 		expect(answer.status).toBe(200);
 		expect(answer.body).toBe((await open.send({ ...ben, cookie: 'brb_session=unknown' })).body);
-		// Titles are wrapped in elements word by word.
-		const found = [...new Set(answer.all.replace(/<[^>]*>/g, '').match(new RegExp(`${MARK}(?: [a-z]+)?`, 'gi')))].sort();
+		// Titles are wrapped in elements word by word, so there may be tags before the next word. The answer is searched as
+		// it arrived, with nothing taken out: a private word in an attribute or in the data of the page counts as well.
+		const marked = answer.all.matchAll(new RegExp(`(${MARK})(?:(?:\\s|<[^<>]*>)+([a-z]+))?`, 'gi'));
+		const found = [...new Set(Array.from(marked, ([, mark, word]) => (word ? `${mark} ${word}` : mark)))].sort();
 		// The name chosen for the link and the titles on the shelf; no archived game, place, person, note, tag or link.
 		expect(found).toEqual([`${MARK} classic`, `${MARK} game`, `${MARK} key`, `${MARK} unplayed`]);
 		expect(answer.all).not.toMatch(/ben’s|small game/i);
