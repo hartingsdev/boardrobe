@@ -10,7 +10,7 @@ export const actions = {
 		try {
 			createLocation(db, owner, name);
 		} catch (problem) {
-			return failed(problem, {});
+			return failed(locals, problem, {});
 		}
 	}
 } satisfies Actions;

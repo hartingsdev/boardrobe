@@ -5,8 +5,10 @@ import { accountForSession, sessionCookieName } from '#lib/server/auth/session.j
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
 import { cleanUpImages } from '#lib/server/images.js';
+import { languageOf, say, setLanguage } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import { APP_VERSION } from '#lib/server/version.js';
+import { problem as about } from '#lib/texts/problem.js';
 
 /**
  * The route that serves and accepts pictures (src/routes/(app)/games/[id]/image). It is the only one that
@@ -40,17 +42,21 @@ export const init: ServerInit = async () => {
 };
 
 /**
- * Loads the session into `event.locals.owner` and protects all pages under `(app)`.
- * `/auth`, `/healthz`, `/api`, `/mcp` and `/.well-known` are outside `(app)` and control access to
+ * Loads the language and its texts into `event.locals` and the session into `event.locals.owner`, and protects all
+ * pages under `(app)`. `/auth`, `/healthz`, `/api`, `/mcp` and `/.well-known` are outside `(app)` and control access to
  * themselves.
  */
 export const handle: Handle = async ({ event, resolve }) => {
+	await setLanguage(event, languageOf(event));
 	event.locals.owner = null;
 	// The Node server allows up to 11 MB for all routes (because of the pictures); everywhere else 512 KB apply.
 	// SvelteKit offers no way to replace the request, its type is read-only. The event is an ordinary object, and form
 	// actions and routes read the request from it only later. If an update changes that, tests/e2e/images.spec.ts
 	// (“only the picture may send more than 512 KB”) fails: it sends such requests to the real server.
-	if (event.route.id !== IMAGE_ROUTE) (event as { request: Request }).request = limitBody(event.request);
+	if (event.route.id !== IMAGE_ROUTE) {
+		const tooLarge = say(event.locals, about('requestTooLarge'));
+		(event as { request: Request }).request = limitBody(event.request, undefined, tooLarge);
+	}
 	// The production server does not start at all with a faulty configuration, and the development server
 	// skips this function after an error in `init` (see there). Should `getRuntime()` fail to answer anyway,
 	// nobody has a session: pages under (app) redirect to the sign-in, which reports the error, and /healthz
@@ -61,8 +67,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		event.locals.owner = accountForSession(runtime.db, token, new Date());
 	}
 
+	const { language } = event.locals;
+	/** The language of the page as a whole, in src/app.html. */
+	const transformPageChunk = ({ html }: { html: string }) => html.replace('<html lang="%lang%"', `<html lang="${language}"`);
 	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
-	const response = isPrivate && event.locals.owner === null ? signedOut(event) : await resolve(event);
+	const response = isPrivate && event.locals.owner === null ? signedOut(event) : await resolve(event, { transformPageChunk });
 	// Pages and data of an account belong in no cache, not even the browser's. The browser may keep only a
 	// picture (whose address contains its identifier), and only if the route itself has said so.
 	const keep = event.route.id === IMAGE_ROUTE && response.ok && response.headers.has('cache-control');
@@ -80,7 +89,7 @@ function signedOut(event: RequestEvent): Response {
 		event.request.headers.get('x-sveltekit-action') === 'true' ||
 		(!readOnly && (event.request.headers.get('accept') ?? '').includes('application/json'));
 	if (background) {
-		const error = { status: 401, message: 'Please sign in.' };
+		const error = { status: 401, message: say(event.locals, about('signInFirst')) };
 		return Response.json({ type: 'error', status: 401, error }, { status: 401 });
 	}
 	const next = readOnly
@@ -98,10 +107,7 @@ export const handleError: HandleServerError = (problem) => {
 	if (problem.kind === 'app') return;
 	if (problem.kind !== 'unknown') {
 		return {
-			message:
-				problem.error.status === 404
-					? 'Perhaps it was deleted, or there is a typo in the address.'
-					: 'The app doesn’t understand this request.'
+			message: say(problem.event.locals, about(problem.error.status === 404 ? 'pageMissing' : 'requestUnclear'))
 		};
 	}
 	const { error, event } = problem;
@@ -110,7 +116,7 @@ export const handleError: HandleServerError = (problem) => {
 		.split('\n')
 		.filter((line) => /^\s+at /.test(line));
 	console.error([`page ${event.request.method} ${event.route.id ?? '-'} 500 ${name}`, ...frames].join('\n'));
-	return { message: 'Try again in a few minutes.' };
+	return { message: say(event.locals, about('unexpected')) };
 };
 
 function tryRuntime() {

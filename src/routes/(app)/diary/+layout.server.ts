@@ -17,7 +17,7 @@ export const load: LayoutServerLoad = ({ locals, url }) => {
 	const used = new Set([...plays.map(({ game }) => game.id), ...days.map(({ gameId }) => gameId)]);
 	const games = [...shelf, ...searchGames(db, owner, { archived: true })].filter(({ id }) => used.has(id));
 	return {
-		plays: plays.map(listedPlay),
+		plays: plays.map((play) => listedPlay(locals.texts, play)),
 		days,
 		/** The pictures of the games, including archived ones, by number. */
 		posters: Object.fromEntries(games.map((game) => [game.id, posterOf(game)])),

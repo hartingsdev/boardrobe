@@ -7,6 +7,7 @@ vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 import { getRuntime } from '#lib/server/runtime.js';
 import { callerForKey, createKey, listKeys } from '#lib/server/auth/keys.js';
 import { actions, load } from '../../src/routes/(app)/more/access/+page.server';
+import { inEnglish } from '../support/texts';
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -27,7 +28,7 @@ function page(env: Record<string, string> = {}) {
 		...env
 	});
 	vi.mocked(getRuntime).mockReturnValue({ db, config });
-	return load({ locals: { owner: a } } as unknown as Parameters<typeof load>[0]);
+	return load({ locals: { ...inEnglish, owner: a } } as unknown as Parameters<typeof load>[0]);
 }
 
 describe('the page “Connect agent”', () => {
@@ -55,7 +56,7 @@ describe('creating and rotating keys', () => {
 		} as unknown as ReturnType<typeof getRuntime>);
 		const send = (action: 'create' | 'rotate', fields: Record<string, string>, owner = a, background = true) =>
 			actions[action]({
-				locals: { owner },
+				locals: { ...inEnglish, owner },
 				request: new Request('https://games.example.org/more/access', {
 					method: 'POST',
 					headers: background ? { 'x-sveltekit-action': 'true' } : {},
@@ -96,7 +97,7 @@ describe('creating and rotating keys', () => {
 		createKey(db, a, 'Picked', false, '2027-01-20');
 		// The database takes the time of creation from its own clock.
 		db.prepare('UPDATE api_keys SET created_at = ?').run(NOW);
-		const data = (await load({ locals: { owner: a } } as unknown as Parameters<typeof load>[0])) as { keys: { lifetime: string }[] };
+		const data = (await load({ locals: { ...inEnglish, owner: a } } as unknown as Parameters<typeof load>[0])) as { keys: { lifetime: string }[] };
 		expect(data.keys.map(({ lifetime }) => lifetime)).toEqual(['30', '30', 'custom']);
 	});
 

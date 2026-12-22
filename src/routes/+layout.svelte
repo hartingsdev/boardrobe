@@ -1,12 +1,17 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import '#lib/ui/theme.css';
 	import '#lib/ui/base.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { releaseEarlySubmits } from '#lib/ui/early-submit.js';
+	import { setUiTexts } from '#lib/ui/texts.js';
+	import { setTexts } from '#lib/texts/context.js';
 	import type { LayoutProps } from './$types';
 
-	let { children }: LayoutProps = $props();
+	let { data, children }: LayoutProps = $props();
+
+	// Also for the error page, which is below this layout.
+	setUiTexts(setTexts(untrack(() => data.texts)).ui);
 
 	// The page is ready: early choices come back, forms submitted early are sent now.
 	onMount(() => void releaseEarlySubmits(window));

@@ -9,6 +9,7 @@ vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 import { getRuntime } from '#lib/server/runtime.js';
 import { GET as callback } from '../../src/routes/auth/callback/+server';
 import { GET as login } from '../../src/routes/auth/login/+server';
+import { inEnglish } from '../support/texts';
 
 let oidc: Awaited<ReturnType<typeof startOidc>>;
 let config: Config;
@@ -54,7 +55,7 @@ const loginCookies = () => [...jar.keys()].filter((name) => name.startsWith('brb
 /** Calls one of the two routes; SvelteKit throws redirects and errors. */
 async function visit(route: typeof login | typeof callback, url: URL): Promise<{ status: number; location?: string }> {
 	try {
-		await (route as (event: unknown) => unknown)({ url, cookies });
+		await (route as (event: unknown) => unknown)({ url, cookies, locals: inEnglish });
 	} catch (thrown) {
 		return thrown as { status: number; location?: string };
 	}

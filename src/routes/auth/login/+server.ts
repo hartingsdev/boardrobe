@@ -6,10 +6,12 @@ import {
 	startLogin,
 	surplusLoginCookies
 } from '#lib/server/auth/oidc.js';
+import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import { problem as about } from '#lib/texts/problem.js';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies, locals }) => {
 	const { config } = getRuntime();
 	const next = safeNext(url.searchParams.get('next'));
 	// After signing out, the provider should ask the person to log in again instead of quietly letting them back in.
@@ -20,10 +22,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		attempt = await startLogin(config, next, { forceLogin }, new Date());
 	} catch (problem) {
 		console.error('Sign-in not possible:', (problem as Error).message);
-		error(
-			502,
-			'The sign-in service is unavailable right now. Please try again later.'
-		);
+		error(502, say(locals, about('signInUnavailable')));
 	}
 
 	const added = { name: attempt.cookieName, value: attempt.cookie };

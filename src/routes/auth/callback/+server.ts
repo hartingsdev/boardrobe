@@ -7,10 +7,12 @@ import {
 	sessionCookieName,
 	sessionCookieOptions
 } from '#lib/server/auth/session.js';
+import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import { problem as about } from '#lib/texts/problem.js';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies, locals }) => {
 	const { config, db } = getRuntime();
 
 	// The login state is valid for exactly one attempt, however it turns out.
@@ -25,15 +27,9 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 	} catch (problem) {
 		console.error('Sign-in failed:', (problem as Error).message);
 		if (problem instanceof LoginError) {
-			error(
-				400,
-				'The sign-in failed or expired. Please sign in again.'
-			);
+			error(400, say(locals, about('signInFailed')));
 		}
-		error(
-			502,
-			'The sign-in service is unavailable right now. Please try again later.'
-		);
+		error(502, say(locals, about('signInUnavailable')));
 	}
 
 	const owner = accountFor(db, identity.issuer, identity.sub);

@@ -6,6 +6,10 @@ declare global {
 		interface Locals {
 			/** The owner of the account of the session, or `null` when nobody is signed in. */
 			owner: import('#lib/server/scope.js').Owner | null;
+			/** The language of this request and its texts, set by `handle` before anything else. */
+			language: import('#lib/texts/index.js').Language;
+			texts: import('#lib/texts/index.js').Texts;
+			problems: import('#lib/texts/index.js').Problems;
 		}
 		interface PageData {
 			/** The signed-in account, on all pages under `(app)`. Drafts belong to it. */

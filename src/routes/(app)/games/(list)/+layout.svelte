@@ -5,10 +5,10 @@
 	import AskCard from '#lib/games/AskCard.svelte';
 	import {
 		filterQuery,
-		MINUTE_OPTIONS,
+		minuteOptions,
 		NO_FILTER,
 		parseFilter,
-		PLAYER_OPTIONS,
+		playerOptions,
 		type GameFilter
 	} from '#lib/games/filter.js';
 	import { openPicture, samplePoster, tilePicture } from '#lib/games/poster.js';
@@ -17,6 +17,7 @@
 	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves } from '#lib/games/shelves.js';
 	import SuggestGame from '#lib/games/SuggestGame.svelte';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
@@ -25,6 +26,8 @@
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 	import type { LayoutProps } from './$types';
+
+	const t = useTexts();
 
 	let { data, children }: LayoutProps = $props();
 
@@ -56,16 +59,13 @@
 
 	/** More than the height of the slim row, which lies over the end of the filters when it appears. */
 	const SLIM = 72;
-	const PLAYER_TEXT = PLAYER_OPTIONS.map(({ value }) => ({
-		value,
-		label: value === 0 ? 'Any players' : value === 1 ? '1 player' : `${value} players`
-	}));
-	const MINUTE_TEXT = MINUTE_OPTIONS.map(({ value, label }) => ({ value, label: value === 0 ? 'Any time' : label }));
+	const players = playerOptions(t);
+	const minutes = minuteOptions(t);
 
 	$effect(() => {
 		const wide = matchMedia('(min-width: 720px)');
 		const bar = () =>
-			wide.matches ? document.querySelector('nav[aria-label="Sections"]') : heading?.closest('header');
+			wide.matches ? document.getElementById('sections') : heading?.closest('header');
 		const measure = () => (bars = Math.round(bar()?.getBoundingClientRect().height ?? 0));
 		measure();
 		const sizes = new ResizeObserver(measure);
@@ -160,10 +160,10 @@
 
 <div inert={!ready && page.params.id !== undefined}>
 	{#if data.games.length}
-		<PageBar title="Games" bind:heading>
+		<PageBar title={t.games.title} bind:heading>
 			{#snippet action()}
 				<!-- For whoever comes with a game in hand; quiet next to “What shall we play?”. -->
-				<a class="add" href="/games/new" aria-label="Add game" title="Add game">
+				<a class="add" href="/games/new" aria-label={t.games.add} title={t.games.add}>
 					<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
 				</a>
 			{/snippet}
@@ -174,8 +174,8 @@
 					</svg>
 					<input
 						type="search"
-						aria-label="Search games"
-						placeholder="Search"
+						aria-label={t.games.search}
+						placeholder={t.games.searchPlaceholder}
 						autocomplete="off"
 						value={filter.text}
 						oninput={(event) => search(event.currentTarget.value)}
@@ -188,21 +188,21 @@
 			<div class="slim" style:--bars="{bars}px">
 				<div class="row" role="search" bind:this={slim}>
 					<select
-						aria-label="How many players?"
+						aria-label={t.games.askPlayers}
 						value={filter.players}
 						onchange={(event) => changed({ players: Number(event.currentTarget.value) })}
 					>
-						{#each PLAYER_TEXT as { value, label } (value)}
-							<option {value}>{label}</option>
+						{#each players as { value } (value)}
+							<option {value}>{t.games.playerChoiceAlone(value)}</option>
 						{/each}
 					</select>
 					<select
-						aria-label="How much time do you have?"
+						aria-label={t.games.askMinutes}
 						value={filter.minutes}
 						onchange={(event) => changed({ minutes: Number(event.currentTarget.value) })}
 					>
-						{#each MINUTE_TEXT as { value, label } (value)}
-							<option {value}>{label}</option>
+						{#each minutes as { value } (value)}
+							<option {value}>{t.games.minuteChoiceAlone(value)}</option>
 						{/each}
 					</select>
 				</div>
@@ -214,20 +214,20 @@
 			<search bind:this={filters} inert={away}>
 				<Segmented
 					plain
-					label="How many players?"
-					options={PLAYER_OPTIONS}
+					label={t.games.askPlayers}
+					options={players}
 					bind:value={() => filter.players, (players) => setFilter({ players })}
 				/>
 				<Segmented
-					label="How much time do you have?"
-					options={MINUTE_OPTIONS}
+					label={t.games.askMinutes}
+					options={minutes}
 					bind:value={() => filter.minutes, (minutes) => setFilter({ minutes })}
 				/>
 				{#if several && main}
 					<div>
 						<Toggle
 							slider
-							label="Only {main.name}"
+							label={t.games.onlyAt(main.name)}
 							bind:pressed={() => filter.main, (main) => setFilter({ main })}
 						/>
 					</div>
@@ -235,10 +235,10 @@
 			</search>
 		</div>
 
-		<p class="visually-hidden" aria-live="polite">{found === 1 ? '1 match' : `${found} matches`}</p>
+		<p class="visually-hidden" aria-live="polite">{t.games.matches(found)}</p>
 		<div class="walls" bind:this={walls}>
 			{#each shelves as shelf (shelf.key)}
-				<PosterWall title={shelf.title} count={shelf.games.length}>
+				<PosterWall title={t.games.shelves[shelf.key]} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
 						{@const { id, locationIds } = game}
 						<PosterTile
@@ -246,36 +246,36 @@
 							href="/games/{id}{query}"
 							players={filter.players}
 							elsewhere={main && locationIds.includes(main.id)
-								? null
-								: locationIds.map((location) => names.get(location)).join(', ') || null}
+								? []
+								: locationIds.map((location) => names.get(location) ?? '').filter(Boolean)}
 						/>
 					{/each}
 				</PosterWall>
 			{:else}
-				<EmptyState title="No game fits" text="Change the players, time or search.">
+				<EmptyState title={t.games.noMatchTitle} text={t.games.noMatchText}>
 					{#snippet picture()}<Poster game={samplePoster('moon')} />{/snippet}
 					{#snippet action()}
 						<div class="actions">
 							<!-- Whoever searches for a game that is not there often wants to add it next. -->
 							{#if searched}
 								<Button variant="primary" href="/games/new?title={encodeURIComponent(searched)}">
-									Add “{searched}”
+									{t.games.addSearched(searched)}
 								</Button>
 							{/if}
-							<Button onclick={reset}>Reset filters</Button>
+							<Button onclick={reset}>{t.games.resetFilters}</Button>
 						</div>
 					{/snippet}
 				</EmptyState>
 			{/each}
 		</div>
 	{:else}
-		<PageBar title="Games" bind:heading />
+		<PageBar title={t.games.title} bind:heading />
 	{/if}
 </div>
 
 {@render children()}
 
-<Sheet bind:open={asking} title="What shall we play?">
+<Sheet bind:open={asking} title={t.suggest.title}>
 	<SuggestGame games={data.games} lastPlayed={data.lastPlayed} locations={data.locations} {filter} />
 </Sheet>
 

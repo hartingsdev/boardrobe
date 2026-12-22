@@ -57,7 +57,7 @@ function openedWith(data: FormData): Partial<GameFormValues> | null {
 
 export const load: PageServerLoad = ({ locals, params }) => {
 	const { db, owner } = session(locals);
-	const game = orNotFound(() => getGame(db, owner, gameId(params.id)));
+	const game = orNotFound(locals, () => getGame(db, owner, gameId(locals, params.id)));
 	// An archived game cannot be moved, so the form does not ask for it.
 	return {
 		game,
@@ -75,7 +75,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
 export const actions = {
 	default: async ({ locals, params, request, url }) => {
 		const { db, owner } = session(locals);
-		const id = gameId(params.id);
+		const id = gameId(locals, params.id);
 		const data = await request.formData();
 		const before = openedWith(data);
 		let merged = data;
@@ -90,7 +90,7 @@ export const actions = {
 		} catch (problem) {
 			// The error is about the merged values, so the form has to show them. From here on it starts from what is
 			// stored now; without a usable starting point it stays without one.
-			return failed(problem, {
+			return failed(locals, problem, {
 				values: submittedValues(merged),
 				before: before && stored ? JSON.stringify(stored) : undefined
 			});

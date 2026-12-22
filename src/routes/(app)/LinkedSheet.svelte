@@ -5,8 +5,11 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		title: string;
@@ -63,10 +66,10 @@
 	{@render children(close)}
 </Sheet>
 
-<Sheet bind:open={asking} title="Discard your entries?">
+<Sheet bind:open={asking} title={t.common.discardTitle}>
 	<div class="choice">
-		<Button autofocus onclick={() => (asking = false)}>Keep editing</Button>
-		<Button variant="danger" onclick={leave}>Discard</Button>
+		<Button autofocus onclick={() => (asking = false)}>{t.common.keepEditing}</Button>
+		<Button variant="danger" onclick={leave}>{t.common.discard}</Button>
 	</div>
 </Sheet>
 

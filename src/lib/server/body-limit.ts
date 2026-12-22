@@ -1,5 +1,6 @@
 import { error } from '@sveltejs/kit';
 import { MAX_IMAGE_BYTES } from '#lib/shared/picture.js';
+import { englishText, problem } from '#lib/texts/problem.js';
 
 /**
  * The body of a request may be this large, except when uploading a picture: 512 KB. The Node server has
@@ -9,9 +10,9 @@ import { MAX_IMAGE_BYTES } from '#lib/shared/picture.js';
 export const BODY_LIMIT = 512 * 1024;
 
 /** The error for reading a body that is too large: a 413 with its own message, by which REST recognises it. */
-function tooLarge(): unknown {
+function tooLarge(message: string): unknown {
 	try {
-		error(413, 'The request is too large.');
+		error(413, message);
 	} catch (thrown) {
 		return thrown;
 	}
@@ -21,16 +22,20 @@ function tooLarge(): unknown {
  * The request with a body whose reading fails with 413 as soon as it exceeds `limit` bytes, just as the
  * Node server does at its limit. If the sender states a larger length, reading fails at once without
  * touching the body. The source is never cancelled from here: that would cut the connection before the
- * answer (413) reaches the sender.
+ * answer (413) reaches the sender. `message` is what an error page then says.
  */
-export function limitBody(request: Request, limit: number = BODY_LIMIT): Request {
+export function limitBody(
+	request: Request,
+	limit: number = BODY_LIMIT,
+	message: string = englishText(problem('requestTooLarge'))
+): Request {
 	const source = request.body;
 	if (source === null) return request;
 
 	const declared = Number(request.headers.get('content-length'));
 	let body: ReadableStream<Uint8Array>;
 	if (Number.isFinite(declared) && declared > limit) {
-		body = new ReadableStream({ start: (controller) => controller.error(tooLarge()) });
+		body = new ReadableStream({ start: (controller) => controller.error(tooLarge(message)) });
 	} else {
 		const reader = source.getReader();
 		let size = 0;
@@ -39,7 +44,7 @@ export function limitBody(request: Request, limit: number = BODY_LIMIT): Request
 				const { done, value } = await reader.read();
 				if (done) return controller.close();
 				size += value.byteLength;
-				if (size > limit) return controller.error(tooLarge());
+				if (size > limit) return controller.error(tooLarge(message));
 				controller.enqueue(value);
 			},
 			cancel: (reason) => reader.cancel(reason)

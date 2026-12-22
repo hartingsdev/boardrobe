@@ -32,7 +32,7 @@ export const actions = {
 		try {
 			id = createGame(db, owner, inputFromForm(data)).id;
 		} catch (problem) {
-			return failed(problem, { values: submittedValues(data) });
+			return failed(locals, problem, { values: submittedValues(data) });
 		}
 		redirect(303, `/games/${id}`);
 	}

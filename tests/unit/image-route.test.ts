@@ -16,6 +16,7 @@ vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 import { getRuntime } from '#lib/server/runtime.js';
 import type { Owner } from '#lib/server/scope.js';
 import { DELETE, GET, POST } from '../../src/routes/(app)/games/[id]/image/+server';
+import { inEnglish } from '../support/texts';
 
 const origin = 'https://games.example.org';
 let fx: ReturnType<typeof testDb>;
@@ -52,7 +53,7 @@ function call(
 		// @ts-expect-error Node demands `duplex` for streams, the DOM types do not know it.
 		duplex: 'half'
 	});
-	const locals = { owner: options.account === undefined ? fx.a : options.account };
+	const locals = { ...inEnglish, owner: options.account === undefined ? fx.a : options.account };
 	return Promise.resolve(
 		handler({
 			request,

@@ -11,8 +11,8 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 export const load: PageServerLoad = ({ locals, params }) => {
 	const { db, owner } = session(locals);
-	const id = gameId(params.id);
-	return orNotFound(() => {
+	const id = gameId(locals, params.id);
+	return orNotFound(locals, () => {
 		const game = getGame(db, owner, id);
 		return {
 			game,
@@ -20,7 +20,7 @@ export const load: PageServerLoad = ({ locals, params }) => {
 				.filter((player) => game.explainerIds.includes(player.id))
 				.map(({ name }) => name),
 			rank: gameRank(db, owner, id),
-			plays: listPlays(db, owner, { gameId: id, limit: 5 }).map(listedPlay)
+			plays: listPlays(db, owner, { gameId: id, limit: 5 }).map((play) => listedPlay(locals.texts, play))
 		};
 	});
 };
@@ -31,12 +31,12 @@ async function change(
 	run: (db: ReturnType<typeof session>['db'], owner: Owner, id: number, form: FormData) => void
 ) {
 	const { db, owner } = session(locals);
-	const id = gameId(params.id);
+	const id = gameId(locals, params.id);
 	const form = await request.formData();
 	try {
 		run(db, owner, id, form);
 	} catch (problem) {
-		return failed(problem, {});
+		return failed(locals, problem, {});
 	}
 }
 

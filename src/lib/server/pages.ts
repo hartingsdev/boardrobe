@@ -4,37 +4,40 @@ import { restId } from '#lib/server/api.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';
 import { NO_GAME } from '#lib/server/operations.js';
+import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { Owner } from '#lib/server/scope.js';
+import { problem as about } from '#lib/texts/problem.js';
 
 /** Database and account of the request. `handle` lets only signed-in people reach pages under `(app)`. */
 export function session(locals: App.Locals): { db: Database; owner: Owner } {
-	if (locals.owner === null) error(401, 'Please sign in.');
+	if (locals.owner === null) error(401, say(locals, about('signInFirst')));
 	return { db: getRuntime().db, owner: locals.owner };
 }
 
 /** Runs `run`; whatever does not exist in the account becomes the 404 error page. */
-export function orNotFound<T>(run: () => T): T {
+export function orNotFound<T>(locals: App.Locals, run: () => T): T {
 	try {
 		return run();
 	} catch (problem) {
 		if (problem instanceof DomainError && problem.code === 'not_found' && !problem.field) {
-			error(404, problem.message);
+			error(404, say(locals, problem));
 		}
 		throw problem;
 	}
 }
 
 /** The id of a game from the path. */
-export const gameId = (value: string): number => orNotFound(() => restId(value, NO_GAME));
+export const gameId = (locals: App.Locals, value: string): number => orNotFound(locals, () => restId(value, NO_GAME));
 
 /**
- * Answer of a form action to an error of the domain logic: message and field, plus `extra`, for example
- * the input. A missing record without a field is the page itself and gives 404.
+ * Answer of a form action to an error of the domain logic: message in the language of the request and field, plus
+ * `extra`, for example the input. A missing record without a field is the page itself and gives 404.
  */
-export function failed<T extends Record<string, unknown>>(problem: unknown, extra: T) {
+export function failed<T extends Record<string, unknown>>(locals: App.Locals, problem: unknown, extra: T) {
 	if (!(problem instanceof DomainError)) throw problem;
-	const { code, message, field } = problem;
+	const { code, field } = problem;
+	const message = say(locals, problem);
 	if (code === 'not_found' && !field) error(404, message);
 	return fail(code === 'conflict' ? 409 : 400, { ...extra, message, field: field ?? null });
 }
@@ -55,9 +58,9 @@ export async function formAction<T>(
 	const { db, owner } = session(locals);
 	const form = await request.formData();
 	try {
-		return run({ db, owner, form, id: () => restId(String(form.get('id')), 'This no longer exists.') });
+		return run({ db, owner, form, id: () => restId(String(form.get('id')), about('gone')) });
 	} catch (problem) {
-		return failed(problem, {});
+		return failed(locals, problem, {});
 	}
 }
 

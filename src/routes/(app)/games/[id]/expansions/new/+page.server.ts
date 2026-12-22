@@ -7,19 +7,19 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals, params }) => {
 	const { db, owner } = session(locals);
-	const { id, title } = orNotFound(() => getGame(db, owner, gameId(params.id)));
+	const { id, title } = orNotFound(locals, () => getGame(db, owner, gameId(locals, params.id)));
 	return { game: { id, title } };
 };
 
 export const actions = {
 	default: async ({ locals, params, request, url }) => {
 		const { db, owner } = session(locals);
-		const id = gameId(params.id);
+		const id = gameId(locals, params.id);
 		const data = await request.formData();
 		try {
 			createExpansion(db, owner, id, expansionFromForm(data));
 		} catch (problem) {
-			return failed(problem, {});
+			return failed(locals, problem, {});
 		}
 		redirect(303, `/games/${id}${queryWithoutAction(url)}`);
 	}
