@@ -3,6 +3,9 @@
 	import Poster from '#lib/games/Poster.svelte';
 	import { featuredPosters } from '#lib/games/poster.js';
 	import type { Game } from '#lib/shared/types.js';
+	import { useTexts } from '#lib/texts/context.js';
+
+	const t = useTexts();
 
 	let { games, onclick }: { games: Game[]; onclick: () => void } = $props();
 
@@ -12,8 +15,8 @@
 
 <button type="button" {onclick}>
 	<span class="text">
-		<b>What shall we play?</b>
-		<span>One game that suits your evening</span>
+		<b>{t.suggest.title}</b>
+		<span>{t.suggest.teaser}</span>
 	</span>
 	<span class="fan" aria-hidden="true">
 		{#each posters as poster (poster.id)}<span class="card"><Poster game={poster} /></span>{/each}

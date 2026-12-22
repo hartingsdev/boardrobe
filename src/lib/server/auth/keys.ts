@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { Database } from '#lib/server/db.js';
 // Relative, because tests/e2e loads this module without Vite, where no `#lib` is resolved.
 import { todayInBerlin } from '../../shared/dates.js';
-import { dateSchema } from '../../shared/types.js';
+import { dateSchema } from '../../shared/schemas.js';
+import { problem } from '../../texts/problem.js';
 import { DomainError, parseInput } from '../domain/errors.js';
 import { accountOf, ownerOf, type Owner } from '../scope.js';
 
@@ -49,7 +50,7 @@ export function checkLastDay(expiresOn: string | null, now: Date, field = 'expir
 	if (expiresOn === null) return null;
 	const day = parseInput(dateSchema, expiresOn, field);
 	if (day < todayInBerlin(now)) {
-		throw new DomainError('invalid', 'This day is over. Pick today or a later one.', field);
+		throw new DomainError('invalid', problem('keyDayOver'), field);
 	}
 	return day;
 }
@@ -97,7 +98,7 @@ export function rotateKey(
 	const row = db
 		.prepare('SELECT name FROM api_keys WHERE id = ? AND account_id = ?')
 		.get(id, accountOf(owner)) as { name: string } | undefined;
-	if (!row) throw new DomainError('not_found', 'This key doesn’t exist.');
+	if (!row) throw new DomainError('not_found', problem('keyMissing'));
 	const lastDay = checkLastDay(expiresOn, now);
 	const secret = newSecret();
 	db.prepare(
@@ -113,7 +114,7 @@ export function revokeKey(db: Database, owner: Owner, id: number): void {
 	const { changes } = db
 		.prepare('DELETE FROM api_keys WHERE id = ? AND account_id = ?')
 		.run(id, accountOf(owner));
-	if (changes === 0) throw new DomainError('not_found', 'This key doesn’t exist.');
+	if (changes === 0) throw new DomainError('not_found', problem('keyMissing'));
 }
 
 /** Does the token look like a key? Only then is it worth searching the database. */

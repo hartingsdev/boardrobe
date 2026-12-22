@@ -3,7 +3,6 @@
 	import type { SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
-	import { gamesText } from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { samplePoster } from '#lib/games/poster.js';
 	import PickList from '#lib/games/PickList.svelte';
@@ -11,6 +10,7 @@
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepListed } from '#lib/games/statistics-rows.js';
 	import { keepDraft } from '#lib/games/submit.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
@@ -19,22 +19,20 @@
 	import type { PageProps } from './$types';
 	import { appName } from '../../nav.js';
 
+	const t = useTexts();
+
 	let { data }: PageProps = $props();
 
 	const SHORT = 5;
-	const titles = {
-		most: 'Most played',
-		longest: 'Not played for a while',
-		never: 'Never played',
-		open: 'No play logged yet'
-	};
-	type List = keyof typeof titles;
+	const titles = t.stats.lists;
+	const LISTS = ['most', 'longest', 'never', 'open'] as const;
+	type List = (typeof LISTS)[number];
 
 	const id = $props.id();
 	/** The full list that is open as a sheet, from the address. */
 	const open = $derived.by(() => {
 		const name = page.url.searchParams.get('list') ?? '';
-		return Object.hasOwn(titles, name) ? (name as List) : null;
+		return LISTS.find((list) => list === name) ?? null;
 	});
 	const hasPlays = $derived(data.most.length > 0);
 	const hasGames = $derived(hasPlays || data.never.length > 0 || data.open.length > 0);
@@ -46,7 +44,7 @@
 		const kept = keepListed(untrack(() => selected), data.open);
 		if (kept !== untrack(() => selected)) selected = kept;
 	});
-	const sender = new Sender();
+	const sender = new Sender(t);
 	const draft = keepDraft(
 		'selection',
 		() => $state.snapshot(selected),
@@ -55,35 +53,35 @@
 
 	const mark: SubmitFunction = (input) => {
 		if (selected.length === 0) {
-			showToast('Select some games first.');
+			showToast(t.stats.selectFirst);
 			return input.cancel();
 		}
-		const count = gamesText(selected.length);
+		const count = selected.length;
 		const played = input.formData.get('played') === 'yes';
 		return sender.send(async () => {
 			await refreshAll();
 			selected = [];
-			showToast(`${count}: ${played ? 'played before' : 'never played'}`);
+			showToast(played ? t.stats.markedPlayed(count) : t.stats.markedNever(count));
 		}, draft)(input);
 	};
 </script>
 
-<svelte:head><title>Stats – {appName}</title></svelte:head>
+<svelte:head><title>{t.common.pageTitle({ page: t.stats.title, app: appName })}</title></svelte:head>
 
 {#snippet section(name: List, total: number)}
 	<section aria-labelledby="{id}-{name}">
 		<h2 id="{id}-{name}">{titles[name]}</h2>
 		{#if name === 'open'}
-			<p>Select games and say whether you had already played them before you started using the app.</p>
+			<p>{t.stats.openText}</p>
 			{@render pick(SHORT)}
 		{:else if total}
 			<RankList rows={data[name].slice(0, SHORT)} winner={name === 'most'} />
 		{:else}
-			<p>Every game has been on the table.</p>
+			<p>{t.stats.allPlayed}</p>
 		{/if}
 		{#if total > SHORT}
 			<div class="all">
-				<Button href="/stats?list={name}" data-sveltekit-reset="false">Show all {total} games</Button>
+				<Button href="/stats?list={name}" data-sveltekit-reset="false">{t.stats.showAll(total)}</Button>
 			</div>
 		{/if}
 	</section>
@@ -101,29 +99,29 @@
 	/>
 {/snippet}
 
-<PageBar title="Stats" />
+<PageBar title={t.stats.title} />
 
 {#if !hasGames}
-	<EmptyState title="Nothing to count yet" text="Add a game first, then log your first play.">
+	<EmptyState title={t.stats.emptyTitle} text={t.stats.emptyText}>
 		{#snippet picture()}<Poster game={samplePoster('crown')} />{/snippet}
-		{#snippet action()}<Button variant="primary" href="/games">Go to your games</Button>{/snippet}
+		{#snippet action()}<Button variant="primary" href="/games">{t.common.toGames}</Button>{/snippet}
 	</EmptyState>
 {:else}
 	{#if !hasPlays}
 		<EmptyState
-			title="Log your first play"
-			text="Then you will see here what you play most and what has been waiting on the shelf for a long time."
+			title={t.stats.firstPlayTitle}
+			text={t.stats.firstPlayText}
 		>
 			{#snippet picture()}<Poster game={samplePoster('crown')} />{/snippet}
-			{#snippet action()}<Button variant="primary" href="/diary/new">Log a play</Button>{/snippet}
+			{#snippet action()}<Button variant="primary" href="/diary/new">{t.diary.log}</Button>{/snippet}
 		</EmptyState>
 	{/if}
 	<div class="lists">
 		{#if hasPlays}{@render section('most', data.most.length)}{/if}
 		{#if data.wins.length}
 			<section aria-labelledby="{id}-wins">
-				<h2 id="{id}-wins">Who won</h2>
-				<p>Plays won, out of everybody’s own plays with a recorded result.</p>
+				<h2 id="{id}-wins">{t.stats.wins}</h2>
+				<p>{t.stats.winsText}</p>
 				<ul>
 					{#each data.wins as { id: player, name, value } (player)}
 						<li><span>{name}</span> <span class="value">{value}</span></li>

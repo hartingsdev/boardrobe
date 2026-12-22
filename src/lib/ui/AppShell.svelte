@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { useUiTexts } from './texts.js';
 	import Toast from './Toast.svelte';
 
 	interface Props {
@@ -20,12 +21,14 @@
 
 	let { title, nav, current, children, covered = false }: Props = $props();
 
+	const t = useUiTexts();
+
 	const isActive = (href: string) => current === href || current.startsWith(`${href}/`);
 	const active = $derived(nav.findIndex(({ href }) => isActive(href)));
 </script>
 
-<a class="skip" href="#content" inert={covered}>Skip to content</a>
-<nav aria-label="Sections" inert={covered}>
+<a class="skip" href="#content" inert={covered}>{t.skipToContent}</a>
+<nav id="sections" aria-label={t.sections} inert={covered}>
 	<div class="brand">{title}</div>
 	{#if active >= 0}<span class="mark" style:--at={active} style:--of={nav.length}></span>{/if}
 	{#each nav as { href, label, icon } (href)}

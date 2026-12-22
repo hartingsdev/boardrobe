@@ -2,47 +2,41 @@
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import NamedList from '../NamedList.svelte';
 	import SubPage from '../SubPage.svelte';
 	import type { PageProps } from './$types';
 
+	const t = useTexts();
+
 	let { data }: PageProps = $props();
 
-	const restoring = new Sender();
+	const restoring = new Sender(t);
 </script>
 
-<SubPage title="People">
+<SubPage title={t.more.players}>
 	<p>
-		Who plays regularly. They are suggested whenever you log a play. Guests who only join once are named while logging the
-		play and don’t appear here.
+		{t.players.intro}
 	</p>
-	<NamedList
-		items={data.players}
-		noun="player"
-		empty={{
-			title: 'Nobody added yet',
-			text: 'Everyone listed here is suggested when you log a play.',
-			motif: 'agents'
-		}}
-	>
+	<NamedList items={data.players} words={t.players} motif="agents">
 		{#snippet extra(player, finish, sender)}
 			<form
 				method="POST"
 				action="?/retire"
-				use:enhance={sender.send(() => finish(`“${player.name}” is no longer on the list.`))}
+				use:enhance={sender.send(() => finish(t.players.retired(player.name)))}
 			>
 				<input type="hidden" name="id" value={player.id} />
-				<p>No longer plays regularly? Old plays keep the name, and you can undo it at any time.</p>
-				<Button type="submit" disabled={sender.busy}>Take off the list</Button>
+				<p>{t.players.retireText}</p>
+				<Button type="submit" disabled={sender.busy}>{t.players.retire}</Button>
 			</form>
 		{/snippet}
 	</NamedList>
 
 	{#if data.former.length}
 		<section>
-			<h2 id="former">No longer on the list</h2>
+			<h2 id="former">{t.players.former}</h2>
 			{#if restoring.problem}<p class="problem" role="alert">{restoring.problem.message}</p>{/if}
 			<ul aria-labelledby="former">
 				{#each data.former as { id, name } (id)}
@@ -55,11 +49,11 @@
 								// The button disappears along with the focus: continue at the start of the content.
 								document.getElementById('content')?.focus({ preventScroll: true });
 								await refreshAll();
-								showToast(`“${name}” is back on the list.`);
+								showToast(t.players.restored(name));
 							})}
 						>
 							<input type="hidden" name="id" value={id} />
-							<Button type="submit" aria-label="Put back: {name}" disabled={restoring.busy}>Put back</Button>
+							<Button type="submit" aria-label={t.players.restoreNamed(name)} disabled={restoring.busy}>{t.players.restore}</Button>
 						</form>
 					</li>
 				{/each}

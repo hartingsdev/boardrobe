@@ -8,8 +8,11 @@
 	import { onMount, untrack } from 'svelte';
 	import { IMAGE_ACCEPT } from '#lib/shared/picture.js';
 	import { chosenProblem } from '#lib/games/picture-upload.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		/** Address of the current picture; `null` without a picture or when adding a game. */
@@ -44,7 +47,7 @@
 		// With a new choice the old message from the server is outdated.
 		error = null;
 		const file = input?.files?.[0] ?? null;
-		problem = file ? chosenProblem(file) : null;
+		problem = file ? chosenProblem(t.pictures, file) : null;
 		if (problem && input) input.value = '';
 		chosen = problem ? null : file;
 		if (chosen) removing = false;
@@ -82,8 +85,8 @@
 
 <div class="picture">
 	<Field
-		label="Your own picture (optional)"
-		hint="JPEG, PNG or WebP up to 10 MB. On a phone you can also take a photo."
+		label={t.pictures.field}
+		hint={t.pictures.fieldHint}
 		error={problem ?? error ?? undefined}
 	>
 		{#snippet children(control)}
@@ -93,34 +96,34 @@
 
 	{#if chosen}
 		{#if unviewable}
-			<p class="hint">This picture can’t be previewed here. The app checks it when you save.</p>
+			<p class="hint">{t.pictures.noPreview}</p>
 		{:else if preview}
-			<img src={preview} alt="Preview of the chosen file" onerror={() => (unviewable = true)} />
+			<img src={preview} alt={t.pictures.previewAlt} onerror={() => (unviewable = true)} />
 		{/if}
 	{:else if current && !removing}
 		{#if currentFailed}
-			<p class="hint">The saved picture can’t be loaded right now. You can choose a new one or remove it.</p>
+			<p class="hint">{t.pictures.savedUnavailable}</p>
 		{:else}
-			<img src={current} alt="Currently saved" onerror={() => (failedCurrent = current)} />
+			<img src={current} alt={t.pictures.savedAlt} onerror={() => (failedCurrent = current)} />
 		{/if}
 	{/if}
 
 	{#if chosen || (current && !removing && !currentFailed)}
-		<p class="hint">With your own picture, the poster only sets the colours.</p>
+		<p class="hint">{t.pictures.onlyColours}</p>
 	{/if}
 
 	{#if chosen}
 		<div class="actions">
-			<Button onclick={discard}>Discard choice</Button>
+			<Button onclick={discard}>{t.pictures.discard}</Button>
 		</div>
 	{:else if current && removing}
-		<p role="status">The picture will be removed when you save.</p>
+		<p role="status">{t.pictures.willBeRemoved}</p>
 		<div class="actions">
-			<Button onclick={() => (removing = false)}>Keep picture</Button>
+			<Button onclick={() => (removing = false)}>{t.pictures.keep}</Button>
 		</div>
 	{:else if current}
 		<div class="actions">
-			<Button onclick={() => (removing = true)}>Remove picture</Button>
+			<Button onclick={() => (removing = true)}>{t.pictures.remove}</Button>
 		</div>
 	{/if}
 </div>

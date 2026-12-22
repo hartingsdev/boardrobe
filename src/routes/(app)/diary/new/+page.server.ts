@@ -10,7 +10,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = ({ locals, url }) => {
 	const { db, owner } = session(locals);
 	const wanted = url.searchParams.get('game');
-	const game = wanted === null ? undefined : orNotFound(() => getGame(db, owner, gameId(wanted)));
+	const game = wanted === null ? undefined : orNotFound(locals, () => getGame(db, owner, gameId(locals, wanted)));
 	const choices = playChoices(db, owner, game);
 	// It does not work without a game; the empty diary explains the way.
 	if (choices.games.length === 0) redirect(303, '/diary');
@@ -25,7 +25,7 @@ export const actions = {
 		try {
 			play = createPlay(db, owner, input, new Date());
 		} catch (problem) {
-			return failed(problem, {});
+			return failed(locals, problem, {});
 		}
 		if (isStoredAs(play, input)) redirect(303, backTo(url));
 		// Already saved on the first attempt, the response was lost, and something was changed afterwards.

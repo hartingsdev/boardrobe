@@ -5,6 +5,9 @@
 	import { posterStyle } from '#lib/games/poster.js';
 	import Words from '#lib/games/Words.svelte';
 	import type { RankRow } from '#lib/games/statistics-rows.js';
+	import { useTexts } from '#lib/texts/context.js';
+
+	const t = useTexts();
 
 	let { rows, winner = false }: { rows: RankRow[]; winner?: boolean } = $props();
 </script>
@@ -16,7 +19,7 @@
 				<a class="winner" href="/games/{game.id}" style={posterStyle(game)}>
 					<Poster {game} size="large" />
 					<span class="text">
-						<span>Rank {rank}</span>
+						<span>{t.stats.rank(rank ?? 0)}</span>
 						<b><Words text={game.title} names /></b>
 						<span>{value}</span>
 					</span>
@@ -24,7 +27,7 @@
 			</li>
 		{:else}
 			<li>
-				{#if rank !== null}<span class="rank">{rank}.</span>{/if}
+				{#if rank !== null}<span class="rank">{t.stats.place(rank)}</span>{/if}
 				<GameRow {game} href="/games/{game.id}">
 					{#if value}
 						<span class="value">{value}</span>

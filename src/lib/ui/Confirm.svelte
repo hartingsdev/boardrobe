@@ -9,6 +9,7 @@
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
 	import Button from './Button.svelte';
+	import { useUiTexts } from './texts.js';
 
 	interface Props {
 		label: string;
@@ -21,6 +22,8 @@
 	}
 
 	let { label, description, question, asking = $bindable(false), children }: Props = $props();
+
+	const t = useUiTexts();
 
 	let root: HTMLElement;
 
@@ -35,7 +38,7 @@
 	{#if asking}
 		<p>{question}</p>
 		<div class="choice">
-			<Button onclick={() => ask(false)}>Cancel</Button>
+			<Button onclick={() => ask(false)}>{t.cancel}</Button>
 			{@render children()}
 		</div>
 	{:else}

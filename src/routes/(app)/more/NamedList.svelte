@@ -13,30 +13,39 @@
 	import { samplePoster } from '#lib/games/poster.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import type { MotifName } from '#lib/shared/types.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../LinkedSheet.svelte';
 
+	const t = useTexts();
+
 	interface Props {
 		items: T[];
-		/** Singular, in lower case, for example “location”. */
-		noun: string;
-		/** What is shown as long as there is none. */
-		empty: { title: string; text: string; motif: MotifName };
+		/** The sentences about this kind of thing. */
+		words: {
+			new: string;
+			add: string;
+			/** What is shown as long as there is none, with the drawing `motif`. */
+			emptyTitle: string;
+			emptyText: string;
+			deleteQuestion: (item: { name: string; games: number }) => string;
+		};
+		motif: MotifName;
 		/** Facts below the name. */
 		facts?: (item: T) => string;
-		/** What the confirmation of the deletion asks; otherwise only whether. */
-		question?: (item: T) => string;
+		/** How many games would lose it on deleting; the question says so. */
+		games?: (item: T) => number;
 		/** Another action in the sheet; the function closes it after success with a message, but asks first if a changed name is in the field. */
 		extra?: Snippet<[T, (message: string) => Promise<void>, Sender]>;
 	}
 
-	let { items, noun, empty, facts, question, extra }: Props = $props();
+	let { items, words, motif, facts, games, extra }: Props = $props();
 
 	const editing = $derived(items.find(({ id }) => String(id) === page.url.searchParams.get('edit')));
-	const sender = new Sender();
+	const sender = new Sender(t);
 	/** The sheet holds a changed name that closing would lose. */
 	let renaming = $state(false);
 
@@ -56,11 +65,11 @@
 
 <NameForm
 	action="?/create"
-	label="New {noun}"
-	submitLabel="Add {noun}"
+	label={words.new}
+	submitLabel={words.add}
 	done={async (name) => {
 		await refreshAll();
-		showToast(`“${name}” has been added.`);
+		showToast(t.named.added(name));
 	}}
 />
 
@@ -73,14 +82,14 @@
 						<b>{item.name}</b>
 						{#if facts}<small>{facts(item)}</small>{/if}
 					</span>
-					<span class="edit">Edit</span>
+					<span class="edit">{t.common.edit}</span>
 				</a>
 			</li>
 		{/each}
 	</ul>
 {:else}
-	<EmptyState title={empty.title} text={empty.text}>
-		{#snippet picture()}<Poster game={samplePoster(empty.motif)} />{/snippet}
+	<EmptyState title={words.emptyTitle} text={words.emptyText}>
+		{#snippet picture()}<Poster game={samplePoster(motif)} />{/snippet}
 	</EmptyState>
 {/if}
 
@@ -93,23 +102,23 @@
 					<div class="sheet">
 						<NameForm
 							action="?/rename"
-							label="Name"
-							submitLabel="Save"
+							label={t.common.name}
+							submitLabel={t.common.save}
 							id={item.id}
 							value={item.name}
 							bind:changed={renaming}
-							done={() => finish(close, 'Saved.')}
+							done={() => finish(close, t.common.saved)}
 						/>
 						{@render extra?.(item, (message) => finish(close, message, false), sender)}
 						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
-						<Confirm label="Delete" question={question?.(item) ?? `Delete “${item.name}”?`}>
+						<Confirm label={t.common.delete} question={words.deleteQuestion({ name: item.name, games: games?.(item) ?? 0 })}>
 							<form
 								method="POST"
 								action="?/delete"
-								use:enhance={sender.send(() => finish(close, `“${item.name}” has been deleted.`))}
+								use:enhance={sender.send(() => finish(close, t.common.deleted(item.name)))}
 							>
 								<input type="hidden" name="id" value={item.id} />
-								<Button type="submit" variant="danger" disabled={sender.busy}>Yes, delete</Button>
+								<Button type="submit" variant="danger" disabled={sender.busy}>{t.common.confirmDelete}</Button>
 							</form>
 						</Confirm>
 					</div>

@@ -9,7 +9,7 @@ const BATCH = 200;
 
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, owner } = session(locals);
-	return statisticsRows(statistics(db, owner, todayInBerlin(new Date())));
+	return statisticsRows(locals.texts, statistics(db, owner, todayInBerlin(new Date())));
 };
 
 export const actions = {

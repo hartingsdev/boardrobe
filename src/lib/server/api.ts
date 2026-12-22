@@ -7,6 +7,7 @@ import type { Database } from '#lib/server/db.js';
 import { DomainError, type DomainErrorCode } from '#lib/server/domain/errors.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { Owner } from '#lib/server/scope.js';
+import type { Problem } from '#lib/texts/problem.js';
 
 // What all routes under `/api/v1` share: checking origin and access, turning away read-only keys,
 // reading the JSON body, bringing errors into one format and logging. Access needs a key or an access
@@ -233,7 +234,7 @@ export function parseQuery(
 }
 
 /** The id from a path. Anything that is not an id cannot exist: `not_found`. */
-export function restId(value: string, notFound: string): number {
+export function restId(value: string, notFound: Problem): number {
 	const id = /^[1-9]\d*$/.test(value) ? Number(value) : NaN;
 	if (!Number.isSafeInteger(id)) throw new DomainError('not_found', notFound);
 	return id;

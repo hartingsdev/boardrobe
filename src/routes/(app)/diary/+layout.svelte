@@ -3,16 +3,19 @@
 	import { tick } from 'svelte';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { byMonth, diaryHref, longDay, monthOf, PLAYS_STEP, shownPlays } from '#lib/games/diary.js';
-	import { outcomeText, playsText, plusText } from '#lib/games/format.js';
+	import { byMonth, diaryHref, monthOf, PLAYS_STEP, shownPlays } from '#lib/games/diary.js';
+	import { outcomeText } from '#lib/games/format.js';
 	import GameRow from '#lib/games/GameRow.svelte';
 	import MonthCalendar from '#lib/games/MonthCalendar.svelte';
 	import Poster from '#lib/games/Poster.svelte';
 	import { samplePoster } from '#lib/games/poster.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import type { LayoutProps } from './$types';
+
+	const t = useTexts();
 
 	let { data, children }: LayoutProps = $props();
 
@@ -40,25 +43,23 @@
 	});
 </script>
 
-<PageBar title="Diary">
+<PageBar title={t.diary.title}>
 	{#snippet action()}
 		{#if data.plays.length}
-			<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false">Log a play</Button>
+			<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false">{t.diary.log}</Button>
 		{/if}
 	{/snippet}
 </PageBar>
 
 {#if data.plays.length}
 	<div class="months" bind:this={list}>
-		{#each months as { month, title, plays }, index (month)}
+		{#each months as { month, plays }, index (month)}
 			{@const count = counts.get(month) ?? plays.length}
 			<section>
 				<div>
-					<h2 id="{id}-{index}">{title}</h2>
+					<h2 id="{id}-{index}">{t.formats.month(`${month}-01`)}</h2>
 					<p>
-						{playsText(count)}{count > plays.length
-							? `, ${plays.length} of them in the list`
-							: ''}
+						{t.diary.month({ plays: count, listed: plays.length })}
 					</p>
 					<MonthCalendar {month} today={data.today} gameOn={(day) => data.posters[gameOfDay.get(day) ?? 0]} />
 				</div>
@@ -71,14 +72,14 @@
 								data-sveltekit-reset="false"
 							>
 								<span>
-									<time datetime={play.playedOn}>{longDay(play.playedOn)}</time>{play.locationName
+									<time datetime={play.playedOn}>{t.diary.day(play.playedOn)}</time>{play.locationName
 										? `, ${play.locationName}`
 										: ''}
 								</span>
-								{#if play.company}<span>with {play.company}</span>{/if}
-								{#if play.expansions.length}<span>{plusText(play)}</span>{/if}
+								{#if play.company}<span>{t.plays.withCompany(play.company)}</span>{/if}
+								{#if play.expansions.length}<span>{t.plays.expansionsUsed(play.expansions.map(({ name }) => name))}</span>{/if}
 								{#if play.result}<span class="outcome">{play.result}</span>{/if}
-								{#if play.outcome}<span class="outcome">{outcomeText(play)}</span>{/if}
+								{#if play.outcome}<span class="outcome">{outcomeText(t, play)}</span>{/if}
 								{#if play.note}<span class="note">{play.note}</span>{/if}
 							</GameRow>
 						</li>
@@ -89,26 +90,26 @@
 	</div>
 	{#if data.total > data.plays.length}
 		<Button href={diaryHref(shown + PLAYS_STEP)} data-sveltekit-reset="false" data-sveltekit-replacestate>
-			Show older
+			{t.diary.showOlder}
 		</Button>
 	{/if}
 {:else if data.hasGames}
 	<EmptyState
-		title="No play logged yet"
-		text="Game and date are enough. Every play also adds to your stats."
+		title={t.diary.emptyTitle}
+		text={t.diary.emptyText}
 	>
 		{#snippet picture()}<Poster game={samplePoster('dice')} />{/snippet}
 		{#snippet action()}
-			<Button variant="primary" href="/diary/new" data-sveltekit-reset="false">Log a play</Button>
+			<Button variant="primary" href="/diary/new" data-sveltekit-reset="false">{t.diary.log}</Button>
 		{/snippet}
 	</EmptyState>
 {:else}
 	<EmptyState
-		title="No play logged yet"
-		text="For that you first need a game on the shelf."
+		title={t.diary.emptyTitle}
+		text={t.diary.noGameText}
 	>
 		{#snippet picture()}<Poster game={samplePoster('dice')} />{/snippet}
-		{#snippet action()}<Button variant="primary" href="/games">Go to your games</Button>{/snippet}
+		{#snippet action()}<Button variant="primary" href="/games">{t.common.toGames}</Button>{/snippet}
 	</EmptyState>
 {/if}
 

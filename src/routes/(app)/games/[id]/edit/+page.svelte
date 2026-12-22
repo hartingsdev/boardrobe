@@ -6,6 +6,7 @@
 	import { formValues } from '#lib/games/form.js';
 	import GameForm from '#lib/games/GameForm.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
@@ -13,13 +14,15 @@
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../nav.js';
 
+	const t = useTexts();
+
 	let { data, form }: PageProps = $props();
 
 	const query = $derived(filterQuery(parseFilter(page.url.searchParams)));
 
 	/** The actions belong to the page of the game. */
 	const action = (name: string) => `/games/${data.game.id}?/${name}${query.replace('?', '&')}`;
-	const removal = new Sender();
+	const removal = new Sender(t);
 	const remove = (message: string) =>
 		removal.send(async (result) => {
 			if (result.type !== 'redirect') return;
@@ -29,9 +32,9 @@
 		});
 </script>
 
-<svelte:head><title>Edit {data.game.title} – {appName}</title></svelte:head>
+<svelte:head><title>{t.common.pageTitle({ page: t.gameForm.editTitleOf(data.game.title), app: appName })}</title></svelte:head>
 
-<PageBar title="Edit game" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
+<PageBar title={t.gameForm.editTitle} back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <GameForm
 	values={form?.values ?? formValues(data.game, data.everybody)}
 	before={form ? form.before : JSON.stringify(formValues(data.game, data.everybody))}
@@ -42,9 +45,9 @@
 	estimated={data.game.estimated}
 	ratedOn={data.game.bggRatedOn}
 	error={form}
-	submitLabel="Save"
+	submitLabel={t.common.save}
 	cancelHref="/games/{data.game.id}{query}"
-	done={() => 'Saved.'}
+	done={() => t.common.saved}
 	picture={{ gameId: data.game.id, imageId: data.game.imageId }}
 />
 
@@ -52,22 +55,22 @@
 	<div class="remove">
 		{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
 		{#if data.hasPlays}
-			<p>An archived game leaves the shelf. Its plays stay, and you can bring it back under “My stuff”.</p>
+			<p>{t.gameForm.archiveText}</p>
 			<form
 				method="POST"
 				action={action('archive')}
-				use:enhance={remove(`“${data.game.title}” is now in the archive.`)}
+				use:enhance={remove(t.gameForm.archived(data.game.title))}
 			>
-				<Button type="submit" disabled={removal.busy}>Archive</Button>
+				<Button type="submit" disabled={removal.busy}>{t.gameForm.archive}</Button>
 			</form>
 		{:else}
-			<Confirm label="Delete" question="Delete “{data.game.title}” for good?">
+			<Confirm label={t.common.delete} question={t.common.deleteForGood(data.game.title)}>
 				<form
 					method="POST"
 					action={action('delete')}
-					use:enhance={remove(`“${data.game.title}” has been deleted.`)}
+					use:enhance={remove(t.common.deleted(data.game.title))}
 				>
-					<Button type="submit" variant="danger" disabled={removal.busy}>Yes, delete</Button>
+					<Button type="submit" variant="danger" disabled={removal.busy}>{t.common.confirmDelete}</Button>
 				</form>
 			</Confirm>
 		{/if}

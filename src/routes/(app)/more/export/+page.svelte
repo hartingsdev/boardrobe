@@ -1,13 +1,14 @@
 <script lang="ts">
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import SubPage from '../SubPage.svelte';
+
+	const t = useTexts();
 </script>
 
-<SubPage title="Save a copy">
+<SubPage title={t.exporting.title}>
 	<p>
-		One file with everything you entered: places, people, games including the archive, and all plays. It is in JSON
-		format, so other programs can read it. Your keys are not in it, and for your own pictures it only says which games
-		have one.
+		{t.exporting.text}
 	</p>
-	<div><Button variant="primary" href="/more/export/file" download>Download file</Button></div>
+	<div><Button variant="primary" href="/more/export/file" download>{t.exporting.download}</Button></div>
 </SubPage>

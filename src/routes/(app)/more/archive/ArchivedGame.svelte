@@ -2,14 +2,16 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
-	import { playsText } from '#lib/games/format.js';
 	import GameRow from '#lib/games/GameRow.svelte';
 	import type { PosterGame } from '#lib/shared/poster-source.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		/** `location` is missing if the location has been deleted. */
@@ -19,7 +21,7 @@
 
 	let { game, locations }: Props = $props();
 
-	const sender = new Sender();
+	const sender = new Sender(t);
 	let place = $state('');
 	const target = $derived(game.location ?? locations.find(({ id }) => String(id) === place)?.name);
 
@@ -32,8 +34,8 @@
 </script>
 
 <GameRow {game} href="/games/{game.id}">
-	<span>{game.plays ? playsText(game.plays) : 'No play logged'}</span>
-	{#if game.location}<span>Last location: {game.location}</span>{/if}
+	<span>{game.plays ? t.count.plays(game.plays) : t.archive.noPlay}</span>
+	{#if game.location}<span>{t.archive.lastLocation(game.location)}</span>{/if}
 </GameRow>
 {#if sender.problem && !sender.at('locationId')}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 <div class="actions">
@@ -41,35 +43,36 @@
 		<form
 			method="POST"
 			action="?/restore"
-			use:enhance={sender.send(() => finish(`“${game.title}” is back on the shelf: ${target}`))}
+			use:enhance={sender.send(() => finish(t.archive.restored({ title: game.title, location: `${target}` })))}
 		>
 			<input type="hidden" name="id" value={game.id} />
 			{#if !game.location}
-				<Field label="Location" error={sender.at('locationId')}>
+				<Field label={t.common.location} error={sender.at('locationId')}>
 					{#snippet children(control)}
 						<select name="locationId" bind:value={place} {...control}>
-							<option value="">Choose a location</option>
+							<option value="">{t.common.chooseLocation}</option>
 							{#each locations as { id, name } (id)}<option value={String(id)}>{name}</option>{/each}
 						</select>
 					{/snippet}
 				</Field>
 			{/if}
-			<Button type="submit" aria-label="Restore: {game.title}" disabled={sender.busy}>
-				Restore
+			<Button type="submit" aria-label={t.archive.restoreNamed(game.title)} disabled={sender.busy}>
+				{t.archive.restore}
 			</Button>
 		</form>
 	{:else}
-		<p>To restore it, you first need a <a href="/more/locations">location</a>.</p>
+		{@const needs = t.archive.needsLocation}
+		<p>{needs.before}<a href="/more/locations">{needs.link}</a>{needs.after}</p>
 	{/if}
 	{#if !game.plays}
-		<Confirm label="Delete" description="Delete: {game.title}" question="Delete “{game.title}” for good?">
+		<Confirm label={t.common.delete} description={t.common.deleteNamed(game.title)} question={t.common.deleteForGood(game.title)}>
 			<form
 				method="POST"
 				action="?/delete"
-				use:enhance={sender.send(() => finish(`“${game.title}” has been deleted.`))}
+				use:enhance={sender.send(() => finish(t.common.deleted(game.title)))}
 			>
 				<input type="hidden" name="id" value={game.id} />
-				<Button type="submit" variant="danger" disabled={sender.busy}>Yes, delete</Button>
+				<Button type="submit" variant="danger" disabled={sender.busy}>{t.common.confirmDelete}</Button>
 			</form>
 		</Confirm>
 	{/if}

@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { useUiTexts } from './texts.js';
 
 	interface Props {
 		title: string;
@@ -19,12 +20,14 @@
 	}
 
 	let { title, back, action, below, heading = $bindable() }: Props = $props();
+
+	const t = useUiTexts();
 </script>
 
 <header class="page-bar" class:tall={below}>
 	<div class="line">
 		{#if back}
-			<a href={back.href} aria-label="Back: {back.label}">
+			<a href={back.href} aria-label={t.backTo(back.label)}>
 				<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
 			</a>
 		{/if}

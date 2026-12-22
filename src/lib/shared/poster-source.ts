@@ -18,5 +18,8 @@ export const posterOf = ({ id, title, motif, categories, tags, color, imageId }:
 	imageId
 });
 
-/** The names of the poster colours 1 to 8, in the order of `PALETTES` (src/lib/games/poster.ts). */
+/**
+ * The names of the poster colours 1 to 8, in the order of `PALETTES` (src/lib/games/poster.ts), for the descriptions of the
+ * MCP tools, which are always in English. The interface takes its own from the texts.
+ */
 export const COLOR_NAMES = ['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac'];

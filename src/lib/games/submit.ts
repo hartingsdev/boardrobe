@@ -4,8 +4,7 @@ import { onMount } from 'svelte';
 import type { ActionResult } from '$app/forms';
 import { page } from '$app/state';
 import { dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
-
-export const KEPT = 'Your entries are still here. Save them again.';
+import type { Texts } from '#lib/texts/index.js';
 
 /**
  * Why sending failed: the app's message if the server gave a known answer (404 for example), otherwise
@@ -70,13 +69,14 @@ export function keepNotice(name: string, show: (text: string) => void): Notice {
  * the result is `null`.
  */
 export function handleProblem(
+	t: Texts,
 	result: Extract<ActionResult, { type: 'error' }>,
 	otherwise: string,
 	draft?: Draft
 ): string | null {
 	if (result.status !== 401) return problemText(result, otherwise);
 	if (draft && !draft.save()) {
-		return 'You are no longer signed in. Sign in in a new tab and save here again.';
+		return t.common.signedOutElsewhere;
 	}
 	location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 	return null;

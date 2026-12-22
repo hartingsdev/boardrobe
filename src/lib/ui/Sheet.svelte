@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
 	import { onMount, tick, type Snippet } from 'svelte';
+	import { useUiTexts } from './texts.js';
 	import Toast from './Toast.svelte';
 
 	interface Props {
@@ -15,6 +16,8 @@
 	}
 
 	let { open = $bindable(), title, theme, children }: Props = $props();
+
+	const t = useUiTexts();
 
 	const titleId = $props.id();
 	let dialog: HTMLDialogElement;
@@ -77,7 +80,7 @@
 		<div class="sheet">
 			<header class:themed={theme} style={theme}>
 				<h2 id={titleId}>{title}</h2>
-				<button type="button" aria-label="Close" onclick={() => (open = false)}>
+				<button type="button" aria-label={t.close} onclick={() => (open = false)}>
 					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
 						<path d="M6 6l12 12M18 6L6 18" />
 					</svg>

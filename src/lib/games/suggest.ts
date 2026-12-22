@@ -1,9 +1,8 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
-import { MINUTE_OPTIONS } from '#lib/games/filter.js';
-import { capital, playersText, ratingText } from '#lib/games/format.js';
 import { rating } from '#lib/games/rating.js';
 import { duration, fitsLocation, fitsMinutes, fitsPlayers, RANK, type ShelfFilter } from '#lib/games/shelves.js';
 import type { Game } from '#lib/shared/types.js';
+import type { Texts } from '#lib/texts/index.js';
 
 /** What the evening is like: the filters of the games view without the search. */
 export type Evening = Omit<ShelfFilter, 'text'>;
@@ -95,20 +94,13 @@ export const obstacle = (games: Candidate[], evening: Evening): Condition[] =>
 		games.every((game) => names.some((name) => CONDITIONS[name](game, evening) === 'out'))
 	) ?? [];
 
-const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
-const inWords = (count: number) => NUMBERS[count] ?? String(count);
-const playersInWords = (count: number) => `${inWords(count)} ${count === 1 ? 'player' : 'players'}`;
-const and = new Intl.ListFormat('en-GB', { type: 'conjunction' });
-
-/** “None of your games is for seven players and done in 30 min.” */
-export function obstacleText(names: Condition[], { players, minutes }: Evening, location: string): string {
-	const texts: Record<Condition, string> = {
-		players: `for ${playersInWords(players ?? 0)}`,
-		minutes: `done in ${MINUTE_OPTIONS.find(({ value }) => value === minutes)?.label ?? `${minutes} min`}`,
-		location: `at “${location}”`
-	};
-	return `None of your games is ${and.format(names.map((name) => texts[name]))}.`;
-}
+/** “None of your games is for seven players and done in 30 min.”, with the conditions from `obstacle`. */
+export const obstacleText = (t: Texts, names: Condition[], { players, minutes }: Evening, location: string): string =>
+	t.suggest.obstacle({
+		...(names.includes('players') && { players: players ?? 0 }),
+		...(names.includes('minutes') && { minutes: minutes ?? 0 }),
+		...(names.includes('location') && { location })
+	});
 
 /** Whole calendar months between two days. */
 function monthsBetween(from: string, to: string): number {
@@ -117,45 +109,33 @@ function monthsBetween(from: string, to: string): number {
 	return b.getUTCDate() < a.getUTCDate() ? months - 1 : months;
 }
 
-/** “Not played for three months.” */
-export function lastPlayedText(last: string | null, playedBefore: boolean | null, today: string): string {
-	if (last === null) return playedBefore === false ? 'Never played.' : 'No play logged yet.';
+/** How long ago the last play was, in the largest unit that fits. */
+export function sinceLastPlay(last: string | null, playedBefore: boolean | null, today: string) {
+	if (last === null) return playedBefore === false ? ('never' as const) : ('nothingLogged' as const);
 	const days = daysBetween(last, today);
-	if (days === 0) return 'Already played today.';
-	if (days === 1) return 'Last played yesterday.';
-	if (days < 14) return `Last played ${inWords(days)} days ago.`;
+	if (days < 14) return { unit: 'days' as const, count: days };
 	const months = monthsBetween(last, today);
-	if (months < 2) return `Not played for ${inWords(Math.floor(days / 7))} weeks.`;
-	if (months < 12) return `Not played for ${inWords(months)} months.`;
-	const years = Math.floor(months / 12);
-	return `Not played for ${years === 1 ? 'a year' : `${inWords(years)} years`}.`;
+	if (months < 2) return { unit: 'weeks' as const, count: Math.floor(days / 7) };
+	if (months < 12) return { unit: 'months' as const, count: months };
+	return { unit: 'years' as const, count: Math.floor(months / 12) };
 }
 
 /** Why this game: “Fits four players, up to 45 min. Not played for three months.” Claims nothing that is unknown. */
 export function reasonText(
+	t: Texts,
 	game: Omit<Candidate, 'id' | 'locationIds'> & Pick<Game, 'playedBefore'>,
 	{ players }: Evening,
 	last: string | null,
 	today: string
 ): string {
-	const { minPlayers, maxPlayers, maxMinutes } = game;
-	const known = minPlayers !== null && maxPlayers !== null;
+	const { minPlayers: min, maxPlayers: max, maxMinutes } = game;
+	const known = min !== null && max !== null;
 	const minutes = duration(game);
-	const facts = [
-		known &&
-			(players === null
-				? `for ${playersText(minPlayers, maxPlayers)} ${maxPlayers === 1 ? 'player' : 'players'}`
-				: ratingText(game, players) || `fits ${playersInWords(players)}`),
-		minutes !== null && `${maxMinutes === null ? 'from' : 'up to'} ${minutes}\u00a0min`
-	].filter((fact) => fact !== false);
-	const fit = facts.length ? `${capital(facts.join(', '))}. ` : '';
-	return fit + lastPlayedText(last, game.playedBefore, today);
+	return t.suggest.reason({
+		fits: known ? players : null,
+		range: known && players === null ? { min, max } : null,
+		rating: players === null ? null : rating(game, players),
+		minutes: minutes === null ? null : { count: minutes, atMost: maxMinutes !== null },
+		last: sinceLastPlay(last, game.playedBefore, today)
+	});
 }
-
-const MISSING = { players: 'the number of players', minutes: 'the playing time' };
-
-/** What to check before starting; empty if nothing is missing. */
-export const missingText = (missing: Suggestion<unknown>['missing']): string =>
-	missing.length === 0
-		? ''
-		: `${capital(and.format(missing.map((name) => MISSING[name])))} ${missing.length === 1 ? 'is' : 'are'} missing here, so have a look at the box.`;

@@ -10,6 +10,7 @@ import { createLocation } from '#lib/server/domain/locations.js';
 import { allPlayers, listPlayers, renamePlayer } from '#lib/server/domain/players.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import { actions } from '../../src/routes/(app)/games/[id]/edit/+page.server';
+import { inEnglish } from '../support/texts';
 
 let fx: ReturnType<typeof testDb>;
 let home: number;
@@ -50,7 +51,7 @@ async function save(values: GameFormValues, changes: Partial<GameFormValues>, be
 	const url = new URL(`https://games.example.org/games/${id}/edit`);
 	try {
 		return await actions.default({
-			locals: { owner: account },
+			locals: { ...inEnglish, owner: account },
 			params: { id: String(id) },
 			request: new Request(url, { method: 'POST', body: form }),
 			url

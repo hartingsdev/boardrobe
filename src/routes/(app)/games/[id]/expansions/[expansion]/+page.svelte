@@ -6,6 +6,7 @@
 	import ExpansionForm from '#lib/games/ExpansionForm.svelte';
 	import { filterQuery, parseFilter } from '#lib/games/filter.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
@@ -13,37 +14,39 @@
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../../nav.js';
 
+	const t = useTexts();
+
 	let { data }: PageProps = $props();
 
 	const query = $derived(filterQuery(parseFilter(page.url.searchParams)));
 	const action = (name: string) => `?/${name}${query.replace('?', '&')}`;
-	const removal = new Sender();
+	const removal = new Sender(t);
 	const remove = removal.send(async (result) => {
 		if (result.type !== 'redirect') return;
-		const message = `“${data.expansion.name}” has been deleted.`;
+		const message = t.common.deleted(data.expansion.name);
 		await goto(result.location, { replace: true, refreshAll: true });
 		showToast(message);
 	});
 </script>
 
-<svelte:head><title>Edit {data.expansion.name} – {appName}</title></svelte:head>
+<svelte:head><title>{t.common.pageTitle({ page: t.expansionForm.editTitleOf(data.expansion.name), app: appName })}</title></svelte:head>
 
-<PageBar title="Edit expansion" back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
-<p class="game">For {data.game.title}</p>
+<PageBar title={t.expansionForm.editTitle} back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
+<p class="game">{t.expansionForm.forGame(data.game.title)}</p>
 {#key data.expansion.id}
 	<ExpansionForm
 		values={expansionValues(data.expansion)}
 		action={action('save')}
-		submitLabel="Save"
+		submitLabel={t.common.save}
 		cancelHref="/games/{data.game.id}{query}"
-		done={() => 'Saved.'}
+		done={() => t.common.saved}
 	/>
 {/key}
 <div class="remove">
 	{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
-	<Confirm label="Delete" question="Delete this expansion? Plays in which it was used keep its name.">
+	<Confirm label={t.common.delete} question={t.expansionForm.deleteQuestion}>
 		<form method="POST" action={action('delete')} use:enhance={remove}>
-			<Button type="submit" variant="danger" disabled={removal.busy}>Yes, delete</Button>
+			<Button type="submit" variant="danger" disabled={removal.busy}>{t.common.confirmDelete}</Button>
 		</form>
 	</Confirm>
 </div>

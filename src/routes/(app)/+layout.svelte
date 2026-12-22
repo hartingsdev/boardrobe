@@ -3,9 +3,12 @@
 	import { afterNavigate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { dropForeignDrafts, tabStorage } from '#lib/games/drafts.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import AppShell from '#lib/ui/AppShell.svelte';
 	import { appName, nav } from '../nav.js';
 	import type { LayoutProps } from './$types';
+
+	const t = useTexts();
 
 	let { data, children }: LayoutProps = $props();
 
@@ -29,4 +32,4 @@
 	});
 </script>
 
-<AppShell title={appName} {nav} current={page.url.pathname} {covered} {children} />
+<AppShell title={appName} nav={nav(t)} current={page.url.pathname} {covered} {children} />

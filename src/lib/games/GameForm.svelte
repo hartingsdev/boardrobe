@@ -10,23 +10,21 @@
 		chooseCount,
 		countAvailable,
 		countChoices,
-		MOTIF_CHOICES,
+		motifChoices,
 		posterPreview,
 		type CountList,
 		type GameFormValues,
 		mergedValues,
 		weightComplexity
 	} from '#lib/games/form.js';
-	import { COLOR_NAMES } from '#lib/shared/poster-source.js';
-	import { COMPLEXITY_LABELS, FEEL_LABELS, MODE_LABELS } from '#lib/games/format.js';
-	import { dayText } from '#lib/shared/dates.js';
 	import PictureField from '#lib/games/PictureField.svelte';
-	import { imageUrl, PICTURE_NOT_KEPT, savedWithoutPicture } from '#lib/shared/picture.js';
+	import { imageUrl } from '#lib/shared/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
-	import { handleProblem, keepDraft, keepNotice, KEPT } from '#lib/games/submit.js';
-	import { FEELS, isVisible, MODES, type Estimable } from '#lib/shared/types.js';
+	import { handleProblem, keepDraft, keepNotice } from '#lib/games/submit.js';
+	import { COMPLEXITIES, FEELS, isVisible, MODES, type Estimable } from '#lib/shared/types.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
@@ -34,6 +32,8 @@
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 	import TokenField from '#lib/ui/TokenField.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		/** Initial values; after that, whatever is in the form counts. */
@@ -203,32 +203,25 @@
 			(error && !fields.includes(error.field ?? '') && !(Object.keys(groups) as Group[]).some((group) => holds(group, error.field)) ? error.message : null)
 	);
 	/** Entries from earlier can consist of characters nobody can see; the chip has to say so. */
-	const unseen = (entry: string) => (isVisible(entry) ? undefined : 'nothing visible');
+	const unseen = (entry: string) => (isVisible(entry) ? undefined : t.gameForm.unseen);
 	const errorAtList = (field: string, sent: string[]) =>
-		errorAt(field) && !sent.every(isVisible) ? 'Nobody can see one of the names. Remove the entry “nothing visible”.' : errorAt(field);
+		errorAt(field) && !sent.every(isVisible) ? t.gameForm.unseenError : errorAt(field);
 	const hint = (field: Estimable, text?: string) =>
-		[text, estimated.includes(field) && 'Estimated. If you change it, your value counts.']
-			.filter(Boolean)
-			.join(' ') || undefined;
+		estimated.includes(field) ? t.gameForm.estimated(text) : text;
 
 	// The player counts: 1 to 8 and saved ones above. A number is in only one of the two lists.
 	const kept = untrack(() => [...values.bestPlayers, ...values.poorPlayers]);
 	const counts = $derived(countChoices(kept, current.bestPlayers, current.poorPlayers));
 	/** Are there numbers that the allowed player count rules out? */
 	const limited = $derived(counts.some((count) => !countAvailable(current, 'bestPlayers', count)));
-	const lists: { name: CountList; label: string }[] = [
-		{ name: 'bestPlayers', label: 'Best with' },
-		{ name: 'poorPlayers', label: 'Not great with' }
-	];
+	const lists: CountList[] = ['bestPlayers', 'poorPlayers'];
 	/** Announcement for screen readers when a number moves to the other list. */
 	let announcement = $state('');
 	function choose(list: CountList, count: number, on: boolean) {
 		const other = list === 'bestPlayers' ? 'poorPlayers' : 'bestPlayers';
 		const moved = on && current[other].includes(count);
 		Object.assign(current, chooseCount(current, list, count, on));
-		announcement = moved
-			? `${count} is now under “${lists.find(({ name }) => name === list)?.label}” and no longer under “${lists.find(({ name }) => name === other)?.label}”.`
-			: '';
+		announcement = moved ? t.gameForm.moved({ players: count, to: list, from: other }) : '';
 	}
 
 	/** Takes an entry into a list or out of it. */
@@ -237,12 +230,12 @@
 	const follows = $derived(weightComplexity(current.weight));
 	const ratingHint = $derived(
 		ratedOn && current.bggRating === values.bggRating
-			? `From 1 to 10, looked up on ${dayText(ratedOn)}.`
-			: 'From 1 to 10. Today is kept as the day it was looked up.'
+			? t.gameForm.bggRatingHintSaved(ratedOn)
+			: t.gameForm.bggRatingHint
 	);
 
 	const preview = $derived(posterPreview(current, picture?.gameId ?? 0));
-	const colors = ['Automatic', ...COLOR_NAMES];
+	const colors = [t.gameForm.colourAutomatic, ...t.gameForm.colours];
 
 	/** The address of this page, which also leads back to it after signing in. */
 	const here = () => page.url.pathname + page.url.search;
@@ -268,11 +261,7 @@
 		return async ({ result, update }) => {
 			if (result.type === 'error') {
 				busy = false;
-				problem = handleProblem(
-					result,
-					'That didn’t work. Your entries are still here. Try again in a moment.',
-					draft
-				);
+				problem = handleProblem(t, result, t.common.failedKept, draft);
 				return;
 			}
 			if (result.type === 'redirect') {
@@ -290,13 +279,13 @@
 				const editUrl = picture ? here() : `/games/${saved}/edit`;
 				const doing = wish.file ? 'send' : wish.remove ? 'remove' : null;
 				sending = saved === null ? null : doing;
-				const outcome = saved === null ? { ok: true as const } : await applyPicture(saved, wish);
+				const outcome = saved === null ? { ok: true as const } : await applyPicture(t.pictures, saved, wish);
 				sending = null;
 				busy = false;
 				// Whoever has left the form in the meantime is not sent anywhere again. They still learn that only the
 				// picture is missing, at the place where they are now.
 				if (!formElement.isConnected) {
-					if (!outcome.ok) showToast(savedWithoutPicture(outcome.message));
+					if (!outcome.ok) showToast(t.pictures.savedWithout(outcome.message));
 					return;
 				}
 				if (outcome.ok) {
@@ -308,7 +297,7 @@
 					return;
 				}
 				// The details are saved, the picture is not: the person must always learn about that.
-				const text = savedWithoutPicture(outcome.message);
+				const text = t.pictures.savedWithout(outcome.message);
 				// The notice survives signing in and appears on the form it leads back to. If the browser forbids the
 				// storage, it cannot carry anything along: then things go on below, without jumping to the sign-in.
 				if (outcome.expired && saved !== null && pictureNotice.leave(editUrl, text)) {
@@ -351,11 +340,11 @@
 
 <form method="POST" use:enhance={submit}>
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
-	{#if restored}<p role="status">{KEPT}{pictureLost ? ` ${PICTURE_NOT_KEPT}` : ''}</p>{/if}
+	{#if restored}<p role="status">{pictureLost ? t.pictures.notKept : t.common.entriesKept}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if basis !== undefined}<input type="hidden" name="before" value={basis} />{/if}
 
-	<Field label="Title" error={errorAt('title')}>
+	<Field label={t.gameForm.title} error={errorAt('title')}>
 		{#snippet children(control)}
 			<input name="title" autocomplete="off" bind:value={current.title} {...control} />
 		{/snippet}
@@ -368,7 +357,7 @@
 			data-invalid={errorAt('locationIds') ? '' : undefined}
 			aria-describedby={errorAt('locationIds') ? `${id}-locations-error` : undefined}
 		>
-			<legend>{locations.length > 1 ? 'Locations' : 'Location'}</legend>
+			<legend>{t.gameForm.locations(locations.length)}</legend>
 			<!-- Says that the form asks for them, even if none is chosen. -->
 			<input type="hidden" name="locations" />
 			<div class="numbers">
@@ -389,12 +378,12 @@
 	{/if}
 
 	<div class="pair">
-		<Field label="Minimum players" hint={hint('minPlayers')} error={errorAt('minPlayers')}>
+		<Field label={t.gameForm.minPlayers} hint={hint('minPlayers')} error={errorAt('minPlayers')}>
 			{#snippet children(control)}
 				<input name="minPlayers" inputmode="numeric" autocomplete="off" bind:value={current.minPlayers} {...control} />
 			{/snippet}
 		</Field>
-		<Field label="Maximum players" hint={hint('maxPlayers')} error={errorAt('maxPlayers')}>
+		<Field label={t.gameForm.maxPlayers} hint={hint('maxPlayers')} error={errorAt('maxPlayers')}>
 			{#snippet children(control)}
 				<input name="maxPlayers" inputmode="numeric" autocomplete="off" bind:value={current.maxPlayers} {...control} />
 			{/snippet}
@@ -402,14 +391,11 @@
 	</div>
 
 	<fieldset class="recommended" aria-describedby="{id}-recommended">
-		<legend>Recommended player count <span>(optional)</span></legend>
+		<legend>{t.gameForm.recommended} <span>{t.common.optional}</span></legend>
 		<p class="hint" id="{id}-recommended">
-			How many players does the game work best with, and how many is it not great with? This is not the same
-			as the player count on the box.{limited
-				? ' Numbers outside the player count are locked.'
-				: ''}
+			{t.gameForm.recommendedHint(limited)}
 		</p>
-		{#each lists as { name, label } (name)}
+		{#each lists as name (name)}
 			<fieldset
 				class="counts"
 				tabindex="-1"
@@ -418,7 +404,7 @@
 					.filter(Boolean)
 					.join(' ') || undefined}
 			>
-				<legend>{label}</legend>
+				<legend>{t.gameForm.lists[name]}</legend>
 				{#if hint(name)}<p class="hint" id="{id}-{name}-hint">{hint(name)}</p>{/if}
 				<div class="numbers">
 					{#each counts as count (count)}
@@ -438,12 +424,12 @@
 	</fieldset>
 
 	<div class="pair">
-		<Field label="Minimum minutes" hint={hint('minMinutes')} error={errorAt('minMinutes')}>
+		<Field label={t.gameForm.minMinutes} hint={hint('minMinutes')} error={errorAt('minMinutes')}>
 			{#snippet children(control)}
 				<input name="minMinutes" inputmode="numeric" autocomplete="off" bind:value={current.minMinutes} {...control} />
 			{/snippet}
 		</Field>
-		<Field label="Maximum minutes" hint={hint('maxMinutes')} error={errorAt('maxMinutes')}>
+		<Field label={t.gameForm.maxMinutes} hint={hint('maxMinutes')} error={errorAt('maxMinutes')}>
 			{#snippet children(control)}
 				<input name="maxMinutes" inputmode="numeric" autocomplete="off" bind:value={current.maxMinutes} {...control} />
 			{/snippet}
@@ -452,24 +438,22 @@
 
 	<div class="complexity">
 		{#if follows}
-			<p class="follows" aria-live="polite">Complexity: {COMPLEXITY_LABELS[follows]}, from the number</p>
+			<p class="follows" aria-live="polite">{t.gameForm.complexityFollows(follows)}</p>
 		{:else}
 			<Segmented
-				label="Complexity"
+				label={t.gameForm.complexity}
 				name="complexity"
 				options={[
-					{ value: '', label: 'Not sure' },
-					{ value: 'light', label: 'Light' },
-					{ value: 'medium', label: 'Medium' },
-					{ value: 'heavy', label: 'Heavy' }
+					{ value: '', label: t.common.notSure },
+					...COMPLEXITIES.map((value) => ({ value, label: t.facts.complexity[value] }))
 				]}
 				bind:value={current.complexity}
 			/>
 			{#if hint('complexity')}<p class="hint">{hint('complexity')}</p>{/if}
 		{/if}
 		<Field
-			label="Number from 1 to 5 (optional)"
-			hint={hint('weight', 'As on BoardGameGeek, for example 2.27. Light, medium or heavy then follows from it.')}
+			label={t.gameForm.weight}
+			hint={hint('weight', t.gameForm.weightHint)}
 			error={errorAt('weight')}
 		>
 			{#snippet children(control)}
@@ -479,11 +463,11 @@
 	</div>
 
 	<TokenField
-		label="Categories"
+		label={t.gameForm.categories}
 		name="categories"
 		options={categories}
 		maxlength={40}
-		hint={hint('categories', 'What kind of game is it? Type to find one or to create a new one.')}
+		hint={hint('categories', t.gameForm.categoriesHint)}
 		error={errorAtList('categories', values.categories)}
 		note={unseen}
 		bind:value={current.categories}
@@ -491,11 +475,11 @@
 	/>
 
 	<TokenField
-		label="Tags"
+		label={t.gameForm.tags}
 		name="tags"
 		options={tags}
 		maxlength={40}
-		hint={hint('tags', 'Whatever else you want to find again, for example Drafting, Card game or Two-player.')}
+		hint={hint('tags', t.gameForm.tagsHint)}
 		error={errorAtList('tags', values.tags)}
 		note={unseen}
 		bind:value={current.tags}
@@ -505,7 +489,7 @@
 	{#snippet summary(group: Group, title: string)}
 		<summary>
 			<span>{title}</span>
-			{#if filled(group)}<small>{filled(group)} filled in</small>{/if}
+			{#if filled(group)}<small>{t.gameForm.filledIn(filled(group))}</small>{/if}
 		</summary>
 	{/snippet}
 
@@ -519,13 +503,13 @@
 
 	<div class="groups">
 		<details id="{id}-style" bind:open={open.style}>
-			{@render summary('style', 'How it plays')}
+			{@render summary('style', t.gameForm.styleGroup)}
 			<div class="group">
-				<Field label="Mode" hint={hint('mode')} error={errorAt('mode')}>
+				<Field label={t.gameForm.mode} hint={hint('mode')} error={errorAt('mode')}>
 					{#snippet children(control)}
 						<select name="mode" bind:value={current.mode} {...control}>
-							<option value="">Not sure</option>
-							{#each MODES as value (value)}<option {value}>{MODE_LABELS[value]}</option>{/each}
+							<option value="">{t.common.notSure}</option>
+							{#each MODES as value (value)}<option {value}>{t.facts.mode[value]}</option>{/each}
 						</select>
 					{/snippet}
 				</Field>
@@ -537,12 +521,12 @@
 						.filter(Boolean)
 						.join(' ') || undefined}
 				>
-					<legend>Feel</legend>
+					<legend>{t.gameForm.feel}</legend>
 					{#if hint('feel')}<p class="hint" id="{id}-feel-hint">{hint('feel')}</p>{/if}
 					<div class="numbers">
 						{#each FEELS as value (value)}
 							<Toggle
-								label={FEEL_LABELS[value]}
+								label={t.facts.feel[value]}
 								name="feel"
 								{value}
 								bind:pressed={() => current.feel.includes(value),
@@ -556,18 +540,18 @@
 		</details>
 
 		<details id="{id}-start" bind:open={open.start}>
-			{@render summary('start', 'Getting started')}
+			{@render summary('start', t.gameForm.startGroup)}
 			<div class="group">
 				<div class="pair">
-					{@render text('setupMinutes', 'Minutes to set up', undefined, 'numeric')}
-					{@render text('explainMinutes', 'Minutes to explain', undefined, 'numeric')}
+					{@render text('setupMinutes', t.gameForm.setupMinutes, undefined, 'numeric')}
+					{@render text('explainMinutes', t.gameForm.explainMinutes, undefined, 'numeric')}
 				</div>
 				<TokenField
-					label="Who can explain the rules?"
+					label={t.gameForm.explainers}
 					name="explainers"
 					options={players.map(({ name }) => name)}
 					maxlength={200}
-					hint="Type to find a player or to add a new one."
+					hint={t.gameForm.explainersHint}
 					error={errorAtList('newExplainers', values.explainers)}
 					note={unseen}
 					bind:value={current.explainers}
@@ -577,26 +561,26 @@
 		</details>
 
 		<details id="{id}-about" bind:open={open.about}>
-			{@render summary('about', 'Description, edition and links')}
+			{@render summary('about', t.gameForm.aboutGroup)}
 			<div class="group">
-				<Field label="Description" hint="One sentence: what is the game about?" error={errorAt('description')}>
+				<Field label={t.gameForm.description} hint={t.gameForm.descriptionHint} error={errorAt('description')}>
 					{#snippet children(control)}
 						<textarea name="description" rows="2" bind:value={current.description} {...control}></textarea>
 					{/snippet}
 				</Field>
-				{@render text('edition', 'Edition', 'For example Second Edition.')}
+				{@render text('edition', t.gameForm.edition, t.gameForm.editionHint)}
 				<div class="pair">
-					{@render text('year', 'Year', undefined, 'numeric')}
-					{@render text('minAge', 'Minimum age', undefined, 'numeric')}
+					{@render text('year', t.gameForm.year, undefined, 'numeric')}
+					{@render text('minAge', t.gameForm.minAge, undefined, 'numeric')}
 				</div>
-				{@render text('bggRating', 'BoardGameGeek rating', ratingHint, 'decimal')}
-				{@render text('bggUrl', 'Link to BoardGameGeek', undefined, 'url')}
-				{@render text('rulesUrl', 'Link to the rules', undefined, 'url')}
+				{@render text('bggRating', t.gameForm.bggRating, ratingHint, 'decimal')}
+				{@render text('bggUrl', t.gameForm.bggUrl, undefined, 'url')}
+				{@render text('rulesUrl', t.gameForm.rulesUrl, undefined, 'url')}
 			</div>
 		</details>
 
 		<details id="{id}-picture" bind:open={open.picture}>
-			{@render summary('picture', 'Picture and poster')}
+			{@render summary('picture', t.gameForm.pictureGroup)}
 			<div class="group">
 				<PictureField
 					current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'large') : null}
@@ -606,17 +590,17 @@
 				/>
 				<div class="drawn">
 					<div class="small" aria-hidden="true" data-testid="preview"><Poster game={preview} /></div>
-					<Field label="Motif" hint="Without a picture of your own, the poster is drawn." error={errorAt('motif')}>
+					<Field label={t.gameForm.motif} hint={t.gameForm.motifHint} error={errorAt('motif')}>
 						{#snippet children(control)}
 							<select name="motif" bind:value={current.motif} {...control}>
-								<option value="">Automatic, by tags</option>
-								{#each MOTIF_CHOICES as { value, label } (value)}<option {value}>{label}</option>{/each}
+								<option value="">{t.gameForm.motifAutomatic}</option>
+								{#each motifChoices(t) as { value, label } (value)}<option {value}>{label}</option>{/each}
 							</select>
 						{/snippet}
 					</Field>
 				</div>
 				<fieldset>
-					<legend>Colour <span>{colors[Number(current.color)] ?? colors[0]}</span></legend>
+					<legend>{t.gameForm.colour} <span>{colors[Number(current.color)] ?? colors[0]}</span></legend>
 					<div class="colors">
 						{#each colors as name, n (n)}
 							<label title={name}>
@@ -637,18 +621,18 @@
 		</details>
 	</div>
 
-	<Field label="Note" error={errorAt('note')}>
+	<Field label={t.gameForm.note} error={errorAt('note')}>
 		{#snippet children(control)}
 			<textarea name="note" rows="3" bind:value={current.note} {...control}></textarea>
 		{/snippet}
 	</Field>
 
-	<Field label="Played before the app?">
+	<Field label={t.gameForm.playedBefore}>
 		{#snippet children(control)}
 			<select name="playedBefore" bind:value={current.playedBefore} {...control}>
-				<option value="">Not sure</option>
-				<option value="yes">Yes</option>
-				<option value="no">No</option>
+				<option value="">{t.common.notSure}</option>
+				<option value="yes">{t.common.yes}</option>
+				<option value="no">{t.common.no}</option>
 			</select>
 		{/snippet}
 	</Field>
@@ -658,9 +642,9 @@
 
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={busy}>{submitLabel}</Button>
-		<Button href={cancelHref}>Cancel</Button>
+		<Button href={cancelHref}>{t.common.cancel}</Button>
 	</div>
-	<p class="sending" role="status">{sending === 'send' ? 'Sending picture …' : sending === 'remove' ? 'Removing picture …' : ''}</p>
+	<p class="sending" role="status">{sending === 'send' ? t.pictures.sending : sending === 'remove' ? t.pictures.removing : ''}</p>
 </form>
 
 <style>

@@ -31,9 +31,11 @@
 
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { useUiTexts } from './texts.js';
 
 	/** `bottom` sits above the bottom bar, `edge` at the bottom edge of a window without a bar. */
 	let { at = 'bottom' }: { at?: 'bottom' | 'edge' | 'top' } = $props();
+	const t = useUiTexts();
 
 	let place: HTMLElement;
 	const self = {};
@@ -68,7 +70,7 @@
 		</div>
 		{#if shown}
 			{#if repeated}<p>{shown.text}</p>{/if}
-			<button type="button" aria-label="Dismiss message" onclick={dismiss}>
+			<button type="button" aria-label={t.dismissMessage} onclick={dismiss}>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 					<path d="M6 6l12 12M18 6L6 18" />
 				</svg>

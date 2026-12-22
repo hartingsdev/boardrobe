@@ -7,10 +7,13 @@
 	import { headerStyle } from '#lib/games/poster.js';
 	import PlayForm, { EDIT_DRAFT } from '#lib/games/PlayForm.svelte';
 	import { MEEPLE } from '#lib/games/scenes.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../nav.js';
+
+	const t = useTexts();
 
 	let { data }: PageProps = $props();
 
@@ -19,9 +22,9 @@
 	const theme = $derived(headerStyle(data.games.find(({ id }) => id === chosen)));
 </script>
 
-<svelte:head><title>Log a play – {appName}</title></svelte:head>
+<svelte:head><title>{t.common.pageTitle({ page: t.playForm.logTitle, app: appName })}</title></svelte:head>
 
-<LinkedSheet title="Log a play" back={backTo(page.url)} {theme} unsaved={changed}>
+<LinkedSheet title={t.playForm.logTitle} back={backTo(page.url)} {theme} unsaved={changed}>
 	{#snippet children(close)}
 		<PlayForm
 			gameId={data.gameId}
@@ -45,7 +48,7 @@
 				// Back should not lead into the form again.
 				await goto(result.location, { replace: true, refreshAll: true });
 				// Only afterwards: the sheet would take the message with it before it has been read out.
-				if (!differs) showToast('Play logged', MEEPLE);
+				if (!differs) showToast(t.playForm.logged, MEEPLE);
 			}}
 		/>
 	{/snippet}

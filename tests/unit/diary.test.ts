@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { backTo, byMonth, diaryHref, longDay, monthGrid, shownPlays } from '#lib/games/diary.js';
+import { backTo, byMonth, diaryHref, monthGrid, shownPlays } from '#lib/games/diary.js';
+import { texts } from '../support/texts';
 
 const url = (path: string) => new URL(path, 'http://app.invalid');
 
 describe('diary', () => {
 	it('groups by month and keeps the order', () => {
 		const plays = ['2026-12-14', '2026-12-06', '2026-11-29', '2025-12-01'].map((playedOn, id) => ({ id, playedOn }));
-		expect(byMonth(plays).map(({ title, plays }) => [title, plays.map(({ id }) => id)])).toEqual([
+		expect(byMonth(plays).map(({ month, plays }) => [texts.formats.month(`${month}-01`), plays.map(({ id }) => id)])).toEqual([
 			['December 2026', [0, 1]],
 			['November 2026', [2]],
 			['December 2025', [3]]
@@ -22,8 +23,8 @@ describe('diary', () => {
 	});
 
 	it('names weekday, day and month', () => {
-		expect(longDay('2026-12-14')).toBe('Mon, 14 December');
-		expect(longDay('2024-02-29')).toBe('Thu, 29 February');
+		expect(texts.diary.day('2026-12-14')).toBe('Mon, 14 December');
+		expect(texts.diary.day('2024-02-29')).toBe('Thu, 29 February');
 	});
 
 	it.each([

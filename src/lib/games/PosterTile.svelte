@@ -1,30 +1,34 @@
 <!-- A game in the collection: the poster and below it, never on it, title and facts. -->
 <script lang="ts">
-	import { ratingText, shortFacts } from '#lib/games/format.js';
+	import { rating } from '#lib/games/rating.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import Words from '#lib/games/Words.svelte';
 	import type { Game } from '#lib/shared/types.js';
+	import { useTexts } from '#lib/texts/context.js';
+
+	const t = useTexts();
 
 	interface Props {
 		game: Game;
 		href: string;
 		/** Chosen number of players, 0 for none. */
 		players: number;
-		/** Location, if the game is not at the main location. */
-		elsewhere: string | null;
+		/** Its locations, if the game is not at the main location; otherwise empty. */
+		elsewhere: string[];
 	}
 
 	let { game, href, players, elsewhere }: Props = $props();
 
-	const advice = $derived(ratingText(game, players));
+	const known = $derived(rating(game, players));
+	const advice = $derived(known && t.facts.advice({ rating: known, players }));
 </script>
 
 <a id="game-{game.id}" {href} data-sveltekit-reset="false">
 	<span class="picture"><Poster {game} /></span>
 	<b><Words text={game.title} names /></b>
-	<span class="facts"><Words text={shortFacts(game)} /></span>
+	<span class="facts"><Words text={t.facts.short(game)} /></span>
 	{#if advice}<span class="advice"><Words text={advice} /></span>{/if}
-	{#if elsewhere}<span class="facts"><Words text="Location: {elsewhere}" names /></span>{/if}
+	{#if elsewhere.length}<span class="facts"><Words text={t.games.elsewhere(elsewhere)} names /></span>{/if}
 </a>
 
 <style>

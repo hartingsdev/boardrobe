@@ -266,6 +266,7 @@ describe('handle', () => {
 
 describe('handleError', () => {
 	const event = {
+		locals: {},
 		request: new Request('http://127.0.0.1:4173/games/1?secret=yes'),
 		route: { id: '/(app)/games/[id]' }
 	} as unknown as RequestEvent;

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { keepListed, statisticsRows } from '#lib/games/statistics-rows.js';
 import type { Game } from '#lib/shared/types.js';
+import { texts } from '../support/texts';
 
 const look = (id: number) => ({ id, title: `Game ${id}`, motif: null, categories: ['Co-op'], color: 1, imageId: 'picture' });
 const game = (id: number, extra: Partial<Game> = {}) => ({ ...look(id), note: 'secret', playedBefore: null, ...extra }) as Game;
 
 describe('statisticsRows', () => {
 	it('calculates bars relative to the largest value', () => {
-		const rows = statisticsRows({
+		const rows = statisticsRows(texts, {
 			mostPlayed: [
 				{ game: game(1), count: 9, rank: 1 },
 				{ game: game(2), count: 1, rank: 2 }
@@ -37,9 +38,9 @@ describe('statisticsRows', () => {
 
 	it('copes without plays and with nothing but plays from today', () => {
 		const empty = { mostPlayed: [], longestAgo: [], neverPlayed: [], noPlayYet: [], wins: [] };
-		expect(statisticsRows(empty)).toEqual({ most: [], longest: [], never: [], open: [], wins: [] });
+		expect(statisticsRows(texts, empty)).toEqual({ most: [], longest: [], never: [], open: [], wins: [] });
 		const today = { game: game(1), days: 0, rank: 1 };
-		expect(statisticsRows({ ...empty, longestAgo: [today] }).longest[0].share).toBe(0);
+		expect(statisticsRows(texts, { ...empty, longestAgo: [today] }).longest[0].share).toBe(0);
 	});
 });
 

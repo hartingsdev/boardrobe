@@ -1,7 +1,7 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
-import { playsText } from '#lib/games/format.js';
 import { posterOf, type PosterGame } from '#lib/shared/poster-source.js';
 import type { Game } from '#lib/shared/types.js';
+import type { Texts } from '#lib/texts/index.js';
 
 /** A row of a statistic: rank, game, value and a bar for it. */
 export interface RankRow {
@@ -34,10 +34,8 @@ export interface WinRow {
 	value: string;
 }
 
-const daysText = (days: number) => (days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`);
-
 /** The statistics as rows for display; `never` and `open` have no rank and no value. */
-export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet, wins }: Source) {
+export function statisticsRows(t: Texts, { mostPlayed, longestAgo, neverPlayed, noPlayYet, wins }: Source) {
 	const most = Math.max(1, ...mostPlayed.map(({ count }) => count));
 	const longest = Math.max(1, ...longestAgo.map(({ days }) => days));
 	return {
@@ -45,7 +43,7 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet,
 			({ game, count, rank }): RankRow => ({
 				game: posterOf(game),
 				rank,
-				value: playsText(count),
+				value: t.count.plays(count),
 				share: (count * 100) / most
 			})
 		),
@@ -53,13 +51,13 @@ export function statisticsRows({ mostPlayed, longestAgo, neverPlayed, noPlayYet,
 			({ game, days, rank }): RankRow => ({
 				game: posterOf(game),
 				rank,
-				value: daysText(days),
+				value: t.stats.daysAgo(days),
 				share: (days * 100) / longest
 			})
 		),
 		never: neverPlayed.map((game): RankRow => ({ game: posterOf(game), rank: null, value: '', share: 0 })),
 		open: noPlayYet.map((game): OpenRow => ({ game: posterOf(game), playedBefore: game.playedBefore })),
-		wins: wins.map(({ player, won, plays }): WinRow => ({ ...player, value: `${won} of ${plays}` }))
+		wins: wins.map(({ player, won, plays }): WinRow => ({ ...player, value: t.stats.winsOf({ won, plays }) }))
 	};
 }
 

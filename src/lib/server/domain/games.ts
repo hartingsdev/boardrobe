@@ -1,13 +1,16 @@
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/shared/dates.js';
 import {
-	ESTIMABLE,
-	complexityOf,
+	TOO_MANY_EXPLAINERS,
 	complexitySchema,
 	gameInputPatchSchema,
 	gameInputSchema,
 	minutesSchema,
-	playerCountSchema,
+	playerCountSchema
+} from '#lib/shared/schemas.js';
+import {
+	ESTIMABLE,
+	complexityOf,
 	textKey,
 	type Complexity,
 	type Estimable,
@@ -15,6 +18,8 @@ import {
 	type GameInput,
 	type NewGameInput
 } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
+import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { CATEGORIES, TAGS, namesJson, setGameLabels } from '#lib/server/domain/labels.js';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
@@ -88,7 +93,7 @@ function followWeight(weight: number, named: Complexity | null | undefined): Com
 	if (named != null && named !== complexity) {
 		throw new DomainError(
 			'invalid',
-			`The complexity follows from the number: ${weight} is ${complexity}. Change or remove the number instead.`,
+			problem('complexityFollows', { weight, complexity }),
 			'complexity'
 		);
 	}
@@ -101,17 +106,13 @@ function ratedOn(rating: number | null, day: string | null | undefined, now: Dat
 		if (day == null) return null;
 		throw new DomainError(
 			'invalid',
-			'The day the rating was looked up only goes together with a rating. Give the rating as well or leave the day out.',
+			problem('ratedOnWithoutRating'),
 			'bggRatedOn'
 		);
 	}
 	const today = todayInBerlin(now);
 	if (day != null && day > today) {
-		throw new DomainError(
-			'invalid',
-			'The day the rating was looked up can’t be in the future.',
-			'bggRatedOn'
-		);
+		throw new DomainError('invalid', problem('ratedOnInFuture'), 'bggRatedOn');
 	}
 	return day ?? today;
 }
@@ -131,7 +132,7 @@ function chosenLocations(
 	if (!locationIds) return locationId === undefined ? undefined : [locationId];
 	for (const id of locationIds) requireLocation(db, owner, id, 'locationIds');
 	if (locationId !== undefined && !locationIds.includes(locationId)) {
-		throw new DomainError('invalid', 'locationId has to be one of the locations in locationIds.', 'locationId');
+		throw new DomainError('invalid', problem('locationNotInList'), 'locationId');
 	}
 	const leading = locationId ?? (first !== null && locationIds.includes(first) ? first : locationIds[0]);
 	return [leading, ...locationIds.filter((id) => id !== leading)];
@@ -161,7 +162,7 @@ function setExplainers(
 		ids: 'explainerIds',
 		names: 'newExplainers',
 		max: 50,
-		tooMany: 'You can give at most 50 players who can explain the rules.'
+		tooMany: TOO_MANY_EXPLAINERS
 	});
 	db.prepare(
 		'DELETE FROM game_explainers WHERE game_id IN (SELECT id FROM games WHERE id = ? AND account_id = ?)'
@@ -175,17 +176,6 @@ function setExplainers(
 }
 
 type PlayerFields = Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'poorPlayers'>;
-type ListField = 'bestPlayers' | 'poorPlayers';
-
-const LIST_NAMES: Record<ListField, string> = {
-	bestPlayers: 'Best with',
-	poorPlayers: 'Not great with'
-};
-
-const and = new Intl.ListFormat('en-GB', { type: 'conjunction' });
-/** “5” or “5 and 6”. */
-const these = (list: number[]) => and.format(list.map(String));
-const verb = (list: number[], one: string, many: string) => (list.length === 1 ? one : many);
 
 /**
  * No player count is in both lists, and where the allowed number of players is known, all counts lie
@@ -200,33 +190,25 @@ function checkPlayerLists(game: PlayerFields, changed: ReadonlySet<keyof PlayerF
 	for (const field of ['bestPlayers', 'poorPlayers'] as const) {
 		const tooHigh = maxPlayers === null ? [] : game[field].filter((count) => count > maxPlayers);
 		const tooLow = minPlayers === null ? [] : game[field].filter((count) => count < minPlayers);
-		const name = `“${LIST_NAMES[field]}”`;
 		const listChanged = changed.has(field);
-		if (tooHigh.length > 0) {
-			throw new DomainError(
-				'invalid',
-				listChanged
-					? `${these(tooHigh)} ${verb(tooHigh, 'doesn’t', 'don’t')} fit ${name}: the game allows at most ${maxPlayers} ${maxPlayers === 1 ? 'player' : 'players'}.`
-					: `The maximum number of players (${maxPlayers}) doesn’t fit ${name}, which includes ${these(tooHigh)}. Remove ${verb(tooHigh, 'it', 'them')} from that list or raise the number of players.`,
-				listChanged ? field : 'maxPlayers'
-			);
+		if (maxPlayers !== null && tooHigh.length > 0) {
+			const values = { counts: tooHigh, list: field, limit: maxPlayers };
+			throw listChanged
+				? new DomainError('invalid', problem('countsAboveMaximum', values), field)
+				: new DomainError('invalid', problem('maximumBelowCounts', values), 'maxPlayers');
 		}
-		if (tooLow.length > 0) {
-			throw new DomainError(
-				'invalid',
-				listChanged
-					? `${these(tooLow)} ${verb(tooLow, 'doesn’t', 'don’t')} fit ${name}: the game needs at least ${minPlayers} players.`
-					: `The minimum number of players (${minPlayers}) doesn’t fit ${name}, which includes ${these(tooLow)}. Remove ${verb(tooLow, 'it', 'them')} from that list or lower the number of players.`,
-				listChanged ? field : 'minPlayers'
-			);
+		if (minPlayers !== null && tooLow.length > 0) {
+			const values = { counts: tooLow, list: field, limit: minPlayers };
+			throw listChanged
+				? new DomainError('invalid', problem('countsBelowMinimum', values), field)
+				: new DomainError('invalid', problem('minimumAboveCounts', values), 'minPlayers');
 		}
 	}
 	const both = game.bestPlayers.filter((count) => game.poorPlayers.includes(count));
 	if (both.length > 0) {
-		const [best, poor] = [LIST_NAMES.bestPlayers, LIST_NAMES.poorPlayers];
 		throw new DomainError(
 			'invalid',
-			`${these(both)} ${verb(both, 'is', 'are')} in both “${best}” and “${poor}”. A player count belongs in only one of the lists.`,
+			problem('countsInBothLists', both),
 			changed.has('poorPlayers') ? 'poorPlayers' : 'bestPlayers'
 		);
 	}
@@ -247,7 +229,7 @@ export function getGame(db: Database, owner: Owner, id: number): Game {
 	const row = db
 		.prepare(`SELECT ${COLUMNS} FROM games WHERE id = ? AND account_id = ?`)
 		.get(id, accountOf(owner)) as GameRow | undefined;
-	if (!row) throw new DomainError('not_found', 'This game doesn’t exist.');
+	if (!row) throw new DomainError('not_found', problem('gameMissing'));
 	return toGame(row);
 }
 
@@ -294,7 +276,7 @@ export function createGame(
 	return db
 		.transaction(() => {
 			const locationIds = chosenLocations(db, owner, data, null);
-			if (!locationIds) throw new DomainError('invalid', 'Choose a location.', 'locationId');
+			if (!locationIds) throw new DomainError('invalid', problem('chooseLocation'), 'locationId');
 			const weight = data.weight ?? null;
 			const bggRating = data.bggRating ?? null;
 			const game = {
@@ -431,8 +413,7 @@ export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[
 		if (key) games = games.filter((game) => game[field].some((name) => textKey(name) === key));
 	}
 
-	const collator = new Intl.Collator('en');
-	return games.sort((a, b) => collator.compare(a.title, b.title) || a.id - b.id);
+	return games.sort((a, b) => compareNames(a.title, b.title) || a.id - b.id);
 }
 
 /**
@@ -466,7 +447,7 @@ export function updateGame(
 				if (current.archivedAt !== null) {
 					throw new DomainError(
 						'invalid',
-						'An archived game can’t be moved. Restore it first.',
+						problem('archivedGameMoved'),
 						changes.locationIds ? 'locationIds' : 'locationId'
 					);
 				}
@@ -575,7 +556,7 @@ export function setPlayedBefore(
 				)
 				.get(accountOf(owner), unique) as { n: number };
 			if (owned.n !== (JSON.parse(unique) as number[]).length) {
-				throw new DomainError('not_found', 'At least one of the games doesn’t exist.', 'ids');
+				throw new DomainError('not_found', problem('someGameMissing'), 'ids');
 			}
 			return db
 				.prepare(
@@ -616,11 +597,7 @@ export function restoreGame(db: Database, owner: Owner, id: number, locationId?:
 			if (game.archivedAt === null) return game;
 			const target = locationId ?? game.locationId;
 			if (target === null) {
-				throw new DomainError(
-					'invalid',
-					'Choose a location for the game to go back to.',
-					'locationId'
-				);
+				throw new DomainError('invalid', problem('restoreNeedsLocation'), 'locationId');
 			}
 			db.prepare('UPDATE games SET archived_at = NULL, location_id = ? WHERE id = ? AND account_id = ?').run(
 				target,
@@ -645,7 +622,7 @@ export function deleteGame(db: Database, config: ImageConfig, owner: Owner, id: 
 				.prepare('SELECT 1 FROM plays WHERE account_id = ? AND game_id = ? LIMIT 1')
 				.get(accountOf(owner), id);
 			if (played) {
-				throw new DomainError('conflict', 'This game has plays. Archive it instead.');
+				throw new DomainError('conflict', problem('gameHasPlays'));
 			}
 			db.prepare('DELETE FROM games WHERE id = ? AND account_id = ?').run(id, accountOf(owner));
 			return game.imageId;

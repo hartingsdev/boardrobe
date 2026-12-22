@@ -3,9 +3,12 @@
 	Screen readers do not get it: the plays are in the list beside it.
 -->
 <script lang="ts">
-	import { monthGrid, WEEKDAYS } from '#lib/games/diary.js';
+	import { monthGrid } from '#lib/games/diary.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import type { PosterGame } from '#lib/shared/poster-source.js';
+	import { useTexts } from '#lib/texts/context.js';
+
+	const t = useTexts();
 
 	interface Props {
 		/** `YYYY-MM` */
@@ -22,7 +25,7 @@
 </script>
 
 <div class="calendar" aria-hidden="true" data-testid="calendar">
-	{#each WEEKDAYS as name (name)}<span class="name">{name}</span>{/each}
+	{#each t.formats.weekdays as name (name)}<span class="name">{name}</span>{/each}
 	{#each { length: grid.blanks }}<span></span>{/each}
 	{#each grid.days as day, index (day)}
 		{@const game = gameOn(day)}

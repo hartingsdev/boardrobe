@@ -15,10 +15,13 @@
 	import { filterQuery, parseFilter } from '#lib/games/filter.js';
 	import GameDetail from '#lib/games/GameDetail.svelte';
 	import { openPicture, posterStyle, tilePicture } from '#lib/games/poster.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import FullPage from '#lib/ui/FullPage.svelte';
 	import { morph } from '#lib/ui/motion.js';
 	import type { PageProps } from './$types';
 	import { appName } from '../../../../nav.js';
+
+	const t = useTexts();
 
 	let { data }: PageProps = $props();
 
@@ -71,7 +74,7 @@
 	}
 </script>
 
-<svelte:head><title>{data.game.title} – {appName}</title></svelte:head>
+<svelte:head><title>{t.common.pageTitle({ page: data.game.title, app: appName })}</title></svelte:head>
 
 {#key data.game.id}
 	<FullPage

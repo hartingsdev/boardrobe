@@ -1,8 +1,11 @@
 <!-- Head of a page under “My stuff” with the way back. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { useTexts } from '#lib/texts/context.js';
 	import PageBar from '#lib/ui/PageBar.svelte';
-	import { appName, areaName } from '../../nav.js';
+	import { appName } from '../../nav.js';
+
+	const t = useTexts();
 
 	interface Props {
 		title: string;
@@ -14,9 +17,9 @@
 	let { title, wide = false, children }: Props = $props();
 </script>
 
-<svelte:head><title>{title} – {appName}</title></svelte:head>
+<svelte:head><title>{t.common.pageTitle({ page: title, app: appName })}</title></svelte:head>
 
-<PageBar {title} back={{ href: '/more', label: areaName }} />
+<PageBar {title} back={{ href: '/more', label: t.common.area }} />
 <div class="content" class:wide>{@render children()}</div>
 
 <style>

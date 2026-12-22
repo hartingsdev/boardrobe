@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKey } from '#lib/server/auth/keys.js';
+import { problem } from '#lib/texts/problem.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { loadConfig } from '#lib/server/config.js';
 import { DomainError } from '#lib/server/domain/errors.js';
@@ -399,14 +400,14 @@ describe('parseQuery', () => {
 
 describe('restId', () => {
 	it('reads positive whole numbers', () => {
-		expect(restId('7', 'Not there.')).toBe(7);
-		expect(restId('1234567', 'Not there.')).toBe(1234567);
+		expect(restId('7', problem('gameMissing'))).toBe(7);
+		expect(restId('1234567', problem('gameMissing'))).toBe(1234567);
 	});
 
 	it.each([['abc'], ['0'], ['-1'], ['1.5'], ['007'], [' 7'], ['1e3'], ['99999999999999999999'], ['']])(
 		'reports “%s” as not found',
 		(value) => {
-			expect(() => restId(value, 'This game doesn’t exist.')).toThrowError(
+			expect(() => restId(value, problem('gameMissing'))).toThrowError(
 				expect.objectContaining({ code: 'not_found', message: 'This game doesn’t exist.' })
 			);
 		}

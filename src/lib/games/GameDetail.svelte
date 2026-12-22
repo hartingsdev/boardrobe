@@ -8,31 +8,17 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { SubmitFunction } from '$app/forms';
-	import {
-		bggText,
-		capital,
-		COMPLEXITY_LABELS,
-		editionText,
-		expansionFacts,
-		type ListedPlay,
-		minutesText,
-		namesText,
-		playersText,
-		playsText,
-		plusText,
-		recommendationText,
-		startText,
-		styleText,
-		UNKNOWN
-	} from '#lib/games/format.js';
-	import { dayText } from '#lib/shared/dates.js';
+	import type { ListedPlay } from '#lib/games/format.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import Section from '#lib/games/Section.svelte';
 	import { handleProblem } from '#lib/games/submit.js';
 	import type { Estimable, Game } from '#lib/shared/types.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		game: Game;
@@ -51,73 +37,89 @@
 	let { game, rank, plays, explainers, locations, query, titleId }: Props = $props();
 
 	interface Fact {
+		/** What it is about, whatever the language. */
+		key: string;
 		label: string;
 		value: string;
 		fields: Estimable[];
 	}
-	/** The three facts everybody asks first, side by side. */
-	const basics = $derived<(Fact & { extra?: string })[]>(
+	/** The three facts everybody asks first, side by side; `unknown` ones look different. */
+	const basics = $derived<(Fact & { unknown: boolean; extra?: string })[]>(
 		[
 			{
-				label: 'Players',
-				value: playersText(game.minPlayers, game.maxPlayers),
+				key: 'players',
+				label: t.game.players,
+				value: t.facts.players({ min: game.minPlayers, max: game.maxPlayers }),
+				unknown: game.minPlayers === null && game.maxPlayers === null,
 				fields: ['minPlayers', 'maxPlayers'] as Estimable[]
 			},
 			{
-				label: 'Playing time',
-				value: minutesText(game.minMinutes, game.maxMinutes),
+				key: 'minutes',
+				label: t.game.playingTime,
+				value: t.facts.minutes({ min: game.minMinutes, max: game.maxMinutes }),
+				unknown: game.minMinutes === null && game.maxMinutes === null,
 				fields: ['minMinutes', 'maxMinutes'] as Estimable[]
 			},
 			{
-				label: 'Complexity',
-				value: game.complexity ? COMPLEXITY_LABELS[game.complexity] : UNKNOWN,
-				extra: game.weight === null ? undefined : `${game.weight} of 5`,
+				key: 'complexity',
+				label: t.game.complexity,
+				value: game.complexity ? t.facts.complexity[game.complexity] : t.facts.unknown,
+				unknown: game.complexity === null,
+				extra: game.weight === null ? undefined : t.facts.weight(game.weight),
 				fields: ['complexity', 'weight'] as Estimable[]
 			}
 		]
 			// With a known recommendation, “unknown” beside it would be misleading.
-			.filter(({ label, value }) => label !== 'Players' || value !== UNKNOWN || !recommended.value)
+			.filter(({ key, unknown }) => key !== 'players' || !unknown || !recommended.value)
 	);
 	const recommended = $derived<Fact>({
-		label: 'Recommended player count',
-		value: capital(recommendationText(game)),
+		key: 'recommended',
+		label: t.game.recommended,
+		value: t.facts.recommendation(game),
 		fields: ['bestPlayers', 'poorPlayers']
 	});
 	const about = $derived<Fact[]>(
 		[
-			{ label: 'Categories', value: game.categories.join(', '), fields: ['categories'] as Estimable[] },
-			{ label: 'Tags', value: game.tags.join(', '), fields: ['tags'] as Estimable[] },
-			{ label: 'How it plays', value: styleText(game), fields: ['mode', 'feel'] as Estimable[] },
+			{ key: 'categories', label: t.game.categories, value: game.categories.join(', '), fields: ['categories'] as Estimable[] },
+			{ key: 'tags', label: t.game.tags, value: game.tags.join(', '), fields: ['tags'] as Estimable[] },
+			{ key: 'style', label: t.game.style, value: t.facts.style(game), fields: ['mode', 'feel'] as Estimable[] },
 			{
-				label: 'Getting started',
-				value: startText(game),
+				key: 'start',
+				label: t.game.start,
+				value: t.facts.start(game),
 				fields: ['setupMinutes', 'explainMinutes'] as Estimable[]
 			},
-			{ label: 'Can explain it', value: namesText(explainers), fields: [] },
+			{ key: 'explainers', label: t.game.explainers, value: t.formats.and(explainers), fields: [] },
 			{
-				label: 'Age',
-				value: game.minAge === null ? '' : `From ${game.minAge}`,
+				key: 'age',
+				label: t.game.age,
+				value: game.minAge === null ? '' : t.facts.age(game.minAge),
 				fields: ['minAge'] as Estimable[]
 			},
-			{ label: 'Edition', value: editionText(game), fields: ['year'] as Estimable[] },
-			{ label: 'BGG rating', value: bggText(game), fields: [] }
+			{ key: 'edition', label: t.game.edition, value: t.facts.edition(game), fields: ['year'] as Estimable[] },
+			{
+				key: 'bggRating',
+				label: t.game.bggRating,
+				value: game.bggRating === null ? '' : t.facts.bggRating({ rating: game.bggRating, on: game.bggRatedOn }),
+				fields: []
+			}
 		].filter(({ value }) => value)
 	);
 	const isEstimated = ({ fields }: Fact) => fields.some((field) => game.estimated.includes(field));
 	const links = $derived(
 		[
-			{ label: 'BoardGameGeek', href: game.bggUrl },
-			{ label: 'Rules', href: game.rulesUrl }
+			{ key: 'bgg', label: 'BoardGameGeek', href: game.bggUrl },
+			{ key: 'rules', label: t.game.rules, href: game.rulesUrl }
 		].filter(({ href }) => href)
 	);
 	const played = $derived(
 		rank
-			? `${playsText(rank.count)}, rank ${rank.rank} of ${rank.of}`
+			? t.game.played(rank)
 			: game.playedBefore === false
-				? 'Never'
+				? t.game.neverPlayed
 				: game.playedBefore
-					? 'Before the app, no play logged yet'
-					: 'No play logged yet'
+					? t.game.playedBefore
+					: t.game.noPlay
 	);
 
 	/** The title has a word that may be too long for one line. */
@@ -141,9 +143,9 @@
 			return async ({ result, update }) => {
 				try {
 					if (result.type === 'failure') {
-						showToast(result.data?.message ?? 'That didn’t work.');
+						showToast(result.data?.message ?? t.common.failed);
 					} else if (result.type === 'error') {
-						const message = handleProblem(result, 'That didn’t work. Try again.');
+						const message = handleProblem(t, result, t.common.failedTryAgain);
 						if (message) showToast(message);
 					} else {
 						// The game is gone: Back should no longer lead there.
@@ -163,7 +165,8 @@
 		const name = (field: string) =>
 			locations.find(({ id }) => String(id) === input.formData.get(field))?.name;
 		const [added, removed] = [name('add'), name('remove')];
-		return send(added ? `“${game.title}” is now at ${added}` : `“${game.title}” is no longer at ${removed}`)(input);
+		const { title } = game;
+		return send(added ? t.game.nowAt({ title, location: added }) : t.game.noLongerAt({ title, location: `${removed}` }))(input);
 	};
 
 	/**
@@ -171,10 +174,10 @@
 	 * it is still there (and was locked while sending): the focus stays with it.
 	 */
 	const confirm =
-		(label: string): SubmitFunction =>
+		(facts: string[]): SubmitFunction =>
 		async (input) => {
 			const pressed = input.submitter;
-			const finish = await send(`${label}: confirmed.`)(input);
+			const finish = await send(t.game.factsConfirmed(facts))(input);
 			if (!finish) return;
 			return async (response) => {
 				await finish(response);
@@ -188,46 +191,46 @@
 </script>
 
 {#snippet mark(fact: Fact)}
-	{#if isEstimated(fact)}<span aria-hidden="true">*</span><span class="visually-hidden"> (estimated)</span>{/if}
+	{#if isEstimated(fact)}<span aria-hidden="true">*</span><span class="visually-hidden">{t.game.estimatedMark}</span>{/if}
 {/snippet}
 
 <!-- One line for all marked facts above it, instead of one for each. -->
 {#snippet footnote(facts: Fact[])}
 	{@const estimated = facts.filter(isEstimated)}
 	{#if estimated.length}
-		{@const label = estimated.map((fact) => fact.label).join(', ')}
-		<form class="footnote" method="POST" action={action('confirm')} use:enhance={confirm(label)}>
+		{@const labels = estimated.map((fact) => fact.label)}
+		<form class="footnote" method="POST" action={action('confirm')} use:enhance={confirm(labels)}>
 			{#each estimated.flatMap(({ fields }) => fields).filter((field) => game.estimated.includes(field)) as field (field)}
 				<input type="hidden" name="field" value={field} />
 			{/each}
-			<span aria-hidden="true">* estimated</span>
-			<button class="confirm" aria-label="Looks right: {label}" disabled={busy}>Looks right</button>
+			<span aria-hidden="true">{t.game.estimatedNote}</span>
+			<button class="confirm" aria-label={t.game.looksRightFacts(labels)} disabled={busy}>{t.game.looksRight}</button>
 		</form>
 	{/if}
 {/snippet}
 
 <article>
-	<div class="picture"><Poster {game} size="large" alt="Your picture of “{game.title}”" fill /></div>
+	<div class="picture"><Poster {game} size="large" alt={t.pictures.alt(game.title)} fill /></div>
 	<div class="text" bind:this={root}>
 		<!-- `lang` is only for the hyphenation rules: titles are often German, Chromium does not hyphenate capitalised
 			words in English, and the German rules split English words acceptably. -->
 		<h2 id={titleId} class:long lang={long ? 'de' : undefined}>{game.title}</h2>
 		{#if game.description}<p>{game.description}</p>{/if}
 
-		{#if game.archivedAt}<p class="archived">In the archive, no longer on the shelf.</p>{/if}
+		{#if game.archivedAt}<p class="archived">{t.game.archived}</p>{/if}
 		<div class="main">
 			{#if !game.archivedAt}
-				<Button variant="primary" href="/diary/new?game={game.id}{query.replace('?', '&')}">Log a play</Button>
+				<Button variant="primary" href="/diary/new?game={game.id}{query.replace('?', '&')}">{t.diary.log}</Button>
 			{/if}
-			<a class="quiet" href="/games/{game.id}/edit{query}">Edit</a>
+			<a class="quiet" href="/games/{game.id}/edit{query}">{t.common.edit}</a>
 		</div>
 
 		<div>
 			<dl class="basics">
-				{#each basics as fact (fact.label)}
+				{#each basics as fact (fact.key)}
 					<div>
 						<dt>{fact.label}</dt>
-						<dd class="value" class:unknown={fact.value === UNKNOWN}>{fact.value}{@render mark(fact)}</dd>
+						<dd class="value" class:unknown={fact.unknown}>{fact.value}{@render mark(fact)}</dd>
 						{#if fact.extra}<dd class="extra">{fact.extra}</dd>{/if}
 					</div>
 				{/each}
@@ -238,10 +241,10 @@
 
 		<div class="sections">
 			{#if about.length || links.length || game.note}
-				<Section name="about" title="About" fact={(game.categories.length ? game.categories : game.tags).join(', ')}>
+				<Section name="about" title={t.game.about} fact={(game.categories.length ? game.categories : game.tags).join(', ')}>
 					{#if about.length || links.length}
 						<dl class="about">
-							{#each about as fact (fact.label)}
+							{#each about as fact (fact.key)}
 								<div>
 									<dt>{fact.label}</dt>
 									<dd>{fact.value}{@render mark(fact)}</dd>
@@ -249,9 +252,9 @@
 							{/each}
 							{#if links.length}
 								<div>
-									<dt>Links</dt>
+									<dt>{t.game.links}</dt>
 									<dd class="links">
-										{#each links as { label, href } (label)}
+										{#each links as { key, label, href } (key)}
 											<a {href} target="_blank" rel="noopener noreferrer">{label}</a>
 										{/each}
 									</dd>
@@ -266,13 +269,13 @@
 
 			<Section
 				name="expansions"
-				title="Expansions"
-				fact={game.expansions.length ? String(game.expansions.length) : 'None'}
+				title={t.game.expansions}
+				fact={game.expansions.length ? String(game.expansions.length) : t.game.noExpansions}
 			>
 				{#if game.expansions.length}
-					<ul class="expansions" aria-label="Expansions">
+					<ul class="expansions" aria-label={t.game.expansions}>
 						{#each game.expansions as expansion (expansion.id)}
-							{@const facts = expansionFacts(expansion)}
+							{@const facts = t.facts.expansion(expansion)}
 							<li>
 								<div>
 									<b>{expansion.name}</b>
@@ -284,29 +287,33 @@
 											href={expansion.rulesUrl}
 											target="_blank"
 											rel="noopener noreferrer"
-											aria-label="Rules: {expansion.name}">Rules</a
+											aria-label={t.game.rulesOf(expansion.name)}>{t.game.rules}</a
 										>
 									{/if}
-									<a href="/games/{game.id}/expansions/{expansion.id}{query}" aria-label="Edit: {expansion.name}">
-										Edit
+									<a href="/games/{game.id}/expansions/{expansion.id}{query}" aria-label={t.game.editOf(expansion.name)}>
+										{t.common.edit}
 									</a>
 								</div>
 							</li>
 						{/each}
 					</ul>
 				{/if}
-				<a class="quiet" href="/games/{game.id}/expansions/new{query}">Add expansion</a>
+				<a class="quiet" href="/games/{game.id}/expansions/new{query}">{t.game.addExpansion}</a>
 			</Section>
 
 			{#if plays.length}
-				<Section name="plays" title="Plays" fact={played}>
+				<Section name="plays" title={t.game.plays} fact={played}>
 					<p>{played}</p>
-					<ul aria-label="Latest plays">
+					<ul aria-label={t.game.latestPlays}>
 						{#each plays as play (play.id)}
 							<li>
-								<time datetime={play.playedOn}>{dayText(play.playedOn)}</time>
+								<time datetime={play.playedOn}>{t.formats.day(play.playedOn)}</time>
 								<span>
-									{[play.locationName, play.company && `with ${play.company}`, plusText(play)].filter(Boolean).join(', ')}
+									{t.plays.line({
+											location: play.locationName,
+											company: play.company,
+											expansions: play.expansions.map(({ name }) => name)
+										})}
 								</span>
 								{#if play.result}<p>{play.result}</p>{/if}
 								{#if play.outcome}<p>{play.tableOutcome}</p>{/if}
@@ -315,11 +322,11 @@
 					</ul>
 				</Section>
 			{:else}
-				<Section name="plays" title="Plays" fact={played} />
+				<Section name="plays" title={t.game.plays} fact={played} />
 			{/if}
 
 			{#if !game.archivedAt}
-				<Section name="location" title={places.length > 1 ? 'Locations' : 'Location'} fact={places.join(', ')}>
+				<Section name="location" title={t.game.locations(places.length)} fact={places.join(', ')}>
 					<form class="chips" method="POST" action={action('move')} use:enhance={move}>
 						{#each locations as { id, name } (id)}
 							{@const here = game.locationIds.includes(id)}

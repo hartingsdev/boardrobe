@@ -1,4 +1,5 @@
 import type { Game } from '#lib/shared/types.js';
+import { problem } from '#lib/texts/problem.js';
 import { DomainError } from '#lib/server/domain/errors.js';
 
 /** The upper limit of a range must not be below the lower one; for games and expansions. */
@@ -7,14 +8,14 @@ export function checkRanges(game: Pick<Game, 'minPlayers' | 'maxPlayers' | 'minM
 	if (minPlayers !== null && maxPlayers !== null && maxPlayers < minPlayers) {
 		throw new DomainError(
 			'invalid',
-			`The maximum number of players (${maxPlayers}) can’t be below the minimum (${minPlayers}).`,
+			problem('playersBelowMinimum', { min: minPlayers, max: maxPlayers }),
 			'maxPlayers'
 		);
 	}
 	if (minMinutes !== null && maxMinutes !== null && maxMinutes < minMinutes) {
 		throw new DomainError(
 			'invalid',
-			`The longest playing time (${maxMinutes} min) can’t be below the shortest (${minMinutes} min).`,
+			problem('minutesBelowMinimum', { min: minMinutes, max: maxMinutes }),
 			'maxMinutes'
 		);
 	}

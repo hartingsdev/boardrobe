@@ -1,29 +1,30 @@
 <script lang="ts">
 	import { LICENSE_NAME, SOURCE_URL } from '#lib/about.js';
 	import licenses from '#lib/licenses.json';
+	import { useTexts } from '#lib/texts/context.js';
 	import { appName } from '../../../nav.js';
 	import SubPage from '../SubPage.svelte';
 	import type { PageProps } from './$types';
 
+	const t = useTexts();
+
 	let { data }: PageProps = $props();
 </script>
 
-<SubPage title="About and licences">
-	<p>{appName} {data.version}</p>
+<SubPage title={t.about.title}>
+	<p>{t.more.version({ app: appName, version: data.version })}</p>
 	<p>
-		{appName} is free software under the {LICENSE_NAME}. Anybody may use and change it; whoever passes it on, or lets
-		others use it over a network, has to offer the source of their version under the same licence.
+		{t.about.licence({ app: appName, licence: LICENSE_NAME })}
 	</p>
-	<p><a href={SOURCE_URL}>Source code and licence text</a></p>
+	<p><a href={SOURCE_URL}>{t.about.source}</a></p>
 
 	<section aria-labelledby="packages">
-		<h2 id="packages">Software it uses</h2>
+		<h2 id="packages">{t.about.packages}</h2>
 		<p>
-			{appName} is built with the open source packages below. Each keeps its own licence and copyright notice. The
-			fonts are under the SIL Open Font License.
+			{t.about.packagesText(appName)}
 		</p>
 		<details>
-			<summary>{licenses.length} packages</summary>
+			<summary>{t.about.packageCount(licenses.length)}</summary>
 			<ul>
 				{#each licenses as { name, version, license, url } (`${name}@${version}`)}
 					<li>

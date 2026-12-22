@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { rating } from '#lib/games/rating.js';
 import { buildShelves, type ShelfFilter } from '#lib/games/shelves.js';
 import type { Game } from '#lib/shared/types.js';
+import { texts } from '../support/texts';
 
 let nextId = 1;
 const item = (title: string, over: Partial<Game> = {}): Game => ({
@@ -108,7 +109,7 @@ describe('buildShelves', () => {
 				item('X', { maxMinutes: 90 }),
 				item('W')
 			]);
-			expect(all.map((entry) => [entry.key, entry.title])).toEqual([
+			expect(all.map((entry) => [entry.key, texts.games.shelves[entry.key]])).toEqual([
 				['short', 'Up to 30 min'],
 				['medium', '30 to 60 min'],
 				['long', 'Over 1 hour'],
@@ -385,7 +386,7 @@ describe('modules in the browser', () => {
 		const imports = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?from\s+['"]([^'"]+)['"]/gmu)].map(
 			(match) => match[1]
 		);
-		expect(imports.every((from) => /^#lib\/(?:games|shared)\//u.test(from))).toBe(true);
+		expect(imports.every((from) => /^#lib\/(?:games|shared|texts)\//u.test(from))).toBe(true);
 		expect(source).not.toMatch(/\bnode:|better-sqlite3|#lib\/server/u);
 	});
 });

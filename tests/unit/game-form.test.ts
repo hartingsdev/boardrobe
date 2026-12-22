@@ -9,12 +9,11 @@ import {
 	inputFromForm,
 	keptEstimates,
 	mergedValues,
-	MOTIF_CHOICES,
+	motifChoices,
 	posterPreview,
 	submittedValues,
 	weightComplexity
 } from '#lib/games/form.js';
-import { COLOR_NAMES } from '#lib/shared/poster-source.js';
 import { expansionFromForm, expansionValues } from '#lib/games/expansion-form.js';
 import { PALETTES, posterSvg } from '#lib/games/poster.js';
 import { MOTIFS } from '#lib/shared/types.js';
@@ -24,6 +23,7 @@ import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, listPlayers } from '#lib/server/domain/players.js';
 import { expectDomainError } from '../support/domain';
 import { testDb } from '../support/db';
+import { texts } from '../support/texts';
 
 /** A form; a list becomes several values under the same name, as with the buttons of the player counts. */
 function data(values: Record<string, string | (string | number)[]>) {
@@ -275,16 +275,16 @@ describe('form for games', () => {
 
 describe('motif and colour in the form', () => {
 	it('offers every motif once, labelled in English and sorted by label', () => {
-		expect(MOTIF_CHOICES.map(({ value }) => value).sort()).toEqual([...MOTIFS].sort());
-		const labels = MOTIF_CHOICES.map(({ label }) => label);
+		expect(motifChoices(texts).map(({ value }) => value).sort()).toEqual([...MOTIFS].sort());
+		const labels = motifChoices(texts).map(({ label }) => label);
 		expect(labels).toEqual(expect.arrayContaining(['Dice', 'Gem']));
 		expect(labels).toEqual([...labels].sort(new Intl.Collator('en').compare));
 		expect(new Set(labels).size).toBe(MOTIFS.length);
 	});
 
 	it('has a name for every palette', () => {
-		expect(COLOR_NAMES).toEqual(['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac']);
-		expect(COLOR_NAMES).toHaveLength(PALETTES.length);
+		expect(texts.gameForm.colours).toEqual(['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac']);
+		expect(texts.gameForm.colours).toHaveLength(PALETTES.length);
 	});
 });
 

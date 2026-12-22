@@ -1,17 +1,20 @@
 <script lang="ts">
 	import Poster from '#lib/games/Poster.svelte';
 	import { samplePoster } from '#lib/games/poster.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import SubPage from '../SubPage.svelte';
 	import ArchivedGame from './ArchivedGame.svelte';
 	import type { PageProps } from './$types';
 
+	const t = useTexts();
+
 	let { data }: PageProps = $props();
 </script>
 
-<SubPage title="Archive">
+<SubPage title={t.archive.title}>
 	{#if data.games.length}
-		<p>These games are no longer on the shelf. Their plays stay in the diary.</p>
+		<p>{t.archive.intro}</p>
 		<ul>
 			{#each data.games as game (game.id)}
 				<li><ArchivedGame {game} locations={data.locations} /></li>
@@ -19,8 +22,8 @@
 		</ul>
 	{:else}
 		<EmptyState
-			title="The archive is empty"
-			text="When you give away a game you have already played, you can archive it under “Edit” on its page."
+			title={t.archive.emptyTitle}
+			text={t.archive.emptyText}
 		>
 			{#snippet picture()}<Poster game={samplePoster('moon')} />{/snippet}
 		</EmptyState>

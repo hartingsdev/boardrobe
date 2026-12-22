@@ -1,4 +1,7 @@
-import { categoryNameSchema, tagNameSchema, textKey } from '#lib/shared/types.js';
+import { categoryNameSchema, tagNameSchema } from '#lib/shared/schemas.js';
+import { textKey } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
+import { problem, type Problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { accountOf, type Owner } from '#lib/server/scope.js';
@@ -12,7 +15,7 @@ export interface Labels {
 	column: 'category_id' | 'tag_id';
 	/** Field of a game, also in `estimated`. */
 	field: 'categories' | 'tags';
-	noun: 'category' | 'tag';
+	problems: { missing: Problem; mergeItself: Problem; taken: (values: { name: string; mergeable: boolean }) => Problem };
 	schema: typeof categoryNameSchema;
 }
 export const CATEGORIES: Labels = {
@@ -20,7 +23,11 @@ export const CATEGORIES: Labels = {
 	links: 'game_categories',
 	column: 'category_id',
 	field: 'categories',
-	noun: 'category',
+	problems: {
+		missing: problem('categoryMissing'),
+		mergeItself: problem('categoryMergeItself'),
+		taken: (values) => problem('categoryTaken', values)
+	},
 	schema: categoryNameSchema
 };
 export const TAGS: Labels = {
@@ -28,7 +35,11 @@ export const TAGS: Labels = {
 	links: 'game_tags',
 	column: 'tag_id',
 	field: 'tags',
-	noun: 'tag',
+	problems: {
+		missing: problem('tagMissing'),
+		mergeItself: problem('tagMergeItself'),
+		taken: (values) => problem('tagTaken', values)
+	},
 	schema: tagNameSchema
 };
 
@@ -53,8 +64,7 @@ export function listLabels(kind: Labels, db: Database, owner: Owner): LabelSumma
 			 FROM ${kind.table} c WHERE c.account_id = ?`
 		)
 		.all(accountOf(owner)) as LabelSummary[];
-	const collator = new Intl.Collator('en');
-	return rows.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+	return rows.sort((a, b) => compareNames(a.name, b.name) || a.id - b.id);
 }
 
 /** Throws `not_found` if it does not belong to the account or does not exist. */
@@ -63,7 +73,7 @@ function requireLabel(kind: Labels, db: Database, owner: Owner, id: number, fiel
 		Number.isSafeInteger(id) &&
 		db.prepare(`SELECT 1 FROM ${kind.table} WHERE id = ? AND account_id = ?`).get(id, accountOf(owner)) !==
 			undefined;
-	if (!found) throw new DomainError('not_found', `This ${kind.noun} doesn’t exist.`, field);
+	if (!found) throw new DomainError('not_found', kind.problems.missing, field);
 }
 
 function assertNameFree(kind: Labels, db: Database, owner: Owner, name: string, exceptId: number): void {
@@ -71,11 +81,7 @@ function assertNameFree(kind: Labels, db: Database, owner: Owner, name: string, 
 		.prepare(`SELECT 1 FROM ${kind.table} WHERE account_id = ? AND name_key = ? AND id <> ?`)
 		.get(accountOf(owner), textKey(name), exceptId);
 	if (taken) {
-		throw new DomainError(
-			'conflict',
-			`There is already a ${kind.noun} called “${name}”.${exceptId ? ' You can merge the two.' : ''}`,
-			'name'
-		);
+		throw new DomainError('conflict', kind.problems.taken({ name, mergeable: exceptId !== 0 }), 'name');
 	}
 }
 
@@ -117,7 +123,7 @@ export function mergeLabel(kind: Labels, db: Database, owner: Owner, id: number,
 		requireLabel(kind, db, owner, id);
 		requireLabel(kind, db, owner, targetId, 'targetId');
 		if (id === targetId) {
-			throw new DomainError('invalid', `Choose another ${kind.noun} to merge with.`, 'targetId');
+			throw new DomainError('invalid', kind.problems.mergeItself, 'targetId');
 		}
 		// A game that already has both keeps the one it has; the rest goes away with it.
 		db.prepare(

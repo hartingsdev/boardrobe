@@ -4,8 +4,11 @@
 	import { enhance } from '$app/forms';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import type { Lifetime } from '#lib/shared/key-life.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import KeyLife from './KeyLife.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		id: number;
@@ -23,7 +26,7 @@
 
 	let root: HTMLElement;
 	let values = $state(untrack(() => ({ lifetime, until: '' })));
-	const sender = new Sender();
+	const sender = new Sender(t);
 
 	async function ask(value: boolean) {
 		asking = value;
@@ -46,17 +49,17 @@
 				await onrotated({ name, secret });
 			})}
 		>
-			<p><b>Replace “{name}” with a new key?</b> The old one stops working at once. Name and rights stay the same.</p>
+			<p><b>{t.access.rotateQuestion(name)}</b> {t.access.rotateText}</p>
 			<input type="hidden" name="id" value={id} />
 			<KeyLife bind:lifetime={values.lifetime} bind:until={values.until} {today} {sender} />
 			{#if sender.problem && !sender.problem.field}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 			<div class="choice">
-				<Button onclick={() => ask(false)}>Cancel</Button>
-				<Button type="submit" variant="primary" disabled={sender.busy}>Yes, rotate</Button>
+				<Button onclick={() => ask(false)}>{t.common.cancel}</Button>
+				<Button type="submit" variant="primary" disabled={sender.busy}>{t.access.confirmRotate}</Button>
 			</div>
 		</form>
 	{:else}
-		<Button aria-label="Rotate: {name}" onclick={() => ask(true)}>Rotate</Button>
+		<Button aria-label={t.access.rotateNamed(name)} onclick={() => ask(true)}>{t.access.rotate}</Button>
 	{/if}
 </div>
 

@@ -1,17 +1,19 @@
 <!-- Copies a text to the clipboard and reports whether it worked. -->
 <script lang="ts">
 	import Button from './Button.svelte';
+	import { useUiTexts } from './texts.js';
 	import { showToast } from './Toast.svelte';
 
 	let { value, label }: { value: string; label: string } = $props();
+	const t = useUiTexts();
 
 	async function copy() {
 		try {
 			// Without https or without permission there is no clipboard.
 			await navigator.clipboard.writeText(value);
-			showToast('Copied.');
+			showToast(t.copied);
 		} catch {
-			showToast('Copying didn’t work. Select the text and copy it yourself.');
+			showToast(t.copyFailed);
 		}
 	}
 </script>

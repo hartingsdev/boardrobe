@@ -1,10 +1,7 @@
-import {
-	expansionInputPatchSchema,
-	expansionInputSchema,
-	textKey,
-	type Expansion,
-	type ExpansionInput
-} from '#lib/shared/types.js';
+import { expansionInputPatchSchema, expansionInputSchema } from '#lib/shared/schemas.js';
+import { textKey, type Expansion, type ExpansionInput } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
+import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';
@@ -17,13 +14,11 @@ export const EXPANSIONS_JSON = `(SELECT json_group_array(json_object(
 		'minMinutes', e.min_minutes, 'maxMinutes', e.max_minutes))
 	FROM expansions e WHERE e.game_id = games.id AND e.account_id = games.account_id)`;
 
-const collator = new Intl.Collator('en');
-
 /** By year, unknown ones last, then by name. */
 export const sortExpansions = (expansions: Expansion[]): Expansion[] =>
 	expansions.sort(
 		(a, b) =>
-			(a.year ?? Infinity) - (b.year ?? Infinity) || collator.compare(a.name, b.name) || a.id - b.id
+			(a.year ?? Infinity) - (b.year ?? Infinity) || compareNames(a.name, b.name) || a.id - b.id
 	);
 
 /** The expansion with this id in the account. */
@@ -35,7 +30,7 @@ export function getExpansion(db: Database, owner: Owner, id: number): Expansion 
 			 FROM expansions WHERE id = ? AND account_id = ?`
 		)
 		.get(id, accountOf(owner)) as (Expansion & { gameId: number }) | undefined;
-	if (!row) throw new DomainError('not_found', 'This expansion doesn’t exist.');
+	if (!row) throw new DomainError('not_found', problem('expansionMissing'));
 	return row;
 }
 
@@ -44,7 +39,7 @@ function assertNameFree(db: Database, owner: Owner, gameId: number, name: string
 		.prepare('SELECT 1 FROM expansions WHERE account_id = ? AND game_id = ? AND name_key = ? AND id <> ?')
 		.get(accountOf(owner), gameId, textKey(name), exceptId);
 	if (taken) {
-		throw new DomainError('conflict', `This game already has an expansion called “${name}”.`, field);
+		throw new DomainError('conflict', problem('expansionNameTaken', name), field);
 	}
 }
 
@@ -69,8 +64,8 @@ export function insertExpansion(
 	try {
 		checkRanges(expansion);
 	} catch (error) {
-		if (!(error instanceof DomainError) || listField === undefined) throw error;
-		throw new DomainError(error.code, `“${data.name}”: ${error.message}`, listField);
+		if (!(error instanceof DomainError) || !error.problem || listField === undefined) throw error;
+		throw new DomainError(error.code, problem('inExpansion', { name: data.name, problem: error.problem }), listField);
 	}
 	return Number(
 		db
@@ -104,7 +99,7 @@ export function createExpansion(
 	return db
 		.transaction(() => {
 			if (!db.prepare('SELECT 1 FROM games WHERE id = ? AND account_id = ?').get(gameId, accountOf(owner))) {
-				throw new DomainError('not_found', 'This game doesn’t exist.');
+				throw new DomainError('not_found', problem('gameMissing'));
 			}
 			const data = parseInput(expansionInputSchema, input);
 			return getExpansion(db, owner, insertExpansion(db, owner, gameId, data));

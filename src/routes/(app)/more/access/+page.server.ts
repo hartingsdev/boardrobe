@@ -1,28 +1,33 @@
 import { error } from '@sveltejs/kit';
-import { z } from 'zod';
-import { dayText, todayInBerlin } from '#lib/shared/dates.js';
-import { dateSchema, nameSchema } from '#lib/shared/types.js';
+import { todayInBerlin } from '#lib/shared/dates.js';
+import { dateSchema, nameSchema } from '#lib/shared/schemas.js';
 import { daysBetween, lastDay, LIFETIMES, lifetimeOf } from '#lib/shared/key-life.js';
 import { checkLastDay, createKey, listKeys, revokeKey, rotateKey } from '#lib/server/auth/keys.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { formAction, session } from '#lib/server/pages.js';
+import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import type { Texts } from '#lib/texts/index.js';
+import { problem } from '#lib/texts/problem.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /** This many days before its end the list points out a key. */
 const SOON = 7;
 
+/** The day in Berlin of a point in time. */
 const dayOf = (timestamp: string) => todayInBerlin(new Date(timestamp));
-/** The day in Berlin of a point in time as “1 Dec 2026”. */
-const day = (timestamp: string) => dayText(dayOf(timestamp));
 
 /** When a key ends, in words, and whether that needs attention. */
-function end(expiresOn: string | null, today: string): { text: string; state: 'fine' | 'soon' | 'expired' } {
-	if (expiresOn === null) return { text: 'Works without an end', state: 'fine' };
+function end(
+	t: Texts['access'],
+	expiresOn: string | null,
+	today: string
+): { text: string; state: 'fine' | 'soon' | 'expired' } {
+	if (expiresOn === null) return { text: t.worksForever, state: 'fine' };
 	const days = daysBetween(today, expiresOn);
-	if (days < 0) return { text: `Expired after ${dayText(expiresOn)}`, state: 'expired' };
-	if (days > SOON) return { text: `Works until ${dayText(expiresOn)}`, state: 'fine' };
-	return { text: days === 0 ? 'Expires today' : days === 1 ? 'Expires tomorrow' : `Expires in ${days} days`, state: 'soon' };
+	if (days < 0) return { text: t.expiredAfter(expiresOn), state: 'expired' };
+	if (days > SOON) return { text: t.worksUntil(expiresOn), state: 'fine' };
+	return { text: t.expiresIn(days), state: 'soon' };
 }
 
 export const load: PageServerLoad = ({ locals }) => {
@@ -38,10 +43,10 @@ export const load: PageServerLoad = ({ locals }) => {
 			id: key.id,
 			name: key.name,
 			readOnly: key.readOnly,
-			created: day(key.createdAt),
-			rotated: key.rotatedAt === null ? null : day(key.rotatedAt),
-			lastUsed: key.lastUsedAt === null ? null : day(key.lastUsedAt),
-			end: end(key.expiresOn, today),
+			created: dayOf(key.createdAt),
+			rotated: key.rotatedAt === null ? null : dayOf(key.rotatedAt),
+			lastUsed: key.lastUsedAt === null ? null : dayOf(key.lastUsedAt),
+			end: end(locals.texts.access, key.expiresOn, today),
 			lifetime: lifetimeOf(dayOf(key.rotatedAt ?? key.createdAt), key.expiresOn)
 		}))
 	};
@@ -49,11 +54,11 @@ export const load: PageServerLoad = ({ locals }) => {
 
 /** The last day of the key according to the form, `null` without an end. */
 function expiresOn(form: FormData, now: Date): string | null {
-	const schema = z.enum(LIFETIMES, { error: 'Choose how long the key should work.' });
-	const lifetime = parseInput(schema, form.get('lifetime'), 'lifetime');
+	const lifetime = LIFETIMES.find((one) => one === form.get('lifetime'));
+	if (!lifetime) throw new DomainError('invalid', problem('keyLifetime'), 'lifetime');
 	if (lifetime !== 'custom') return lastDay(lifetime, todayInBerlin(now));
 	const until = dateSchema.safeParse(form.get('until'));
-	if (!until.success) throw new DomainError('invalid', 'Pick the last day on which the key should work.', 'until');
+	if (!until.success) throw new DomainError('invalid', problem('keyLastDay'), 'until');
 	return checkLastDay(until.data, now, 'until');
 }
 
@@ -61,14 +66,14 @@ function expiresOn(form: FormData, now: Date): string | null {
  * A form sent in the ordinary way would get a new page that does not show the key but carries it in its source. So
  * only in the background, where the browser can display it.
  */
-function onlyInBackground(request: Request): void {
-	if (request.headers.get('x-sveltekit-action') !== 'true') error(400, 'Reload the page and then try again.');
+function onlyInBackground({ request, locals }: { request: Request; locals: App.Locals }): void {
+	if (request.headers.get('x-sveltekit-action') !== 'true') error(400, say(locals, problem('reloadFirst')));
 }
 
 // A new key is only in the one response to these actions; what is stored is its hash.
 export const actions = {
 	create: (event) => {
-		onlyInBackground(event.request);
+		onlyInBackground(event);
 		return formAction(event, ({ db, owner, form }) => {
 			const name = parseInput(nameSchema, String(form.get('name') ?? ''), 'name');
 			const now = new Date();
@@ -77,7 +82,7 @@ export const actions = {
 		});
 	},
 	rotate: (event) => {
-		onlyInBackground(event.request);
+		onlyInBackground(event);
 		return formAction(event, ({ db, owner, form, id }) => {
 			const now = new Date();
 			return rotateKey(db, owner, id(), expiresOn(form, now), now);

@@ -6,8 +6,12 @@
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
+	import { ui } from '#lib/texts/en/common.js';
+	import { setUiTexts } from '#lib/ui/texts.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
+
+	setUiTexts(ui);
 
 	let open = $state(false);
 	let mounted = $state(true);
