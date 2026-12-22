@@ -175,6 +175,7 @@ const AREAS: Area[] = [
 	{ name: 'Schlüssel erneuern', path: () => '/more/access', prepare: (page) => button(page, /^Erneuern: /).first().click(), shows: 'Der alte gilt dann sofort nicht mehr.' },
 	{ name: 'Schlüssel sperren', path: () => '/more/access', prepare: (page) => button(page, /^Sperren: /).first().click(), shows: 'Ja, sperren' },
 	{ name: 'Kopie sichern', path: () => '/more/export', shows: 'Datei herunterladen' },
+	{ name: 'Was ist neu', path: () => '/more/whats-new', shows: 'Boardrobe spricht jetzt Deutsch.' },
 	{ name: 'Über die App', path: () => '/more/about', shows: 'Verwendete Software' },
 	{ name: 'Seite gibt es nicht', path: () => '/no-such-page', shows: 'Diese Seite gibt es nicht' },
 	{ name: 'Spiel gibt es nicht', path: () => '/games/999999', shows: 'Dieses Spiel gibt es nicht.' },

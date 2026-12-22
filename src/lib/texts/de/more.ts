@@ -22,6 +22,7 @@ export const more: Texts['more'] = {
 	accessText: 'Spiele per Foto oder im Chat hinzufügen',
 	export: 'Kopie sichern',
 	exportText: 'Alles herunterladen, was du eingetragen hast',
+	whatsNewText: 'Was das letzte Update gebracht hat',
 	about: 'Über die App',
 	aboutText: 'Quelltext und verwendete Software',
 	language: { label: 'Sprache', browser: 'Wie im Browser', save: 'Sprache speichern' },

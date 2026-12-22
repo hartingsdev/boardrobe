@@ -6,6 +6,7 @@
 	import { useTexts } from '#lib/texts/context.js';
 	import { LANGUAGE_NAMES } from '#lib/texts/language.js';
 	import Button from '#lib/ui/Button.svelte';
+	import Dot from '#lib/ui/Dot.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import type { PageProps } from './$types';
@@ -48,6 +49,13 @@
 		icon: string;
 		/** Number of the poster palette whose sky colour is behind the icon. */
 		palette: number;
+		/** Something there has not been seen yet. */
+		news?: boolean;
+		/**
+		 * Loads the page as a whole and nothing in advance. For “What’s new”: loading counts as seeing, and a tab from
+		 * before an update gets the new version of the app this way.
+		 */
+		whole?: boolean;
 	}
 	const groups = $derived<{ key: string; title: string; entries: Entry[] }[]>([
 		{
@@ -116,6 +124,15 @@
 					palette: 5
 				},
 				{
+					href: '/more/whats-new',
+					label: t.whatsNew.title,
+					text: t.more.whatsNewText,
+					icon: 'M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z',
+					palette: 6,
+					news: data.news,
+					whole: true
+				},
+				{
 					href: '/more/about',
 					label: t.more.about,
 					text: t.more.aboutText,
@@ -139,14 +156,15 @@
 		<section aria-labelledby="{id}-{index}">
 			<h2 id="{id}-{index}">{title}</h2>
 			<ul>
-				{#each entries as { href, label, text, icon, palette } (href)}
+				{#each entries as { href, label, text, icon, palette, news, whole } (href)}
 					<li>
-						<a class="gives wide" {href}>
+						<a class="gives wide" {href} data-sveltekit-reload={whole}>
 							<span class="icon" style:background={PALETTES[palette - 1].sky} style:color={PALETTES[palette - 1].ink}>{@render drawing(icon)}</span>
 							<span class="words">
 								<b>{label}</b>
 								<small>{text}</small>
 							</span>
+							{#if news}<span class="news"><Dot label={t.whatsNew.unread} /></span>{/if}
 							{@render drawing('M9 6l6 6-6 6')}
 						</a>
 					</li>
@@ -250,6 +268,9 @@
 		flex: 1;
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	.news {
+		color: var(--danger);
 	}
 	svg {
 		flex: none;

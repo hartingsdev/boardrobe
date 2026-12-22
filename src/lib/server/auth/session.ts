@@ -5,6 +5,7 @@ import type { Language } from '#lib/texts/language.js';
 // Relative on purpose, see there.
 import { addStartCategories } from '../domain/start-categories.js';
 import { accountOf, ownerOf, type Owner } from '../scope.js';
+import { newestNotes } from '../../texts/en/whats-new.js';
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -21,7 +22,8 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest('
 
 /**
  * The owner of the account for `(issuer, sub)`; the account is created the first time, with a list of categories in
- * `language`. The language itself is not stored: until somebody chooses one, the app follows their browser.
+ * `language`. The language itself is not stored: until somebody chooses one, the app follows their browser. The notes of
+ * the versions so far count as seen.
  */
 export function accountFor(db: Database, issuer: string, sub: string, language: Language = 'en'): Owner {
 	const find = db.prepare('SELECT id FROM accounts WHERE issuer = ? AND sub = ?').pluck();
@@ -33,7 +35,7 @@ export function accountFor(db: Database, issuer: string, sub: string, language: 
 			const created = find.get(issuer, sub) as number | undefined;
 			if (created !== undefined) return ownerOf(created);
 			const owner = ownerOf(
-				Number(db.prepare('INSERT INTO accounts (issuer, sub) VALUES (?, ?)').run(issuer, sub).lastInsertRowid)
+				Number(db.prepare('INSERT INTO accounts (issuer, sub, news_seen) VALUES (?, ?, ?)').run(issuer, sub, newestNotes).lastInsertRowid)
 			);
 			addStartCategories(db, owner, language);
 			return owner;

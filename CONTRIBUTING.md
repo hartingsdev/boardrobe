@@ -27,6 +27,8 @@ Only the lead creates release branches and pushes to them.
 | `1.1.0` | Everything else that is new on `main`, with or without a migration |
 | `1.0.1` | Only fixes for `1.0`, without a migration and without a new required variable |
 
+**What’s new.** Before a version is released, it needs its notes for the page “What’s new”, written for the people who use the app: plain words, only what they notice, the newest version first. They are in `src/lib/texts/en/whats-new.ts` and, in the same order, in the file of every other language. A version without notes is refused before it gets a tag. That also holds for a fix, even if it only rebuilds the image: add its notes on `main` and carry them over with the fix. Only `release/1.0` and `release/1.1` do without: they have neither the page nor the check.
+
 **New version.** Create the branch `release/1.1` from `main`: on GitHub under “Branches” → “New branch”, or with
 
 ```sh
@@ -34,7 +36,7 @@ git fetch origin
 git push origin origin/main:refs/heads/release/1.1
 ```
 
-After about five minutes `1.1.0` exists. Open the draft under “Releases”, fill in “For the rollout” from the pull requests and publish it. The line under “Image” is what the server needs.
+After about five minutes `1.1.0` exists. Open the draft under “Releases”; it starts with the notes in English. Fill in “For the rollout” from the pull requests and publish it. The line under “Image” is what the server needs.
 
 **Fix for an older version.** Merge it on `main` first, then carry it over. This push becomes `1.0.1`:
 
@@ -46,8 +48,9 @@ git push origin release/1.0
 ```
 
 - If it does not fit without conflicts, open a pull request against `release/1.0` instead of pushing.
+- If the notes of a later version are already on `main`, the cherry-pick conflicts in `whats-new.ts`. On the release branch keep only the notes up to the version you are releasing, in every language: they must not start with a later one.
 - If the code no longer exists on `main`, make the fix on the release branch directly.
-- Update a vulnerable package on the release branch itself instead of carrying over `package-lock.json`. If only Node or Debian in the image needs the fix, an empty commit is enough: `git commit --allow-empty -m "fix: Rebuild with the current base image"`.
+- Update a vulnerable package on the release branch itself instead of carrying over `package-lock.json`. If only Node or Debian in the image needs the fix, carrying over the notes is enough; on `release/1.0` and `release/1.1`, an empty commit: `git commit --allow-empty -m "fix: Rebuild with the current base image"`.
 
 **Why a fix must not contain a migration:** the database remembers only its highest migration. If `1.0.1` brought along number 10 while `main` already had 8 and 9, the later update to `1.1` would never run 8 and 9, without any message. GitHub refuses such a version. Solve it in code, or release the next minor version.
 

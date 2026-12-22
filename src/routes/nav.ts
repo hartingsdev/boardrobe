@@ -3,8 +3,11 @@ import type { Texts } from '#lib/texts/index.js';
 /** Name of the app, the same in every language. */
 export const appName = 'Boardrobe';
 
-/** The sections of the app with their icons, for the frame around pages and the error page. */
-export const nav = (t: Texts) => [
+/**
+ * The sections of the app with their icons, for the frame around pages and the error page. `news`: a dot on “My stuff”
+ * points to “What’s new”.
+ */
+export const nav = (t: Texts, news = false) => [
 	{
 		href: '/games',
 		label: t.common.nav.games,
@@ -23,6 +26,7 @@ export const nav = (t: Texts) => [
 	{
 		href: '/more',
 		label: t.common.area,
+		dot: news ? t.whatsNew.unread : undefined,
 		icon: 'M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0zM4.5 20c.4-4 3.5-6 7.5-6s7.1 2 7.5 6'
 	}
 ];
