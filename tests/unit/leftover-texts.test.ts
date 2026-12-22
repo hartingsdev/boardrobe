@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 /** What may stay outside the catalogue, per file or everywhere, each with its reason. */
 const ALLOWED: { file?: string; texts: (string | RegExp)[]; reason: string }[] = [
 	{ texts: ['Boardrobe', 'BoardGameGeek'], reason: 'names, the same in every language' },
-	{ texts: [/^<(?:svg|rect|circle|ellipse|html) /], reason: 'markup without a text of its own' },
+	{ texts: [/^<(?:svg|rect|circle|ellipse|path|use|html) /], reason: 'markup without a text of its own' },
 	{ texts: [/^private, /, 'Accept-Language', 'Accept-Language, Cookie', 'noindex, nofollow', '(prefers-reduced-motion: reduce)', 'select, button', /^color-mix\(/], reason: 'headers and CSS' },
 	{ file: 'hooks.server.ts', texts: ['Unknown'], reason: 'name of an error in the log' },
 	{ file: 'routes/+error.svelte', texts: ['Not Found', 'Internal Error'], reason: 'what SvelteKit says itself, replaced there' },

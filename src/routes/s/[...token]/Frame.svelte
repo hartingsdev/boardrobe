@@ -6,7 +6,14 @@
 
 	const t = useTexts();
 
-	let { title, children }: { title: string; children: Snippet } = $props();
+	interface Props {
+		title: string;
+		/** The content fills the window up to its edges. */
+		full?: boolean;
+		children: Snippet;
+	}
+
+	let { title, full = false, children }: Props = $props();
 </script>
 
 <svelte:head>
@@ -16,7 +23,7 @@
 	<meta name="referrer" content="no-referrer" />
 </svelte:head>
 
-<main>{@render children()}</main>
+<main class:full>{@render children()}</main>
 
 <style>
 	main {
@@ -27,8 +34,13 @@
 			calc(var(--s6) + env(safe-area-inset-bottom)) calc(var(--s4) + env(safe-area-inset-left));
 	}
 
+	.full {
+		max-width: none;
+		padding: 0;
+	}
+
 	@media (min-width: 720px) {
-		main {
+		main:not(.full) {
 			padding: calc(var(--s5) + env(safe-area-inset-top)) calc(var(--gutter) + env(safe-area-inset-right)) var(--s6)
 				calc(var(--gutter) + env(safe-area-inset-left));
 		}

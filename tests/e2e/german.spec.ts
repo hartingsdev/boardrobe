@@ -186,6 +186,7 @@ const AREAS: Area[] = [
 	{ name: 'Geteiltes Regal gefiltert', path: () => `${fx.shared}?players=3&minutes=60`, shows: 'Am besten zu dritt' },
 	{ name: 'Geteiltes Regal, nur ähnliche', path: () => `${fx.shared}?q=azzul`, shows: 'Kein genauer Treffer für „azzul“.' },
 	{ name: 'Geteiltes Regal ohne Treffer', path: () => `${fx.shared}?q=xyz`, shows: 'Kein Spiel passt' },
+	{ name: 'Geteiltes Regal, Link gilt nicht', path: () => '/s/falsch', shows: 'Nicht mehr verfügbar' },
 	{ name: 'Geteiltes Regal, leer', path: () => fx.sharedEmpty, shows: 'Ein Spieleregal' },
 	{ name: 'Link gilt nicht mehr', path: () => '/s/xyz', shows: 'Nicht mehr verfügbar' },
 	{ name: 'Kopie sichern', path: () => '/more/export', shows: 'Datei herunterladen' },

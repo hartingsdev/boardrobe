@@ -50,6 +50,9 @@ async function shelf() {
 	return { user, key, azul: azul.id as number, archived: archived.id as number };
 }
 
+/** What is typed or chosen before the page has its script would be lost. */
+const ready = (page: Page) => page.waitForFunction(() => window.earlySubmits === undefined);
+
 /** A browser that has never been here. */
 async function visitor(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}) {
 	const context = await browser.newContext({ baseURL: app, ...options });
@@ -326,6 +329,7 @@ test('visitors can search and filter as the owner can, also in the slim row', as
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('A shelf of games');
 	page.on('request', (request) => void requests.push(request.url()));
 	const tiles = page.getByRole('main').locator('section b');
+	await ready(page);
 	await page.getByRole('radio', { name: '2', exact: true }).check();
 	await expect(tiles).toHaveText(['Dominion', 'Azul', 'Wingspan']);
 	await expect(page.getByText('Best with two')).toBeVisible();
@@ -336,6 +340,7 @@ test('visitors can search and filter as the owner can, also in the slim row', as
 	await page.reload();
 	await expect(tiles).toHaveText(['Dominion', 'Azul']);
 
+	await ready(page);
 	const search = page.getByRole('searchbox', { name: 'Search' });
 	await search.fill('wingspan');
 	// The filters hide it; there is nothing to add for visitors.
@@ -390,6 +395,7 @@ test('a link works with slashes at its end, too, pictures and filters included',
 		expect((await loaded).status()).toBe(200);
 		// The styles and the scripts have arrived: the filter works, and so does loading the page with it.
 		const tiles = guest.page.getByRole('main').locator('section b');
+		await ready(guest.page);
 		await guest.page.getByRole('searchbox', { name: 'Search' }).fill('wing');
 		await expect(tiles).toHaveText(['Wingspan']);
 		await expect(guest.page).toHaveURL(`${path}${end}?q=wing`);
@@ -458,6 +464,103 @@ test('every link that does not work gives the same page, whatever the reason', a
 	expect((await fetch(`${app}/api/v1/games`, { headers: { authorization: `Bearer ${works.slice(3)}` } })).status).toBe(401);
 	const log = await readFile('.e2e-data/server.log', 'utf8');
 	for (const path of [works, deleted, expired]) expect(log).not.toContain(path.slice(3));
+});
+
+test.describe('the page for a link that does not work', () => {
+	const WINDOWS = [[320, 256], [320, 640], [390, 844], [640, 360], [768, 1024], [1280, 800], [1920, 1080], [1920, 400]] as const;
+	const SENTENCE = { en: 'This link has expired', de: 'Dieser Link ist abgelaufen' };
+
+	for (const locale of ['en', 'de'] as const) for (const colorScheme of ['light', 'dark'] as const) {
+		test(`has its text above the shelf in every window: ${locale}, ${colorScheme}`, async ({ browser }) => {
+			const { context, page } = await visitor(browser, { locale, colorScheme, reducedMotion: 'reduce' });
+			for (const [width, height] of WINDOWS) for (const size of ['100%', '200%']) {
+				const name = `${width} × ${height}, text ${size}`;
+				await page.setViewportSize({ width, height });
+				await page.goto('/s/wrong');
+				await page.addStyleTag({ content: `html { font-size: ${size} }` });
+				await page.evaluate(async () => {
+					await document.fonts.ready;
+					// Without motion, base.css gives every change of style a tiny transition; it is over after a moment.
+					while (document.getAnimations().length) await new Promise(requestAnimationFrame);
+				});
+				const heading = page.getByRole('heading', { level: 1 });
+				const sentence = page.getByText(SENTENCE[locale]);
+				const [text, picture, whole] = await sentence.evaluate((element) => {
+					// Loading the same address again brings back how far it was scrolled.
+					scrollTo(0, 0);
+					const svg = document.querySelector('main svg')!.getBoundingClientRect();
+					const { scrollHeight, clientWidth } = document.documentElement;
+					return [element.getBoundingClientRect().bottom, { top: svg.top, bottom: svg.bottom, width: svg.width }, { scrollHeight, clientWidth }] as const;
+				});
+				expect(text, name).toBeLessThanOrEqual(picture.top);
+				expect(picture.bottom - picture.top, name).toBeGreaterThanOrEqual(110);
+				// From edge to edge, and it ends with the window or, if that is too low for both, with the page.
+				expect(picture.width, name).toBe(whole.clientWidth);
+				if (picture.bottom <= height) expect(picture.width, name).toBe(width);
+				expect(whole.scrollHeight, name).toBe(Math.max(height, Math.round(picture.bottom)));
+				for (const words of [heading, sentence]) {
+					await words.scrollIntoViewIfNeeded();
+					// Every line of it is on top and inside the window.
+					const hidden = await words.evaluate((element) => {
+						const range = document.createRange();
+						range.selectNodeContents(element);
+						return [...range.getClientRects()].filter(({ left, right, top, bottom }) => {
+							const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+							const seen = y < 0 || y > innerHeight || element.contains(document.elementFromPoint(x, y));
+							return left < 0 || right > innerWidth || !seen;
+						}).length;
+					});
+					expect(hidden, name).toBe(0);
+				}
+				expect(await page.evaluate(() => document.documentElement.scrollWidth), name).toBeLessThanOrEqual(width);
+				const folder = process.env.LAYOUT_SCREENSHOTS;
+				if (folder) await page.screenshot({ path: `${folder}/unavailable-${locale}-${width}x${height}-${colorScheme}${size === '200%' ? '-large-text' : ''}.png`, fullPage: height < 480 });
+			}
+			await context.close();
+		});
+	}
+
+	test('has a meeple that looks around once, unless motion is unwanted; to screen readers there is only the text', async ({ browser }) => {
+		for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+			const { context, page } = await visitor(browser, { reducedMotion });
+			await page.goto('/s/wrong');
+			const moving = await page.evaluate(() => document.getAnimations().map((animation) => animation.effect?.getComputedTiming().iterations));
+			expect(moving).toEqual(reducedMotion === 'reduce' ? [] : [1]);
+			await expect(page.getByRole('main')).toMatchAriaSnapshot(`
+				- main:
+					- heading "No longer available" [level=1]
+					- paragraph: This link has expired, was deleted or is incomplete. Ask whoever sent it to you.
+			`.replaceAll('\t', '  '));
+			await expect(page.getByRole('img')).toHaveCount(0);
+			await context.close();
+		}
+	});
+
+	test('keeps the board and the meeple visible in the colours of the system', async ({ browser }) => {
+		for (const colorScheme of ['light', 'dark'] as const) {
+			const { context, page } = await visitor(browser, { forcedColors: 'active', colorScheme });
+			await page.goto('/s/wrong');
+			const [text, board, meeple] = await page.evaluate(() => [
+				getComputedStyle(document.querySelector('h1')!).color,
+				...['.board', '.meeple'].map((part) => getComputedStyle(document.querySelector(part)!).fill)
+			]);
+			expect([board, meeple]).toEqual([text, text]);
+			const folder = process.env.LAYOUT_SCREENSHOTS;
+			if (folder) await page.screenshot({ path: `${folder}/unavailable-system-colours-${colorScheme}.png` });
+			await context.close();
+		}
+	});
+
+	test('is only for that: another error behind a link keeps the simple form', async ({ request }) => {
+		const missing = await (await request.get('/s/wrong')).text();
+		expect(missing).toContain('shelf-row');
+		// There is no form behind a link.
+		const other = await request.post('/s/wrong', { headers: { origin: app, accept: 'text/html' }, form: { a: '1' } });
+		expect(other.status()).toBe(405);
+		expect(other.headers()).toMatchObject(HEADERS);
+		expect(await other.text()).not.toContain('shelf-row');
+		expect(await (await request.get('/nowhere')).text()).not.toContain('shelf-row');
+	});
 });
 
 test('pictures are there for visitors as long as the link works and the game is on the shelf', async ({ browser, page }) => {
