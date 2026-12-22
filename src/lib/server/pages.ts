@@ -32,14 +32,14 @@ export const gameId = (locals: App.Locals, value: string): number => orNotFound(
 
 /**
  * Answer of a form action to an error of the domain logic: message in the language of the request and field, plus
- * `extra`, for example the input. A missing record without a field is the page itself and gives 404.
+ * `extra`, for example the input, and that language, so that a page in another one notices. A missing record without a field is the page itself and gives 404.
  */
 export function failed<T extends Record<string, unknown>>(locals: App.Locals, problem: unknown, extra: T) {
 	if (!(problem instanceof DomainError)) throw problem;
 	const { code, field } = problem;
 	const message = say(locals, problem);
 	if (code === 'not_found' && !field) error(404, message);
-	return fail(code === 'conflict' ? 409 : 400, { ...extra, message, field: field ?? null });
+	return fail(code === 'conflict' ? 409 : 400, { ...extra, message, field: field ?? null, language: locals.language });
 }
 
 interface FormContext {

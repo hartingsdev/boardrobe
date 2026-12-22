@@ -1,15 +1,19 @@
+import { redirect } from '@sveltejs/kit';
+import { chooseLanguage, chosenLanguage } from '#lib/server/domain/account.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { searchGames } from '#lib/server/domain/games.js';
 import { listLocations } from '#lib/server/domain/locations.js';
 import { listPlayers } from '#lib/server/domain/players.js';
-import { session } from '#lib/server/pages.js';
+import { formAction, session } from '#lib/server/pages.js';
 import { APP_VERSION } from '#lib/server/version.js';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, owner } = session(locals);
 	return {
 		locations: listLocations(db, owner).map(({ name }) => name),
+		/** Empty: no choice, the app follows the browser. */
+		chosen: chosenLanguage(db, owner) ?? '',
 		version: APP_VERSION,
 		players: listPlayers(db, owner).map(({ name }) => name),
 		categories: listLabels(CATEGORIES, db, owner).map(({ name }) => name),
@@ -18,4 +22,12 @@ export const load: PageServerLoad = ({ locals }) => {
 		shelved: searchGames(db, owner, {}).length,
 		archived: searchGames(db, owner, { archived: true }).length
 	};
+};
+
+export const actions: Actions = {
+	language: async (event) => {
+		const failure = await formAction(event, ({ db, owner, form }) => chooseLanguage(db, owner, form.get('language') || null));
+		if (failure) return failure;
+		redirect(303, '/more');
+	}
 };

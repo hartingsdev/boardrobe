@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import type { ActionResult, SubmitFunction } from '$app/forms';
-import { handleProblem, type Draft } from '#lib/games/submit.js';
+import { handleProblem, reloadedForLanguage, type Draft } from '#lib/games/submit.js';
 import type { Texts } from '#lib/texts/index.js';
 
 type Done = (result: Extract<ActionResult, { type: 'success' | 'redirect' }>) => void | Promise<void>;
@@ -37,6 +37,7 @@ export class Sender {
 						this.problem = message === null ? null : { message, field: null };
 						return;
 					}
+					if (result.type === 'failure' && reloadedForLanguage(result.data?.language, draft)) return;
 					draft?.clear();
 					if (result.type === 'failure') {
 						const { message = this.#t.common.failed, field = null } = result.data ?? {};

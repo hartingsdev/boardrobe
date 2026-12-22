@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
+import type { Language } from '#lib/texts/language.js';
 // Relative on purpose, see there.
 import { addStartCategories } from '../domain/start-categories.js';
 import { accountOf, ownerOf, type Owner } from '../scope.js';
@@ -18,8 +19,11 @@ export function sessionCookieName(config: Config): string {
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
-/** The owner of the account for `(issuer, sub)`; the account is created the first time, with a list of categories. */
-export function accountFor(db: Database, issuer: string, sub: string): Owner {
+/**
+ * The owner of the account for `(issuer, sub)`; the account is created the first time, with a list of categories in
+ * `language`. The language itself is not stored: until somebody chooses one, the app follows their browser.
+ */
+export function accountFor(db: Database, issuer: string, sub: string, language: Language = 'en'): Owner {
 	const find = db.prepare('SELECT id FROM accounts WHERE issuer = ? AND sub = ?').pluck();
 	const known = find.get(issuer, sub) as number | undefined;
 	if (known !== undefined) return ownerOf(known);
@@ -31,7 +35,7 @@ export function accountFor(db: Database, issuer: string, sub: string): Owner {
 			const owner = ownerOf(
 				Number(db.prepare('INSERT INTO accounts (issuer, sub) VALUES (?, ?)').run(issuer, sub).lastInsertRowid)
 			);
-			addStartCategories(db, owner);
+			addStartCategories(db, owner, language);
 			return owner;
 		})
 		.immediate();

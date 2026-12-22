@@ -22,7 +22,7 @@
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
-	import { handleProblem, keepDraft, keepNotice } from '#lib/games/submit.js';
+	import { handleProblem, keepDraft, keepNotice, reloadedForLanguage } from '#lib/games/submit.js';
 	import { COMPLEXITIES, FEELS, isVisible, MODES, type Estimable } from '#lib/shared/types.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -319,6 +319,8 @@
 				return;
 			}
 			busy = false;
+			// A chosen picture would be lost: then rather a message in the other language.
+			if (result.type === 'failure' && !wish.file && reloadedForLanguage(result.data?.language, draft, pictureDraft)) return;
 			draft.clear();
 			pictureDraft.clear();
 			unanswered = null;

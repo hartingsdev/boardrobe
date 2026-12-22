@@ -53,9 +53,9 @@ const cookies = {
 const loginCookies = () => [...jar.keys()].filter((name) => name.startsWith('brb_login'));
 
 /** Calls one of the two routes; SvelteKit throws redirects and errors. */
-async function visit(route: typeof login | typeof callback, url: URL): Promise<{ status: number; location?: string }> {
+async function visit(route: typeof login | typeof callback, url: URL, language = 'en'): Promise<{ status: number; location?: string }> {
 	try {
-		await (route as (event: unknown) => unknown)({ url, cookies, locals: inEnglish });
+		await (route as (event: unknown) => unknown)({ url, cookies, locals: inEnglish, request: new Request(url, { headers: { 'accept-language': language } }) });
 	} catch (thrown) {
 		return thrown as { status: number; location?: string };
 	}
@@ -95,6 +95,15 @@ describe('Signing in in several tabs', () => {
 		expect((await visit(callback, first)).status).toBe(400);
 		expect(loginCookies()).toHaveLength(1);
 		expect((await visit(callback, second)).status).toBe(303);
+	});
+
+	it('a new account starts with categories in the language of the browser, not of whoever is still signed in', async () => {
+		const back = await loginAtProvider(await openTab('/games'), 'ben');
+		// `locals` is English here, as with another account that has chosen it.
+		expect((await visit(callback, back, 'de-DE,de;q=0.9')).status).toBe(303);
+		const names = vi.mocked(getRuntime)().db.prepare('SELECT name FROM categories').pluck().all();
+		expect(names).toContain('Familie');
+		expect(names).not.toContain('Family');
 	});
 
 	it('a failed attempt is used up, the others remain', async () => {

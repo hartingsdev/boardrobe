@@ -4,7 +4,8 @@ import { onMount } from 'svelte';
 import type { ActionResult } from '$app/forms';
 import { page } from '$app/state';
 import { dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
-import type { Texts } from '#lib/texts/index.js';
+import { isOutdated, serverAnsweredIn } from '#lib/games/page-language.js';
+import type { Language, Texts } from '#lib/texts/index.js';
 
 /**
  * Why sending failed: the app's message if the server gave a known answer (404 for example), otherwise
@@ -39,6 +40,17 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 		return clear;
 	});
 	return { save: () => writeDraft(tabStorage(), form, place(), values()), clear };
+}
+
+/**
+ * A form was rejected, and the message is in another language than the page (see page-language.ts): loads the page anew,
+ * and the inputs come back from the drafts. `false` if the languages are the same or the inputs could not be kept.
+ */
+export function reloadedForLanguage(language: Language | undefined, ...drafts: (Draft | undefined)[]): boolean {
+	if (language) serverAnsweredIn(language);
+	if (!isOutdated() || !drafts.every((draft) => !draft || draft.save())) return false;
+	location.reload();
+	return true;
 }
 
 export interface Notice {

@@ -9,10 +9,11 @@ import {
 } from '#lib/server/auth/session.js';
 import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import { languageFor } from '#lib/texts/language.js';
 import { problem as about } from '#lib/texts/problem.js';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ url, cookies, locals }) => {
+export const GET: RequestHandler = async ({ url, cookies, locals, request }) => {
 	const { config, db } = getRuntime();
 
 	// The login state is valid for exactly one attempt, however it turns out.
@@ -32,7 +33,9 @@ export const GET: RequestHandler = async ({ url, cookies, locals }) => {
 		error(502, say(locals, about('signInUnavailable')));
 	}
 
-	const owner = accountFor(db, identity.issuer, identity.sub);
+	// Not the language of the request: that can be the one of another account still signed in in this browser.
+	const language = languageFor(request.headers.get('accept-language'));
+	const owner = accountFor(db, identity.issuer, identity.sub, language);
 
 	// Every sign-in gets a new token; an earlier session of this browser ends.
 	const cookieName = sessionCookieName(config);

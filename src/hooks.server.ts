@@ -4,8 +4,9 @@ import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
+import { chosenLanguage } from '#lib/server/domain/account.js';
 import { cleanUpImages } from '#lib/server/images.js';
-import { languageOf, say, setLanguage } from '#lib/server/language.js';
+import { languageOf, say, setLanguage, translateErrorPage } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import { APP_VERSION } from '#lib/server/version.js';
 import { problem as about } from '#lib/texts/problem.js';
@@ -47,8 +48,18 @@ export const init: ServerInit = async () => {
  * themselves.
  */
 export const handle: Handle = async ({ event, resolve }) => {
-	await setLanguage(event, languageOf(event));
 	event.locals.owner = null;
+	// The production server does not start at all with a faulty configuration, and the development server
+	// skips this function after an error in `init` (see there). Should `getRuntime()` fail to answer anyway,
+	// nobody has a session: pages under (app) redirect to the sign-in, which reports the error, and /healthz
+	// reports it itself (503), instead of this function crashing.
+	const runtime = tryRuntime();
+	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
+	if (runtime && token) event.locals.owner = accountForSession(runtime.db, token, new Date());
+	const { owner } = event.locals;
+	// If reading the session or the choice fails, there is no language yet, and the error page is in English as a whole:
+	// SvelteKit answers an error in this function with src/error.html, which nobody translates then.
+	await setLanguage(event, languageOf(event, runtime && owner && chosenLanguage(runtime.db, owner)));
 	// The Node server allows up to 11 MB for all routes (because of the pictures); everywhere else 512 KB apply.
 	// SvelteKit offers no way to replace the request, its type is read-only. The event is an ordinary object, and form
 	// actions and routes read the request from it only later. If an update changes that, tests/e2e/images.spec.ts
@@ -57,25 +68,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 		const tooLarge = say(event.locals, about('requestTooLarge'));
 		(event as { request: Request }).request = limitBody(event.request, undefined, tooLarge);
 	}
-	// The production server does not start at all with a faulty configuration, and the development server
-	// skips this function after an error in `init` (see there). Should `getRuntime()` fail to answer anyway,
-	// nobody has a session: pages under (app) redirect to the sign-in, which reports the error, and /healthz
-	// reports it itself (503), instead of this function crashing.
-	const runtime = tryRuntime();
-	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
-	if (runtime && token) {
-		event.locals.owner = accountForSession(runtime.db, token, new Date());
-	}
 
 	const { language } = event.locals;
 	/** The language of the page as a whole, in src/app.html. */
 	const transformPageChunk = ({ html }: { html: string }) => html.replace('<html lang="%lang%"', `<html lang="${language}"`);
 	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
-	const response = isPrivate && event.locals.owner === null ? signedOut(event) : await resolve(event, { transformPageChunk });
+	const response =
+		isPrivate && event.locals.owner === null
+			? signedOut(event)
+			: await translateErrorPage(await resolve(event, { transformPageChunk }), event.locals);
 	// Pages and data of an account belong in no cache, not even the browser's. The browser may keep only a
 	// picture (whose address contains its identifier), and only if the route itself has said so.
 	const keep = event.route.id === IMAGE_ROUTE && response.ok && response.headers.has('cache-control');
 	if (isPrivate && !keep) response.headers.set('cache-control', 'private, no-store');
+	// The sign-in and unknown addresses: what they say depends on the browser, and on the account if there is one.
+	if (event.route.id === null || event.route.id.startsWith('/auth/')) response.headers.append('vary', 'Accept-Language, Cookie');
 	return response;
 };
 
