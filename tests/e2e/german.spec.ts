@@ -414,7 +414,8 @@ test.describe('The choice of a language', () => {
 		await expect(at(page)).toHaveText('Meins');
 		await page.unroute('**/more?/language');
 		// Back to the language of the page: that is sent as well, and the message goes.
-		await choose(page, 'Wie im Browser');
+		// The message already goes when it is sent; the page is loaded anew after the answer, and only the new one counts.
+		await Promise.all([page.waitForEvent('load'), choose(page, 'Wie im Browser')]);
 		await expect(page.locator('#language').getByRole('alert')).toHaveCount(0);
 		await expect(at(page)).toHaveText('Meins');
 
