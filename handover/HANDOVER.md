@@ -1,6 +1,6 @@
 # Handover: finishing Boardrobe 1.3.0
 
-State of 22 December 2026, 15:50. This branch only carries this file and material that is not in `main`. **Never merge it; delete it after the release.**
+State of 22 December 2026, 15:50. This branch only carries this file and material that is not in `main`. **Never merge it; delete it when the drafts in it are no longer needed.**
 
 ## Where things stand
 
@@ -48,4 +48,10 @@ The complete list with the findings to check is the comment [â€œTo finish 1.3.0â
 
 - **#79 (1.3.1):** `drafts-79/accessibility-75.html` has the first drafts, open it in a browser. They are **unfinished and unchecked**: go through all variants before anybody chooses from them. The scripts beside it run from the root of the repository; `sheet.mjs` and `check.mjs` need `npx playwright install chromium`.
 - **#75:** what is left is the check with a real screen reader, by a person: `review-75/geraete-check.md` (in German). All findings: `review-75/findings.md`. M5 (only one error per attempt) and M17 (offline ends on the browser's error page) still need issues of their own; M16 waits for the screen reader check.
-- Delete the merged branches and this one.
+- **Later versions:** `drafts-later/` has the clickable drafts (in German) from which the lead has already chosen. Build these variants, no new round of drafts:
+  - #29 calendar in the diary (1.4.0): `calendar-29.html`, variant **A**
+  - #41 game night (1.5.0): `game-night-41.html`, variant **A**
+  - #40 insights (1.6.0): `insights-40.html`, variant **A** for now
+  - #30, #59 and #70 still need variants to choose from.
+  - `word-list-de.md` is the approved list of German words for the interface.
+- Delete the merged branches and this one, once the drafts are no longer needed.

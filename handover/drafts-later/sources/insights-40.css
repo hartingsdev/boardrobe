@@ -1,0 +1,9 @@
+.nothing{color:var(--muted)}
+.tease{position:relative;touch-action:pan-y}
+.tease .winner{grid-template-columns:36% minmax(0,1fr);margin:0;min-height:190px}.tease .winner b{margin:0 0 var(--s2);font-size:clamp(1.125rem,5.6cqi,1.5rem);line-height:1.12}
+.tease .poster{height:100%;aspect-ratio:auto;min-height:190px}
+.pager{display:flex;align-items:center;justify-content:center;gap:var(--s2);margin-top:var(--s1);color:var(--muted);font-size:var(--text-small);font-variant-numeric:tabular-nums}
+.flip{rotate:180deg}
+.lead{margin-bottom:var(--s2);color:var(--muted)}
+.group{margin-top:var(--s2)}
+.fold .rows{margin-top:calc(-1*var(--s2))}
