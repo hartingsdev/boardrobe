@@ -15,6 +15,7 @@ All addresses in this document are placeholders: `games.example.org` for the app
 - [Requirements for the OIDC client](#requirements-for-the-oidc-client)
 - [Example: authentik](#example-authentik)
 - [Access for scripts and AI programs](#access-for-scripts-and-ai-programs)
+- [Shelves shared by link](#shelves-shared-by-link)
 - [Ending a person's access](#ending-a-persons-access)
 - [Updating](#updating)
 - [When something doesn't work](#when-something-doesnt-work)
@@ -173,6 +174,8 @@ Without Docker (development) you set `DATA_DIR` yourself: `DATA_DIR=./data npm r
 
 Afterwards check that `GET /healthz` reports `200` and that sign-in works; the games and plays must match the numbers the script named. The app applies missing migrations at startup, even on an older backup. The clean-up of orphaned pictures at startup (see “Uploaded pictures”) loses nothing in the process: it never deletes a picture that a game of the restored database points to, and the restored files count as new, so at the earliest after a day; only pictures of games that did not exist in this backup yet are left over.
 
+Keys and links to a shelf are as they were at the time of the backup: one that was deleted since then **works again**, and one created since then is gone. Tell the people who use the app to look at “Connect agent” and “Share your shelf”.
+
 Moving the backups to another machine is something you take care of with your server infrastructure; the app does not do it.
 
 ## Uploaded pictures
@@ -182,7 +185,7 @@ A picture of your own can be uploaded for each game (in the game's form; on a ph
 - **What is accepted:** JPEG, PNG and WebP up to 10 MB and 50 megapixels. The app recognises the format from the content, not from the extension or the stated type; it rejects HEIC, SVG, GIF, TIFF and everything else. Of several pictures in one file only the first counts. Size and pixel count are checked before the picture is unpacked. **Above 25 megapixels** the app rejects PNG with interlace, progressive JPEG and anything with more than 8 bits per colour, with the message that the picture needs too much memory and should be saved smaller: the library has to hold such pictures completely in memory when shrinking them (see “Computing effort and memory”). Ordinary pictures are fine up to 50 megapixels.
 - **What is stored:** two WebP files, 1200 and 160 pixels wide (smaller pictures are not enlarged), after rotating the shot. All metadata (location, camera, time, colour profiles) is dropped. The original is not kept.
 - **Where:** `/data/images/<account number>/<id>-large.webp` and `…-small.webp`. The id is random and is stored in the database with the game (`games.image_id`). Every new picture gets a new id, and with it a new address: the browser may therefore keep a picture for as long as it likes (`Cache-Control: private, max-age=31536000, immutable`), and a replaced one appears immediately. The pictures are part of the backup (see “Daily backup”).
-- **Who sees them:** only the account the game belongs to (signed in in the browser). Every other account gets “does not exist” (404). The data export only says whether a game has a picture. On sign-out the app tells the browser to empty its cache (`Clear-Site-Data: "cache"`), so that no pictures are left on a shared device. This is a request, not a promise: not every browser follows it (the header, or the value `"cache"` in particular, is not implemented everywhere, and older browsers ignore it), and on addresses without HTTPS it only applies to `localhost`. Where it has no effect, the pictures stay in the browser's cache until it discards them; anyone who wants to look at them there needs access to the device, not to the app. On a device that others use, open the app in a private window. In which browsers it works has not been checked here.
+- **Who sees them:** the account the game belongs to (signed in in the browser), and whoever has a link to the shelf, as long as the link works and the game is not archived (small copy only, never kept in a cache, see “Shelves shared by link”). Every other account gets “does not exist” (404). The data export only says whether a game has a picture. On sign-out the app tells the browser to empty its cache (`Clear-Site-Data: "cache"`), so that no pictures are left on a shared device. This is a request, not a promise: not every browser follows it (the header, or the value `"cache"` in particular, is not implemented everywhere, and older browsers ignore it), and on addresses without HTTPS it only applies to `localhost`. Where it has no effect, the pictures stay in the browser's cache until it discards them; anyone who wants to look at them there needs access to the device, not to the app. On a device that others use, open the app in a private window. In which browsers it works has not been checked here.
 - **Deleting and archiving:** Whoever deletes a game deletes its picture files too, after the database has been changed. Archived games keep their picture.
 - **Replacing:** The app first writes the new files under a temporary name, renames them, then changes the database and afterwards deletes the old ones. A crash in between leaves at most files that nothing points to. At startup the app deletes such files once they are older than a day. It only touches files with its own names under `images/<account number>/`, nothing else; folders of accounts that do not exist in the database stay, and if the database knows no game at all (newly created, reset), nothing happens. The log says `Pictures: 3 orphaned files removed.`
 - **Computing effort and memory:** Only **one** picture is converted at a time; up to ten more wait (each holds up to 10 MB in memory), and each one beyond that gets “503” with the message that a lot of pictures are being processed right now and to try again in a minute. Measured on the development machine (extra memory of the conversion, only one picture at a time):
@@ -226,6 +229,7 @@ The proxy serves `ORIGIN` over HTTPS and passes everything on to the container:
 - **Reachable from the internet** if you want to use Claude. Claude connects from the cloud to `<ORIGIN>/mcp`. The identity provider must then be reachable from there too.
 - **Size of requests:** Allow at least 11 MB, because pictures up to 10 MB are uploaded (nginx: `client_max_body_size 11m;`; nginx's default is 1 MB, and then every larger picture fails with “413”). This applies to the whole server; you do not need a second limit just for `/games/<number>/image`: the app itself limits all other requests to 512 KB. The limit of the Node server is described above under `BODY_SIZE_LIMIT`.
 - **Time limits and buffers:** The app answers with ordinary JSON, without websockets and without event streams. The usual time limits (60 seconds) are enough, and you need no special settings against buffering.
+- **Access log:** The address of a shared shelf (`/s/…`) contains the secret of the link, and access logs contain the address. Switch the log off for these paths or shorten the address, as in the example, and see “Shelves shared by link”.
 - **Headers:** You may set `Host` and `X-Forwarded-*`; the app does not evaluate them (see `ORIGIN`).
 
 - **Response headers:** Set `Content-Security-Policy: frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` as in the example; the app never sends the first and sends the second only for pictures. With nginx, note: if a `location` has an `add_header` of its own, those from `server` no longer apply there.
@@ -245,6 +249,17 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
 
     location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Shared shelves: the address is the secret, so it goes into no log.
+    # nginx also writes it into the error log when the app cannot be reached.
+    location /s/ {
+        access_log off;
+        error_log /dev/null;
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -324,7 +339,7 @@ MCP_OIDC_CLIENT_ID=<Client ID of the second provider>
 
 Under “My stuff” → “Connect agent” → “Your keys”, each person creates keys (`brb_…`); they are shown once, can be revoked, and can be created read-only if you like. With a key, scripts reach the REST interface at `<ORIGIN>/api/v1/…` and AI programs the MCP access `<ORIGIN>/mcp`, both with the header `Authorization: Bearer brb_…`. The session cookie of the web interface never suffices there.
 
-A key works for 30 days, 90 days (the suggestion), a year, until a day of your choice or without an end. The last day counts in full, in the time zone Europe/Berlin. Keys from versions before 1.0 have no end until they are rotated. “Rotate” gives a key a new secret and a new end, and name and rights stay; the old secret stops working at once. An expired key and a replaced secret get `401` with the message that the key has expired or been replaced. Keys can only be created, rotated and revoked in the web interface, not over REST or MCP.
+A key works for 30 days, 90 days (the suggestion), a year, until a day of your choice or without an end. The last day counts in full, in the time zone Europe/Berlin. Keys from versions before 1.0 have no end until they are rotated. “Rotate” gives a key a new secret and a new end, and name and rights stay; the old secret stops working at once. An expired key and a replaced secret get `401` with the message that the key has expired or been replaced. Keys can only be created, rotated and revoked in the web interface, not over REST or MCP. The same goes for links to a shelf: no key and no AI program can make data public.
 
 **REST requests that write need `Content-Type: application/json`, even without a body.** For POST, PUT, PATCH and DELETE without this header (or with a form type such as `application/x-www-form-urlencoded`), SvelteKit answers `403` with the text `Cross-site POST form submissions are forbidden`, before the app checks the key: that is its protection against forms from other sites, and a request without a content type looks like a form to it. It is not the key's fault. Example:
 
@@ -338,9 +353,21 @@ curl -X POST https://games.example.org/api/v1/games/12/archive \
 
 Read requests (GET) do not need the header. The same goes for the reverse proxy: it must not remove `Content-Type` and `Authorization`.
 
+## Shelves shared by link
+
+Under “My stuff” → “Share your shelf”, each person can create links (`<ORIGIN>/s/…`) that show their shelf **to anybody who has the link, without an account**. This is the only part of the app that shows data without a sign-in.
+
+- **What visitors get:** of each game on the shelf its title, player count, playing time, the player counts it is best and not great with, and its poster or the small copy of its picture; and a name at the top if the person entered one for the link. Not locations, archived games, plays, people, notes, categories, tags, statistics or anything about the account. Visitors cannot change anything.
+- **How long:** 7 days, 30 days (the suggestion) or without an end. The last day counts in full, in the time zone Europe/Berlin. Deleting a link ends it at once, for the pictures too. A page that is already open stays on the screen until it is loaded again. An account can have 20 links, expired ones included.
+- **The secret:** 256 random bits in the address. The database only has its hash (table `share_links`), so nobody can look a link up again, not even you. Links are not in the data export, and they can be neither created nor deleted over REST or MCP.
+- **Not usable:** expired, deleted, incomplete and invented links all give the same page with status 404, so that nobody learns whether a link ever existed.
+- **Search engines and other sites:** all answers below `/s/` have `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer` and `Cache-Control: private, no-store`. They set no cookie and ignore an existing session. Do not put a cache in front that disregards `Cache-Control`.
+- **Logs:** the app never logs the address. **Your reverse proxy probably does:** whoever reads its access log can open the shelf as long as the link works. Switch logging off for `/s/` (example under “Reverse proxy”) or replace the part after `/s/` before it is written, also in anything that collects logs or statistics in front of the app. If addresses have already been logged, delete these entries, or the links concerned.
+- **Closing it altogether:** if you do not want shared shelves on your installation, let the proxy answer everything below `/s/` with 404. The links in the app can then still be created but lead nowhere.
+
 ## Ending a person's access
 
-The identity provider decides who may use the app. If you take someone's access away there, they cannot sign in again. **That does not end what already exists:** their session in the browser is valid for up to 30 days after the last sign-in, and their keys for AI and API are valid until they expire or someone revokes them. You do that by hand, without stopping the app:
+The identity provider decides who may use the app. If you take someone's access away there, they cannot sign in again. **That does not end what already exists:** their session in the browser is valid for up to 30 days after the last sign-in, their keys for AI and API are valid until they expire or someone revokes them, and links to their shelf work until they expire or are deleted. You do that by hand, without stopping the app:
 
 1. First block the person at the identity provider and end their sessions and refresh tokens there too, otherwise they (or Claude on their behalf) sign in again right away. An access token that Claude already has stays valid until it expires; the identity provider determines the lifetime. Only carry on after that.
 2. Find the number of their account. The app knows no names, only the identifier at the identity provider (`sub`); the date and the number of games help you match it up:
@@ -354,7 +381,7 @@ The identity provider decides who may use the app. If you take someone's access 
 
 3. Choose one of the two ways. The `2` at the end stands for the account number.
 
-**Only end the access.** This deletes the sessions and keys, and the data stays. If the person may sign in again later, they find everything there and create new keys.
+**Only end the access.** This deletes the sessions, the keys and the links to the shelf, and the data stays. If the person may sign in again later, they find everything there and create new keys and links.
 
 ```sh
 docker exec boardrobe node -e '
@@ -362,6 +389,7 @@ docker exec boardrobe node -e '
   const db = require("better-sqlite3")(process.env.DATA_DIR + "/app.db", { fileMustExist: true });
   console.log("Sessions deleted:", db.prepare("DELETE FROM sessions WHERE account_id = ?").run(id).changes);
   console.log("Keys deleted:", db.prepare("DELETE FROM api_keys WHERE account_id = ?").run(id).changes);
+  console.log("Links deleted:", db.prepare("DELETE FROM share_links WHERE account_id = ?").run(id).changes);
 ' 2
 ```
 
@@ -380,7 +408,7 @@ docker exec boardrobe node -e '
 
 Use this command and not a `DELETE` with the program `sqlite3`: that respects the references between the tables only after `PRAGMA foreign_keys = ON`, otherwise the data is left behind without an account. Only the command deletes the pictures too; the app itself never touches folders of accounts that no longer exist. With an access token that is still valid, the next call would create a new, empty account; so look at the list from step 2 once more later.
 
-The data and the hashes of the keys stay in the backups until the backups are deleted (the app keeps the last 14; you delete your own yourself). If you restore one of them, the keys apply again: repeat this step then.
+The data and the hashes of the keys and links stay in the backups until the backups are deleted (the app keeps the last 14; you delete your own yourself). If you restore one of them, the keys and links apply again: repeat this step then.
 
 With Compose, it is `docker compose exec boardrobe node -e …` each time.
 

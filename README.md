@@ -21,7 +21,7 @@ See what you own and where it is, find a game for tonight, and remember who won.
 
 </div>
 
-Boardrobe is a small web app you host yourself. It is made for the phone, works in any browser and can be added to the home screen. Every person has their own collection and nobody else can see it.
+Boardrobe is a small web app you host yourself. It is made for the phone, works in any browser and can be added to the home screen. Every person has their own collection, and nobody else can see it unless they share a link to their shelf.
 
 ## What you can do
 
@@ -32,6 +32,7 @@ Boardrobe is a small web app you host yourself. It is made for the phone, works 
 | 🤔 **What shall we play?** | Say how many you are and how much time you have, and get one suggestion at a time. |
 | 📅 **Play diary** | Log a play in a few taps: who was there, who won, how it went. |
 | 📊 **Statistics** | What you play most, what has been waiting for a long time and what never reached the table. |
+| 🔗 **Share your shelf** | Send a link and others see your games without an account, for a week, a month or until you delete it. Locations, plays, people and notes stay private. |
 | 🤖 **AI fills it in** | Send a photo of your shelf to Claude or another AI and check what it found. No typing a hundred titles. |
 | 🔒 **Yours** | Runs on your server, no tracking, no ads. Export everything as one file, daily backups included. |
 
