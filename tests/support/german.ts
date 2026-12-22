@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test';
 import { OUTCOME_REASONS } from '../../src/lib/shared/types';
 import { accountFor } from '../../src/lib/server/auth/session';
-import { freshUser, keyFor, provider, restOk, withDb } from './api';
+import { freshUser, keyFor, linkFor, provider, restOk, withDb } from './api';
 import { germanWords, wordsOf } from './vocabulary';
 
 export interface GermanData {
@@ -24,6 +24,9 @@ export interface GermanData {
 	player: number;
 	location: number;
 	category: number;
+	/** Links to the full shelf and to an empty one. */
+	shared: string;
+	sharedEmpty: string;
 }
 
 /** Everything the tests enter. None of these words may be one of the interface, in either language. */
@@ -38,7 +41,8 @@ const ENTERED = [
 	// Names of products, formats and licences
 	'Boardrobe BoardGameGeek GNU Affero General Public License version SIL Open Font brb development',
 	// Written in their own language on purpose
-	'Deutsch English'
+	'Deutsch English',
+	'Kim Silvesterrunde'
 ];
 
 /** A new user as after a first sign-in with a German browser; `keyFor` and `signInAs` find the account. */
@@ -136,10 +140,18 @@ export async function seedGerman(): Promise<GermanData> {
 	const knownKey = keyFor(known);
 	const place = (await restOk(knownKey, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;
 	await restOk(knownKey, 'POST', '/games', { title: TITLES.bare, locationId: place, minPlayers: 2, maxPlayers: 4, maxMinutes: 45, poorPlayers: [4] }, 201);
+	const shared = linkFor(user, { note: 'Silvesterrunde', shownName: 'Kim' });
+	// Two without a note from the same day: their titles have the time.
+	linkFor(user, { lifetime: '7' });
+	linkFor(user, { lifetime: 'none' });
+	const nothing = germanUser('german-nothing');
+	const sharedEmpty = linkFor(nothing);
 	return {
+		shared,
+		sharedEmpty,
 		user,
 		known,
-		nothing: germanUser('german-nothing'),
+		nothing,
 		onlyLocation,
 		oneGame,
 		full,

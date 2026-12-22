@@ -125,7 +125,7 @@ export const archive: Texts['archive'] = {
 
 export const exporting: Texts['exporting'] = {
 	title: 'Kopie sichern',
-	text: 'Eine Datei mit allem, was du eingetragen hast: Orte, Leute, Spiele samt Archiv und alle Partien. Sie ist im Format JSON, damit auch andere Programme sie lesen können. Deine Schlüssel sind nicht dabei, und bei eigenen Bildern steht nur, welche Spiele eins haben.',
+	text: 'Eine Datei mit allem, was du eingetragen hast: Orte, Leute, Spiele samt Archiv und alle Partien. Sie ist im Format JSON, damit auch andere Programme sie lesen können. Deine Schlüssel und die Links zum Teilen sind nicht dabei, und bei eigenen Bildern steht nur, welche Spiele eins haben.',
 	download: 'Datei herunterladen'
 };
 

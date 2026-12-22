@@ -3,6 +3,9 @@ import type { Texts } from '#lib/texts/index.js';
 /** Name of the app, the same in every language. */
 export const appName = 'Boardrobe';
 
+/** Path of the icon for sharing the shelf, in the list of games and under “My stuff”. */
+export const SHARE_ICON = 'M12 15V4M7.5 8.5L12 4l4.5 4.5M5 12.5V20h14v-7.5';
+
 /**
  * The sections of the app with their icons, for the frame around pages and the error page. `news`: a dot on “My stuff”
  * points to “What’s new”.

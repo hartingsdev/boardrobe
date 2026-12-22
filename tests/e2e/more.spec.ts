@@ -32,7 +32,7 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'People', 'Connect agent', 'Save a copy', 'What’s new', 'About and licences', 'Sign out'];
+	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'Share your shelf', 'People', 'Connect agent', 'Save a copy', 'What’s new', 'About and licences', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
 	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Who you play with', 'Your account']);
@@ -40,7 +40,8 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	await expect(entries.nth(1)).toContainText('and 5 more');
 	await expect(entries.nth(2)).toContainText('None yet');
 	await expect(entries.nth(3)).toContainText('Games that left your shelf');
-	await expect(entries.nth(4)).toContainText('Nobody added yet');
+	await expect(entries.nth(4)).toContainText('Show what you have with a link');
+	await expect(entries.nth(5)).toContainText('Nobody added yet');
 	await expect(page.getByText('Boardrobe development', { exact: true })).toBeVisible();
 	for (const name of names.slice(0, -1)) {
 		await page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
@@ -51,10 +52,10 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Ben', 'Anna'] }, 201);
 	await restOk(key, 'POST', `/games/${game.id}/archive`);
 	await page.reload();
-	await expect(entries.nth(4)).toContainText('Anna, Ben');
+	await expect(entries.nth(5)).toContainText('Anna, Ben');
 	for (const name of ['Cem', 'Dana', 'Eva']) await restOk(key, 'POST', '/players', { name }, 201);
 	await page.reload();
-	await expect(entries.nth(4)).toContainText('Anna, Ben, Cem and 2 more');
+	await expect(entries.nth(5)).toContainText('Anna, Ben, Cem and 2 more');
 	await expect(entries.nth(3)).toContainText('1 game no longer on your shelf');
 });
 

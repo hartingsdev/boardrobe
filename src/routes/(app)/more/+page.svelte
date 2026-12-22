@@ -11,7 +11,7 @@
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import type { PageProps } from './$types';
-	import { appName } from '../../nav.js';
+	import { appName, SHARE_ICON } from '../../nav.js';
 
 	const t = useTexts();
 
@@ -122,6 +122,13 @@
 					text: t.more.archiveText(data.archived),
 					icon: 'M3.5 5h17v4h-17zM5 9v11h14V9M10 13h4',
 					palette: 8
+				},
+				{
+					href: '/more/share',
+					label: t.share.title,
+					text: t.share.entry(data.links),
+					icon: SHARE_ICON,
+					palette: 3
 				}
 			]
 		},

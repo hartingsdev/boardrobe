@@ -45,6 +45,7 @@ describe('openDb', () => {
 				'players',
 				'plays',
 				'sessions',
+				'share_links',
 				'tags'
 			].sort()
 		);
@@ -386,11 +387,12 @@ describe('Schema', () => {
 		play(a, g, null, null);
 		db.prepare("INSERT INTO sessions(token_hash, account_id, expires_at) VALUES ('h', ?, 'x')").run(a);
 		db.prepare("INSERT INTO api_keys(account_id, name, key_hash) VALUES (?, 'k', 'kh')").run(a);
+		db.prepare("INSERT INTO share_links(account_id, token, created_at) VALUES (?, 'th', 'x')").run(a);
 		db.prepare("INSERT INTO players(account_id, name, name_key) VALUES (?, 'Anna', 'anna')").run(a);
 
 		db.prepare('DELETE FROM accounts WHERE id = ?').run(a);
 
-		for (const table of ['sessions', 'api_keys', 'players', 'locations', 'games', 'plays']) {
+		for (const table of ['sessions', 'api_keys', 'share_links', 'players', 'locations', 'games', 'plays']) {
 			expect(db.prepare(`SELECT count(*) FROM ${table}`).pluck().get(), table).toBe(0);
 		}
 		expect(db.prepare('SELECT id FROM accounts').pluck().all()).toEqual([b]);
