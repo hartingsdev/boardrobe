@@ -99,6 +99,38 @@ test('after an update a dot leads to “What’s new” and goes once the page h
 	await other.close();
 });
 
+test('a tab from before an update shows the new notes, and only opening the page marks them as seen', async ({ page }) => {
+	const user = unique('stale').replace(' ', '-');
+	await signInAs(page.context(), user);
+	const sub = `${user}-${process.pid}`;
+	const seen = () => withDb((db) => db.prepare('SELECT news_seen FROM accounts WHERE sub = ?').pluck().get(sub));
+	await page.goto('/more');
+	// The update comes while the tab is open: it has no dot and does not know the new notes.
+	withDb((db) => db.prepare('UPDATE accounts SET news_seen = NULL WHERE sub = ?').run(sub));
+	const link = page.getByRole('main').getByRole('link', { name: /What’s new/ });
+	await expect(link.getByRole('img', { name: 'New' })).toHaveCount(0);
+	await link.hover();
+	await page.waitForTimeout(300);
+	expect(seen()).toBeNull();
+
+	// The click loads the page as a whole, in its new version.
+	await page.evaluate(() => Object.assign(window, { old: true }));
+	await link.click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What’s new');
+	expect(await page.evaluate(() => 'old' in window)).toBe(false);
+	expect(seen()).not.toBeNull();
+
+	// Going back to it does not: it shows what the server has by then.
+	await page.getByRole('main').getByRole('link', { name: 'Back: My stuff' }).click();
+	await expect(link).toBeVisible();
+	await page.route('**/more/whats-new/__data.json*', async (route) => {
+		const response = await route.fetch();
+		await route.fulfill({ response, body: (await response.text()).replaceAll('Boardrobe now speaks German.', 'Something newer.') });
+	});
+	await page.goBack();
+	await expect(page.getByRole('main')).toContainText('Something newer.');
+});
+
 test('signing out ends the session and deletes drafts', async ({ page }) => {
 	await account(page);
 	await page.goto('/more');

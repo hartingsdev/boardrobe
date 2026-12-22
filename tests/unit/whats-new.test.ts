@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
+
 import { accountFor } from '#lib/server/auth/session.js';
 import { hasNews, seeNews } from '#lib/server/domain/account.js';
 import german from '#lib/texts/de/index.js';
 import english from '#lib/texts/en/index.js';
+import { getRuntime } from '#lib/server/runtime.js';
+import { load } from '../../src/routes/(app)/more/whats-new/+page.server';
 import { testDb } from '../support/db';
+import { inEnglish } from '../support/texts';
 
 describe('the notes of the versions', () => {
 	const versions = Object.keys(english.whatsNew.notes);
@@ -52,4 +58,13 @@ describe('whether an account has news', () => {
 		db.prepare('UPDATE accounts SET news_seen = NULL').run();
 		expect(hasNews(db, accountFor(db, 'https://id.test', 'new'))).toBe(true);
 	});
+});
+
+it('the page gets its notes from the server, which marks exactly those as seen: an open tab may be older', async () => {
+	const { db, a } = testDb();
+	db.prepare('UPDATE accounts SET news_seen = NULL').run();
+	vi.mocked(getRuntime).mockReturnValue({ db } as ReturnType<typeof getRuntime>);
+	const data = await load({ locals: { ...inEnglish, owner: a } } as unknown as Parameters<typeof load>[0]);
+	expect(data).toEqual({ notes: english.whatsNew.notes });
+	expect(hasNews(db, a)).toBe(false);
 });

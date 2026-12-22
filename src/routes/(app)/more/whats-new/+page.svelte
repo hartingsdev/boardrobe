@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { useTexts } from '#lib/texts/context.js';
 	import SubPage from '../SubPage.svelte';
+	import type { PageProps } from './$types';
 
 	const t = useTexts();
+
+	let { data }: PageProps = $props();
 </script>
 
 <SubPage title={t.whatsNew.title}>
-	{#each Object.entries(t.whatsNew.notes) as [version, notes], index (version)}
+	{#each Object.entries(data.notes) as [version, notes], index (version)}
 		<section aria-labelledby="version-{index}">
 			<h2 id="version-{index}">{t.whatsNew.version(version)}</h2>
 			<ul>

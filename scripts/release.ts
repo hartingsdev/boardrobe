@@ -75,13 +75,20 @@ function versionFor(branch: string): string {
 /** The notes for the people who use the app. The file imports nothing, so Node can run it as it is. */
 const NOTES = 'src/lib/texts/en/whats-new.ts';
 
-/** What the page “What’s new” says about `version` in English. Refuses a version that would tell people nothing. */
+/**
+ * What the page “What’s new” says about `version` in English. Refuses a version that would tell people nothing, or that
+ * would already tell them about a later one.
+ */
 async function newsOf(version: string): Promise<readonly string[]> {
 	if (!existsSync(NOTES)) throw new Refused(`${NOTES} is missing. It tells the people who use the app what is new.`);
 	const { notes } = (await import(pathToFileURL(resolve(NOTES)).href)) as { notes: Record<string, readonly string[]> };
 	const news = notes[version] ?? [];
 	if (!news.length) {
 		throw new Refused(`${NOTES} has no notes for ${version}. Write what is new for the people who use the app, in every language, bring it to main and then to the release branch.`);
+	}
+	const [newest] = Object.keys(notes);
+	if (newest !== version) {
+		throw new Refused(`${NOTES} starts with ${newest}, not with ${version}. A release must not contain the notes of a later version: take them out on the release branch, in every language.`);
 	}
 	return news;
 }

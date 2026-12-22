@@ -30,12 +30,11 @@ function commit(subject: string, path = 'app.txt') {
 	// What a checkout on GitHub brings along.
 	if (git('branch', '--show-current') === 'main') git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 }
-/** The notes for the people who use the app; every version has some here unless a test says otherwise. */
+/** The notes for the people who use the app, the newest version first. */
 function writeNotes(notes: Record<string, string[]>) {
 	mkdirSync(join(repo, 'src/lib/texts/en'), { recursive: true });
 	writeFileSync(join(repo, NOTES), `export const notes = ${JSON.stringify(notes)} as const;\n`);
 }
-const NOTED = Object.fromEntries(['1.1.0', ...Array.from({ length: 12 }, (_, patch) => `1.0.${patch}`)].map((version) => [version, [`New in ${version}.`]]));
 
 /** Sets the tag like the workflow does after a successful release. */
 const released = (version: string) => git('tag', version);
@@ -45,11 +44,18 @@ function run(...args: string[]) {
 	return { status, output: stdout.trim(), problem: stderr.trim() };
 }
 const version = (branch: string) => run('version', branch);
+/** The same with notes for `noted` in place, as every release has them. They are not committed and gone afterwards. */
+function withNotes(noted: string, ...args: string[]) {
+	writeNotes({ [noted]: [`New in ${noted}.`], '0.9.0': ['Old.'] });
+	const result = run(...args);
+	git('checkout', '-q', '--', NOTES);
+	return result;
+}
 
 beforeEach(() => {
 	repo = mkdtempSync(join(tmpdir(), 'boardrobe-release-'));
 	git('init', '-q', '-b', 'main');
-	writeNotes(NOTED);
+	writeNotes({ '1.0.0': ['New in 1.0.0.'] });
 	commit('feat: Begin', 'migrations/0001_init.sql');
 	commit('feat: Second table', 'migrations/0002_second.sql');
 });
@@ -61,11 +67,11 @@ describe('the version of a release branch', () => {
 		expect(version('release/1.0')).toEqual({ status: 0, output: '1.0.0', problem: '' });
 		released('1.0.0');
 		commit('fix: One');
-		expect(version('release/1.0').output).toBe('1.0.1');
+		expect(withNotes('1.0.1', 'version', 'release/1.0').output).toBe('1.0.1');
 		released('1.0.1');
 		commit('fix: Two');
 		commit('fix: Three');
-		expect(version('release/1.0').output).toBe('1.0.2');
+		expect(withNotes('1.0.2', 'version', 'release/1.0').output).toBe('1.0.2');
 	});
 
 	it('counts as numbers, not as text', () => {
@@ -75,22 +81,22 @@ describe('the version of a release branch', () => {
 			released(`1.0.${patch}`);
 		}
 		commit('fix: Next');
-		expect(version('release/1.0').output).toBe('1.0.11');
+		expect(withNotes('1.0.11', 'version', 'release/1.0').output).toBe('1.0.11');
 	});
 
 	it('stays the same when a run is repeated for the same commit', () => {
 		git('switch', '-q', '-c', 'release/1.0');
 		released('1.0.0');
-		expect(version('release/1.0').output).toBe('1.0.0');
+		expect(withNotes('1.0.0', 'version', 'release/1.0').output).toBe('1.0.0');
 	});
 
 	it('gives the number of a failed release to the next attempt', () => {
 		git('switch', '-q', '-c', 'release/1.0');
 		released('1.0.0');
 		commit('fix: Broken');
-		expect(version('release/1.0').output).toBe('1.0.1');
+		expect(withNotes('1.0.1', 'version', 'release/1.0').output).toBe('1.0.1');
 		commit('fix: Repaired');
-		expect(version('release/1.0').output).toBe('1.0.1');
+		expect(withNotes('1.0.1', 'version', 'release/1.0').output).toBe('1.0.1');
 	});
 
 	it('is independent of other lines and other tags', () => {
@@ -99,11 +105,11 @@ describe('the version of a release branch', () => {
 		git('tag', '1.1.0-test');
 		commit('feat: More');
 		git('switch', '-q', '-c', 'release/1.1');
-		expect(version('release/1.1').output).toBe('1.1.0');
+		expect(withNotes('1.1.0', 'version', 'release/1.1').output).toBe('1.1.0');
 		released('1.1.0');
 		git('switch', '-q', '-c', 'release/1.0', '1.0.0');
 		commit('fix: Old line');
-		expect(version('release/1.0').output).toBe('1.0.1');
+		expect(withNotes('1.0.1', 'version', 'release/1.0').output).toBe('1.0.1');
 	});
 
 	it.each(['main', 'release/1', 'release/1.0.0', 'release/01.0', 'release/1.x', 'release/v1.0', 'x/release/1.0', ''])(
@@ -163,6 +169,13 @@ describe('the notes for the people who use the app', () => {
 		expect(version('release/1.0')).toMatchObject({ status: 1, output: '', problem: expect.stringContaining('no notes for 1.0.1') });
 	});
 
+	it('refuses a version while a later one is already in the notes, which would go out with it', () => {
+		writeNotes({ '1.1.0': ['Not released yet.'], '1.0.0': ['First.'] });
+		commit('docs: Notes');
+		git('switch', '-q', '-c', 'release/1.0');
+		expect(version('release/1.0')).toMatchObject({ status: 1, output: '', problem: expect.stringContaining('starts with 1.1.0, not with 1.0.0') });
+	});
+
 	it('refuses a version if the file is not there', () => {
 		rmSync(join(repo, NOTES));
 		commit('chore: Without notes');
@@ -180,7 +193,7 @@ describe('the draft of the release notes', () => {
 	it('starts with what is new for the people who use the app', () => {
 		released('1.0.0');
 		commit('fix: Something technical');
-		const { output } = run('notes', '1.0.1');
+		const { output } = withNotes('1.0.1', 'notes', '1.0.1');
 		expect(output).toMatch(/^## What’s new\n\n- New in 1\.0\.1\.\n\n## Changes\n\n- fix: Something technical\n/);
 	});
 
@@ -188,7 +201,7 @@ describe('the draft of the release notes', () => {
 		released('1.0.0');
 		commit('feat: Third table', 'migrations/0003_third.sql');
 		commit('fix: “Quotes” & $(signs) stay text');
-		const { status, output } = run('notes', '1.1.0');
+		const { status, output } = withNotes('1.1.0', 'notes', '1.1.0');
 		expect(status).toBe(0);
 		expect(output).toContain('- fix: “Quotes” & $(signs) stay text\n- feat: Third table');
 		expect(output).not.toContain('Second table');
@@ -202,14 +215,14 @@ describe('the draft of the release notes', () => {
 		released('1.1.0');
 		git('switch', '-q', '-c', 'release/1.0', '1.0.0');
 		commit('fix: Old line');
-		const { output } = run('notes', '1.0.1');
+		const { output } = withNotes('1.0.1', 'notes', '1.0.1');
 		expect(output).toContain('- fix: Old line');
 		expect(output).not.toContain('Third table');
 		expect(output).toContain('Unchanged, version 2.');
 	});
 
 	it('also works for the first version', () => {
-		const { output } = run('notes', '1.0.0');
+		const { output } = withNotes('1.0.0', 'notes', '1.0.0');
 		expect(output).toContain('First version.');
 		expect(output).toContain('Version 2.');
 	});
