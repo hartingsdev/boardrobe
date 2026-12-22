@@ -191,7 +191,7 @@
 </script>
 
 {#snippet mark(fact: Fact)}
-	{#if isEstimated(fact)}<span aria-hidden="true">*</span><span class="visually-hidden">{` ${t.game.estimatedMark}`}</span>{/if}
+	{#if isEstimated(fact)}<span aria-hidden="true">*</span><span class="visually-hidden">{t.game.estimatedMark}</span>{/if}
 {/snippet}
 
 <!-- One line for all marked facts above it, instead of one for each. -->
