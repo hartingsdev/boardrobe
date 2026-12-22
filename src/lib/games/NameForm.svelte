@@ -7,6 +7,7 @@
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Problem from '#lib/ui/Problem.svelte';
 
 	const t = useTexts();
 
@@ -43,6 +44,7 @@
 <form
 	method="POST"
 	{action}
+	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
 		return sender.send(async () => {
@@ -57,12 +59,13 @@
 	{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 	{#if id !== undefined}<input type="hidden" name="id" value={id} />{/if}
 	<div class="row">
-		<Field {label} error={sender.problem?.message}>
+		<Field {label} error={sender.problem?.field ? sender.problem.message : undefined}>
 			{#snippet children(control)}
 				<input name="name" autocomplete="off" maxlength="200" bind:value={name} {...control} />
 			{/snippet}
 		</Field>
-		<Button type="submit" variant="primary" disabled={sender.busy}>{submitLabel}</Button>
+		<Problem text={sender.problem?.field ? null : sender.problem?.message} />
+		<Button type="submit" variant="primary" busy={sender.busy}>{submitLabel}</Button>
 	</div>
 </form>
 

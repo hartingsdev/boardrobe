@@ -69,6 +69,8 @@ export const players = {
 const merge = {
 	into: 'Merge into',
 	merge: 'Merge',
+	mergeQuestion: ({ name, into }: { name: string; into: string }) => `Merge “${name}” into “${into}”? This can’t be undone.`,
+	confirmMerge: 'Yes, merge',
 	merged: ({ name, into }: { name: string; into: string }) => `“${name}” has been merged into “${into}”.`
 };
 

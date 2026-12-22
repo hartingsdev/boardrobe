@@ -1,0 +1,328 @@
+import { expect, test, type Locator, type Page } from '../support/test';
+import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+import { photo } from '../support/pictures';
+
+// Whoever uses the keyboard or a screen reader goes on from where they are: after an action the focus is on something
+// that is there and can be seen, never on nothing (`body`), from where the browser starts again at the top of the page.
+
+const phone = { width: 390, height: 800 };
+test.use({ viewport: phone });
+
+async function account(page: Page) {
+	const user = unique('focus').replace(' ', '-');
+	await signInAs(page.context(), user);
+	return keyFor(user);
+}
+
+const dialog = (page: Page, name?: string | RegExp) => page.getByRole('dialog', { name });
+const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+const main = (page: Page) => page.getByRole('main');
+/** Holds back the answer for a moment: with a very quick one the browser has not yet taken the focus off a locked button. */
+const slowly = (page: Page, url: RegExp, fail = false) =>
+	page.route(url, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		await (fail ? route.abort() : route.continue());
+	});
+/** Focused and really to be seen, not only somewhere on the page. */
+async function expectFocus(target: Locator) {
+	await expect(target).toBeFocused();
+	await expect(target).toBeInViewport({ ratio: 0.9 });
+}
+
+const plays = async (key: string, game: number, days: number[]) => {
+	for (const day of days) {
+		await restOk(key, 'POST', '/plays', { gameId: game, playedOn: `2026-11-${String(day).padStart(2, '0')}`, note: `Evening ${day}` }, 201);
+	}
+};
+
+test.describe('after something is gone', () => {
+	test('a deleted play: the focus is on the next one, and on the content after the last', async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		await plays(key, game.id, [3, 2, 1]);
+		await page.goto('/diary');
+		const remove = async (note: string) => {
+			await main(page).getByRole('link', { name: new RegExp(note) }).press('Enter');
+			await dialog(page, 'Edit play').getByRole('button', { name: 'Delete' }).press('Enter');
+			await dialog(page, 'Edit play').getByRole('button', { name: 'Yes, delete' }).press('Enter');
+			await expect(toast(page, 'Play deleted.')).toBeVisible();
+		};
+		await remove('Evening 2');
+		await expectFocus(main(page).getByRole('link', { name: /Evening 1/ }));
+		await remove('Evening 1');
+		await expectFocus(main(page).getByRole('link', { name: /Evening 3/ }));
+		await remove('Evening 3');
+		await expect(main(page)).toBeFocused();
+	});
+
+	test('a deleted location and a retired player: the focus is on the neighbour in the list', async ({ page }) => {
+		const key = await account(page);
+		for (const name of ['Attic', 'Basement', 'Cabin']) await newLocation(key, name);
+		await page.goto('/more/locations');
+		await main(page).getByRole('link', { name: /Basement/ }).press('Enter');
+		await dialog(page, 'Basement').getByRole('button', { name: 'Delete' }).press('Enter');
+		await dialog(page, 'Basement').getByRole('button', { name: 'Yes, delete' }).press('Enter');
+		await expect(toast(page, '“Basement” has been deleted.')).toBeVisible();
+		await expectFocus(main(page).getByRole('link', { name: /Cabin/ }));
+
+		for (const name of ['Anna', 'Ben']) await restOk(key, 'POST', '/players', { name }, 201);
+		await page.goto('/more/players');
+		for (const [name, next] of [['Ben', main(page).getByRole('link', { name: /Anna/ })], ['Anna', main(page)]] as const) {
+			await main(page).getByRole('link', { name: new RegExp(name) }).press('Enter');
+			await dialog(page, name).getByRole('button', { name: 'Take off the list' }).press('Enter');
+			await expect(toast(page, `“${name}” is no longer on the list.`)).toBeVisible();
+			await expect(next).toBeFocused();
+		}
+	});
+
+	test('a merged category: the focus is on the neighbour in the list', async ({ page }) => {
+		const key = await account(page);
+		await newGame(key, await newLocation(key), { title: 'Azul', categories: ['Aaa', 'Ccc'] });
+		await page.goto('/more/categories');
+		await main(page).getByRole('link', { name: /^Aaa/ }).press('Enter');
+		const sheet = dialog(page, 'Aaa');
+		await sheet.getByLabel('Merge into').selectOption('Ccc');
+		await sheet.getByRole('button', { name: 'Merge', exact: true }).press('Enter');
+		await sheet.getByRole('button', { name: 'Yes, merge' }).press('Enter');
+		await expect(toast(page, '“Aaa” has been merged into “Ccc”.')).toBeVisible();
+		// One of those every account starts with.
+		await expectFocus(main(page).getByRole('link', { name: /^Abstract/ }));
+	});
+
+	test('marked games: the focus stays on the button, and in the sheet when no game is left', async ({ page }) => {
+		const key = await account(page);
+		const home = await newLocation(key);
+		for (let n = 1; n <= 6; n++) await newGame(key, home, { title: `New ${n}` });
+		await slowly(page, /\/stats/);
+		await page.goto('/stats');
+		const open = page.getByRole('region', { name: 'No play logged yet' });
+		await open.getByRole('checkbox', { name: 'New 1' }).check();
+		await open.getByRole('button', { name: 'Never played' }).press('Enter');
+		await expect(toast(page, '1 game: never played')).toBeVisible();
+		await expect(open.getByRole('button', { name: 'Never played' })).toBeFocused();
+
+		// “Clear selection” takes itself away.
+		await open.getByRole('checkbox', { name: 'New 2' }).check();
+		await open.getByRole('button', { name: 'Clear selection' }).press('Enter');
+		await expect(open.getByRole('checkbox', { name: 'New 2' })).toBeFocused();
+
+		await newGame(key, home, { title: 'New 7' });
+		await page.goto('/stats?list=open');
+		const sheet = dialog(page, 'No play logged yet');
+		await sheet.getByRole('button', { name: 'Select all' }).click();
+		await sheet.getByRole('button', { name: 'Never played' }).press('Enter');
+		await expect(sheet.getByRole('checkbox')).toHaveCount(0);
+		await expect(sheet.getByRole('button', { name: 'Close' })).toBeFocused();
+	});
+
+	test('a picture to be removed and kept after all: the focus goes from one button to the other', async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		const reply = await page.request.post(`/games/${game.id}/image`, {
+			data: await photo(),
+			headers: { 'content-type': 'application/octet-stream', accept: 'application/json' }
+		});
+		expect(reply.status()).toBe(200);
+		await page.goto(`/games/${game.id}/edit`);
+		await page.getByText('Picture and poster').click();
+		const [remove, keep] = ['Remove picture', 'Keep picture'].map((name) => page.getByRole('button', { name }));
+		await remove.press('Enter');
+		await expect(keep).toBeFocused();
+		await keep.press('Enter');
+		await expect(remove).toBeFocused();
+	});
+});
+
+test.describe('after an action that did not work', () => {
+	test('the button keeps the focus, also while its answer is on the way', async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Home');
+		const id = await newLocation(key, 'Basement');
+		await newGame(key, id, { title: 'Azul' });
+		await slowly(page, /\?\/delete/);
+		await page.goto(`/more/locations?edit=${id}`);
+		const sheet = dialog(page, 'Basement');
+		await sheet.getByRole('button', { name: 'Delete' }).press('Enter');
+		const confirm = sheet.getByRole('button', { name: 'Yes, delete' });
+		await confirm.press('Enter');
+		// It still says that it cannot be pressed right now.
+		await expect(confirm).toBeDisabled();
+		await expect(confirm).toBeFocused();
+		await expect(sheet.getByRole('alert')).toContainText('There are still games at this location.');
+		await expect(confirm).toBeEnabled();
+		await expect(confirm).toBeFocused();
+	});
+
+	test('without a connection the forms keep the focus on their button', async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		for (const [path, field, name] of [
+			[`/games/${game.id}/edit`, 'Title', 'Save'],
+			[`/games/${game.id}/expansions/new`, 'Name', 'Add expansion'],
+			[`/diary/new?game=${game.id}`, 'Note', 'Log a play'],
+			['/more/locations', 'New location', 'Add location']
+		]) {
+			await page.goto(path);
+			await slowly(page, /./, true);
+			await page.getByLabel(field, { exact: field !== 'Note' }).fill('Something else');
+			const button = page.getByRole('button', { name, exact: true });
+			await button.press('Enter');
+			await expect(page.getByRole('alert')).toContainText('That didn’t work.');
+			await expect(button, path).toBeFocused();
+			await page.unrouteAll();
+		}
+	});
+});
+
+test.describe('questions', () => {
+	test('a question before deleting belongs to its buttons, and Escape takes it back, not the sheet', async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Home');
+		await newLocation(key, 'Basement');
+		await page.goto('/more/locations');
+		await main(page).getByRole('link', { name: /Basement/ }).press('Enter');
+		const sheet = dialog(page, 'Basement');
+		const remove = sheet.getByRole('button', { name: 'Delete' });
+		await remove.press('Enter');
+		const question = sheet.getByRole('group', { name: 'Delete “Basement”?' });
+		await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+		await expect(question.getByRole('button', { name: 'Yes, delete' })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(question).toHaveCount(0);
+		await expect(sheet).toBeVisible();
+		await expect(remove).toBeFocused();
+		// Without a question Escape closes the sheet as before.
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+	});
+
+	test('the same for rotating a key', async ({ page }) => {
+		await account(page);
+		await page.goto('/more/access');
+		const rotate = page.getByRole('button', { name: 'Rotate: Browser test' });
+		await rotate.press('Enter');
+		const question = page.getByRole('group', { name: 'Replace “Browser test” with a new key?' });
+		await expect(question.getByLabel('How long should it work?')).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(question).toHaveCount(0);
+		await expect(rotate).toBeFocused();
+	});
+
+	test('a new key is announced as what it is', async ({ page }) => {
+		await account(page);
+		await page.goto('/more/access');
+		await page.getByLabel('What is the key for?').fill('Kitchen');
+		await page.getByRole('button', { name: 'Create key', exact: true }).press('Enter');
+		await expect(page.getByRole('group', { name: 'Your new key “Kitchen”' })).toBeFocused();
+	});
+});
+
+test.describe('on the way back', () => {
+	test('saving a play stays at its place in the diary', async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		await plays(key, game.id, Array.from({ length: 25 }, (_, n) => n + 1));
+		await page.goto('/diary');
+		const row = main(page).getByRole('link', { name: /Evening 5$/ });
+		await row.scrollIntoViewIfNeeded();
+		const before = await page.evaluate(() => scrollY);
+		expect(before).toBeGreaterThan(300);
+		await row.press('Enter');
+		await dialog(page, 'Edit play').getByLabel('Note').fill('Evening five');
+		await dialog(page, 'Edit play').getByRole('button', { name: 'Save' }).press('Enter');
+		await expect(toast(page, 'Saved.')).toBeVisible();
+		await expectFocus(main(page).getByRole('link', { name: /Evening five/ }));
+		expect(Math.abs((await page.evaluate(() => scrollY)) - before)).toBeLessThan(100);
+
+		// A new date puts it elsewhere in the list: the focus goes along.
+		await main(page).getByRole('link', { name: /Evening five/ }).press('Enter');
+		await dialog(page, 'Edit play').getByLabel('Date').fill('2026-10-01');
+		await dialog(page, 'Edit play').getByRole('button', { name: 'Save' }).press('Enter');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expectFocus(main(page).getByRole('link', { name: /Evening five/ }));
+	});
+
+	test('logging a play from further down in the diary does not jump to the top', async ({ page }) => {
+		// From 720 px the button is not in the bar that stays: only the address is opened from further down here.
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		await plays(key, game.id, Array.from({ length: 25 }, (_, n) => n + 1));
+		await page.goto('/diary');
+		await page.evaluate(() => scrollTo(0, 900));
+		const opener = main(page).getByRole('link', { name: 'Log a play' });
+		await opener.press('Enter');
+		await dialog(page, 'Log a play').getByLabel('Game', { exact: true }).selectOption('Azul');
+		await dialog(page, 'Log a play').getByRole('button', { name: 'Log a play' }).press('Enter');
+		await expect(toast(page, 'Play logged')).toBeVisible();
+		await expectFocus(opener);
+		expect(await page.evaluate(() => scrollY)).toBeGreaterThan(600);
+	});
+
+	test('“Show older” shows the first of the older plays, not only focuses it', async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		// The 101st begins a month, so that a heading and a calendar come before it.
+		withDb((db) => {
+			const { account_id: id } = db.prepare('SELECT account_id FROM games WHERE id = ?').get(game.id) as { account_id: number };
+			const insert = db.prepare("INSERT INTO plays (account_id, game_id, played_on, note) VALUES (?, ?, date('2026-12-09', ?), ?)");
+			db.transaction(() => {
+				for (let i = 0; i < 130; i++) insert.run(id, game.id, `-${i} days`, `No. ${i}`);
+			})();
+		});
+		await page.goto('/diary');
+		await page.getByRole('link', { name: 'Show older' }).press('Enter');
+		await expectFocus(main(page).getByRole('link', { name: /No\. 100/ }));
+	});
+
+	test('a game opened in the stats, their sheet or the archive leads back to its row', async ({ page }) => {
+		const key = await account(page);
+		const home = await newLocation(key);
+		for (let n = 1; n <= 7; n++) {
+			const game = await newGame(key, home, { title: `Game ${n}` });
+			await restOk(key, 'POST', '/plays', { gameId: game.id }, 201);
+			if (n === 7) await restOk(key, 'POST', `/games/${game.id}/archive`);
+		}
+		for (const [start, title] of [['/stats', 'Game 4'], ['/stats?list=most', 'Game 6'], ['/more/archive', 'Game 7']]) {
+			for (const leave of [() => page.keyboard.press('Escape'), () => page.goBack()]) {
+				await page.goto(start);
+				const scope = start.includes('?') ? dialog(page) : main(page);
+				const row = scope.getByRole('link', { name: new RegExp(title) }).first();
+				await row.press('Enter');
+				// Now it knows where it was opened from.
+				await expect(dialog(page, title).getByRole('link', { name: /^Back/ })).toHaveAttribute('href', start);
+				await leave();
+				await expect(page).toHaveURL(start);
+				await expectFocus(row);
+			}
+		}
+	});
+
+	test('a play opened on the page of a game leads back to its button, closed or saved', async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		await page.goto(`/games/${game.id}`);
+		const log = dialog(page, 'Azul').getByRole('link', { name: 'Log a play' });
+		await log.press('Enter');
+		await dialog(page, 'Log a play').getByRole('button', { name: 'Close' }).press('Enter');
+		await expectFocus(log);
+		await log.press('Enter');
+		await dialog(page, 'Log a play').getByRole('button', { name: 'Log a play' }).press('Enter');
+		await expect(toast(page, 'Play logged')).toBeVisible();
+		await expectFocus(log);
+	});
+
+	test('a play opened from the suggestion leads back to the collection it was asked in', async ({ page }) => {
+		const key = await account(page);
+		await newGame(key, await newLocation(key), { title: 'Azul', minPlayers: 1, maxPlayers: 4, maxMinutes: 45 });
+		await page.goto('/games?minutes=60');
+		const ask = page.getByRole('button', { name: /What shall we play\?/ });
+		await ask.press('Enter');
+		await dialog(page, 'What shall we play?').getByRole('link', { name: 'Let’s play this' }).press('Enter');
+		await expect(dialog(page, 'Log a play')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(page).toHaveURL('/games?minutes=60');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await expectFocus(ask);
+	});
+});

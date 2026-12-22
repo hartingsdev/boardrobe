@@ -4,23 +4,44 @@
 	frame and every open sheet each have an outlet. Only that of the topmost dialog is shown, without a
 	dialog that of the frame. Above a sheet the message is at the top of the window (`top`), so that it
 	never covers the buttons at its bottom, otherwise at the bottom.
+
+	It goes by itself, but not while somebody points at it or has the focus in it. `showProblem('That failed')` stays
+	until it is dismissed or the next message comes: people have to do something about it. If there is a place for it next
+	to the button that was pressed, `Problem` is better.
 -->
 <script module lang="ts">
 	const DURATION = 5000;
 
 	let message = $state.raw<{ id: number; text: string; icon?: string } | null>(null);
 	let outlets = $state.raw<object[]>([]);
-	/** Which outlet first showed which message and thereby had it read out. */
-	let spoken = $state.raw<{ id: number; outlet: object } | null>(null);
+	/** The message that was read out, and the outlet that did, as long as it has not moved on to another one. */
+	let spoken = $state.raw<{ id: number; outlet: object | null } | null>(null);
 	let lastId = 0;
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
 	export function showToast(text: string, icon?: string): void {
+		show(text, icon);
+		if (message) timer = setTimeout(expire, DURATION);
+	}
+
+	export const showProblem = (text: string): void => show(text);
+
+	function show(text: string, icon?: string) {
 		// On the server all requests would share this message.
 		if (typeof document === 'undefined') return;
-		message = { id: ++lastId, text, icon };
 		clearTimeout(timer);
-		timer = setTimeout(dismiss, DURATION);
+		message = { id: ++lastId, text, icon };
+	}
+
+	/**
+	 * A mouse has moved over the message. If it only appeared below a mouse at rest, for example on the button pressed
+	 * for it, nobody is pointing at it.
+	 */
+	let pointed = false;
+
+	function expire() {
+		if (pointed || document.querySelector('.toast:focus-within')) timer = setTimeout(expire, 1000);
+		else dismiss();
 	}
 
 	function dismiss() {
@@ -30,7 +51,8 @@
 </script>
 
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { focusIfLost } from './focus.js';
 	import { useUiTexts } from './texts.js';
 
 	/** `bottom` sits above the bottom bar, `edge` at the bottom edge of a window without a bar. */
@@ -40,26 +62,46 @@
 	let place: HTMLElement;
 	const self = {};
 	const shown = $derived(outlets.at(-1) === self ? message : null);
-	/** When a sheet closes, the message moves on and should not be announced again. */
+	/** When a sheet opens or closes, the message moves on and should not be announced again, there or back here. */
 	const repeated = $derived(
 		shown !== null && spoken !== null && spoken.id === shown.id && spoken.outlet !== self
 	);
 
 	$effect(() => {
-		if (shown && spoken?.id !== shown.id) spoken = { id: shown.id, outlet: self };
+		if (!shown) return;
+		if (spoken?.id !== shown.id) spoken = { id: shown.id, outlet: self };
+		else if (spoken.outlet && spoken.outlet !== self) spoken = { id: shown.id, outlet: null };
 	});
+
+	/** Where the focus came from. */
+	let origin: EventTarget | null = null;
+	async function close() {
+		const focused = place.contains(document.activeElement);
+		dismiss();
+		await tick();
+		if (focused) focusIfLost(origin instanceof Element ? origin : null);
+	}
 
 	onMount(() => {
 		// When a page with an open dialog loads, the dialog's outlet reports before that of the frame.
 		outlets = place.closest('dialog') ? [...outlets, self] : [self, ...outlets];
 		return () => {
+			pointed = false;
 			outlets = outlets.filter((outlet) => outlet !== self);
 		};
 	});
 </script>
 
 <div class={['place', at]} bind:this={place}>
-	<div class="toast">
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div
+		class="toast"
+		onpointermove={({ pointerType }) => (pointed = pointerType === 'mouse')}
+		onpointerleave={() => (pointed = false)}
+		onfocusin={({ relatedTarget }) => {
+			if (!(relatedTarget instanceof Node && place.contains(relatedTarget))) origin = relatedTarget;
+		}}
+	>
 		{#if shown?.icon}
 			{#key shown.id}<svg class="hop" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d={shown.icon} /></svg>{/key}
 		{/if}
@@ -70,7 +112,7 @@
 		</div>
 		{#if shown}
 			{#if repeated}<p>{shown.text}</p>{/if}
-			<button type="button" aria-label={t.dismissMessage} onclick={dismiss}>
+			<button type="button" aria-label={t.dismissMessage} onclick={close}>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 					<path d="M6 6l12 12M18 6L6 18" />
 				</svg>

@@ -3,6 +3,7 @@
 	import { enhance } from '$app/forms';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
+	import Confirm from '#lib/ui/Confirm.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import type { MotifName } from '#lib/shared/types.js';
 	import NamedList from './NamedList.svelte';
@@ -23,6 +24,8 @@
 
 	/** The one to merge with, as chosen in the open sheet. */
 	let target = $state('');
+	const into = $derived(items.find(({ id }) => String(id) === target)?.name ?? '');
+	let asking = $state(false);
 </script>
 
 <SubPage title={words.title}>
@@ -41,9 +44,10 @@
 					method="POST"
 					action="?/merge"
 					use:enhance={sender.send(async () => {
-						const into = items.find(({ id }) => String(id) === target)?.name;
+						const message = words.merged({ name: item.name, into });
 						target = '';
-						await finish(words.merged({ name: item.name, into: `${into}` }));
+						asking = false;
+						await finish(message);
 					})}
 				>
 					<input type="hidden" name="id" value={item.id} />
@@ -52,7 +56,7 @@
 						hint={words.mergeHint(item.name)}
 					>
 						{#snippet children(control)}
-							<select name="targetId" required bind:value={target} {...control}>
+							<select name="targetId" required bind:value={target} onchange={() => (asking = false)} {...control}>
 								<option value="">{words.choose}</option>
 								{#each items.filter(({ id }) => id !== item.id) as { id, name } (id)}
 									<option value={String(id)}>{name}</option>
@@ -60,7 +64,9 @@
 							</select>
 						{/snippet}
 					</Field>
-					<Button type="submit" disabled={sender.busy || !target}>{words.merge}</Button>
+					<Confirm label={words.merge} question={words.mergeQuestion({ name: item.name, into })} variant="secondary" disabled={!target} bind:asking>
+						<Button type="submit" variant="danger" busy={sender.busy}>{words.confirmMerge}</Button>
+					</Confirm>
 				</form>
 			{/if}
 		{/snippet}

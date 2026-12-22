@@ -4,11 +4,13 @@
 	import { enhance } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import type { ExpansionFormValues } from '#lib/games/expansion-form.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Problem from '#lib/ui/Problem.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 
 	const t = useTexts();
@@ -40,6 +42,8 @@
 		sender.problem && !sender.at(...Object.keys(values)) ? sender.problem.message : null
 	);
 
+	const changed = $derived((Object.keys(values) as (keyof ExpansionFormValues)[]).some((name) => current[name].trim() !== values[name].trim()));
+
 	const submit = sender.send(async (result) => {
 		if (result.type !== 'redirect') return;
 		const message = done(current.name.trim());
@@ -61,12 +65,12 @@
 <form
 	method="POST"
 	{action}
+	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
 		return submit(input);
 	}}
 >
-	{#if general}<p class="general" role="alert">{general}</p>{/if}
 	{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 
 	<Field label={t.common.name} hint={t.expansionForm.nameHint} error={sender.at('name')}>
@@ -90,21 +94,19 @@
 		{@render number('maxMinutes', t.gameForm.maxMinutes)}
 	</div>
 
+	<Problem text={general} />
 	<div class="buttons">
-		<Button type="submit" variant="primary" disabled={sender.busy}>{submitLabel}</Button>
+		<Button type="submit" variant="primary" busy={sender.busy}>{submitLabel}</Button>
 		<Button href={cancelHref}>{t.common.cancel}</Button>
 	</div>
 </form>
+<LeaveGuard unsaved={changed} />
 
 <style>
 	form {
 		display: grid;
 		gap: var(--s-field);
 		max-width: 36rem;
-	}
-	.general {
-		color: var(--danger);
-		font-weight: 600;
 	}
 	.pair {
 		display: grid;

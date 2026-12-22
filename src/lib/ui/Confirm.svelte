@@ -5,6 +5,9 @@
 	<Confirm label="Delete" question="Really delete?">
 		<form method="POST"><Button type="submit" variant="danger">Yes, delete</Button></form>
 	</Confirm>
+
+	The question names the group of its buttons, so that a screen reader says it along with the focused one. Escape takes
+	the question back, not the dialog around it.
 -->
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
@@ -16,15 +19,18 @@
 		/** More precise name of the button for screen readers, when several share the same label. */
 		description?: string;
 		question: string;
+		variant?: 'secondary' | 'danger';
+		disabled?: boolean;
 		/** Whether it is asking right now. */
 		asking?: boolean;
 		children: Snippet;
 	}
 
-	let { label, description, question, asking = $bindable(false), children }: Props = $props();
+	let { label, description, question, variant = 'danger', disabled, asking = $bindable(false), children }: Props = $props();
 
 	const t = useUiTexts();
 
+	const id = $props.id();
 	let root: HTMLElement;
 
 	async function ask(value: boolean) {
@@ -32,17 +38,25 @@
 		await tick();
 		root.querySelector('button')?.focus();
 	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !asking) return;
+		event.preventDefault();
+		event.stopPropagation();
+		void ask(false);
+	}
 </script>
 
-<div bind:this={root}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div bind:this={root} role={asking ? 'group' : undefined} aria-labelledby={asking ? id : undefined} {onkeydown}>
 	{#if asking}
-		<p>{question}</p>
+		<p {id}>{question}</p>
 		<div class="choice">
 			<Button onclick={() => ask(false)}>{t.cancel}</Button>
 			{@render children()}
 		</div>
 	{:else}
-		<Button variant="danger" aria-label={description} onclick={() => ask(true)}>{label}</Button>
+		<Button {variant} {disabled} aria-label={description} onclick={() => ask(true)}>{label}</Button>
 	{/if}
 </div>
 

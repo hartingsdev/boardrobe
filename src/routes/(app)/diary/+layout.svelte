@@ -39,7 +39,10 @@
 		const before = shownPlays(from.url);
 		if (before >= shown) return;
 		await tick();
-		list?.querySelectorAll<HTMLElement>('li a')[before]?.focus({ preventScroll: true });
+		const first = list?.querySelectorAll<HTMLElement>('li a')[before];
+		first?.focus({ preventScroll: true });
+		// If it begins a month, a heading and a calendar have pushed it down.
+		first?.scrollIntoView({ block: 'nearest' });
 	});
 </script>
 

@@ -29,7 +29,7 @@
 	);
 </script>
 
-<div class="field">
+<div class="field" data-invalid={error ? '' : undefined}>
 	<label for={id}>{label}</label>
 	{#if hint}<p class="hint" id="{id}-hint">{hint}</p>{/if}
 	{@render children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}

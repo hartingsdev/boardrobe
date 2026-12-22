@@ -46,7 +46,7 @@
 	{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
 	<Confirm label={t.common.delete} question={t.expansionForm.deleteQuestion}>
 		<form method="POST" action={action('delete')} use:enhance={remove}>
-			<Button type="submit" variant="danger" disabled={removal.busy}>{t.common.confirmDelete}</Button>
+			<Button type="submit" variant="danger" busy={removal.busy}>{t.common.confirmDelete}</Button>
 		</form>
 	</Confirm>
 </div>

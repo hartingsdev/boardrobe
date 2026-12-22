@@ -4,6 +4,7 @@ import { onMount } from 'svelte';
 import type { ActionResult } from '$app/forms';
 import { page } from '$app/state';
 import { dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
+import { leaveFor } from '#lib/games/leaving.js';
 import { isOutdated, serverAnsweredIn } from '#lib/games/page-language.js';
 import type { Language, Texts } from '#lib/texts/index.js';
 
@@ -50,7 +51,7 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 export function reloadedForLanguage(language: Language | undefined, ...drafts: (Draft | undefined)[]): boolean {
 	if (language) serverAnsweredIn(language);
 	if (!isOutdated() || !drafts.every((draft) => draft?.save())) return false;
-	location.reload();
+	leaveFor(null);
 	return true;
 }
 
@@ -91,6 +92,6 @@ export function handleProblem(
 	if (draft && !draft.save()) {
 		return t.common.signedOutElsewhere;
 	}
-	location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+	leaveFor(`/auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 	return null;
 }

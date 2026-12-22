@@ -99,6 +99,9 @@ export const playForm = {
 	addPlayer: (name: string) => `Add “${name}” to People`,
 	newPlayer: 'new',
 	guest: 'guest',
+	/** Only read out. */
+	guestAdded: (name: string) => `${name} added as a guest.`,
+	playerAdded: (name: string) => `${name} will be added to People.`,
 	askTogether: 'Did you win?',
 	askWinners: 'Who won?',
 	askOutcome: 'How was it today?',

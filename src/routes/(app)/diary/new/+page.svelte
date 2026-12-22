@@ -46,7 +46,7 @@
 					writeDraft(tabStorage(), EDIT_DRAFT, place, { ...values, requestId: '' });
 				}
 				// Back should not lead into the form again.
-				await goto(result.location, { replace: true, refreshAll: true });
+				await goto(result.location, { replace: true, refreshAll: true, reset: false });
 				// Only afterwards: the sheet would take the message with it before it has been read out.
 				if (!differs) showToast(t.playForm.logged, MEEPLE);
 			}}

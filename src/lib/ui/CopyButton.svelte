@@ -2,7 +2,7 @@
 <script lang="ts">
 	import Button from './Button.svelte';
 	import { useUiTexts } from './texts.js';
-	import { showToast } from './Toast.svelte';
+	import { showProblem, showToast } from './Toast.svelte';
 
 	let { value, label }: { value: string; label: string } = $props();
 	const t = useUiTexts();
@@ -13,7 +13,7 @@
 			await navigator.clipboard.writeText(value);
 			showToast(t.copied);
 		} catch {
-			showToast(t.copyFailed);
+			showProblem(t.copyFailed);
 		}
 	}
 </script>

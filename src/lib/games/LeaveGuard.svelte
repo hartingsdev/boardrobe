@@ -1,0 +1,91 @@
+<!--
+	Asks before entries are lost, whichever way somebody leaves the page: with a link, the arrow, the browser's Back, or by
+	closing the tab, where only the browser itself can ask. What the app does by itself passes: `goto` after saving,
+	and `leaveFor`. For a way of its own, such as closing a sheet, a component calls `ask`.
+-->
+<script lang="ts">
+	import { tick } from 'svelte';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
+	import { isLeavingIntended } from '#lib/games/leaving.js';
+	import { useTexts } from '#lib/texts/context.js';
+	import Button from '#lib/ui/Button.svelte';
+	import Sheet from '#lib/ui/Sheet.svelte';
+
+	const t = useTexts();
+
+	interface Props {
+		/** Leaving would lose something. */
+		unsaved: boolean;
+		/** Without these four it asks about entries. */
+		title?: string;
+		text?: string;
+		stay?: string;
+		leave?: string;
+	}
+
+	let {
+		unsaved,
+		title = t.common.discardTitle,
+		text,
+		stay = t.common.keepEditing,
+		leave = t.common.discard
+	}: Props = $props();
+
+	let asking = $state(false);
+	let proceed: () => void = () => {};
+	/** Has been asked and answered; counts until the next page is there. */
+	let passing = false;
+
+	/** Asks; `then` runs if the entries may go, and may leave the page. */
+	export async function ask(then: () => void) {
+		proceed = then;
+		// Open anew in case the question is already open: the sheet it is about may lie on top of it by now.
+		asking = false;
+		await tick();
+		asking = true;
+	}
+
+	function discard() {
+		asking = false;
+		passing = true;
+		proceed();
+	}
+
+	beforeNavigate((navigation) => {
+		if (!unsaved || passing || navigation.type === 'goto') return;
+		if (navigation.type === 'leave') {
+			if (!isLeavingIntended()) navigation.cancel();
+			return;
+		}
+		const { from, to } = navigation;
+		if (!to || (from && from.url.pathname + from.url.search === to.url.pathname + to.url.search)) return;
+		navigation.cancel();
+		const { href } = to.url;
+		const steps = navigation.type === 'popstate' ? navigation.delta : 0;
+		void ask(() => {
+			if (steps) history.go(steps);
+			else if (navigation.willUnload) location.assign(href);
+			else void goto(href);
+		});
+	});
+	afterNavigate(() => void (passing = false));
+</script>
+
+<Sheet bind:open={asking} {title}>
+	{#if text}<p>{text}</p>{/if}
+	<div class="choice">
+		<Button autofocus onclick={() => (asking = false)}>{stay}</Button>
+		<Button variant="danger" onclick={discard}>{leave}</Button>
+	</div>
+</Sheet>
+
+<style>
+	p {
+		margin-bottom: var(--s4);
+	}
+	.choice {
+		display: flex;
+		flex-wrap: wrap;
+		gap: var(--s2);
+	}
+</style>

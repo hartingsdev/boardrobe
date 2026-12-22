@@ -19,6 +19,7 @@
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Problem from '#lib/ui/Problem.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 	import TokenField from '#lib/ui/TokenField.svelte';
 
@@ -150,7 +151,7 @@
 	const asksResult = $derived(together || current.company.length > 0);
 
 	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'guests', 'outcome', 'outcomeReasons', 'note'];
-	/** Only while their question is there; otherwise the message stands at the top. */
+	/** Only while their question is there; otherwise the message stands above the buttons. */
 	const asked = $derived([...(expansions.length ? ['expansionIds'] : []), ...(asksResult ? ['winners', 'won'] : [])]);
 	const general = $derived(sender.problem && !sender.at(...fields, ...asked) ? sender.problem.message : null);
 
@@ -169,12 +170,12 @@
 <form
 	method="POST"
 	{action}
+	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
 		return sender.send((result) => done(result, snapshot()), draft)(input);
 	}}
 >
-	{#if general}<p class="general" role="alert">{general}</p>{/if}
 	{#if notice}<p role="status">{notice(restored)}</p>{:else if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 	{#if !play}<input type="hidden" name="requestId" value={current.requestId} />{/if}
 
@@ -196,7 +197,7 @@
 	</Field>
 
 	{#if expansions.length}
-		<fieldset aria-describedby={sender.at('expansionIds') ? `${uid}-expansions-error` : undefined}>
+		<fieldset data-invalid={sender.at('expansionIds') ? '' : undefined} aria-describedby={sender.at('expansionIds') ? `${uid}-expansions-error` : undefined}>
 			<legend>{t.playForm.expansions} <span>{t.common.optional}</span></legend>
 			<div class="chips">
 				{#each expansions as { id, name } (id)}
@@ -274,6 +275,10 @@
 				}
 			}
 		]}
+		added={(name) => {
+			const one = companion(name);
+			return !one || one.id !== null ? undefined : one.join ? t.playForm.playerAdded(name) : t.playForm.guestAdded(name);
+		}}
 		note={(name) => {
 			const one = companion(name);
 			return !one || one.id !== null ? undefined : one.join ? t.playForm.newPlayer : t.playForm.guest;
@@ -289,7 +294,7 @@
 	/>
 
 	{#if asksResult}
-		<fieldset aria-describedby={resultError ? `${uid}-result-error` : undefined}>
+		<fieldset data-invalid={resultError ? '' : undefined} aria-describedby={resultError ? `${uid}-result-error` : undefined}>
 			<legend>{together ? t.playForm.askTogether : t.playForm.askWinners} <span>{t.common.optional}</span></legend>
 			<div class="chips">
 				{#if together}
@@ -311,7 +316,7 @@
 		</fieldset>
 	{/if}
 
-	<fieldset aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
+	<fieldset data-invalid={outcomeError ? '' : undefined} aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
 		<legend>{t.playForm.askOutcome} <span>{t.common.optional}</span></legend>
 		<div class="chips">
 			{#each OUTCOMES as outcome (outcome)}
@@ -352,7 +357,8 @@
 	</Field>
 
 	<div class="buttons">
-		<Button type="submit" variant="primary" disabled={sender.busy}>
+		{#if general}<div class="problem"><Problem text={general} /></div>{/if}
+		<Button type="submit" variant="primary" busy={sender.busy}>
 			{play ? t.common.save : t.diary.log}
 		</Button>
 		<Button onclick={cancel}>{t.common.cancel}</Button>
@@ -402,6 +408,9 @@
 		background: var(--bg);
 		/* Also covers the bottom padding of the sheet, below which fields would otherwise show through. */
 		box-shadow: 0 calc(var(--s5) + env(safe-area-inset-bottom)) var(--bg);
+	}
+	.buttons > .problem {
+		flex-basis: 100%;
 	}
 	/* Both fit in one row even at 320 px. */
 	.buttons > :global(.button) {

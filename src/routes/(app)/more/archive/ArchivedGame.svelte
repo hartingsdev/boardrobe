@@ -43,6 +43,7 @@
 		<form
 			method="POST"
 			action="?/restore"
+			{@attach sender.corrections}
 			use:enhance={sender.send(() => finish(t.archive.restored({ title: game.title, location: `${target}` })))}
 		>
 			<input type="hidden" name="id" value={game.id} />
@@ -56,7 +57,7 @@
 					{/snippet}
 				</Field>
 			{/if}
-			<Button type="submit" aria-label={t.archive.restoreNamed(game.title)} disabled={sender.busy}>
+			<Button type="submit" aria-label={t.archive.restoreNamed(game.title)} busy={sender.busy}>
 				{t.archive.restore}
 			</Button>
 		</form>
@@ -72,7 +73,7 @@
 				use:enhance={sender.send(() => finish(t.common.deleted(game.title)))}
 			>
 				<input type="hidden" name="id" value={game.id} />
-				<Button type="submit" variant="danger" disabled={sender.busy}>{t.common.confirmDelete}</Button>
+				<Button type="submit" variant="danger" busy={sender.busy}>{t.common.confirmDelete}</Button>
 			</form>
 		</Confirm>
 	{/if}

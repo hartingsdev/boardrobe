@@ -10,6 +10,7 @@
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
+	import { focusIfLost, neighbourOf } from '#lib/ui/focus.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../../LinkedSheet.svelte';
 	import type { PageProps } from './$types';
@@ -25,9 +26,16 @@
 	const theme = $derived(headerStyle(data.games.find(({ id }) => id === chosen)));
 	const removal = new Sender(t);
 
+	/** This play in the diary below. */
+	const row = (id: number) => document.querySelector(`li a[href="/diary/${id}"], li a[href^="/diary/${id}?"]`);
+
 	const done = (message: string) => async (result: ActionResult) => {
 		if (result.type !== 'redirect') return;
-		await goto(result.location, { replace: true, refreshAll: true });
+		const { id } = data.play;
+		const next = neighbourOf(row(id));
+		await goto(result.location, { replace: true, refreshAll: true, reset: false });
+		// With another date it is elsewhere in the list, deleted it is gone.
+		focusIfLost(row(id) ?? next());
 		// Only afterwards: the sheet would take the message with it before it has been read out.
 		showToast(message);
 	};
@@ -62,7 +70,7 @@
 			{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
 			<Confirm label={t.common.delete} question={t.playForm.deleteQuestion}>
 				<form method="POST" action={action('delete')} use:enhance={removal.send(done(t.playForm.deleted))}>
-					<Button type="submit" variant="danger" disabled={removal.busy}>{t.common.confirmDelete}</Button>
+					<Button type="submit" variant="danger" busy={removal.busy}>{t.common.confirmDelete}</Button>
 				</form>
 			</Confirm>
 		</div>

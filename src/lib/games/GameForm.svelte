@@ -15,8 +15,12 @@
 		type CountList,
 		type GameFormValues,
 		mergedValues,
+		sameValues,
 		weightComplexity
 	} from '#lib/games/form.js';
+	import { onCorrection } from '#lib/games/corrections.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
+	import { leaveFor } from '#lib/games/leaving.js';
 	import PictureField from '#lib/games/PictureField.svelte';
 	import { imageUrl } from '#lib/shared/picture.js';
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
@@ -27,9 +31,10 @@
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Problem from '#lib/ui/Problem.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
 	import { adopt } from '#lib/ui/suggestions.js';
-	import { showToast } from '#lib/ui/Toast.svelte';
+	import { showProblem, showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 	import TokenField from '#lib/ui/TokenField.svelte';
 
@@ -72,17 +77,23 @@
 		players,
 		ratedOn = null,
 		estimated = [],
-		error,
+		error: rejected,
 		submitLabel,
 		cancelHref,
 		done,
 		picture
 	}: Props = $props();
 
+	/** The rejection whose field has been changed since. */
+	let corrected = $state.raw<Props['error']>(null);
+	const error = $derived(rejected === corrected ? null : rejected);
+
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
 	// Belongs to the inputs: it stays as long as they do, even if the page loads its data again.
 	let basis = $state(untrack(() => before));
+	/** What the form holds without anything entered; when changing a game, `basis` says that. */
+	let blank = $state.raw(untrack(() => values));
 	/** What was sent when no answer came: it may be saved or not. */
 	let unanswered: GameFormValues | null = null;
 	/** A category still in the field, not taken yet. */
@@ -123,6 +134,7 @@
 	// The picture does not go with the form but afterwards as a request of its own. It cannot be kept in a
 	// draft; the draft only remembers that one was chosen, so that the message can say so.
 	let fileInput = $state<HTMLInputElement>();
+	let pictureChosen = $state(false);
 	let removing = $state(false);
 	let pictureError = $state<string | null>(null);
 	let pictureLost = $state(false);
@@ -141,6 +153,11 @@
 			pictureLost = stored.chosen;
 			removing = stored.removing;
 		}
+	);
+
+	/** A picture on its way is not lost by leaving: it goes on, and a message says how it went. */
+	const unsaved = $derived(
+		!sameValues(basis === undefined ? blank : JSON.parse(basis), entered()) || (sending === null && (removing || pictureChosen))
 	);
 
 	const fields = [
@@ -273,6 +290,7 @@
 				// If the form stays open, what was just saved is the new starting point. It need not contain what others
 				// have changed: saving again finds that by itself, because this form did not touch it.
 				if (basis !== undefined) basis = JSON.stringify(sent);
+				blank = sent;
 				unanswered = null;
 				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
 				// When adding, the way leads to the form of the new game; when editing it stays this page.
@@ -285,7 +303,7 @@
 				// Whoever has left the form in the meantime is not sent anywhere again. They still learn that only the
 				// picture is missing, at the place where they are now.
 				if (!formElement.isConnected) {
-					if (!outcome.ok) showToast(t.pictures.savedWithout(outcome.message));
+					if (!outcome.ok) showProblem(t.pictures.savedWithout(outcome.message));
 					return;
 				}
 				if (outcome.ok) {
@@ -301,7 +319,7 @@
 				// The notice survives signing in and appears on the form it leads back to. If the browser forbids the
 				// storage, it cannot carry anything along: then things go on below, without jumping to the sign-in.
 				if (outcome.expired && saved !== null && pictureNotice.leave(editUrl, text)) {
-					location.assign(`/auth/login?next=${encodeURIComponent(editUrl)}`);
+					leaveFor(`/auth/login?next=${encodeURIComponent(editUrl)}`);
 					return;
 				}
 				if (picture) {
@@ -314,7 +332,7 @@
 				// A new game already exists now; a second attempt here would create a duplicate. The way leads to its
 				// form, and the notice comes along. If the browser cannot store it, a toast carries it across the
 				// change.
-				if (!pictureNotice.leave(editUrl, text)) showToast(text);
+				if (!pictureNotice.leave(editUrl, text)) showProblem(text);
 				await goto(editUrl, { replace: true, refreshAll: true });
 				return;
 			}
@@ -340,8 +358,7 @@
 	};
 </script>
 
-<form method="POST" use:enhance={submit}>
-	{#if general}<p class="general" role="alert">{general}</p>{/if}
+<form method="POST" use:enhance={submit} {@attach onCorrection(() => (corrected = rejected))}>
 	{#if restored}<p role="status">{pictureLost ? t.pictures.notKept : t.common.entriesKept}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if basis !== undefined}<input type="hidden" name="before" value={basis} />{/if}
@@ -439,9 +456,9 @@
 	</div>
 
 	<div class="complexity">
-		{#if follows}
-			<p class="follows" aria-live="polite">{t.gameForm.complexityFollows(follows)}</p>
-		{:else}
+		<!-- The live region is there from the start: one that only appears along with its text often stays silent. -->
+		<p class={['follows', !follows && 'idle']} aria-live="polite">{follows ? t.gameForm.complexityFollows(follows) : ''}</p>
+		{#if !follows}
 			<Segmented
 				label={t.gameForm.complexity}
 				name="complexity"
@@ -490,7 +507,8 @@
 
 	{#snippet summary(group: Group, title: string)}
 		<summary>
-			<span>{title}</span>
+			<!-- The space belongs to the title for the same reason as in `Words`. -->
+			<span>{title}{filled(group) ? ' ' : ''}</span>
 			{#if filled(group)}<small>{t.gameForm.filledIn(filled(group))}</small>{/if}
 		</summary>
 	{/snippet}
@@ -587,6 +605,7 @@
 				<PictureField
 					current={picture ? imageUrl({ id: picture.gameId, imageId: picture.imageId }, 'large') : null}
 					bind:input={fileInput}
+					bind:picked={pictureChosen}
 					bind:removing
 					bind:error={pictureError}
 				/>
@@ -642,12 +661,14 @@
 	<!-- From 720 px the preview stands beside the whole form, on a phone in its group. -->
 	<div class="preview" aria-hidden="true" data-testid="preview"><div><Poster game={preview} /></div></div>
 
+	<Problem text={general} />
 	<div class="buttons">
-		<Button type="submit" variant="primary" disabled={busy}>{submitLabel}</Button>
+		<Button type="submit" variant="primary" {busy}>{submitLabel}</Button>
 		<Button href={cancelHref}>{t.common.cancel}</Button>
 	</div>
 	<p class="sending" role="status">{sending === 'send' ? t.pictures.sending : sending === 'remove' ? t.pictures.removing : ''}</p>
 </form>
+<LeaveGuard {unsaved} />
 
 <style>
 	form {
@@ -665,10 +686,6 @@
 		grid-template-columns: 96px minmax(0, 1fr);
 		gap: var(--s4);
 		align-items: center;
-	}
-	.general {
-		color: var(--danger);
-		font-weight: 600;
 	}
 	.pair {
 		display: grid;
@@ -734,6 +751,10 @@
 	}
 	.follows {
 		font-weight: 650;
+	}
+	/* Takes no room in the grid, and no gap. */
+	.idle {
+		position: absolute;
 	}
 	.groups {
 		border-top: 1px solid var(--line);

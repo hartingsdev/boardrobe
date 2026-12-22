@@ -15,7 +15,7 @@
 	import type { Estimable, Game } from '#lib/shared/types.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
-	import { showToast } from '#lib/ui/Toast.svelte';
+	import { showProblem, showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 
 	const t = useTexts();
@@ -143,10 +143,10 @@
 			return async ({ result, update }) => {
 				try {
 					if (result.type === 'failure') {
-						showToast(result.data?.message ?? t.common.failed);
+						showProblem(result.data?.message ?? t.common.failed);
 					} else if (result.type === 'error') {
 						const message = handleProblem(t, result, t.common.failedTryAgain);
-						if (message) showToast(message);
+						if (message) showProblem(message);
 					} else {
 						// The game is gone: Back should no longer lead there.
 						if (result.type === 'redirect') {

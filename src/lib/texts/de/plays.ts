@@ -93,6 +93,8 @@ export const playForm: Texts['playForm'] = {
 	addPlayer: (name) => `„${name}“ zu deinen Leuten`,
 	newPlayer: 'neu',
 	guest: 'Gast',
+	guestAdded: (name) => `${name} ist als Gast dabei.`,
+	playerAdded: (name) => `${name} kommt zu deinen Leuten.`,
 	askTogether: 'Habt ihr gewonnen?',
 	askWinners: 'Wer hat gewonnen?',
 	askOutcome: 'Wie war’s heute?',

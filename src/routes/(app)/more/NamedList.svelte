@@ -17,6 +17,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import { focusIfLost, neighbourOf } from '#lib/ui/focus.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../LinkedSheet.svelte';
 
@@ -46,6 +47,14 @@
 
 	const editing = $derived(items.find(({ id }) => String(id) === page.url.searchParams.get('edit')));
 	const sender = new Sender(t);
+	let list = $state<HTMLElement>();
+	/** The row to go on from if the one whose sheet was open is gone. */
+	let next: ReturnType<typeof neighbourOf> | undefined;
+	// The sheet closes and the list is loaded anew, and either may come last. Only then is the focus lost.
+	$effect(() => {
+		void [items, editing];
+		if (next) void tick().then(() => focusIfLost(next?.()));
+	});
 	/** The sheet holds a changed name that closing would lose. */
 	let renaming = $state(false);
 
@@ -56,9 +65,9 @@
 	 */
 	async function finish(close: () => void, message: string, discards = true) {
 		if (discards) renaming = false;
+		next = neighbourOf(list?.querySelector(`a[href="?edit=${editing?.id}"]`));
 		close();
 		await refreshAll();
-		await tick();
 		showToast(message);
 	}
 </script>
@@ -74,10 +83,13 @@
 />
 
 {#if items.length}
-	<ul>
+	<ul bind:this={list}>
 		{#each items as item (item.id)}
 			<li>
-				<a href="?edit={item.id}" data-sveltekit-reset="false" onclick={() => (sender.problem = null)}>
+				<a href="?edit={item.id}" data-sveltekit-reset="false" onclick={() => {
+						sender.problem = null;
+						next = undefined;
+					}}>
 					<span class="name">
 						<b>{item.name}</b>
 						{#if facts}<small>{facts(item)}</small>{/if}
@@ -118,7 +130,7 @@
 								use:enhance={sender.send(() => finish(close, t.common.deleted(item.name)))}
 							>
 								<input type="hidden" name="id" value={item.id} />
-								<Button type="submit" variant="danger" disabled={sender.busy}>{t.common.confirmDelete}</Button>
+								<Button type="submit" variant="danger" busy={sender.busy}>{t.common.confirmDelete}</Button>
 							</form>
 						</Confirm>
 					</div>

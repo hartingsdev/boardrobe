@@ -2,6 +2,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { DEFAULT_LIFETIME, type Lifetime } from '#lib/shared/key-life.js';
@@ -168,8 +169,8 @@
 				{t.access.keysText}
 			</p>
 			{#if created}
-				<div class="created" tabindex="-1" bind:this={panel}>
-					<h3>{t.access.newKey(created.name)}</h3>
+				<div class="created" role="group" aria-labelledby="new-key" tabindex="-1" bind:this={panel}>
+					<h3 id="new-key">{t.access.newKey(created.name)}</h3>
 					<p>{t.access.copyNow}</p>
 					<code>{created.secret}</code>
 					<div class="buttons">
@@ -181,6 +182,7 @@
 				<form
 					method="POST"
 					action="?/create"
+					{@attach creating.corrections}
 					use:enhance={(input) => {
 						restored = false;
 						return creating.send(async (result) => {
@@ -199,7 +201,7 @@
 					<KeyLife bind:lifetime={values.lifetime} bind:until={values.until} today={data.today} sender={creating} />
 					<label><input type="checkbox" name="readOnly" bind:checked={values.readOnly} /> {t.access.readOnly}</label>
 					{#if creating.problem && !creating.problem.field}<p class="problem" role="alert">{creating.problem.message}</p>{/if}
-					<Button type="submit" variant="primary" disabled={!ready || creating.busy}>{t.access.create}</Button>
+					<Button type="submit" variant="primary" disabled={!ready} busy={creating.busy}>{t.access.create}</Button>
 				</form>
 			{/if}
 
@@ -243,7 +245,7 @@
 											})}
 										>
 											<input type="hidden" name="id" value={id} />
-											<Button type="submit" variant="danger" disabled={revoking.busy}>{t.access.confirmRevoke}</Button>
+											<Button type="submit" variant="danger" busy={revoking.busy}>{t.access.confirmRevoke}</Button>
 										</form>
 									</Confirm>
 								{/if}
@@ -255,6 +257,13 @@
 		</section>
 	</div>
 </SubPage>
+<LeaveGuard
+	unsaved={created !== null}
+	title={t.access.leaveTitle}
+	text={t.access.copyNow}
+	stay={t.access.stay}
+	leave={t.access.leave}
+/>
 
 <style>
 	ol {

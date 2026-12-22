@@ -1,5 +1,6 @@
 import { tick } from 'svelte';
 import type { ActionResult, SubmitFunction } from '$app/forms';
+import { onCorrection } from '#lib/games/corrections.js';
 import { handleProblem, reloadedForLanguage, type Draft } from '#lib/games/submit.js';
 import type { Texts } from '#lib/texts/index.js';
 
@@ -15,6 +16,11 @@ export class Sender {
 	constructor(t: Texts) {
 		this.#t = t;
 	}
+
+	/** For `{@attach …}` at the form: the message at a field goes as soon as the field is changed. */
+	readonly corrections = onCorrection(() => {
+		if (this.problem?.field) this.problem = null;
+	});
 
 	/** The message for one of these fields, otherwise nothing. */
 	at(...fields: string[]): string | undefined {

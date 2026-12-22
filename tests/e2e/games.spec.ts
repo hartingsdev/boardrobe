@@ -1833,8 +1833,9 @@ test('if saving fails, categories stay, also one that was still in the field', a
 	await page.route('**/edit*', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByText(/Your entries are still here/)).toBeVisible();
-	await expect(chips(page)).toHaveText(['Family']);
-	await expect(field(page)).toHaveValue('Draf');
+	// Pressing the button left the field, and that took it in.
+	await expect(chips(page)).toHaveText(['Family', 'Draf']);
+	await expect(field(page)).toHaveValue('');
 	await page.reload();
 	await expect(chips(page)).toHaveText(['Family', 'Draf']);
 });
