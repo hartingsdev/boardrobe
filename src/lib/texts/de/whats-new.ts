@@ -5,6 +5,7 @@ export const whatsNew: Texts['whatsNew'] = {
 	version: (version) => `Version ${version}`,
 	unread: 'Neu',
 	notes: {
+		'1.2.1': ['Die Seite springt nicht mehr, wenn du die Sprache umstellst.'],
 		'1.2.0': [
 			'Boardrobe spricht jetzt Deutsch. Die Sprache stellst du unter „Meins“ um.',
 			'Für richtig große Runden: Spiele und Partien gehen jetzt mit bis zu 999 Personen.',
