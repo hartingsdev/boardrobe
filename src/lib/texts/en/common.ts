@@ -56,5 +56,10 @@ export const common = {
 
 	notFoundTitle: 'This page doesn’t exist',
 	errorTitle: 'That didn’t work',
+	/** These three also replace the English words of src/error.html (src/lib/server/language.ts). */
+	errorNumber: (status: string) => `Error ${status}`,
+	tryAgain: 'Try again',
+	notFoundText: 'Perhaps it was deleted, or there is a typo in the address.',
+	unexpectedText: 'Try again in a few minutes.',
 	toGames: 'Go to your games'
 };

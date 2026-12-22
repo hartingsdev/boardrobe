@@ -82,7 +82,7 @@ export const actions = {
 		let stored: GameFormValues | undefined;
 		try {
 			changeGame(db, owner, id, (game) => {
-				stored = formValues(game, allPlayers(db, owner));
+				stored = formValues(game, allPlayers(db, owner), locals.texts.formats.decimal);
 				merged = onTopOf(stored, before ?? {}, data);
 				const input = inputFromForm(merged);
 				return { ...input, estimated: keptEstimates(game, input) };

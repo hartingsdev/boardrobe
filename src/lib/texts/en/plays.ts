@@ -50,7 +50,7 @@ export const plays = {
 	lostTogether: 'Lost together',
 	/** “Anna and Ben won” */
 	winners: ({ names, more }: Shortened) => `${more ? company({ names, more }) : formats.and(names)} won`,
-	/** “Anna, Ben, Jonas”: everybody at the table. */
+	/** “Anna, Ben, Jonas”: everybody at the table; it only ever stands after “with”. */
 	company,
 	withCompany: (company: string) => `with ${company}`,
 	/** “Home, with Anna, plus Leaders”: a play in one line; whatever is not known is empty. */
@@ -63,6 +63,8 @@ export const plays = {
 export const diary = {
 	title: 'Diary',
 	log: 'Log a play',
+	/** The same beside the title of the page; it is still read out as `log`. */
+	logShort: 'Log a play',
 	/** `listed` are the plays of the month in the list so far; it may be fewer than all. */
 	month: ({ plays, listed }: { plays: number; listed: number }) =>
 		plays > listed ? `${count.plays(plays)}, ${listed} of them in the list` : count.plays(plays),

@@ -129,8 +129,12 @@ export function chooseCount(values: Counts, list: CountList, count: number, on: 
 	return { [list]: chosen, [other]: on ? values[other].filter((entry) => entry !== count) : values[other] } as Counts;
 }
 
-/** The values of a game for the form; `players` are all the account knows. */
-export function formValues(game: Game, players: { id: number; name: string }[]): GameFormValues {
+/** The values of a game for the form; `players` are all the account knows, `decimal` writes numbers with decimal places. */
+export function formValues(
+	game: Game,
+	players: { id: number; name: string }[],
+	writeDecimal: (value: number) => string = String
+): GameFormValues {
 	return {
 		title: game.title,
 		locationIds: [...game.locationIds],
@@ -141,7 +145,7 @@ export function formValues(game: Game, players: { id: number; name: string }[]):
 		minMinutes: optional(game.minMinutes),
 		maxMinutes: optional(game.maxMinutes),
 		complexity: optional(game.complexity),
-		weight: optional(game.weight),
+		weight: game.weight === null ? '' : writeDecimal(game.weight),
 		categories: [...game.categories],
 		tags: [...game.tags],
 		mode: optional(game.mode),
@@ -153,7 +157,7 @@ export function formValues(game: Game, players: { id: number; name: string }[]):
 		edition: optional(game.edition),
 		year: optional(game.year),
 		minAge: optional(game.minAge),
-		bggRating: optional(game.bggRating),
+		bggRating: game.bggRating === null ? '' : writeDecimal(game.bggRating),
 		bggUrl: optional(game.bggUrl),
 		rulesUrl: optional(game.rulesUrl),
 		note: optional(game.note),
@@ -301,18 +305,21 @@ export function onTopOf(current: GameFormValues, before: Partial<GameFormValues>
 	for (const name of Object.keys(EMPTY) as (keyof GameFormValues)[]) {
 		if (name === 'complexity' || name === 'weight') continue;
 		const [old, now] = [before[name], current[name]];
+		// The form may have been opened in another language, with another decimal sign.
+		const same = (a: unknown, b: unknown) =>
+			name === 'bggRating' ? alike(String(a).replace(',', '.'), String(b).replace(',', '.')) : alike(a, b);
 		// Archived games: the form does not ask for locations.
 		if (name === 'locationIds' && !data.has('locations')) continue;
 		if (old === undefined) continue;
 		const asked = Array.isArray(now) || data.has(name);
-		if (asked && alike(old, now)) continue;
+		if (asked && same(old, now)) continue;
 		if (Array.isArray(now) && Array.isArray(old)) {
 			const mine = data.getAll(name).map(String);
 			const [was, chosen] = [keysOf(old), keysOf(mine)];
 			const kept = now.map(String).filter((entry) => chosen.has(key(entry)) || !was.has(key(entry)));
 			const there = keysOf(kept);
 			take(name, [...kept, ...mine.filter((entry) => !was.has(key(entry)) && !there.has(key(entry)))]);
-		} else if (!asked || alike(old, data.get(name))) take(name, [now as string]);
+		} else if (!asked || same(old, data.get(name))) take(name, [now as string]);
 	}
 	// The form does not ask for the level beside a number; whoever changes one of the two decides about both.
 	if (before.weight !== undefined && before.complexity !== undefined) {
