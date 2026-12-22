@@ -10,13 +10,18 @@ import { describe, expect, it } from 'vitest';
  * Everything else in src/ is out of bounds: the other layers, the routes and files directly in src/lib/.
  */
 const LAYERS: Record<string, string[]> = {
-	shared: [],
+	texts: [],
+	shared: ['texts'],
 	ui: [],
-	games: ['shared', 'ui'],
-	server: ['shared']
+	games: ['shared', 'texts', 'ui'],
+	server: ['shared', 'texts']
 };
-/** Shared code runs on the server and in the browser: no Node modules, no framework, only these packages. */
-const SHARED_PACKAGES = ['zod'];
+/** These layers run on the server and in the browser: no Node modules and no other packages. */
+const PACKAGES: Record<string, string[] | undefined> = {
+	/** For the texts that a component finds in its context. */
+	texts: ['svelte'],
+	shared: ['zod']
+};
 
 const src = fileURLToPath(new URL('../../src/', import.meta.url));
 
@@ -67,7 +72,7 @@ function forbidden(file: string, source: string): string[] {
 	const layer = file.split('/')[1];
 	return importsOf(file, source).filter((name) => {
 		const path = target(file, name);
-		if (path === null) return layer === 'shared' && !SHARED_PACKAGES.includes(name);
+		if (path === null) return !(PACKAGES[layer]?.includes(name) ?? true);
 		return ![layer, ...LAYERS[layer]].some((allowed) => path.startsWith(`lib/${allowed}/`));
 	});
 }
@@ -115,7 +120,8 @@ describe('the rule itself', () => {
 
 	it.each([
 		['shared', ['server', 'games', 'ui']],
-		['ui', ['server', 'games', 'shared']],
+		['texts', ['server', 'games', 'shared', 'ui']],
+		['ui', ['server', 'games', 'shared', 'texts']],
 		['games', ['server']],
 		['server', ['games', 'ui']]
 	])('src/lib/%s/ may not import from %j, the routes or loose files', (layer, others) => {
@@ -129,6 +135,7 @@ describe('the rule itself', () => {
 			import b from '#lib/shared/types.js';
 			import c from './c.js';
 			import d from '#lib/ui/D.svelte';
+			import t from '#lib/texts/index.js';
 			import { onMount } from 'svelte';
 			const e = "import a from '#lib/server/db.js'";`;
 		expect(forbidden('lib/games/a.ts', code)).toEqual([]);
@@ -137,6 +144,7 @@ describe('the rule itself', () => {
 	it('allows shared code no Node modules and no other packages', () => {
 		const code = `import { z } from 'zod'; import fs from 'node:fs'; import { page } from '$app/state';`;
 		expect(forbidden('lib/shared/a.ts', code)).toEqual(['node:fs', '$app/state']);
+		expect(forbidden('lib/texts/a.ts', `import { getContext } from 'svelte'; ${code}`)).toEqual(['zod', 'node:fs', '$app/state']);
 	});
 
 	it('rejects a name put together at run time', () => {

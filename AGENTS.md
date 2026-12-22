@@ -31,7 +31,8 @@ Changes to documentation alone need no local test run.
 | `src/lib/server/mcp.ts`, `src/routes/mcp/` | MCP tools and their access point |
 | `src/lib/server/auth/` | OIDC sign-in, sessions, personal keys, access tokens |
 | `src/lib/server/config.ts` | All environment variables with checks and defaults (`src/env.ts` only lists them) |
-| `src/lib/shared/` | What server and interface both need: schemas, types, limits, days |
+| `src/lib/texts/` | Every text of the interface per language, errors included, and the formats for dates, numbers, lists and sorting |
+| `src/lib/shared/` | What server and interface both need: types, limits, days, and the input schemas |
 | `src/lib/ui/` | Theme and general building blocks |
 | `src/lib/games/` | Everything in the interface that is about board games |
 | `src/routes/(app)/` | Pages |
@@ -44,12 +45,13 @@ The layers depend in one direction only:
 
 | Layer | May import from |
 |---|---|
-| `src/lib/shared/` | no other layer; the only package is `zod`, because it runs on the server and in the browser |
+| `src/lib/texts/` | no other layer; the only package is `svelte` |
+| `src/lib/shared/` | `texts/`; the only package is `zod`, because it runs on the server and in the browser |
 | `src/lib/ui/` | no other layer |
-| `src/lib/games/` | `shared/`, `ui/` |
-| `src/lib/server/` | `shared/` |
+| `src/lib/games/` | `shared/`, `texts/`, `ui/` |
+| `src/lib/server/` | `shared/`, `texts/` |
 
-None of them imports from `src/routes/` or from files directly in `src/lib/`; the routes may import from all of them. `tests/unit/layers.test.ts` checks this for every form of import. Code that server and interface both need goes to `shared/`; forms, drawing and wording only the interface needs stay in `games/`.
+None of them imports from `src/routes/` or from files directly in `src/lib/`; the routes may import from all of them. `tests/unit/layers.test.ts` checks this for every form of import. Code that server and interface both need goes to `shared/`; forms and drawing only the interface needs stay in `games/`. `texts/` is a layer of its own at the bottom, because the schemas, the domain logic and the interface all word something and a language should be in one place; `ui/` stays free of it and gets its few words through `src/lib/ui/texts.ts`.
 
 ## Rules
 
@@ -77,6 +79,12 @@ None of them imports from `src/routes/` or from files directly in `src/lib/`; th
 - Colours, type, spacing and radii only through the CSS variables in `src/lib/ui/theme.css`.
 - `src/lib/ui/` knows no board game terms and imports nothing from the other layers.
 - Svelte 5 runes, no legacy syntax.
+
+**Texts**
+- No text in components, pages or logic: it belongs in the catalogue `src/lib/texts/en/`. An entry is a text or a function with named values that returns a complete sentence; singular, plural and order are decided there. `tests/unit/leftover-texts.test.ts` finds what was left outside.
+- Components get the texts with `useTexts()`, code on the server from `event.locals` (`texts`, `language`), pure code as a parameter. The language belongs to a request, so never keep it or its texts in a variable of a module on the server.
+- An error is a code with values: `new DomainError('invalid', problem('titleTooLong', 200), 'title')`. `say(locals, …)` words it in the language of the request; `.message` is always the English sentence, which REST and MCP return. The export, the log and the descriptions of the MCP tools are English and not in the catalogue.
+- Behaviour never depends on a displayed text: compare codes and keys. `Intl` for display only in `src/lib/texts/formats.ts`.
 
 **Tests**
 - New behaviour and every fixed bug get a test. Check rejections too (other account, wrong input), not only the success case.
