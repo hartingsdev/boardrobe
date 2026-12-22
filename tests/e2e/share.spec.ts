@@ -89,7 +89,7 @@ test('from the list of games to a link that can be copied again at any time', as
 	await page.getByRole('button', { name: 'Create link' }).click();
 	await expect(toast(page, 'Link created. You can copy or share it now.')).toBeVisible();
 	const item = entry(page, 'New year');
-	await expect(item.getByRole('heading', { name: 'New year' })).toBeFocused();
+	await expect(item.getByRole('heading', { name: /^New year/ })).toBeFocused();
 	await expect(page.getByLabel('Who is the link for?')).toHaveValue('');
 	const link = item.locator('code');
 	await expect(link).toHaveText(new RegExp(`^${app}/s/[\\w-]{43}$`));
@@ -104,7 +104,7 @@ test('from the list of games to a link that can be copied again at any time', as
 	await expect(toast(page, 'Copied.')).toBeVisible();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
 	await expect(item).toContainText('Works until');
-	await expect(item).toContainText('At the top: “Kim’s games”');
+	await expect(item.getByRole('heading')).toHaveAccessibleName('New year Title for visitors: Kim’s games');
 
 	const guest = await visitor(browser);
 	await guest.page.goto(url);
@@ -176,6 +176,10 @@ test('a new link comes to the top of the list, into view, with everything to pas
 	const [button, over] = [(await copy.boundingBox())!, (await message.boundingBox())!];
 	expect(button.y + button.height).toBeLessThanOrEqual(over.y);
 
+	// Nobody chose a name for visitors, so there is nothing about it.
+	await expect(page.getByText('Title for visitors')).toHaveCount(0);
+	await expect(titles.locator('.dot')).toHaveCount(0);
+
 	// While one asks whether to delete it, there is nothing else to press by mistake; the others stay as they are.
 	await entry(page, 'Newer').getByRole('button', { name: /^Delete/ }).click();
 	await expect(entry(page, 'Newer').getByRole('button')).toHaveText(['Cancel', 'Yes, delete']);
@@ -188,10 +192,55 @@ test('links without a note from the same day can be told apart, by eye and by na
 	linkFor(user, { note: 'Kim', now: new Date() });
 	await signInAs(page.context(), user);
 	await page.goto('/more/share');
-	await expect(page.getByRole('main').getByRole('heading', { level: 3 })).toHaveText(['Kim', 'Link without a note, 13:07', 'Link without a note, 13:00']);
+	const titles = page.getByRole('main').getByRole('heading', { level: 3 });
+	const names = ['Kim', 'Link without a note, created on 20 Dec 2026, 13:07', 'Link without a note, created on 20 Dec 2026, 13:00'];
+	for (const [index, name] of names.entries()) await expect(titles.nth(index)).toHaveAccessibleName(name);
+	await expect(page.getByText('Created on 20 Dec 2026, 13:07', { exact: true })).toBeVisible();
+	await expect(entry(page, 'Kim')).not.toContainText(/\d\d:\d\d/);
 	for (const [role, action] of [['button', 'Copy link'], ['link', 'Preview'], ['button', 'Delete']] as const) {
-		await expect(page.getByRole(role, { name: `${action}: Link without a note, 13:07, created on 20 Dec 2026`, exact: true })).toHaveCount(1);
+		await expect(page.getByRole(role, { name: `${action}: Link without a note, created on 20 Dec 2026, 13:07`, exact: true })).toHaveCount(1);
 	}
+});
+
+test('both names and both dates of a link are in one line each, and wrap only between the two', async ({ page }) => {
+	const user = freshUser('share');
+	linkFor(user, { note: 'Reading group on the second floor of the old town library', shownName: 'Everybody in the house by the river' });
+	linkFor(user, { note: 'New year', shownName: 'Kim', lifetime: 'none' });
+	await signInAs(page.context(), user);
+	await page.goto('/more/share');
+	await page.evaluate(() => document.fonts.ready);
+	/** Of both pairs of a link: is the second part beside the first, does a part break, and can its dot be seen? */
+	const look = (name: string) =>
+		entry(page, name).locator('.pair').evaluateAll((pairs) =>
+			pairs.map((pair) => {
+				const [first, second] = [...pair.children].map((part) => part.getBoundingClientRect());
+				const dot = pair.querySelector('.dot')!.getBoundingClientRect();
+				const line = parseFloat(getComputedStyle(pair).lineHeight);
+				return {
+					beside: second.top < first.bottom - 1,
+					broken: [first, second].some(({ height }) => height > 1.5 * line),
+					dot: dot.right > pair.getBoundingClientRect().left + 1
+				};
+			})
+		);
+	const one = { beside: true, broken: false, dot: true };
+	await page.setViewportSize({ width: 1280, height: 800 });
+	expect(await look('New year')).toEqual([one, one]);
+	await page.setViewportSize({ width: 390, height: 800 });
+	expect(await look('New year')).toEqual([one, one]);
+	// Too long for one line: the second part starts a new one, without a dot in front of it.
+	await page.setViewportSize({ width: 320, height: 800 });
+	expect(await look('Reading group')).toEqual([{ beside: false, broken: true, dot: false }, { beside: false, broken: false, dot: false }]);
+	await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+	for (const pair of [...(await look('New year')), ...(await look('Reading group'))]) expect(pair.dot).toBe(pair.beside);
+	// Not even then does a date break.
+	for (const date of await page.getByRole('main').locator('li p span').filter({ hasText: /\d{4}$/ }).all()) {
+		expect(await date.textContent()).toMatch(/\d+\u00a0\w+\u00a0\d{4}\s*$/);
+	}
+	await expect(entry(page, 'New year').locator('.dot').first()).toHaveAttribute('aria-hidden', 'true');
+	const said = await entry(page, 'New year').ariaSnapshot();
+	expect(said).toContain('Title for visitors: Kim’s games');
+	expect(said).not.toContain('·');
 });
 
 test('the sharing of the system gets the link; without it there is only copying', async ({ page }) => {
@@ -214,7 +263,7 @@ test('the sharing of the system gets the link; without it there is only copying'
 	await page.getByRole('button', { name: 'Create link' }).click();
 	await expect(addresses(page)).toHaveCount(2);
 	const [newer, older] = await addresses(page).allTextContents();
-	const share = page.getByRole('button', { name: /^Share: Link without a note, [\d:]+, created on / });
+	const share = page.getByRole('button', { name: /^Share: Link without a note, created on .+, [\d:]+$/ });
 	await refuse('NotAllowedError');
 	await share.first().click();
 	await expect(toast(page, 'Sharing didn’t work. Copy the link instead.')).toBeVisible();
@@ -278,24 +327,117 @@ test('a form sent without JavaScript creates a link, too; a key cannot', async (
 	}
 });
 
-test('an expired link says so in the list and can be removed', async ({ page }) => {
+test('an expired link disappears by itself; one that ends today does not', async ({ page }) => {
 	const user = freshUser('share');
-	const path = linkFor(user, { note: 'Holiday', lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
+	const day = 24 * 60 * 60 * 1000;
+	const path = linkFor(user, { note: 'Holiday', lifetime: '7', now: new Date(Date.now() - 7 * day) });
+	linkFor(user, { note: 'Last day', lifetime: '7', now: new Date(Date.now() - 6 * day) });
+	// Making the second one has deleted nothing yet: it was made a day before today.
+	const stored = () => withDb((db) => db.prepare('SELECT COUNT(*) FROM share_links WHERE token = ?').pluck().get(path.slice(3)));
+	expect(stored()).toBe(1);
+	expect((await page.request.get(path)).status()).toBe(404);
+	expect(stored()).toBe(1);
 	await signInAs(page.context(), user);
 	await page.goto('/more');
-	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('Show what you have with a link');
+	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('1 link works right now');
+	expect(stored()).toBe(0);
 	await page.goto('/more/share');
-	await expect(entry(page, 'Holiday')).toContainText('Expired, worked until 7 Jan 2026');
-	// There is nothing left to copy or open.
-	await expect(entry(page, 'Holiday').getByRole('button')).toHaveText(['Delete']);
-	await expect(entry(page, 'Holiday').getByRole('link')).toHaveCount(0);
+	await expect(page.getByRole('main').getByRole('heading', { level: 3 })).toHaveText(['Last day']);
 	expect(await page.content()).not.toContain(path.slice(3));
-	expect((await page.request.get(path)).status()).toBe(404);
-	await entry(page, 'Holiday').getByRole('button', { name: /^Delete/ }).click();
-	await expect(page.getByText('Remove this expired link from the list?')).toBeVisible();
-	await page.getByRole('button', { name: 'Yes, delete' }).click();
-	await expect(toast(page, 'Link deleted.')).toBeVisible();
-	await expect(page.getByText('No link yet')).toBeVisible();
+
+	// The choice of the time says so beforehand.
+	await expect(page.getByText(/^Until .+\. After that the link disappears by itself\. You can delete it sooner at any time\.$/)).toBeVisible();
+	await page.getByRole('radio', { name: 'No end' }).check();
+	await expect(page.getByText('Until you delete it.')).toBeVisible();
+	await expect(page.getByText('disappears by itself')).toHaveCount(0);
+});
+
+test.describe('the buttons of a link', () => {
+	const NAMES = ['Share', 'Copy link', 'Preview', 'Delete'];
+
+	/** The list on a phone or computer whose system can share, with one link. */
+	async function list(page: Page) {
+		await page.addInitScript(() => Object.defineProperty(navigator, 'share', { configurable: true, value: async () => {} }));
+		const user = freshUser('share');
+		linkFor(user, { note: 'Kim' });
+		await signInAs(page.context(), user);
+		await page.goto('/more/share');
+		const buttons = entry(page, 'Kim').locator('[title]');
+		await expect(buttons).toHaveCount(4);
+		return buttons;
+	}
+
+	test('are icons in one row, small to look at and large enough to tap', async ({ page }) => {
+		const buttons = await list(page);
+		for (const [index, name] of NAMES.entries()) {
+			await expect(buttons.nth(index)).toHaveAttribute('title', name);
+			await expect(buttons.nth(index)).toHaveAccessibleName(new RegExp(`^${name}: Kim, created on `));
+			await expect(buttons.nth(index)).toHaveText('');
+		}
+		for (const [width, text] of [[320, '100%'], [320, '200%'], [1280, '100%']] as const) {
+			await page.setViewportSize({ width, height: 800 });
+			await page.evaluate((size) => (document.documentElement.style.fontSize = size), text);
+			const boxes = await buttons.evaluateAll((all) =>
+				all.map((button) => {
+					const { x, y, width, height, right } = button.getBoundingClientRect();
+					return { x, y, width, height, right, seen: button.querySelector('span')!.getBoundingClientRect().height };
+				})
+			);
+			for (const box of boxes) {
+				expect(box.y).toBe(boxes[0].y);
+				expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+				expect(box.seen).toBeLessThan(40);
+			}
+			const gaps = boxes.slice(1).map((box, index) => box.x - boxes[index].right);
+			expect(gaps).toEqual([0, 0, 16]);
+			expect(boxes[3].right).toBeLessThanOrEqual(width);
+		}
+	});
+
+	test('show the keyboard where it is, and stay visible in the colours of the system', async ({ page }) => {
+		const buttons = await list(page);
+		await page.emulateMedia({ forcedColors: 'active' });
+		await entry(page, 'Kim').getByRole('heading').focus();
+		for (let index = 0; index < 4; index += 1) {
+			await page.keyboard.press('Tab');
+			await expect(buttons.nth(index)).toBeFocused();
+			await expect(buttons.nth(index)).toHaveCSS('outline-style', 'solid');
+			await expect(buttons.nth(index)).toHaveCSS('outline-width', '3px');
+			const [line, edge, behind] = await buttons.nth(index).evaluate((button) => [
+				getComputedStyle(button.querySelector('path')!).stroke,
+				getComputedStyle(button.querySelector('span')!).borderTopColor,
+				getComputedStyle(document.body).backgroundColor
+			]);
+			expect(line).not.toBe(behind);
+			expect(edge).not.toBe(behind);
+			expect(edge).not.toBe('rgba(0, 0, 0, 0)');
+		}
+	});
+
+	test('confirm copying with a check mark for a moment; if it fails, the address can be selected', async ({ page }) => {
+		const buttons = await list(page);
+		const icon = buttons.nth(1).locator('path');
+		const before = (await icon.getAttribute('d'))!;
+		await page.evaluate(() => {
+			Object.defineProperty(navigator, 'clipboard', {
+				configurable: true,
+				value: { writeText: async () => { if ((window as { refuse?: boolean }).refuse) throw new Error('no'); } }
+			});
+		});
+		await buttons.nth(1).click();
+		await expect(icon).not.toHaveAttribute('d', before);
+		await expect(toast(page, 'Copied.')).toBeVisible();
+		await expect(buttons.nth(1)).toHaveAccessibleName(/^Copy link: Kim/);
+		await expect(icon).toHaveAttribute('d', before);
+
+		await page.evaluate(() => Object.assign(window, { refuse: true }));
+		await buttons.nth(1).click();
+		await expect(toast(page, 'Copying didn’t work. Select the text and copy it yourself.')).toBeVisible();
+		await expect(icon).toHaveAttribute('d', before);
+		const address = entry(page, 'Kim').locator('code');
+		await address.click();
+		expect(await page.evaluate(() => getSelection()!.toString())).toBe(await address.textContent());
+	});
 });
 
 test('visitors see the shelf and nothing private, without a cookie', async ({ browser, page }) => {
@@ -489,6 +631,8 @@ test('every link that does not work gives the same page, whatever the reason', a
 			expect(other.body, path).not.toMatch(/Azul|secret/i);
 		}
 	}
+	// The expired one was still stored all the time: opening a link writes nothing.
+	expect(withDb((db) => db.prepare('SELECT COUNT(*) FROM share_links WHERE token = ?').pluck().get(expired.slice(3)))).toBe(1);
 	// The link is no key either.
 	expect((await fetch(`${app}/api/v1/games`, { headers: { authorization: `Bearer ${works.slice(3)}` } })).status).toBe(401);
 	const log = await readFile('.e2e-data/server.log', 'utf8');

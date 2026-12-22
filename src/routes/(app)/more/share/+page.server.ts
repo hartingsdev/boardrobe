@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { timeInBerlin, todayInBerlin } from '#lib/shared/dates.js';
 import { SHARED_PATH } from '#lib/shared/share-link.js';
-import { createLink, deleteLink, isOver, listLinksWithToken, type ShareLink } from '#lib/server/auth/links.js';
+import { createLink, deleteLink, listLinksWithToken, type ShareLink } from '#lib/server/auth/links.js';
 import { formAction, session } from '#lib/server/pages.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -24,26 +24,21 @@ function timeIfNeeded(link: ShareLink, links: ShareLink[]): string | null {
 
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, owner } = session(locals);
-	const today = todayInBerlin(new Date());
+	const now = new Date();
 	const { origin } = getRuntime().config;
-	const links = listLinksWithToken(db, owner);
+	const links = listLinksWithToken(db, owner, now);
 	return {
-		today,
-		links: links.map((link) => {
-			const { id, token, note, shownName, createdAt, expiresOn } = link;
-			const expired = isOver(expiresOn, today);
-			return {
-				id,
-				/** What to copy, share or open; nothing for a link that no longer works. */
-				url: expired ? null : new URL(SHARED_PATH + token, origin).href,
-				note,
-				shownName,
-				created: todayInBerlin(new Date(createdAt)),
-				time: timeIfNeeded(link, links),
-				expiresOn,
-				expired
-			};
-		})
+		today: todayInBerlin(now),
+		links: links.map((link) => ({
+			id: link.id,
+			// The secret goes no further than this page; see `listLinksWithToken`.
+			url: new URL(SHARED_PATH + link.token, origin).href,
+			note: link.note,
+			shownName: link.shownName,
+			created: todayInBerlin(new Date(link.createdAt)),
+			time: timeIfNeeded(link, links),
+			expiresOn: link.expiresOn
+		}))
 	};
 };
 

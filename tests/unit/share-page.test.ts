@@ -32,29 +32,27 @@ describe('the page “Share your shelf”', () => {
 	it('gives the owner the address of every link that works, again and again', async () => {
 		const { db, a, send, data } = setUp();
 		const made = (await send('create', { note: 'New year', shownName: 'Kim', lifetime: '7' })) as { id: number };
-		const [{ id, token }] = listLinksWithToken(db, a);
+		const [{ id, token }] = listLinksWithToken(db, a, new Date());
 		// Which one is new; its address comes with the list.
 		expect(made).toEqual({ id });
 		expect(readerForLink(db, token, new Date())!.shownName).toBe('Kim');
 		expect(await data()).toEqual({
 			today: '2026-12-20',
-			links: [{ id, url: `https://games.example.org/s/${token}`, note: 'New year', shownName: 'Kim', created: '2026-12-20', time: null, expiresOn: '2026-12-26', expired: false }]
+			links: [{ id, url: `https://games.example.org/s/${token}`, note: 'New year', shownName: 'Kim', created: '2026-12-20', time: null, expiresOn: '2026-12-26' }]
 		});
 		vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
-		const later = await data();
-		expect(later).toMatchObject({ links: [{ id, url: null, expired: true }] });
-		expect(JSON.stringify(later)).not.toContain(token);
+		expect(await data()).toEqual({ today: '2026-12-27', links: [] });
 	});
 
 	it('leads a form sent without JavaScript to the page, so that loading it again makes no second link', async () => {
 		const { db, a, send } = setUp();
 		const sent = send('create', { lifetime: '7' }, a, false);
 		await expect(sent).rejects.toMatchObject({ status: 303, location: expect.stringMatching(/^\/more\/share#link-\d+$/) });
-		expect(listLinks(db, a)).toHaveLength(1);
+		expect(listLinks(db, a, new Date())).toHaveLength(1);
 		// What was wrong is shown on the spot, with what was entered.
 		const entered = { note: 'n'.repeat(61), shownName: 'Kim', lifetime: 'none' };
 		expect(await send('create', entered, a, false)).toMatchObject({ status: 400, data: { field: 'note', values: entered } });
-		expect(listLinks(db, a)).toHaveLength(1);
+		expect(listLinks(db, a, new Date())).toHaveLength(1);
 	});
 
 	it('gives links that would look the same the time they were made, as exactly as needed', async () => {
@@ -91,9 +89,9 @@ describe('the page “Share your shelf”', () => {
 	it('deletes a link of the account; one of somebody else does not exist', async () => {
 		const { db, a, b, send } = setUp();
 		await send('create', { lifetime: '7' });
-		const [{ id }] = listLinks(db, a);
+		const [{ id }] = listLinks(db, a, new Date());
 		await expect(send('delete', { id: String(id) }, b)).rejects.toMatchObject({ status: 404 });
 		await send('delete', { id: String(id) });
-		expect(listLinks(db, a)).toEqual([]);
+		expect(listLinks(db, a, new Date())).toEqual([]);
 	});
 });

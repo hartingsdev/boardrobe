@@ -20,6 +20,7 @@ const configFor = (origin: string) =>
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 vi.mock('#lib/server/backup-schedule.js', () => ({ startBackups: vi.fn() }));
 vi.mock('#lib/server/images.js', () => ({ cleanUpImages: vi.fn() }));
+vi.mock('#lib/server/auth/links.js', () => ({ cleanUpLinks: vi.fn() }));
 // `building` is true during the build, `dev` in the development server; here each test can switch them.
 const environment = vi.hoisted(() => ({ building: false, dev: false }));
 vi.mock('$app/env', () => ({
@@ -31,6 +32,7 @@ vi.mock('$app/env', () => ({
 	}
 }));
 
+import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
@@ -495,6 +497,7 @@ describe('init', () => {
 		vi.mocked(getRuntime).mockReset();
 		vi.mocked(startBackups).mockReset();
 		vi.mocked(cleanUpImages).mockReset();
+		vi.mocked(cleanUpLinks).mockReset();
 	});
 
 	it('starts the daily backup at start-up with configuration and database', async () => {
@@ -517,6 +520,19 @@ describe('init', () => {
 		environment.building = true;
 		await init();
 		expect(cleanUpImages).not.toHaveBeenCalled();
+	});
+
+	it('deletes expired links at start-up, before a backup could contain them; not during the build', async () => {
+		const runtime = started();
+		vi.mocked(getRuntime).mockReturnValue(runtime);
+		await init();
+		expect(cleanUpLinks).toHaveBeenCalledExactlyOnceWith(runtime.db);
+		expect(cleanUpLinks).toHaveBeenCalledBefore(vi.mocked(startBackups));
+
+		vi.mocked(cleanUpLinks).mockReset();
+		environment.building = true;
+		await init();
+		expect(cleanUpLinks).not.toHaveBeenCalled();
 	});
 
 	it('reports at start-up if BODY_SIZE_LIMIT is missing or too small for pictures, and otherwise stays silent', async () => {

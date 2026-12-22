@@ -10,7 +10,7 @@ export const DEFAULT_LINK_LIFETIME: LinkLifetime = '30';
 export const LINK_NOTE_MAX = 60;
 export const LINK_NAME_MAX = 40;
 
-/** This many links an account can have, expired ones included. Enough for one per occasion, few enough to keep track of. */
+/** This many links an account can have; expired ones are deleted. Enough for one per occasion, few enough to keep track of. */
 export const MAX_LINKS = 20;
 
 /** Path of the shared page; what follows it is the secret of the link. */

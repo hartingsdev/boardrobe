@@ -63,9 +63,9 @@ export function refused(db: Database, config: ImageConfig, owner: Owner, reader:
 	// @ts-expect-error
 	createLink(db, reader, { note: '', shownName: '', lifetime: '7' }, now);
 	// @ts-expect-error
-	listLinks(db, reader);
+	listLinks(db, reader, now);
 	// @ts-expect-error
-	listLinksWithToken(db, reader);
+	listLinksWithToken(db, reader, now);
 	// @ts-expect-error
 	deleteLink(db, reader, 1);
 	// @ts-expect-error

@@ -1,6 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { todayInBerlin } from '#lib/shared/dates.js';
-import { isOver, listLinks } from '#lib/server/auth/links.js';
+import { listLinks } from '#lib/server/auth/links.js';
 import { chooseLanguage, chosenLanguage } from '#lib/server/domain/account.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { searchGames } from '#lib/server/domain/games.js';
@@ -12,7 +11,6 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
 	const { db, owner } = session(locals);
-	const today = todayInBerlin(new Date());
 	return {
 		locations: listLocations(db, owner).map(({ name }) => name),
 		/** Empty: no choice, the app follows the browser. */
@@ -25,7 +23,7 @@ export const load: PageServerLoad = ({ locals }) => {
 		shelved: searchGames(db, owner, {}).length,
 		archived: searchGames(db, owner, { archived: true }).length,
 		/** Links to the shelf that work. */
-		links: listLinks(db, owner).filter(({ expiresOn }) => !isOver(expiresOn, today)).length
+		links: listLinks(db, owner, new Date()).length
 	};
 };
 

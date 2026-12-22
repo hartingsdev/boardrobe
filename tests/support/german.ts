@@ -141,7 +141,8 @@ export async function seedGerman(): Promise<GermanData> {
 	const place = (await restOk(knownKey, 'POST', '/locations', { name: 'Zuhause' }, 201)).id;
 	await restOk(knownKey, 'POST', '/games', { title: TITLES.bare, locationId: place, minPlayers: 2, maxPlayers: 4, maxMinutes: 45, poorPlayers: [4] }, 201);
 	const shared = linkFor(user, { note: 'Silvesterrunde', shownName: 'Kim' });
-	linkFor(user, { lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
+	// Two without a note from the same day: their titles have the time.
+	linkFor(user, { lifetime: '7' });
 	linkFor(user, { lifetime: 'none' });
 	const nothing = germanUser('german-nothing');
 	const sharedEmpty = linkFor(nothing);

@@ -1,6 +1,7 @@
 import { building, dev } from '$app/env';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
+import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
@@ -33,8 +34,8 @@ const isShared = ({ route, url }: Pick<RequestEvent, 'route' | 'url'>) =>
  * then answers with 500, and the console gives the reason each time. The `handle` below does not run at
  * all in that case.
  *
- * After that the daily backup begins, and orphaned pictures are removed. The development server does
- * neither: it reloads this module on every change and would end up with several schedules.
+ * After that expired links are deleted, the daily backup begins, and orphaned pictures are removed. The
+ * development server does none of this: it reloads this module on every change and would end up with several schedules.
  */
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -42,6 +43,7 @@ export const init: ServerInit = async () => {
 	if (dev) return;
 	const database = runtime.db.pragma('user_version', { simple: true });
 	console.log(`Boardrobe ${APP_VERSION}, database version ${database}`);
+	cleanUpLinks(runtime.db);
 	startBackups(runtime);
 	cleanUpImages(runtime);
 	// If the limit of the Node server is too low for pictures, nobody would notice until they upload one.

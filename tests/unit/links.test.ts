@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { createLink, deleteLink, listLinks, listLinksWithToken, readerForLink } from '#lib/server/auth/links.js';
+import { describe, expect, it, vi } from 'vitest';
+import { cleanUpLinks, createLink, deleteLink, listLinks, listLinksWithToken, readerForLink } from '#lib/server/auth/links.js';
 import { createKey } from '#lib/server/auth/keys.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { exportAccount } from '#lib/server/domain/export.js';
@@ -34,8 +34,8 @@ describe('a link to the shelf', () => {
 		const tokens = Array.from({ length: MAX_LINKS }, () => createLink(db, a, input(), NOW).token);
 		expect(new Set(tokens).size).toBe(MAX_LINKS);
 		for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-		expect(listLinksWithToken(db, a).map(({ token }) => token)).toEqual(tokens.toReversed());
-		expect(listLinksWithToken(db, b)).toEqual([]);
+		expect(listLinksWithToken(db, a, NOW).map(({ token }) => token)).toEqual(tokens.toReversed());
+		expect(listLinksWithToken(db, b, NOW)).toEqual([]);
 	});
 
 	it.each([
@@ -44,7 +44,7 @@ describe('a link to the shelf', () => {
 	])('for %s days works on that many days, today included', (lifetime, days, expiresOn) => {
 		const { db, a } = testDb();
 		const { token } = createLink(db, a, input({ lifetime }), NOW);
-		expect(listLinks(db, a)[0].expiresOn).toBe(expiresOn);
+		expect(listLinks(db, a, NOW)[0].expiresOn).toBe(expiresOn);
 		const works = Array.from({ length: 40 }, (_, day) => day).filter((day) => readerForLink(db, token, after(day)));
 		expect(works).toHaveLength(days);
 	});
@@ -59,7 +59,7 @@ describe('a link to the shelf', () => {
 	it('without an end keeps working', () => {
 		const { db, a } = testDb();
 		const { token } = createLink(db, a, input({ lifetime: 'none' }), NOW);
-		expect(listLinks(db, a)[0].expiresOn).toBeNull();
+		expect(listLinks(db, a, NOW)[0].expiresOn).toBeNull();
 		expect(readerForLink(db, token, new Date('2099-01-01'))).not.toBeNull();
 	});
 
@@ -84,22 +84,22 @@ describe('a link to the shelf', () => {
 });
 
 describe('the links of an account', () => {
-	it('are listed newest first with what the owner entered, expired ones included', () => {
+	it('are listed newest first with what the owner entered', () => {
 		const { db, a, b } = testDb();
-		createLink(db, a, input({ note: '  New year  ', shownName: 'Kim', lifetime: '7' }), new Date('2026-01-01T12:00:00Z'));
+		createLink(db, a, input({ note: '  New year  ', shownName: 'Kim', lifetime: '7' }), new Date('2026-12-14T12:00:00Z'));
 		createLink(db, a, input({ lifetime: 'none' }), NOW);
 		createLink(db, b, input({ note: 'Not mine' }), NOW);
-		expect(listLinks(db, a)).toEqual([
+		expect(listLinks(db, a, NOW)).toEqual([
 			{ id: 2, note: null, shownName: null, createdAt: NOW.toISOString(), expiresOn: null },
-			{ id: 1, note: 'New year', shownName: 'Kim', createdAt: '2026-01-01T12:00:00.000Z', expiresOn: '2026-01-07' }
+			{ id: 1, note: 'New year', shownName: 'Kim', createdAt: '2026-12-14T12:00:00.000Z', expiresOn: '2026-12-20' }
 		]);
 	});
 
 	it('come with their secret only for the page on which their owner copies them', () => {
 		const { db, a } = testDb();
 		const { id, token } = createLink(db, a, input({ note: 'New year' }), NOW);
-		const [plain] = listLinks(db, a);
-		expect(listLinksWithToken(db, a)).toEqual([{ ...plain, id, token }]);
+		const [plain] = listLinks(db, a, NOW);
+		expect(listLinksWithToken(db, a, NOW)).toEqual([{ ...plain, id, token }]);
 		expect(JSON.stringify(plain)).not.toContain(token);
 		const src = new URL('../../src/', import.meta.url);
 		const users = readdirSync(src, { recursive: true, encoding: 'utf8' })
@@ -115,15 +115,15 @@ describe('the links of an account', () => {
 		expect(readerForLink(db, token, NOW)).not.toBeNull();
 		deleteLink(db, a, id);
 		expect(readerForLink(db, token, NOW)).toBeNull();
-		expect(listLinks(db, a)).toEqual([]);
+		expect(listLinks(db, a, NOW)).toEqual([]);
 	});
 
-	it('are limited in number, separately for each account; expired ones count until they are deleted', () => {
+	it('are limited in number, separately for each account', () => {
 		const { db, a, b } = testDb();
-		for (let made = 0; made < MAX_LINKS; made += 1) createLink(db, a, input({ lifetime: '7' }), new Date('2020-01-01'));
+		for (let made = 0; made < MAX_LINKS; made += 1) createLink(db, a, input({ lifetime: '7' }), NOW);
 		expect(expectDomainError(() => createLink(db, a, input(), NOW), 'conflict').message).toContain(String(MAX_LINKS));
 		expect(() => createLink(db, b, input(), NOW)).not.toThrow();
-		deleteLink(db, a, listLinks(db, a)[0].id);
+		deleteLink(db, a, listLinks(db, a, NOW)[0].id);
 		expect(() => createLink(db, a, input(), NOW)).not.toThrow();
 	});
 
@@ -135,14 +135,14 @@ describe('the links of an account', () => {
 		for (const lifetime of [undefined, null, '', '31', 30, 'forever', 'custom']) {
 			expectDomainError(() => createLink(db, a, input({ lifetime }), NOW), 'invalid', 'lifetime');
 		}
-		expect(listLinks(db, a)).toHaveLength(1);
+		expect(listLinks(db, a, NOW)).toHaveLength(1);
 	});
 
 	it('treat a name that nobody can see as no name', () => {
 		const { db, a } = testDb();
 		const { token } = createLink(db, a, input({ note: '\u200b', shownName: ' \u200b\u2060 ' }), NOW);
 		expect(readerForLink(db, token, NOW)!.shownName).toBeNull();
-		expect(listLinks(db, a)[0].note).toBeNull();
+		expect(listLinks(db, a, NOW)[0].note).toBeNull();
 	});
 
 	it('are not in the export, neither secret nor note', () => {
@@ -152,5 +152,76 @@ describe('the links of an account', () => {
 		for (const secret of [token, 'LinkNote', 'LinkName', 'share_links']) {
 			expect(text).not.toContain(secret);
 		}
+	});
+});
+
+describe('expired links', () => {
+	const notes = (db: ReturnType<typeof testDb>['db']) => db.prepare('SELECT note FROM share_links ORDER BY id').pluck().all();
+	/** Links of two accounts: over since yesterday, ending today, and without an end. */
+	function setUp() {
+		const { db, a, b } = testDb();
+		for (const [owner, name] of [[a, 'a'], [b, 'b']] as const) {
+			createLink(db, owner, input({ note: `${name} over`, lifetime: '7' }), after(-7));
+			createLink(db, owner, input({ note: `${name} today`, lifetime: '7' }), after(-6));
+			createLink(db, owner, input({ note: `${name} endless`, lifetime: 'none' }), after(-300));
+		}
+		const log = { info: vi.fn(), error: vi.fn() };
+		return { db, a, b, log };
+	}
+	const OF_B = ['b over', 'b today', 'b endless'];
+
+	it.each([
+		['listed', listLinks],
+		['listed with their secrets', listLinksWithToken]
+	])('are deleted when links are %s, only those of that account', (_, list) => {
+		const { db, a } = setUp();
+		expect(list(db, a, NOW).map(({ note }) => note)).toEqual(['a endless', 'a today']);
+		expect(notes(db)).toEqual(['a today', 'a endless', ...OF_B]);
+	});
+
+	it('are deleted when a link is created, and do not count towards the limit', () => {
+		const { db, a } = setUp();
+		for (let made = 3; made < MAX_LINKS; made += 1) createLink(db, a, input({ note: 'more', lifetime: '7' }), after(-7));
+		expect(notes(db).filter((note) => note === 'more')).toHaveLength(MAX_LINKS - 3);
+		for (let made = 2; made < MAX_LINKS; made += 1) createLink(db, a, input({ note: 'new' }), NOW);
+		expect(notes(db)).toEqual(['a today', 'a endless', ...OF_B, ...Array(MAX_LINKS - 2).fill('new')]);
+		expectDomainError(() => createLink(db, a, input(), NOW), 'conflict');
+	});
+
+	it('go at midnight in Berlin', () => {
+		const { db, a } = setUp();
+		expect(listLinks(db, a, new Date('2026-12-20T22:59:59Z'))).toHaveLength(2);
+		expect(listLinks(db, a, new Date('2026-12-20T23:00:00Z'))).toHaveLength(1);
+	});
+
+	it('are not touched by whoever opens one', () => {
+		const { db, a } = testDb();
+		const { token } = createLink(db, a, input({ lifetime: '7' }), after(-7));
+		const changes = () => db.prepare('SELECT total_changes()').pluck().get();
+		const before = changes();
+		expect(readerForLink(db, token, NOW)).toBeNull();
+		expect(readerForLink(db, 'A'.repeat(43), NOW)).toBeNull();
+		expect(changes()).toBe(before);
+	});
+
+	it('of all accounts are cleared away together, and the log has only their number', () => {
+		const { db, log } = setUp();
+		cleanUpLinks(db, NOW, log);
+		expect(notes(db)).toEqual(['a today', 'a endless', 'b today', 'b endless']);
+		expect(log.info).toHaveBeenCalledExactlyOnceWith('Links: 2 expired links deleted.');
+		cleanUpLinks(db, NOW, log);
+		cleanUpLinks(db, after(1), log);
+		expect(log.info).toHaveBeenCalledTimes(2);
+		db.prepare("UPDATE share_links SET expires_on = '2026-12-19' WHERE note = 'a endless'").run();
+		cleanUpLinks(db, NOW, log);
+		expect(log.info).toHaveBeenLastCalledWith('Links: 1 expired link deleted.');
+		expect(log.error).not.toHaveBeenCalled();
+	});
+
+	it('stop nothing else if they cannot be cleared away', () => {
+		const { db, log } = setUp();
+		db.close();
+		expect(() => cleanUpLinks(db, NOW, log)).not.toThrow();
+		expect(log.error).toHaveBeenCalledExactlyOnceWith('Links: deleting expired ones failed: TypeError.');
 	});
 });

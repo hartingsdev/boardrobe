@@ -21,9 +21,14 @@
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+	import IconButton from '#lib/ui/IconButton.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
+	import { SHARE_ICON } from '../../../nav.js';
 	import SubPage from '../SubPage.svelte';
 	import type { PageProps } from './$types';
+
+	const EYE = 'M2.5 12C4.5 8 8 5.5 12 5.5s7.5 2.5 9.5 6.5c-2 4-5.5 6.5-9.5 6.5S4.5 16 2.5 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0z';
+	const BIN = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5';
 
 	const t = useTexts();
 
@@ -79,6 +84,8 @@
 		showToast(t.share.created);
 	}
 </script>
+
+{#snippet dot()}<span class="dot" aria-hidden="true">·</span>{/snippet}
 
 <SubPage title={t.share.title} wide>
 	<p class="intro">{t.share.intro}</p>
@@ -137,37 +144,58 @@
 			{#if deleting.problem}<p class="problem" role="alert">{deleting.problem.message}</p>{/if}
 			{#if data.links.length}
 				<ul>
-					{#each data.links as { id, url, note, shownName, created, time, expiresOn, expired } (id)}
-						{@const link = { title: t.share.titled(note ?? t.share.withoutNote, time), created }}
+					{#each data.links as { id, url, note, shownName, created, time, expiresOn } (id)}
+						{@const link = { title: note ?? t.share.withoutNote, created, time }}
 						<li>
-							<h3 id="link-{id}" tabindex="-1">{link.title}</h3>
-							<p>
-								{t.share.createdOn(created)}<br />
-								{#if expiresOn === null}
-									{t.share.worksForever}
-								{:else if expired}
-									<span class="expired">{t.share.expired(expiresOn)}</span>
+							<h3 id="link-{id}" tabindex="-1" class="pair">
+								{#if time}
+									<span aria-hidden="true">{link.title}</span>
+									<span class="visually-hidden">{t.share.made(link)}</span>
 								{:else}
-									{t.share.worksUntil(expiresOn)}
-								{/if}<br />
-								{t.share.says(shownName)}
+									<span>{link.title}</span>
+								{/if}
+								{#if shownName}
+									<span class="second">
+										{@render dot()}<span class="visually-hidden">{t.share.forVisitors}</span>
+										{t.shared.heading(shownName)}
+									</span>
+								{/if}
+							</h3>
+							<p class="pair">
+								<span>{t.share.createdOn(created, time)}</span>
+								<span class="second">
+									{@render dot()}{expiresOn === null ? t.share.worksForever : t.share.worksUntil(expiresOn)}
+								</span>
 							</p>
-							{#if url}<code>{url}</code>{/if}
+							<code>{url}</code>
 							<div class="buttons">
-								{#if url && asked !== id}
-									{#if canSend}
-										<Button aria-label={t.share.sendNamed(link)} onclick={() => send(url, shownName)}>{t.share.send}</Button>
-									{/if}
-									<CopyButton value={url} label={t.share.copy} description={t.share.copyNamed(link)} />
-									<!-- In a tab of its own: the page of visitors has no way back into the app. -->
-									<Button href={url} target="_blank" rel="noreferrer" aria-label={t.share.previewNamed(link)}>
-										{t.share.preview}
-									</Button>
+								{#if asked !== id}
+									<div class="pass-on">
+										{#if canSend}
+											<IconButton
+												icon={SHARE_ICON}
+												label={t.share.send}
+												description={t.share.sendNamed(link)}
+												onclick={() => send(url, shownName)}
+											/>
+										{/if}
+										<CopyButton icon value={url} label={t.share.copy} description={t.share.copyNamed(link)} />
+										<!-- In a tab of its own: the page of visitors has no way back into the app. -->
+										<IconButton
+											icon={EYE}
+											href={url}
+											target="_blank"
+											rel="noreferrer"
+											label={t.share.preview}
+											description={t.share.previewNamed(link)}
+										/>
+									</div>
 								{/if}
 								<Confirm
+									icon={BIN}
 									label={t.share.delete}
 									description={t.share.deleteNamed(link)}
-									question={expired ? t.share.deleteExpiredQuestion : t.share.deleteQuestion}
+									question={t.share.deleteQuestion}
 									bind:asking={() => asked === id, (open) => (asked = open ? id : null)}
 								>
 									<form
@@ -176,7 +204,7 @@
 										use:enhance={deleting.send(async () => {
 											await refreshAll();
 											list?.focus();
-											showToast(expired ? t.share.deletedExpired : t.share.deleted);
+											showToast(t.share.deleted);
 										})}
 									>
 										<input type="hidden" name="id" value={id} />
@@ -236,17 +264,20 @@
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 1;
 		line-clamp: 1;
-		margin-bottom: var(--s3);
+		margin-bottom: var(--s1);
 		overflow: hidden;
 		color: var(--muted);
 		font-size: var(--text-small);
 		word-break: break-all;
 		user-select: all;
 	}
-	.buttons {
+	.buttons,
+	.pass-on {
 		display: flex;
-		flex-wrap: wrap;
-		gap: var(--s2);
+	}
+	.pass-on {
+		/* The circles line up with the text, and the last one is not next to the one for deleting. */
+		margin: 0 var(--s4) 0 calc((36px - var(--tap)) / 2);
 	}
 	.hint {
 		color: var(--muted);
@@ -271,14 +302,37 @@
 	h3 {
 		font-size: inherit;
 	}
+	/*
+	 * Two things in one line, with a dot between them. If they do not fit, the second one starts a new line. Its dot is
+	 * in the gap before it, so at the start of a line it is outside and cut off.
+	 */
+	.pair {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 1.1em;
+		overflow-x: clip;
+	}
+	.pair > span {
+		min-width: 0;
+	}
+	.pair > .second {
+		position: relative;
+	}
+	h3 > .second {
+		color: var(--muted);
+		font-weight: 400;
+	}
+	.dot {
+		position: absolute;
+		right: 100%;
+		/* As wide as the gap. */
+		width: 1.1em;
+		text-align: center;
+	}
 	li > p {
 		margin-bottom: var(--s2);
 		color: var(--muted);
 		font-size: var(--text-small);
-	}
-	.expired {
-		color: var(--danger);
-		font-weight: 650;
 	}
 	@media (min-width: 720px) {
 		.columns {

@@ -25,6 +25,7 @@ const EXCEPTIONS: Record<string, string> = {
 		'finds out whose key it is',
 	'lib/server/auth/links.ts: SELECT account_id, shown_name AS shownName, expires_on AS expiresOn FROM share_links WHERE token = ?':
 		'finds out whose shelf a link opens',
+	'lib/server/auth/links.ts: DELETE FROM share_links WHERE expires_on < ?': 'clears expired links of everybody',
 	'lib/server/auth/session.ts: SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?':
 		'finds out whose session it is',
 	'lib/server/auth/session.ts: DELETE FROM sessions WHERE token_hash = ?': 'whoever has the token may end the session',

@@ -183,7 +183,9 @@ async function seed() {
 	await restOk(key, 'POST', '/plays', { gameId: coop, playedOn: '2026-11-03', won: false }, 201);
 	const LONG = { note: 'Nochmallangergeschriebenernotiztextohneleerzeichenfuerdieliste', shownName: 'Maximiliane-Theodora-Wilhelmine-von-Ho' };
 	const shared = linkFor(user, { ...LONG, note: LONG.note.slice(0, 60) });
-	linkFor(user, { shownName: 'Kim', lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
+	// Two without a note from the same day: their titles have the time.
+	linkFor(user, { shownName: 'Kim', lifetime: '7' });
+	linkFor(user, { lifetime: '30' });
 	linkFor(user, { note: 'Book club', lifetime: 'none' });
 	const sharedEmpty = linkFor(empty.nothing);
 	fx = { shared, sharedEmpty, full, coop, expansion: added[0].id, play: huge, player, archived: games[60].id, empty, single: one, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
