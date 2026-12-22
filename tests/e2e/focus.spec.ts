@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '../support/test';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
+import { visit } from '../support/ready';
 import { photo } from '../support/pictures';
 
 // Whoever uses the keyboard or a screen reader goes on from where they are: after an action the focus is on something
@@ -41,7 +42,7 @@ test.describe('after something is gone', () => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 		await plays(key, game.id, [3, 2, 1]);
-		await page.goto('/diary');
+		await visit(page, '/diary');
 		const remove = async (note: string) => {
 			await main(page).getByRole('link', { name: new RegExp(note) }).press('Enter');
 			await dialog(page, 'Edit play').getByRole('button', { name: 'Delete' }).press('Enter');
@@ -59,7 +60,7 @@ test.describe('after something is gone', () => {
 	test('a deleted location and a retired player: the focus is on the neighbour in the list', async ({ page }) => {
 		const key = await account(page);
 		for (const name of ['Attic', 'Basement', 'Cabin']) await newLocation(key, name);
-		await page.goto('/more/locations');
+		await visit(page, '/more/locations');
 		await main(page).getByRole('link', { name: /Basement/ }).press('Enter');
 		await dialog(page, 'Basement').getByRole('button', { name: 'Delete' }).press('Enter');
 		await dialog(page, 'Basement').getByRole('button', { name: 'Yes, delete' }).press('Enter');
@@ -67,7 +68,7 @@ test.describe('after something is gone', () => {
 		await expectFocus(main(page).getByRole('link', { name: /Cabin/ }));
 
 		for (const name of ['Anna', 'Ben']) await restOk(key, 'POST', '/players', { name }, 201);
-		await page.goto('/more/players');
+		await visit(page, '/more/players');
 		for (const [name, next] of [['Ben', main(page).getByRole('link', { name: /Anna/ })], ['Anna', main(page)]] as const) {
 			await main(page).getByRole('link', { name: new RegExp(name) }).press('Enter');
 			await dialog(page, name).getByRole('button', { name: 'Take off the list' }).press('Enter');
@@ -79,7 +80,7 @@ test.describe('after something is gone', () => {
 	test('a merged category: the focus is on the neighbour in the list', async ({ page }) => {
 		const key = await account(page);
 		await newGame(key, await newLocation(key), { title: 'Azul', categories: ['Aaa', 'Ccc'] });
-		await page.goto('/more/categories');
+		await visit(page, '/more/categories');
 		await main(page).getByRole('link', { name: /^Aaa/ }).press('Enter');
 		const sheet = dialog(page, 'Aaa');
 		await sheet.getByLabel('Merge into').selectOption('Ccc');
@@ -95,7 +96,7 @@ test.describe('after something is gone', () => {
 		const home = await newLocation(key);
 		for (let n = 1; n <= 6; n++) await newGame(key, home, { title: `New ${n}` });
 		await slowly(page, /\/stats/);
-		await page.goto('/stats');
+		await visit(page, '/stats');
 		const open = page.getByRole('region', { name: 'No play logged yet' });
 		await open.getByRole('checkbox', { name: 'New 1' }).check();
 		await open.getByRole('button', { name: 'Never played' }).press('Enter');
@@ -108,7 +109,7 @@ test.describe('after something is gone', () => {
 		await expect(open.getByRole('checkbox', { name: 'New 2' })).toBeFocused();
 
 		await newGame(key, home, { title: 'New 7' });
-		await page.goto('/stats?list=open');
+		await visit(page, '/stats?list=open');
 		const sheet = dialog(page, 'No play logged yet');
 		await sheet.getByRole('button', { name: 'Select all' }).click();
 		await sheet.getByRole('button', { name: 'Never played' }).press('Enter');
@@ -124,7 +125,7 @@ test.describe('after something is gone', () => {
 			headers: { 'content-type': 'application/octet-stream', accept: 'application/json' }
 		});
 		expect(reply.status()).toBe(200);
-		await page.goto(`/games/${game.id}/edit`);
+		await visit(page, `/games/${game.id}/edit`);
 		await page.getByText('Picture and poster').click();
 		const [remove, keep] = ['Remove picture', 'Keep picture'].map((name) => page.getByRole('button', { name }));
 		await remove.press('Enter');
@@ -141,7 +142,7 @@ test.describe('after an action that did not work', () => {
 		const id = await newLocation(key, 'Basement');
 		await newGame(key, id, { title: 'Azul' });
 		await slowly(page, /\?\/delete/);
-		await page.goto(`/more/locations?edit=${id}`);
+		await visit(page, `/more/locations?edit=${id}`);
 		const sheet = dialog(page, 'Basement');
 		await sheet.getByRole('button', { name: 'Delete' }).press('Enter');
 		const confirm = sheet.getByRole('button', { name: 'Yes, delete' });
@@ -163,7 +164,7 @@ test.describe('after an action that did not work', () => {
 			[`/diary/new?game=${game.id}`, 'Note', 'Log a play'],
 			['/more/locations', 'New location', 'Add location']
 		]) {
-			await page.goto(path);
+			await visit(page, path);
 			await slowly(page, /./, true);
 			await page.getByLabel(field, { exact: field !== 'Note' }).fill('Something else');
 			const button = page.getByRole('button', { name, exact: true });
@@ -180,7 +181,7 @@ test.describe('questions', () => {
 		const key = await account(page);
 		await newLocation(key, 'Home');
 		await newLocation(key, 'Basement');
-		await page.goto('/more/locations');
+		await visit(page, '/more/locations');
 		await main(page).getByRole('link', { name: /Basement/ }).press('Enter');
 		const sheet = dialog(page, 'Basement');
 		const remove = sheet.getByRole('button', { name: 'Delete' });
@@ -199,7 +200,7 @@ test.describe('questions', () => {
 
 	test('the same for rotating a key', async ({ page }) => {
 		await account(page);
-		await page.goto('/more/access');
+		await visit(page, '/more/access');
 		const rotate = page.getByRole('button', { name: 'Rotate: Browser test' });
 		await rotate.press('Enter');
 		const question = page.getByRole('group', { name: 'Replace “Browser test” with a new key?' });
@@ -211,7 +212,7 @@ test.describe('questions', () => {
 
 	test('a new key is announced as what it is', async ({ page }) => {
 		await account(page);
-		await page.goto('/more/access');
+		await visit(page, '/more/access');
 		await page.getByLabel('What is the key for?').fill('Kitchen');
 		await page.getByRole('button', { name: 'Create key', exact: true }).press('Enter');
 		await expect(page.getByRole('group', { name: 'Your new key “Kitchen”' })).toBeFocused();
@@ -223,7 +224,7 @@ test.describe('on the way back', () => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 		await plays(key, game.id, Array.from({ length: 25 }, (_, n) => n + 1));
-		await page.goto('/diary');
+		await visit(page, '/diary');
 		const row = main(page).getByRole('link', { name: /Evening 5$/ });
 		await row.scrollIntoViewIfNeeded();
 		const before = await page.evaluate(() => scrollY);
@@ -248,7 +249,7 @@ test.describe('on the way back', () => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 		await plays(key, game.id, Array.from({ length: 25 }, (_, n) => n + 1));
-		await page.goto('/diary');
+		await visit(page, '/diary');
 		await page.evaluate(() => scrollTo(0, 900));
 		const opener = main(page).getByRole('link', { name: 'Log a play' });
 		await opener.press('Enter');
@@ -270,7 +271,7 @@ test.describe('on the way back', () => {
 				for (let i = 0; i < 130; i++) insert.run(id, game.id, `-${i} days`, `No. ${i}`);
 			})();
 		});
-		await page.goto('/diary');
+		await visit(page, '/diary');
 		await page.getByRole('link', { name: 'Show older' }).press('Enter');
 		await expectFocus(main(page).getByRole('link', { name: /No\. 100/ }));
 	});
@@ -285,7 +286,7 @@ test.describe('on the way back', () => {
 		}
 		for (const [start, title] of [['/stats', 'Game 4'], ['/stats?list=most', 'Game 6'], ['/more/archive', 'Game 7']]) {
 			for (const leave of [() => page.keyboard.press('Escape'), () => page.goBack()]) {
-				await page.goto(start);
+				await visit(page, start);
 				const scope = start.includes('?') ? dialog(page) : main(page);
 				const row = scope.getByRole('link', { name: new RegExp(title) }).first();
 				await row.press('Enter');
@@ -301,7 +302,7 @@ test.describe('on the way back', () => {
 	test('a play opened on the page of a game leads back to its button, closed or saved', async ({ page }) => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
-		await page.goto(`/games/${game.id}`);
+		await visit(page, `/games/${game.id}`);
 		const log = dialog(page, 'Azul').getByRole('link', { name: 'Log a play' });
 		await log.press('Enter');
 		await dialog(page, 'Log a play').getByRole('button', { name: 'Close' }).press('Enter');
@@ -315,7 +316,7 @@ test.describe('on the way back', () => {
 	test('a play opened from the suggestion leads back to the collection it was asked in', async ({ page }) => {
 		const key = await account(page);
 		await newGame(key, await newLocation(key), { title: 'Azul', minPlayers: 1, maxPlayers: 4, maxMinutes: 45 });
-		await page.goto('/games?minutes=60');
+		await visit(page, '/games?minutes=60');
 		const ask = page.getByRole('button', { name: /What shall we play\?/ });
 		await ask.press('Enter');
 		await dialog(page, 'What shall we play?').getByRole('link', { name: 'Let’s play this' }).press('Enter');

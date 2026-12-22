@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '../support/test';
 import { browserNames } from '../support/accessible-names';
 import { keyFor, newGame, newLocation, restOk, signInAs, unique } from '../support/api';
+import { visit } from '../support/ready';
 
 // What a screen reader gets to say, and whether a message can be seen where somebody is looking.
 
@@ -35,13 +36,13 @@ test('the browser gives titles to screen readers with the spaces between their w
 	for (const [n, title] of titles.entries()) {
 		const game = await newGame(key, home, { title, rulesUrl: 'https://example.org/rules' });
 		await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: `2026-12-0${n + 1}` }, 201);
-		await page.goto(`/games/${game.id}/edit`);
+		await visit(page, `/games/${game.id}/edit`);
 		expect((await browserNames(page, 'DisclosureTriangle')).filter((name) => name.includes('filled in'))).toEqual([
 			'Description, edition and links 1 filled in'
 		]);
 	}
 	for (const path of ['/games', '/diary', '/stats']) {
-		await page.goto(path);
+		await visit(page, path);
 		for (const width of [320, 390, 1280]) {
 			await page.setViewportSize({ width, height: 800 });
 			const names = (await browserNames(page, 'link')).join('\n');
@@ -61,7 +62,7 @@ test('without a connection the message is where the button is', async ({ page })
 			[`/diary/new?game=${game.id}`, 'Note', 'Log a play'],
 			['/more/locations', 'New location', 'Add location']
 		]) {
-			await page.goto(path);
+			await visit(page, path);
 			await offline(page);
 			const input = page.getByLabel(field, { exact: field !== 'Note' });
 			await input.fill('Something else');
@@ -84,7 +85,7 @@ test('an instruction and an error stay until they are done with', async ({ page 
 	await page.clock.install();
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul', minPlayers: 2, estimated: ['minPlayers'] });
-	await page.goto('/stats');
+	await visit(page, '/stats');
 	const open = page.getByRole('region', { name: 'No play logged yet' });
 	await open.getByRole('button', { name: 'Played before' }).click();
 	const first = open.getByRole('alert').filter({ hasText: 'Select some games first.' });
@@ -94,7 +95,7 @@ test('an instruction and an error stay until they are done with', async ({ page 
 	await open.getByRole('checkbox', { name: 'Azul' }).check();
 	await expect(first).toHaveCount(0);
 
-	await page.goto(`/games/${game.id}`);
+	await visit(page, `/games/${game.id}`);
 	await offline(page);
 	await dialog(page, 'Azul').getByRole('button', { name: /Looks right/ }).click();
 	const failed = page.getByRole('status').filter({ hasText: 'That didn’t work. Try again.' });
@@ -109,7 +110,7 @@ test('merging asks first and names both categories', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul', categories: ['Koop', 'Co-op', 'Family'] });
 	const categories = async () => (await restOk(key, 'GET', `/games/${game.id}`)).categories;
-	await page.goto('/more/categories');
+	await visit(page, '/more/categories');
 	await page.getByRole('main').getByRole('link', { name: /^Koop/ }).click();
 	const sheet = dialog(page, 'Koop');
 	const merge = sheet.getByRole('button', { name: 'Merge', exact: true });
@@ -139,7 +140,7 @@ test.describe('names in “Who played?”', () => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 		await restOk(key, 'POST', '/players', { name: 'Anna' }, 201);
-		await page.goto(`/diary/new?game=${game.id}`);
+		await visit(page, `/diary/new?game=${game.id}`);
 		return key;
 	}
 
@@ -172,7 +173,7 @@ test.describe('names in “Who played?”', () => {
 	test('in the form for a game, a tap on the button counts although the new entry moves it', async ({ page }) => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
-		await page.goto(`/games/${game.id}/edit`);
+		await visit(page, `/games/${game.id}/edit`);
 		const tags = page.getByRole('combobox', { name: 'Tags' });
 		await tags.pressSequentially('Drafting');
 		await page.getByRole('button', { name: 'Save' }).click();
@@ -201,7 +202,7 @@ test('a message at a field goes as soon as the field is corrected, and no sooner
 	const game = await newGame(key, home, { title: 'Azul' });
 	const invalid = page.locator('[aria-invalid=true]');
 
-	await page.goto('/diary/new');
+	await visit(page, '/diary/new');
 	const sheet = dialog(page, 'Log a play');
 	await sheet.getByRole('button', { name: 'Log a play' }).click();
 	const message = sheet.getByText('Choose a game.', { exact: true });
@@ -212,7 +213,7 @@ test('a message at a field goes as soon as the field is corrected, and no sooner
 	await expect(message).toHaveCount(0);
 	await expect(invalid).toHaveCount(0);
 
-	await page.goto(`/games/${game.id}/edit`);
+	await visit(page, `/games/${game.id}/edit`);
 	await page.getByLabel('Title').fill('');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(invalid).toHaveCount(1);
@@ -228,7 +229,7 @@ test('a message at a field goes as soon as the field is corrected, and no sooner
 	await places.getByRole('button', { name: 'Basement' }).click();
 	await expect(places.locator('p')).toHaveCount(0);
 
-	await page.goto('/more/locations');
+	await visit(page, '/more/locations');
 	await page.getByRole('button', { name: 'Add location' }).click();
 	await expect(page.getByText('Enter a name.')).toBeVisible();
 	await page.getByLabel('New location').fill('Attic');
@@ -238,7 +239,7 @@ test('a message at a field goes as soon as the field is corrected, and no sooner
 test('the place that announces the complexity is there before it has something to say', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
-	await page.goto(`/games/${game.id}/edit`);
+	await visit(page, `/games/${game.id}/edit`);
 	await page.locator('[aria-live=polite]').evaluateAll((regions) => regions.forEach((region) => region.setAttribute('data-early', '')));
 	const weight = page.getByLabel('Number from 1 to 5 (optional)');
 	await weight.fill('2.5');
@@ -254,7 +255,7 @@ test('in high contrast the icon of the current section can be seen', async ({ pa
 	await account(page);
 	for (const colorScheme of ['light', 'dark'] as const) {
 		await page.emulateMedia({ forcedColors: 'active', colorScheme });
-		await page.goto('/games');
+		await visit(page, '/games');
 		const link = page.getByRole('navigation', { name: 'Sections' }).locator('[aria-current=page]');
 		const [icon, behind] = await link.evaluate((element) => {
 			const probe = document.body.appendChild(document.createElement('i'));

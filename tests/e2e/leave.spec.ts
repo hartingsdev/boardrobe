@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs, unique } from '../support/api';
+import { visit } from '../support/ready';
 
 // Entries are not lost without a question, whichever way somebody leaves: the browser's Back, the arrow, a link or
 // closing the tab. And nobody is asked who saves, or whose entries are kept as a draft.
@@ -29,7 +30,7 @@ test('the browser’s Back asks before a play being logged is lost', async ({ pa
 	const key = await account(page);
 	await newGame(key, await newLocation(key), { title: 'Azul' });
 	await page.setViewportSize(phone);
-	await page.goto('/more');
+	await visit(page, '/more');
 	await section(page, 'Diary').click();
 	await page.getByRole('main').getByRole('link', { name: 'Log a play' }).first().click();
 	const note = page.getByRole('dialog', { name: 'Log a play' }).getByLabel('Note');
@@ -56,7 +57,7 @@ test('Back closes a sheet without entries at once, also after an earlier questio
 	const key = await account(page);
 	await newLocation(key, 'Home');
 	await newLocation(key, 'Basement');
-	await page.goto('/more/locations');
+	await visit(page, '/more/locations');
 	const row = page.getByRole('main').getByRole('link', { name: /Basement/ });
 	const sheet = page.getByRole('dialog', { name: 'Basement' });
 	await row.click();
@@ -88,7 +89,7 @@ for (const form of ['new', 'edit', 'expansion'] as const) {
 			expansion: [`/games/${game.id}`, `/games/${game.id}/expansions/new`, 'Name', `/games/${game.id}`]
 		}[form];
 		const open = async () => {
-			await page.goto(from);
+			await visit(page, from);
 			if (form === 'new') await page.getByRole('link', { name: 'Add game' }).click();
 			else if (form === 'edit') await page.getByRole('dialog').getByRole('link', { name: 'Edit', exact: true }).click();
 			else {
@@ -141,7 +142,7 @@ test('closing the tab lets the browser ask, but only with entries', async ({ pag
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
 	const second = await context.newPage();
 	for (const [tab, changed] of [[page, true], [second, false]] as const) {
-		await tab.goto(`/games/${game.id}/edit`);
+		await visit(tab, `/games/${game.id}/edit`);
 		// Browsers only ask if the page has been used.
 		await tab.getByLabel('Title').click();
 		if (changed) await tab.getByLabel('Title').fill('Azul 2');
@@ -163,14 +164,14 @@ test('saving, an expired sign-in, another language and an update ask nothing', a
 	const title = page.getByLabel('Title', { exact: true });
 	const save = page.getByRole('button', { name: 'Save' });
 
-	await page.goto(edit);
+	await visit(page, edit);
 	await title.fill('Azul 2');
 	await save.click();
 	await expect(page).toHaveURL(`/games/${game.id}`);
 	await expect(page.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
 
 	// The sign-in has expired: the way leads to the sign-in, and the draft is back afterwards.
-	await page.goto(edit);
+	await visit(page, edit);
 	await title.fill('Azul 3');
 	await context.clearCookies({ name: 'brb_session' });
 	const login = page.waitForRequest((request) => request.url().includes('/auth/login'));
@@ -178,7 +179,7 @@ test('saving, an expired sign-in, another language and an update ask nothing', a
 	await login;
 	await expect(page).not.toHaveURL(edit);
 	await signInAs(context, user);
-	await page.goto(edit);
+	await visit(page, edit);
 	await expect(title).toHaveValue('Azul 3');
 
 	// The language was changed on another device: a rejected form loads the page anew and brings back the draft.
@@ -189,11 +190,11 @@ test('saving, an expired sign-in, another language and an update ask nothing', a
 	await restLanguage(context, 'en');
 	expect(asked).toEqual([]);
 	// Here somebody really leaves.
-	await page.goto('/diary');
+	await visit(page, '/diary');
 	expect(asked.splice(0)).toEqual(['beforeunload']);
 
 	// An update: the app cannot load the next page and takes it from the server as a whole.
-	await page.goto(edit);
+	await visit(page, edit);
 	await title.fill('Azul 4');
 	await page.route('**/_app/version.json', (route) => route.fulfill({ json: { version: 'newer' } }));
 	await page.route(`**/games/${game.id}/__data.json*`, (route) => route.fulfill({ status: 500, body: '' }));
@@ -206,11 +207,34 @@ test('saving, an expired sign-in, another language and an update ask nothing', a
 	expect(asked).toEqual([]);
 });
 
+test('saving asks nothing either if the next page has to be loaded as a whole', async ({ page, context }) => {
+	const user = freshUser('leave-whole');
+	await signInAs(context, user);
+	const key = keyFor(user);
+	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	const asked = browserQuestions(page);
+	// The language was changed on another device, which the page only learns with the answer.
+	for (const [path, field, name, other] of [
+		[`/diary/new?game=${game.id}`, /^(Note|Notiz)/, 'Log a play', 'de'],
+		[`/games/${game.id}/expansions/new`, /^Name/, 'Erweiterung hinzufügen', 'en']
+	] as const) {
+		await visit(page, path);
+		await page.getByLabel(field).fill('Something');
+		await restLanguage(context, other);
+		await page.evaluate(() => Object.assign(window, { old: true }));
+		await page.getByRole('button', { name }).click();
+		await expect(page.locator('html')).toHaveAttribute('lang', other);
+		await expect(page).not.toHaveURL(path);
+		expect(await page.evaluate(() => 'old' in window)).toBe(false);
+	}
+	expect(asked).toEqual([]);
+	expect((await restOk(key, 'GET', '/plays')).plays).toMatchObject([{ note: 'Something' }]);
+});
+
 /** Chooses the language in a tab of its own. */
 async function restLanguage(context: import('@playwright/test').BrowserContext, language: 'de' | 'en') {
 	const other = await context.newPage();
-	await other.goto('/more');
-	await other.waitForFunction(() => window.earlySubmits === undefined);
+	await visit(other, '/more');
 	const heading = other.getByRole('heading', { level: 1 });
 	await other.getByRole('radio', { name: language === 'de' ? 'Deutsch' : 'English' }).locator('..').click();
 	await expect(heading).toHaveText(language === 'de' ? 'Meins' : 'My stuff');
@@ -220,7 +244,7 @@ async function restLanguage(context: import('@playwright/test').BrowserContext, 
 test('a new key asks before the page is left, until “Done”', async ({ page }) => {
 	await account(page);
 	await page.setViewportSize(phone);
-	await page.goto('/more');
+	await visit(page, '/more');
 	await page.getByRole('link', { name: /Connect agent/ }).click();
 	const create = async () => {
 		await page.getByLabel('What is the key for?').fill('Kitchen');
@@ -240,7 +264,7 @@ test('a new key asks before the page is left, until “Done”', async ({ page }
 	await leaving.getByRole('button', { name: 'Leave' }).click();
 	await expect(page).toHaveURL('/games');
 
-	await page.goto('/more/access');
+	await visit(page, '/more/access');
 	await create();
 	await page.getByRole('button', { name: 'Done' }).click();
 	await section(page, 'Games').click();
