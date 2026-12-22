@@ -30,6 +30,8 @@
 	const sender = new Sender(t);
 
 	async function ask(value: boolean) {
+		// What was confirmed is under way.
+		if (sender.busy) return;
 		asking = value;
 		sender.problem = null;
 		values = { lifetime, until: '' };
@@ -64,7 +66,7 @@
 			<KeyLife bind:lifetime={values.lifetime} bind:until={values.until} {today} {sender} />
 			{#if sender.problem && !sender.problem.field}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 			<div class="choice">
-				<Button onclick={() => ask(false)}>{t.common.cancel}</Button>
+				<Button busy={sender.busy} onclick={() => ask(false)}>{t.common.cancel}</Button>
 				<Button type="submit" variant="primary" busy={sender.busy}>{t.access.confirmRotate}</Button>
 			</div>
 		</form>

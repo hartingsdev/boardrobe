@@ -123,7 +123,7 @@
 						/>
 						{@render extra?.(item, (message) => finish(close, message, false), sender)}
 						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
-						<Confirm label={t.common.delete} question={words.deleteQuestion({ name: item.name, games: games?.(item) ?? 0 })}>
+						<Confirm label={t.common.delete} question={words.deleteQuestion({ name: item.name, games: games?.(item) ?? 0 })} busy={sender.busy}>
 							<form
 								method="POST"
 								action="?/delete"

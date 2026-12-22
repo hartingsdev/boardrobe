@@ -66,7 +66,7 @@
 		<p>{needs.before}<a href="/more/locations">{needs.link}</a>{needs.after}</p>
 	{/if}
 	{#if !game.plays}
-		<Confirm label={t.common.delete} description={t.common.deleteNamed(game.title)} question={t.common.deleteForGood(game.title)}>
+		<Confirm label={t.common.delete} description={t.common.deleteNamed(game.title)} question={t.common.deleteForGood(game.title)} busy={sender.busy}>
 			<form
 				method="POST"
 				action="?/delete"

@@ -131,6 +131,53 @@ test('merging asks first and names both categories', async ({ page }) => {
 	expect((await categories()).sort()).toEqual(['Co-op', 'Family']);
 });
 
+test('every sheet of a category starts without a choice and without a question', async ({ page }) => {
+	const key = await account(page);
+	await newGame(key, await newLocation(key), { title: 'Azul', categories: ['Aaa', 'Bbb', 'Ccc'] });
+	await visit(page, '/more/categories');
+	const open = (name: string) => page.getByRole('main').getByRole('link', { name: new RegExp(`^${name}`) }).click();
+	await open('Aaa');
+	await dialog(page, 'Aaa').getByLabel('Merge into').selectOption('Bbb');
+	await dialog(page, 'Aaa').getByRole('button', { name: 'Merge', exact: true }).click();
+	await expect(dialog(page, 'Aaa').getByRole('group', { name: /^Merge/ })).toBeVisible();
+	await dialog(page, 'Aaa').getByRole('button', { name: 'Close' }).click();
+	for (const name of ['Ccc', 'Aaa']) {
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await open(name);
+		await expect(dialog(page, name).getByLabel('Merge into')).toHaveValue('');
+		await expect(dialog(page, name).getByRole('group', { name: /^Merge/ })).toHaveCount(0);
+		await expect(dialog(page, name).getByRole('button', { name: 'Merge', exact: true })).toBeDisabled();
+		await dialog(page, name).getByRole('button', { name: 'Close' }).click();
+	}
+});
+
+test('an error message goes along with its page, but not when only a sheet opens or closes', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul', minPlayers: 2, estimated: ['minPlayers'] });
+	await visit(page, '/games');
+	await page.getByRole('main').getByRole('link', { name: /Azul/ }).click();
+	await offline(page);
+	await dialog(page, 'Azul').getByRole('button', { name: /Looks right/ }).click();
+	const failed = page.getByRole('status').filter({ hasText: 'That didn’t work. Try again.' });
+	await expect(failed).toBeVisible();
+	await page.goBack();
+	await expect(page).toHaveURL('/games');
+	await expect(failed).toHaveCount(0);
+
+	// Copying is not allowed here, so that it fails.
+	await restOk(key, 'POST', '/plays', { gameId: game.id }, 201);
+	await visit(page, '/stats');
+	await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }));
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'My stuff' }).click();
+	await page.getByRole('link', { name: /Connect agent/ }).click();
+	await page.getByRole('button', { name: /^Copy/ }).first().click();
+	const uncopied = page.getByRole('status').filter({ hasText: 'Copying didn’t work.' });
+	await expect(uncopied).toBeVisible();
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Diary' }).click();
+	await expect(page).toHaveURL('/diary');
+	await expect(uncopied).toHaveCount(0);
+});
+
 test.describe('names in “Who played?”', () => {
 	const who = (page: Page) => dialog(page).getByRole('combobox', { name: 'Who played?' });
 	const chip = (page: Page, name: string) => dialog(page).getByRole('button', { name: `Remove ${name}`, exact: true });
@@ -157,6 +204,37 @@ test.describe('names in “Who played?”', () => {
 		await dialog(page).getByRole('button', { name: 'Log a play' }).click();
 		await expect(page.getByRole('status').filter({ hasText: 'Play logged' })).toBeVisible();
 		expect((await restOk(key, 'GET', '/plays')).plays).toMatchObject([{ guests: [{ name: 'Jonas' }], winners: ['Jonas'] }]);
+	});
+
+	test('Tab takes a suggestion only if somebody has moved to it', async ({ page }) => {
+		await open(page);
+		await who(page).pressSequentially('Ann');
+		await expect(dialog(page).getByRole('option', { name: 'Anna', exact: true })).toHaveAttribute('aria-selected', 'true');
+		await page.keyboard.press('Tab');
+		await expect(chip(page, 'Ann, guest')).toBeVisible();
+		await chip(page, 'Ann, guest').click();
+
+		await who(page).pressSequentially('Ann');
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('ArrowUp');
+		await page.keyboard.press('Tab');
+		await expect(chip(page, 'Anna')).toBeVisible();
+		await expect(who(page)).toHaveValue('');
+		await expect(who(page)).not.toBeFocused();
+		await chip(page, 'Anna').click();
+
+		// Adding to the people is a suggestion like the others.
+		await who(page).pressSequentially('Eva');
+		await page.keyboard.press('ArrowDown');
+		await page.keyboard.press('Tab');
+		await expect(chip(page, 'Eva, new')).toBeVisible();
+
+		// Whoever goes on typing has not moved to what is highlighted then.
+		await who(page).pressSequentially('An');
+		await page.keyboard.press('ArrowDown');
+		await who(page).pressSequentially('n');
+		await page.keyboard.press('Tab');
+		await expect(chip(page, 'Ann, guest')).toBeVisible();
 	});
 
 	test('the same after a tap elsewhere, and a tap on the button still counts', async ({ page }) => {

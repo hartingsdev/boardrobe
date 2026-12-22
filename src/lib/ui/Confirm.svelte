@@ -7,7 +7,7 @@
 	</Confirm>
 
 	The question names the group of its buttons, so that a screen reader says it along with the focused one. Escape takes
-	the question back, not the dialog around it.
+	the question back, not the dialog around it. With `busy`, what was confirmed is under way and cannot be taken back.
 -->
 <script lang="ts">
 	import { tick, type Snippet } from 'svelte';
@@ -21,12 +21,13 @@
 		question: string;
 		variant?: 'secondary' | 'danger';
 		disabled?: boolean;
+		busy?: boolean;
 		/** Whether it is asking right now. */
 		asking?: boolean;
 		children: Snippet;
 	}
 
-	let { label, description, question, variant = 'danger', disabled, asking = $bindable(false), children }: Props = $props();
+	let { label, description, question, variant = 'danger', disabled, busy = false, asking = $bindable(false), children }: Props = $props();
 
 	const t = useUiTexts();
 
@@ -34,6 +35,7 @@
 	let root: HTMLElement;
 
 	async function ask(value: boolean) {
+		if (busy) return;
 		asking = value;
 		await tick();
 		root.querySelector('button')?.focus();
@@ -52,7 +54,7 @@
 	{#if asking}
 		<p {id}>{question}</p>
 		<div class="choice">
-			<Button onclick={() => ask(false)}>{t.cancel}</Button>
+			<Button {busy} onclick={() => ask(false)}>{t.cancel}</Button>
 			{@render children()}
 		</div>
 	{:else}

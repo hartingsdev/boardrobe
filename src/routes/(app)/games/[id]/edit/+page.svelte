@@ -66,7 +66,7 @@
 				<Button type="submit" busy={removal.busy}>{t.gameForm.archive}</Button>
 			</form>
 		{:else}
-			<Confirm label={t.common.delete} question={t.common.deleteForGood(data.game.title)}>
+			<Confirm label={t.common.delete} question={t.common.deleteForGood(data.game.title)} busy={removal.busy}>
 				<form
 					method="POST"
 					action={action('delete')}

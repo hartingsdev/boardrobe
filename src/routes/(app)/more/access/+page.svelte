@@ -233,6 +233,7 @@
 										label={t.access.revoke}
 										description={t.access.revokeNamed(name)}
 										question={t.access.revokeQuestion(name)}
+										busy={revoking.busy}
 										bind:asking={() => isAsked(id, 'revoke'), (open) => (asked = open ? { id, what: 'revoke' } : null)}
 									>
 										<form

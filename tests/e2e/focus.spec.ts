@@ -25,6 +25,17 @@ const slowly = (page: Page, url: RegExp, fail = false) =>
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		await (fail ? route.abort() : route.continue());
 	});
+/** Holds back every such request until the function returned is called; then it fails or goes through. */
+async function held(page: Page, url: RegExp, fail = false): Promise<() => Promise<void>> {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => (release = resolve));
+	await page.route(url, async (route) => {
+		if (route.request().method() !== 'POST') return route.continue();
+		await gate;
+		await (fail ? route.abort() : route.continue()).catch(() => {});
+	});
+	return async () => release();
+}
 /** Focused and really to be seen, not only somewhere on the page. */
 async function expectFocus(target: Locator) {
 	await expect(target).toBeFocused();
@@ -176,7 +187,71 @@ test.describe('after an action that did not work', () => {
 	});
 });
 
+test('“Looks right” keeps the focus while its answer is on the way, and when it did not work', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul', minPlayers: 2, estimated: ['minPlayers'] });
+	await visit(page, `/games/${game.id}`);
+	const release = await held(page, /confirm/, true);
+	const button = dialog(page, 'Azul').getByRole('button', { name: /Looks right/ });
+	await button.press('Enter');
+	await expect(button).toBeDisabled();
+	// The browser takes the focus off a locked button only a moment later.
+	await page.waitForTimeout(200);
+	await expect(button).toBeFocused();
+	await release();
+	await expect(toast(page, 'That didn’t work. Try again.')).toBeVisible();
+	await expect(button).toBeEnabled();
+	await expect(button).toBeFocused();
+});
+
 test.describe('questions', () => {
+	test('while a confirmed deletion is on its way, neither Escape nor Cancel takes the question back', async ({ page }) => {
+		const key = await account(page);
+		await newLocation(key, 'Home');
+		await newLocation(key, 'Basement');
+		const release = await held(page, /\?\/delete/);
+		await visit(page, '/more/locations');
+		await main(page).getByRole('link', { name: /Basement/ }).press('Enter');
+		const sheet = dialog(page, 'Basement');
+		await sheet.getByRole('button', { name: 'Delete' }).press('Enter');
+		const question = sheet.getByRole('group', { name: 'Delete “Basement”?' });
+		const confirm = question.getByRole('button', { name: 'Yes, delete' });
+		await confirm.press('Enter');
+		await expect(confirm).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await question.getByRole('button', { name: 'Cancel' }).click({ force: true });
+		await page.waitForTimeout(200);
+		await expect(question).toBeVisible();
+		await release();
+		await expect(toast(page, '“Basement” has been deleted.')).toBeVisible();
+	});
+
+	test('the same while categories are being merged, and the choice stays as it was sent', async ({ page }) => {
+		const key = await account(page);
+		await newGame(key, await newLocation(key), { title: 'Azul', categories: ['Aaa', 'Ccc'] });
+		const release = await held(page, /\?\/merge/, true);
+		await visit(page, '/more/categories');
+		await main(page).getByRole('link', { name: /^Aaa/ }).press('Enter');
+		const sheet = dialog(page, 'Aaa');
+		await sheet.getByLabel('Merge into').selectOption('Ccc');
+		await sheet.getByRole('button', { name: 'Merge', exact: true }).press('Enter');
+		const question = sheet.getByRole('group', { name: /^Merge “Aaa” into “Ccc”/ });
+		const confirm = question.getByRole('button', { name: 'Yes, merge' });
+		await confirm.press('Enter');
+		await expect(confirm).toBeDisabled();
+		await expect(sheet.getByLabel('Merge into')).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await page.waitForTimeout(200);
+		await expect(question).toBeVisible();
+		await release();
+		// It did not work: now the question can be taken back.
+		await expect(sheet.getByRole('alert')).toBeVisible();
+		await expect(confirm).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(question).toHaveCount(0);
+		await expect(sheet).toBeVisible();
+	});
+
 	test('a question before deleting belongs to its buttons, and Escape takes it back, not the sheet', async ({ page }) => {
 		const key = await account(page);
 		await newLocation(key, 'Home');
@@ -220,6 +295,50 @@ test.describe('questions', () => {
 });
 
 test.describe('on the way back', () => {
+	for (const width of [390, 1280]) {
+		test(`the collection is where it was left with the navigation, ${width} px`, async ({ page }) => {
+			const key = await account(page);
+			const home = await newLocation(key);
+			for (let n = 1; n <= 40; n++) await newGame(key, home, { title: `Game ${n}`, minPlayers: 1, maxPlayers: 4 });
+			await page.setViewportSize({ width, height: 800 });
+			await visit(page, '/games');
+			for (const name of ['Diary', 'Stats', 'My stuff']) {
+				await page.evaluate(() => scrollTo(0, 1200));
+				const before = await page.evaluate(() => scrollY);
+				expect(before).toBeGreaterThan(400);
+				// Like a hand: `click` would scroll the page before it presses.
+				const box = (await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name }).boundingBox())!;
+				await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+				await expect(page).not.toHaveURL('/games');
+				await page.goBack();
+				await expect(page).toHaveURL('/games');
+				await page.waitForTimeout(200);
+				expect(await page.evaluate(() => scrollY), name).toBe(before);
+				await expect(page.getByRole('button', { name: /What shall we play\?/ })).not.toBeFocused();
+			}
+		});
+	}
+
+	test('a game linked twice on a page leads back to the link that was pressed, without moving the page', async ({ page }) => {
+		const key = await account(page);
+		const home = await newLocation(key);
+		for (let n = 1; n <= 5; n++) {
+			const game = await newGame(key, home, { title: `Game ${n}` });
+			await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: `2026-0${n}-01` }, 201);
+		}
+		await visit(page, '/stats');
+		const links = main(page).getByRole('link', { name: /Game 1/ });
+		expect(await links.count()).toBeGreaterThan(1);
+		await links.last().evaluate((link) => link.scrollIntoView({ block: 'center' }));
+		const before = await page.evaluate(() => scrollY);
+		await links.last().press('Enter');
+		await expect(dialog(page, 'Game 1')).toBeVisible();
+		await page.goBack();
+		await expect(page).toHaveURL('/stats');
+		await expectFocus(links.last());
+		expect(await page.evaluate(() => scrollY)).toBe(before);
+	});
+
 	test('saving a play stays at its place in the diary', async ({ page }) => {
 		const key = await account(page);
 		const game = await newGame(key, await newLocation(key), { title: 'Azul' });

@@ -171,7 +171,7 @@
 
 	/**
 	 * The confirmed button disappears: on to the next one, otherwise to the first action. If it did not work,
-	 * it is still there (and was locked while sending): the focus stays with it.
+	 * it is still there: the focus stays with it.
 	 */
 	const confirm =
 		(facts: string[]): SubmitFunction =>
@@ -204,7 +204,7 @@
 				<input type="hidden" name="field" value={field} />
 			{/each}
 			<span aria-hidden="true">{t.game.estimatedNote}</span>
-			<button class="confirm" aria-label={t.game.looksRightFacts(labels)} disabled={busy}>{t.game.looksRight}</button>
+			<button class="confirm" aria-label={t.game.looksRightFacts(labels)} aria-disabled={busy || undefined}>{t.game.looksRight}</button>
 		</form>
 	{/if}
 {/snippet}
@@ -439,6 +439,10 @@
 		background: none;
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+	.confirm[aria-disabled='true'] {
+		cursor: default;
+		opacity: 0.6;
 	}
 	.sections {
 		border-bottom: 1px solid var(--line);
