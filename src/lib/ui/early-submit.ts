@@ -8,13 +8,17 @@ export interface EarlySubmit {
 }
 
 /**
- * What somebody chose before the page was ready. While hydrating, Svelte resets select lists to their
- * initial value, and a button with two states (`Toggle`) does not react at all yet.
+ * What somebody chose, typed or pressed before the page was ready. While hydrating, Svelte resets select lists and
+ * fields without a binding to their initial value, and buttons do not react at all yet.
  */
 export type EarlyChoice =
 	| { kind: 'select'; element: HTMLSelectElement; values: string[] }
 	| { kind: 'check'; element: HTMLInputElement; checked: boolean }
 	| { kind: 'toggle'; element: HTMLButtonElement; clicks: number }
+	/** Any other button that does not submit. */
+	| { kind: 'press'; element: HTMLButtonElement }
+	/** Typed text, and what the field held when it came from the server. */
+	| { kind: 'text'; element: HTMLInputElement | HTMLTextAreaElement; value: string; served: string }
 	/** Names confirmed in a `TokenField`; what is still being typed is in the field itself. */
 	| { kind: 'names'; element: HTMLInputElement; names: string[] };
 
@@ -34,6 +38,20 @@ function restore(choice: EarlyChoice): void {
 	if (choice.kind === 'toggle') {
 		// Every early press would have flipped the state; what counts is whether their number was odd.
 		if (choice.clicks % 2 === 1) choice.element.click();
+		return;
+	}
+	if (choice.kind === 'press') {
+		choice.element.click();
+		return;
+	}
+	if (choice.kind === 'text') {
+		const { element, value, served } = choice;
+		if (element.value !== value) {
+			// Neither typed nor from the server: a restored draft, which holds more than a few early letters.
+			if (element.value !== served) return;
+			element.value = value;
+		}
+		element.dispatchEvent(new Event('input', { bubbles: true }));
 		return;
 	}
 	if (choice.kind === 'names') {
@@ -87,14 +105,19 @@ export async function releaseEarlySubmits(target: EarlyState, wait: () => Promis
 	target.earlySubmits = undefined;
 	target.earlyChoices = undefined;
 
-	for (const choice of choices) {
-		try {
-			restore(choice);
-		} catch (error) {
-			report('An early choice', error);
-		}
-	}
 	try {
+		try {
+			// Only once the page has settled can be seen what became of a typed text.
+			if (choices.some(({ kind }) => kind === 'text')) await wait();
+		} finally {
+			for (const choice of choices) {
+				try {
+					restore(choice);
+				} catch (error) {
+					report('An early choice', error);
+				}
+			}
+		}
 		await wait();
 	} finally {
 		// If the page throws while taking them in (a handler with a bug), still no form stays locked and

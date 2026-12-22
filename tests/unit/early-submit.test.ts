@@ -141,6 +141,32 @@ test('names confirmed early are handed to their field as a list, with the text s
 	expect(box.setAttribute).toHaveBeenCalledExactlyOnceWith('data-early-names', '');
 });
 
+test('a text typed early comes back if the page has put its own there, but not over a restored draft', async () => {
+	const field = (name: string, value: string) => element(name, { value });
+	const kept = field('kept', 'Win');
+	const emptied = field('emptied', 'Win');
+	const drafted = field('drafted', 'Win');
+	const form = early('form');
+	const choices = [kept, emptied, drafted].map((one) => ({ kind: 'text', element: one, value: 'Win', served: '' }) as unknown as EarlyChoice);
+	let rounds = 0;
+	await releaseEarlySubmits({ earlySubmits: [form.entry], earlyChoices: choices }, async () => {
+		log.push('Svelte settles');
+		if (rounds++) return;
+		emptied.value = '';
+		drafted.value = 'Wingspan: Europe';
+	});
+	expect([kept.value, emptied.value, drafted.value]).toEqual(['Win', 'Win', 'Wingspan: Europe']);
+	expect(log).toEqual(['Svelte settles', 'input kept', 'input emptied', 'Svelte settles', 'submit form']);
+});
+
+test('any other button is pressed once, after the choices made before it', async () => {
+	const box = element('checkbox', { checked: false });
+	const ask = element('ask', {});
+	const choices = [{ kind: 'check', element: box, checked: true }, { kind: 'press', element: ask }] as unknown as EarlyChoice[];
+	await releaseEarlySubmits({ earlySubmits: [], earlyChoices: choices }, settled);
+	expect(log).toEqual(['input checkbox', 'change checkbox', 'click ask', 'Svelte settles']);
+});
+
 test('a button pressed an even number of times stays as it was', async () => {
 	const toggle = element('Anna', {});
 	await releaseEarlySubmits({ earlySubmits: [], earlyChoices: [{ kind: 'toggle', element: toggle, clicks: 2 } as unknown as EarlyChoice] }, settled);
@@ -199,4 +225,13 @@ test('if the page throws while taking in the choices, the forms are still sent a
 	expect(first.form.attributes.has('aria-busy')).toBe(false);
 	expect(target.earlySubmits).toBeUndefined();
 	expect(target.earlyChoices).toBeUndefined();
+
+	// The same if it already throws before a typed text comes back.
+	log = [];
+	const third = early('c');
+	const text = element('text', { value: '' });
+	const typed = [{ kind: 'text', element: text, value: 'Win', served: '' }] as unknown as EarlyChoice[];
+	await expect(releaseEarlySubmits({ earlySubmits: [third.entry], earlyChoices: typed }, broken)).rejects.toThrow('handler threw');
+	expect(log).toEqual(['Svelte settles', 'input text', 'submit c']);
+	expect(text.value).toBe('Win');
 });
