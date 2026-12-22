@@ -475,6 +475,139 @@ test('entries that could not be saved do not come back over newer ones', async (
 	await expect(page.getByText('Your entries are still here. Save them again.')).toHaveCount(0);
 });
 
+/** Holds back each request to the server on its own, in the order in which they were sent. */
+async function holdEach(page: Page) {
+	const held: ((fail: boolean) => void)[] = [];
+	await page.route(/./, async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		const fail = await new Promise<boolean>((resolve) => held.push(resolve));
+		await (fail ? route.abort() : route.continue()).catch(() => {});
+	});
+	return {
+		sent: (count: number) => expect.poll(() => held.length).toBe(count),
+		release: async (index: number, fail = false) => {
+			const post = { predicate: (request: { method(): string }) => request.method() === 'POST' };
+			const answered = fail ? page.waitForEvent('requestfailed', post) : page.waitForEvent('requestfinished', post);
+			held[index](fail);
+			await answered;
+			await page.waitForTimeout(200);
+		}
+	};
+}
+
+/** To another page within the app, like a link there. */
+async function follow(page: Page, path: string) {
+	await page.getByRole('main').evaluate((main, href) => {
+		const link = Object.assign(document.createElement('a'), { href });
+		main.append(link);
+		link.click();
+		link.remove();
+	}, path);
+	await expect(page).toHaveURL(path);
+}
+
+const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true });
+const cancelLink = (page: Page) => page.getByRole('link', { name: 'Cancel' });
+const openAgain = (page: Page) => page.getByRole('link', { name: 'Open the form again' });
+
+/** Two changes of the same game, each left while it is being sent. */
+async function sendTwice(page: Page) {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/games/${game.id}/edit`;
+	const note = page.getByLabel('Note');
+	await openWithin(page, path);
+	const sending = await holdEach(page);
+	for (const [index, text] of ['Older', 'Newer'].entries()) {
+		if (index) await follow(page, path);
+		await note.fill(text);
+		await save(page).click();
+		await sending.sent(index + 1);
+		await cancelLink(page).click();
+		await expect(page).not.toHaveURL(path);
+	}
+	return { path, note, sending };
+}
+
+test('an older answer does not take away newer entries that could not be saved', async ({ page }) => {
+	const { path, note, sending } = await sendTwice(page);
+	await sending.release(1, true);
+	await sending.release(0);
+	await openAgain(page).click();
+	await expect(page).toHaveURL(path);
+	await expect(note).toHaveValue('Newer');
+});
+
+test('entries that failed late do not come back over what was saved after them', async ({ page }) => {
+	const { path, note, sending } = await sendTwice(page);
+	await sending.release(1);
+	await sending.release(0, true);
+	await expect(lost(page)).toBeVisible();
+	await expect(openAgain(page)).toHaveCount(0);
+	await visit(page, path);
+	await expect(note).toHaveValue('Newer');
+});
+
+test('following the message stops nothing that is being sent, and keeps the other messages', async ({ page }) => {
+	const key = await account(page);
+	const location = await newLocation(key);
+	const first = await newGame(key, location, { title: 'Azul' });
+	const second = await newGame(key, location, { title: 'Carcassonne' });
+	const note = page.getByLabel('Note');
+	const sending = await holdEach(page);
+	await openWithin(page, `/games/${first.id}/edit`);
+	for (const [index, game] of [first, second].entries()) {
+		if (index) await follow(page, `/games/${game.id}/edit`);
+		await note.fill(`For ${game.title}`);
+		await save(page).click();
+		await sending.sent(index + 1);
+		await cancelLink(page).click();
+		await expect(page).not.toHaveURL(`/games/${game.id}/edit`);
+	}
+	await sending.release(0, true);
+	await sending.release(1, true);
+	await follow(page, '/games/new');
+	await page.getByLabel('Title').fill('Cascadia');
+	await page.getByRole('button', { name: 'Add game' }).click();
+	await sending.sent(3);
+	await openAgain(page).click();
+	await expect(question(page)).toHaveCount(0);
+	await expect(page).toHaveURL(`/games/${second.id}/edit`);
+	await expect(note).toHaveValue('For Carcassonne');
+	// Entries that came back are entries: leaving them asks.
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Discard' }).click();
+	await expect(page).toHaveURL(`/games/${first.id}/edit`);
+	await expect(note).toHaveValue('For Azul');
+	await sending.release(2);
+	await expect.poll(async () => (await restOk(key, 'GET', '/games')).games.length).toBe(3);
+});
+
+test('another play does not take away the entries of one that could not be saved', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/diary/new?game=${game.id}`;
+	const note = page.getByLabel('Note');
+	const log = page.getByRole('button', { name: 'Log a play' });
+	const sending = await holdEach(page);
+	await openWithin(page, path);
+	await note.fill('First');
+	await log.click();
+	await sending.sent(1);
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page).not.toHaveURL(path);
+	// Without loading the page as a whole, which would stop what is on its way.
+	await follow(page, path);
+	await sending.release(0, true);
+	await note.fill('Second');
+	await log.click();
+	await sending.sent(2);
+	await sending.release(1);
+	await expect(page).not.toHaveURL(path);
+	await openAgain(page).click();
+	await expect(note).toHaveValue('First');
+});
+
 test('whoever is already on the way to another page when the answer comes gets there', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });

@@ -23,9 +23,11 @@
 		cancelHref: string;
 		/** Message after saving. */
 		done: (name: string) => string;
+		/** Whether this changes an expansion that exists. */
+		edits?: boolean;
 	}
 
-	let { values, action, submitLabel, cancelHref, done }: Props = $props();
+	let { values, action, submitLabel, cancelHref, done, edits = false }: Props = $props();
 
 	let current = $state(untrack(() => ({ ...values })));
 	let restored = $state(false);
@@ -35,7 +37,8 @@
 		(stored) => {
 			current = { ...current, ...stored };
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => edits) }
 	);
 	const sender = new Sender(t);
 	const general = $derived(

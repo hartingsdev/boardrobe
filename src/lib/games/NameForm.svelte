@@ -45,7 +45,8 @@
 		(stored: string) => {
 			name = stored;
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => id !== undefined) }
 	);
 </script>
 

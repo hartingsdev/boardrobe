@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { takeAnew } from '#lib/games/anew.js';
 	import { dropForeignDrafts, tabStorage } from '#lib/games/drafts.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import AppShell from '#lib/ui/AppShell.svelte';
@@ -34,6 +35,18 @@
 	});
 
 	const address = ({ pathname, search }: { pathname: string; search: string }) => pathname + search;
+
+	// Sets the page up anew for a message link, see anew.ts: together with the change of page, or, if the address stays
+	// the same, right after.
+	let again = $state(0);
+	let together = 0;
+	const generation = $derived.by(() => {
+		if (takeAnew(address(page.url))) together++;
+		return again + together;
+	});
+	afterNavigate(({ to }) => {
+		if (to?.url && takeAnew(address(to.url))) again++;
+	});
 	/** The visible links to `target` in the topmost sheet or, without one, in the content. */
 	const linksTo = (target: string, scope: Element | null | undefined) =>
 		[...(scope?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].filter((a) => address(a) === target && a.checkVisibility());
@@ -83,4 +96,6 @@
 	});
 </script>
 
-<AppShell title={appName} nav={nav(t, data.news)} current={page.url.pathname} {covered} {children} />
+<AppShell title={appName} nav={nav(t, data.news)} current={page.url.pathname} {covered}>
+	{#key generation}{@render children()}{/key}
+</AppShell>

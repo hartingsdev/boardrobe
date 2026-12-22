@@ -53,6 +53,7 @@ export class Sender {
 					}
 					if (result.type === 'failure' && reloadedForLanguage(result.data?.language, draft)) return;
 					draft?.clear();
+					if (result.type !== 'failure') draft?.saved();
 					if (result.type === 'failure') {
 						const { message = this.#t.common.failed, field = null } = result.data ?? {};
 						this.problem = { message, field };

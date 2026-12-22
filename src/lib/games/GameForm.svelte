@@ -131,7 +131,8 @@
 			// It was stored just before sending, and the answer never arrived here.
 			unanswered = $state.snapshot(current);
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => before !== undefined) }
 	);
 
 	// The picture does not go with the form but afterwards as a request of its own. It cannot be kept in a
@@ -155,7 +156,8 @@
 		(stored) => {
 			pictureLost = stored.chosen;
 			removing = stored.removing;
-		}
+		},
+		{ edits: untrack(() => before !== undefined) }
 	);
 
 	/** A picture on its way is not lost by leaving: it goes on, and a message says how it went. */
@@ -307,6 +309,8 @@
 				// that would create a second game).
 				draft.clear();
 				pictureDraft.clear();
+				draft.saved();
+				pictureDraft.saved();
 				// If the form stays open, what was just saved is the new starting point. It need not contain what others
 				// have changed: saving again finds that by itself, because this form did not touch it.
 				if (basis !== undefined) basis = JSON.stringify(sent);
