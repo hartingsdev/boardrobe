@@ -369,6 +369,7 @@ const OWN = (mine: Own, image: Uint8Array): Call[][] => {
 		[tool('set_played_before', { ids: [mine.game], value })]
 	]);
 	return [
+		[action(MORE, 'language', {}, { language: 'de' })],
 		[action('/(app)/diary/[id]', 'delete', { id: mine.play })],
 		[action(`${LIST}/[id]`, 'move', { id: mine.game }, { add: mine.spareLocation })],
 		[action(`${LIST}/[id]`, 'confirm', { id: mine.game }, { field: 'minPlayers' })],

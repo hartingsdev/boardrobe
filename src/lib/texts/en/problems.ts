@@ -1,4 +1,6 @@
+import { common } from './common.js';
 import { formats } from './formats.js';
+import { lists as LISTS } from './game-form.js';
 import { pictureProblems } from './pictures.js';
 
 // Every error of the domain logic, of the input schemas (src/lib/shared/schemas.ts) and of the pages. REST and MCP always
@@ -8,7 +10,6 @@ const and = formats.and;
 /** “5” or “5 and 6”, with the verb that goes with it. */
 const verb = (list: number[], one: string, many: string) => (list.length === 1 ? one : many);
 const players = (count: number) => (count === 1 ? 'player' : 'players');
-const LISTS = { bestPlayers: 'Best with', poorPlayers: 'Not great with' };
 type List = keyof typeof LISTS;
 interface Outside {
 	counts: number[];
@@ -175,6 +176,9 @@ export const problems = {
 	playInFuture: 'A play can’t be in the future. Choose today or an earlier day.',
 	playMissing: 'This play doesn’t exist.',
 
+	// The account
+	languageUnknown: 'This language doesn’t exist here. Choose one of the list.',
+
 	// Keys
 	keyMissing: 'This key doesn’t exist.',
 	keyDayOver: 'This day is over. Pick today or a later one.',
@@ -190,7 +194,7 @@ export const problems = {
 	requestTooLarge: 'The request is too large.',
 	signInFailed: 'The sign-in failed or expired. Please sign in again.',
 	signInUnavailable: 'The sign-in service is unavailable right now. Please try again later.',
-	pageMissing: 'Perhaps it was deleted, or there is a typo in the address.',
+	pageMissing: common.notFoundText,
 	requestUnclear: 'The app doesn’t understand this request.',
-	unexpected: 'Try again in a few minutes.'
+	unexpected: common.unexpectedText
 };

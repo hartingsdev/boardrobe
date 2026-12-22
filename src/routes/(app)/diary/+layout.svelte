@@ -46,7 +46,7 @@
 <PageBar title={t.diary.title}>
 	{#snippet action()}
 		{#if data.plays.length}
-			<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false">{t.diary.log}</Button>
+			<Button variant="primary" href="/diary/new{query}" data-sveltekit-reset="false" aria-label={t.diary.log}>{t.diary.logShort}</Button>
 		{/if}
 	{/snippet}
 </PageBar>

@@ -10,7 +10,8 @@ import { callerForKey } from '#lib/server/auth/keys.js';
 import { getGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
-import { ownerOf } from '#lib/server/scope.js';
+import { chosenLanguage } from '#lib/server/domain/account.js';
+import { accountOf, ownerOf } from '#lib/server/scope.js';
 import { COMPLEXITIES, MODES, MOTIFS, OUTCOMES } from '#lib/shared/types.js';
 
 const names = (db: Database, sql: string, ...params: unknown[]) =>
@@ -733,6 +734,24 @@ describe('Migration 11: keys that expire', () => {
 			before.map((row) => ({ ...row, expires_on: null, rotated_at: null, previous_hash: null }))
 		);
 		expect(callerForKey(newest(db), secret, new Date('2099-01-01'))).toEqual({ owner: ownerOf(account), readOnly: true });
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+});
+
+describe('Migration 12: the language of an account', () => {
+	it('keeps English for everybody who is already there; new accounts follow their browser', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 11));
+		const add = (sub: string) => ownerOf(Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', ?)").run(sub).lastInsertRowid));
+		const there = [add('a'), add('b')];
+		db.prepare("INSERT INTO locations(account_id, name, name_key) VALUES (?, 'Home', 'home')").run(accountOf(there[0]));
+		const before = rows(db, 'SELECT * FROM accounts') as object[];
+		migrate(db, migrations.filter(({ version }) => version <= 12));
+		expect(rows(db, 'SELECT * FROM accounts')).toEqual(before.map((row) => ({ ...row, language: 'en' })));
+		for (const owner of there) expect(chosenLanguage(newest(db), owner)).toBe('en');
+		expect(chosenLanguage(db, add('c'))).toBeNull();
+		expect(rows(db, 'SELECT name FROM locations')).toEqual([{ name: 'Home' }]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
 		db.close();
 	});

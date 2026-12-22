@@ -81,9 +81,12 @@ None of them imports from `src/routes/` or from files directly in `src/lib/`; th
 - Svelte 5 runes, no legacy syntax.
 
 **Texts**
-- No text in components, pages or logic: it belongs in the catalogue `src/lib/texts/en/`. An entry is a text or a function with named values that returns a complete sentence; singular, plural and order are decided there. `tests/unit/leftover-texts.test.ts` finds what was left outside.
+- No text in components, pages or logic: it belongs in the catalogue, in both languages (`src/lib/texts/en/`, `src/lib/texts/de/`). An entry is a text or a function with named values that returns a complete sentence; singular, plural and order are decided there. The type check reports an entry one language lacks.
+- `tests/unit/leftover-texts.test.ts` reports what was left outside: words in the markup, in attributes that are shown, in `showToast(…)` and `join(…)`, and elsewhere in code strings with a capital letter or several words. A single word in lower case in a variable passes. `tests/e2e/german.spec.ts` reports every word on a page that is not in the German catalogue; a new page, sheet or empty state goes into its list.
+- German: “du” for one person, “ihr” for the table, buttons in the infinitive, no form that assumes a man and no special characters for it. “Spiel” is the box, “Partie” a play, “Regal” the collection. Titles, names and places are never inflected (no “im {location}”).
+- What `src/lib/ui/` says itself is in the area `ui` of the catalogue; a new word there also needs an entry in `UiTexts` (`src/lib/ui/texts.ts`).
 - Components get the texts with `useTexts()`, code on the server from `event.locals` (`texts`, `language`), pure code as a parameter. The language belongs to a request, so never keep it or its texts in a variable of a module on the server.
-- An error is a code with values: `new DomainError('invalid', problem('titleTooLong', 200), 'title')`. `say(locals, …)` words it in the language of the request; `.message` is always the English sentence, which REST and MCP return. The export, the log and the descriptions of the MCP tools are English and not in the catalogue.
+- Errors are in `problems.ts` of each language. REST and MCP return the English sentence, so changing one there changes what programs get. An error is a code with values: `new DomainError('invalid', problem('titleTooLong', 200), 'title')`. `say(locals, …)` words it in the language of the request; `.message` is always the English sentence. `/api` and `/mcp` are English whatever the account or the browser asks for. The export, the log and the descriptions of the MCP tools are English and not in the catalogue.
 - Behaviour never depends on a displayed text: compare codes and keys. `Intl` for display only in `src/lib/texts/formats.ts`.
 
 **Tests**
@@ -92,8 +95,8 @@ None of them imports from `src/routes/` or from files directly in `src/lib/`; th
 
 ## Language and style
 
-- Code, comments, interface, documentation and commit messages are in English. Game titles and people's own entries can be in any language.
-- The interface addresses the user as “you”, in plain words. An error message says what is wrong and, if possible, what to do.
+- Code, comments, documentation and commit messages are in English; the interface is in English and German. Game titles and people's own entries can be in any language.
+- The interface addresses the user as “you”, in plain words, and German people as “du”. An error message says what is wrong and, if possible, what to do.
 - Comments explain why, not what.
 - Match the formatting of the surrounding code (tabs, single quotes). There is no formatter in the project.
 

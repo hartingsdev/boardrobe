@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { createSession } from '#lib/server/auth/session.js';
 import { loadConfig } from '#lib/server/config.js';
+import { chooseLanguage } from '#lib/server/domain/account.js';
 import { testDb } from '../support/db';
 
 const configFor = (origin: string) =>
@@ -261,6 +263,106 @@ describe('handle', () => {
 		const { response, locals } = call({ routeId: '/healthz' });
 		expect((await response).status).toBe(200);
 		expect(locals.owner).toBeNull();
+	});
+});
+
+describe('the language of a request', () => {
+	let fixture: ReturnType<typeof testDb>;
+	beforeEach(() => {
+		fixture = testDb();
+		vi.mocked(getRuntime).mockReturnValue({ db: fixture.db, config: configFor('http://127.0.0.1:4173') } as ReturnType<typeof getRuntime>);
+	});
+	const languageAt = async (options: Parameters<typeof call>[0]) => {
+		const { response, locals } = call(options);
+		await response;
+		return (locals as { language?: string }).language;
+	};
+	const german = { 'accept-language': 'de-DE,de;q=0.9,en;q=0.8' };
+
+	it('is the one chosen for the account, otherwise the one of the browser', async () => {
+		const cookie = createSession(fixture.db, fixture.a, new Date());
+		const routeId = '/(app)/games';
+		expect(await languageAt({ routeId, cookie, headers: german })).toBe('de');
+		expect(await languageAt({ routeId, cookie })).toBe('en');
+		chooseLanguage(fixture.db, fixture.a, 'en');
+		expect(await languageAt({ routeId, cookie, headers: german })).toBe('en');
+		chooseLanguage(fixture.db, fixture.a, 'de');
+		expect(await languageAt({ routeId, cookie })).toBe('de');
+		// Also outside (app), and not for somebody else or without a valid session.
+		expect(await languageAt({ routeId: null, cookie })).toBe('de');
+		expect(await languageAt({ routeId, cookie: createSession(fixture.db, fixture.b, new Date()) })).toBe('en');
+		expect(await languageAt({ routeId: null, cookie: 'unknown' })).toBe('en');
+		chooseLanguage(fixture.db, fixture.a, null);
+		expect(await languageAt({ routeId, cookie, headers: german })).toBe('de');
+	});
+
+	it('is always English for REST and MCP, whatever browser or account want', async () => {
+		chooseLanguage(fixture.db, fixture.a, 'de');
+		const cookie = createSession(fixture.db, fixture.a, new Date());
+		for (const [routeId, path] of [['/api/v1/games', '/api/v1/games'], [null, '/api/v1/nothing'], [null, '/api'], ['/mcp', '/mcp']] as const) {
+			const url = `http://127.0.0.1:4173${path}`;
+			expect(await languageAt({ routeId, url, cookie, headers: german }), path).toBe('en');
+			const { locals, response } = call({ routeId, url, cookie, headers: german });
+			await response;
+			const event = { locals, request: new Request(url), route: { id: routeId } } as unknown as RequestEvent;
+			expect(await handleError({ kind: 'framework', error: { status: 404, message: 'Not Found' }, event })).toEqual({
+				message: 'Perhaps it was deleted, or there is a typo in the address.'
+			});
+		}
+		// Only these two, not whatever starts alike.
+		expect(await languageAt({ routeId: null, url: 'http://127.0.0.1:4173/apiary', headers: german })).toBe('de');
+	});
+
+	it('is named to caches where it decides what a page outside (app) says', async () => {
+		for (const routeId of ['/auth/login', '/auth/callback', null]) {
+			expect((await call({ routeId }).response).headers.get('vary'), String(routeId)).toBe('Accept-Language, Cookie');
+		}
+		for (const routeId of ['/healthz', '/api/v1/games', '/mcp', '/(app)/games']) {
+			expect((await call({ routeId }).response).headers.get('vary'), routeId).toBeNull();
+		}
+	});
+
+	it('leaves the whole error page in English when reading the session fails', async () => {
+		vi.mocked(getRuntime).mockReturnValue({
+			db: { prepare: () => { throw new Error('locked'); } },
+			config: configFor('http://127.0.0.1:4173')
+		} as unknown as ReturnType<typeof getRuntime>);
+		const { response, locals, resolve } = call({ routeId: '/(app)/games', cookie: 'x', headers: german });
+		await expect(response).rejects.toThrow('locked');
+		expect(locals.owner).toBeNull();
+		// SvelteKit puts this message into src/error.html, which stays English.
+		const event = { locals, request: new Request('http://127.0.0.1:4173/games'), route: { id: null } } as unknown as RequestEvent;
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		expect(await handleError({ kind: 'unknown', error: new Error('locked'), event })).toEqual({ message: 'Try again in a few minutes.' });
+		log.mockRestore();
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	describe('on the fixed error page', () => {
+		const file = readFileSync(new URL('../../src/error.html', import.meta.url), 'utf8');
+		const page = (message: string) => file.replaceAll('%sveltekit.status%', '502').replace('%sveltekit.error.message%', message);
+		const failed = (message: string) => async () => new Response(page(message), { status: 502, headers: { 'content-type': 'text/html' } });
+
+		it('is German for Germans, with nothing English left', async () => {
+			const { response } = call({ routeId: '/auth/login', headers: german, resolve: failed('Versuch es später noch einmal.') });
+			const result = await response;
+			expect(result.status).toBe(502);
+			const html = await result.text();
+			expect(html).toContain('<html lang="de"');
+			expect(html).toContain('<title>Fehler 502 – Boardrobe</title>');
+			expect(html).toContain('<h1>Das hat nicht geklappt</h1>');
+			expect(html).toContain('<p>Versuch es später noch einmal.</p>');
+			expect(html).toContain('>Noch einmal versuchen</a>');
+			expect(html.slice(html.indexOf('</svg>'))).not.toMatch(/That|Try|Error/);
+		});
+
+		it('stays as it is in English, and so does every other answer', async () => {
+			const english = await call({ routeId: '/auth/login', resolve: failed('Try again.') }).response;
+			expect(await english.text()).toBe(page('Try again.'));
+			const other = '<html lang="de"><h1>That didn’t work</h1></html>';
+			const resolve = async () => new Response(other, { status: 404, headers: { 'content-type': 'text/html' } });
+			expect(await (await call({ routeId: null, headers: german, resolve }).response).text()).toBe(other);
+		});
 	});
 });
 

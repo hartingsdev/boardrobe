@@ -1,16 +1,44 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { afterNavigate } from '$app/navigation';
 	import { clearDrafts, tabStorage } from '#lib/games/drafts.js';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { useTexts } from '#lib/texts/context.js';
+	import { LANGUAGE_NAMES } from '#lib/texts/language.js';
+	import Button from '#lib/ui/Button.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
 	import type { PageProps } from './$types';
 	import { appName } from '../../nav.js';
 
 	const t = useTexts();
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	const id = $props.id();
+
+	const languages = [
+		...Object.entries(LANGUAGE_NAMES).map(([value, label]) => ({ value, label })),
+		{ value: '', label: t.more.language.browser }
+	];
+	let language = $state(untrack(() => data.chosen));
+
+	let choice = $state<HTMLElement>();
+	// After a choice the page is new. Whoever made it goes on from there, also with keyboard and screen reader.
+	afterNavigate(({ type }) => {
+		if (type !== 'enter' || location.hash !== '#language') return;
+		choice?.querySelector<HTMLElement>(':checked')?.focus({ preventScroll: true });
+		choice?.scrollIntoView({ block: 'center' });
+	});
+
+	/**
+	 * A tap applies the language at once. The arrow keys pass through the options, and loading the page at every step
+	 * would throw people out of the group: for them the button below appears. Their clicks have no `detail`.
+	 */
+	function chooseByTap(event: MouseEvent & { currentTarget: HTMLFormElement }) {
+		const { target, currentTarget, detail } = event;
+		if (target instanceof HTMLInputElement && detail > 0 && target.value !== data.chosen) currentTarget.requestSubmit();
+	}
 
 	interface Entry {
 		href: string;
@@ -124,6 +152,19 @@
 					</li>
 				{/each}
 				{#if index === groups.length - 1}
+					<li class="language" id="language" bind:this={choice}>
+						<!-- An ordinary form without `enhance`: the texts of a page are loaded once, so another language needs the page
+							 anew. Drafts are in the storage of the tab and stay. -->
+						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+						<form method="POST" action="?/language" onclick={chooseByTap}>
+							<Segmented label={t.more.language.label} name="language" options={languages} bind:value={language} />
+							{#if form?.message}<p class="problem" role="alert">{form.message}</p>{/if}
+							{#if language !== data.chosen}
+								<Button type="submit" variant="primary">{t.more.language.save}</Button>
+							{/if}
+							<noscript><Button type="submit" variant="primary">{t.more.language.save}</Button></noscript>
+						</form>
+					</li>
 					<li>
 						<form method="POST" action="/auth/logout" onsubmit={() => clearDrafts(tabStorage())}>
 							<button class="gives wide">
@@ -168,8 +209,17 @@
 	li + li {
 		border-top: 1px solid var(--line);
 	}
-	a,
-	button {
+	.language form {
+		display: grid;
+		gap: var(--s2);
+		justify-items: start;
+		padding: var(--s3);
+	}
+	.problem {
+		margin: 0;
+		color: var(--danger);
+	}
+	.wide {
 		display: flex;
 		align-items: center;
 		gap: var(--s-row);
@@ -182,7 +232,7 @@
 		text-align: left;
 		text-decoration: none;
 	}
-	:is(a, button):focus-visible {
+	.wide:focus-visible {
 		outline-offset: -4px;
 	}
 	.icon {
@@ -224,7 +274,7 @@
 		line-height: 1.35;
 	}
 	@media (hover: hover) {
-		:is(a, button):hover b {
+		.wide:hover b {
 			text-decoration: underline;
 		}
 	}

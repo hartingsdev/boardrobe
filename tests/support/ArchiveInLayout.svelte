@@ -8,6 +8,6 @@
 	const page = { games: [], locations: [] };
 </script>
 
-<RootLayout data={{ texts }} params={{}}>
+<RootLayout data={{ language: 'en', texts }} params={{}}>
 	<ArchivePage data={{ ...page, texts } as never} params={{}} form={null} />
 </RootLayout>

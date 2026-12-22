@@ -1,7 +1,8 @@
 import { facts } from './games.js';
 import { formats } from './formats.js';
 
-const lists = { bestPlayers: 'Best with', poorPlayers: 'Not great with' };
+/** The errors about these two lists name them as well (problems.ts). */
+export const lists = { bestPlayers: 'Best with', poorPlayers: 'Not great with' };
 const ESTIMATED = 'Estimated. If you change it, your value counts.';
 
 /** The forms for a game and for an expansion. */
@@ -93,7 +94,7 @@ export const gameForm = {
 	colour: 'Colour',
 	colourAutomatic: 'Automatic',
 	/** The poster colours 1 to 8, in the order of `PALETTES` (src/lib/games/poster.ts). */
-	colours: ['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac'],
+	colours: ['Yellow', 'Light blue', 'Orange', 'Night blue', 'Light green', 'Pink', 'Teal', 'Lilac'] as const,
 	note: 'Note',
 	playedBefore: 'Played before the app?'
 };

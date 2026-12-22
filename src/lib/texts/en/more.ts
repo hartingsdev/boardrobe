@@ -24,6 +24,8 @@ export const more = {
 	exportText: 'Download everything you entered',
 	about: 'About and licences',
 	aboutText: 'Source code and the software it uses',
+	/** The languages themselves are always written in their own language. */
+	language: { label: 'Language', browser: 'Follow browser', save: 'Save language' },
 	signOut: 'Sign out',
 	version: ({ app, version }: { app: string; version: string }) => `${app} ${version}`
 };

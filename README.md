@@ -35,7 +35,7 @@ Boardrobe is a small web app you host yourself. It is made for the phone, works 
 | 🤖 **AI fills it in** | Send a photo of your shelf to Claude or another AI and check what it found. No typing a hundred titles. |
 | 🔒 **Yours** | Runs on your server, no tracking, no ads. Export everything as one file, daily backups included. |
 
-Light and dark follow your device, and it works with the keyboard and screen readers.
+The app speaks English and German. It follows your browser until you choose a language under “My stuff”. Light and dark follow your device, and it works with the keyboard and screen readers.
 
 ## Run it yourself
 

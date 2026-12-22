@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
+import { createLocation } from '#lib/server/domain/locations.js';
+import { gameInputPatchSchema } from '#lib/shared/schemas.js';
+import { testDb } from '../support/db';
+import { expectDomainError } from '../support/domain';
 
 describe('DomainError', () => {
 	it('is an Error with code, message and optional field', () => {
@@ -37,6 +41,21 @@ describe('parseInput', () => {
 		expect(() => parseInput(schema, { name: 'x', extra: 1, more: 2 })).toThrow(
 			expect.objectContaining({ code: 'invalid', field: 'extra' })
 		);
+	});
+});
+
+describe('the problems of the input schemas', () => {
+	// The code travels as an extra property of zod's issue, which zod copies. If an update stops that, only the English
+	// message is left and German people get English errors.
+	it('keep their code and values on the way through zod', () => {
+		const problemOf = (run: () => unknown) => expectDomainError(run, 'invalid').problem;
+		const { db, a } = testDb();
+		expect(problemOf(() => parseInput(gameInputPatchSchema as z.ZodType, { title: '' }))).toEqual({ code: 'titleMissing' });
+		expect(problemOf(() => parseInput(gameInputPatchSchema as z.ZodType, { title: 'x'.repeat(201) }))).toEqual({ code: 'titleTooLong', values: 200 });
+		expect(problemOf(() => parseInput(gameInputPatchSchema as z.ZodType, { title: 'x', minPlayers: 'two' }))).toEqual({ code: 'playerCount' });
+		expect(problemOf(() => parseInput(gameInputPatchSchema as z.ZodType, { title: 'x', other: 1 }))).toEqual({ code: 'unknownField', values: ['other'] });
+		// The same through the domain logic, as a page calls it.
+		expect(problemOf(() => createLocation(db, a, ''))).toEqual({ code: 'nameMissing' });
 	});
 });
 

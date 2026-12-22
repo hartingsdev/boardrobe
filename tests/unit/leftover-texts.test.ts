@@ -7,14 +7,17 @@ import { describe, expect, it } from 'vitest';
 // Every text of the interface belongs in the catalogue (src/lib/texts/). This test reads the code of the interface and
 // reports what looks like a text for people: words in the markup, attributes that are shown or read out, and strings and
 // templates with a capital letter or several words. It cannot tell a text from a technical value for certain: a single
-// word in lower case in a script passes, and everything technical it reports by mistake belongs in ALLOWED.
+// word in lower case counts only where it is clearly shown (in the markup, in an attribute of SHOWN, in a message, between
+// the entries of a list) and passes everywhere else in a script. Everything technical it reports by mistake belongs in
+// ALLOWED. What it misses, tests/e2e/german.spec.ts may still find: there, every word on a page has to be German.
 
 /** What may stay outside the catalogue, per file or everywhere, each with its reason. */
 const ALLOWED: { file?: string; texts: (string | RegExp)[]; reason: string }[] = [
 	{ texts: ['Boardrobe', 'BoardGameGeek'], reason: 'names, the same in every language' },
 	{ texts: [/^<(?:svg|rect|circle|ellipse|html) /], reason: 'markup without a text of its own' },
-	{ texts: [/^private, /, '(prefers-reduced-motion: reduce)', 'select, button', /^color-mix\(/], reason: 'headers and CSS' },
+	{ texts: [/^private, /, 'Accept-Language, Cookie', '(prefers-reduced-motion: reduce)', 'select, button', /^color-mix\(/], reason: 'headers and CSS' },
 	{ file: 'hooks.server.ts', texts: ['Unknown'], reason: 'name of an error in the log' },
+	{ file: 'routes/+error.svelte', texts: ['Not Found', 'Internal Error'], reason: 'what SvelteKit says itself, replaced there' },
 	{ file: 'lib/games/poster.ts', texts: ['push your luck', 'game of chance'], reason: 'tags that people may have entered, compared to choose a motif' },
 	{ file: 'lib/shared/dates.ts', texts: ['Europe/Berlin'], reason: 'time zone' },
 	{ file: 'lib/shared/poster-source.ts', texts: [/./], reason: 'names of the colours for the descriptions of the MCP tools' },
@@ -25,7 +28,11 @@ const ALLOWED: { file?: string; texts: (string | RegExp)[]; reason: string }[] =
 const src = fileURLToPath(new URL('../../src/', import.meta.url));
 
 /** Attributes whose value people see or hear. Everything else in the markup is technical (`class`, `href`, `d` …). */
-const SHOWN = /^(?:label|title|text|hint|alt|placeholder|description|question|submitLabel|intro|noun|aria-label|aria-description|aria-roledescription|aria-valuetext)$/;
+const SHOWN = /^(?:label|title|text|hint|alt|placeholder|description|question|submitLabel|intro|noun|heading|aria-label|aria-placeholder|aria-description|aria-roledescription|aria-valuetext)$/;
+/** Functions that show what they are given. */
+const SAYS = /^(?:showToast|alert|confirm)$|\.join$/;
+/** `<meta>` with these names is for the browser, any other is for people. */
+const FOR_BROWSER = /^(?:viewport|color-scheme|theme-color)$/;
 /** Error of a programmer or a line in the log: in English for everybody. */
 const INTERNAL = /^(?:Error|TypeError|RangeError|console\..*|Symbol)$/;
 
@@ -58,12 +65,31 @@ function textsIn(file: string, source: string): string[] {
 				if (Array.isArray(node.value)) {
 					// Only the plain parts are texts here; what is inside `{…}` is code.
 					for (const part of node.value as Node[]) {
-						if (part.type !== 'Text') visit(part, SHOWN.test(String(node.name)));
+						if (part.type !== 'Text') visit(part.expression, SHOWN.test(String(node.name)));
 						else if (SHOWN.test(String(node.name))) add(String(part.data), isWord);
 					}
 					return;
 				}
-				return visit(node.value, SHOWN.test(String(node.name)));
+				return visit((node.value as Node).expression, SHOWN.test(String(node.name)));
+			case 'ExpressionTag':
+				// Directly in the markup; those in attributes come from `Attribute` above.
+				return visit(node.expression, true);
+			case 'Component':
+				// A component may show anything it is given, so here every plain attribute that reads like a text counts.
+				for (const { type, name, value } of node.attributes as Node[]) {
+					if (type !== 'Attribute' || SHOWN.test(String(name)) || !Array.isArray(value)) continue;
+					for (const part of value as Node[]) if (part.type === 'Text') add(String(part.data), looksWritten);
+				}
+				break;
+			case 'RegularElement': {
+				const attributes = node.attributes as Node[];
+				const plain = (wanted: string) => {
+					const value = attributes.find(({ name }) => name === wanted)?.value;
+					return Array.isArray(value) ? (value as Node[]).map(({ data }) => data ?? '').join('') : '';
+				};
+				if (node.name === 'meta' && !FOR_BROWSER.test(plain('name'))) add(plain('content'), isWord);
+				break;
+			}
 			case 'Literal':
 				if (typeof node.value === 'string') add(node.value, matches);
 				return;
@@ -79,7 +105,7 @@ function textsIn(file: string, source: string): string[] {
 				// Not the name of the module.
 				return visit(node.declaration);
 			case 'StyleDirective':
-				return Array.isArray(node.value) ? visit(node.value.filter(({ type }: Node) => type !== 'Text')) : visit(node.value);
+				return visit(([node.value].flat() as Node[]).map((part) => part?.expression));
 			case 'BinaryExpression':
 				// Compared, not shown.
 				if (/^[!=]==?$/.test(String(node.operator))) return;
@@ -87,8 +113,10 @@ function textsIn(file: string, source: string): string[] {
 			case 'NewExpression':
 			case 'CallExpression': {
 				const callee = node.callee as Node & { name?: string; object?: { name?: string }; property?: { name?: string } };
-				if (INTERNAL.test(callee.name ?? `${callee.object?.name}.${callee.property?.name}`)) return;
-				break;
+				const name = callee.name ?? `${callee.object?.name}.${callee.property?.name}`;
+				if (INTERNAL.test(name)) return;
+				visit(callee);
+				return visit(node.arguments, SAYS.test(name));
 			}
 			case 'StyleSheet':
 			case 'Comment':
@@ -97,7 +125,7 @@ function textsIn(file: string, source: string): string[] {
 				// Types are not texts.
 				if (node.type?.startsWith('TS') && !/^TS(?:As|Satisfies|NonNull)/.test(node.type)) return;
 		}
-		for (const [name, child] of Object.entries(node)) if (name !== 'comments' && name !== 'css') visit(child, shown && node.type !== 'CallExpression');
+		for (const [name, child] of Object.entries(node)) if (name !== 'comments' && name !== 'css') visit(child, shown);
 	};
 	if (file.endsWith('.svelte')) visit(parseSvelte(source, { modern: true }));
 	else visit(parseSync(file, source).program);
@@ -138,7 +166,15 @@ describe('the search itself', () => {
 		['<Field label={`${count} left`} />', '{} left'],
 		['<script lang="ts">\n\tconst message = "Saved.";\n</script>', 'Saved.'],
 		['<script lang="ts">\n\tshowToast(`“${name}” is gone`);\n</script>', '“{}” is gone'],
-		['{#snippet title()}Games{/snippet}', 'Games']
+		['{#snippet title()}Games{/snippet}', 'Games'],
+		['<p>{open ? "game" : t.games}</p>', 'game'],
+		['<p>{`${n} min`}</p>', '{} min'],
+		['<script lang="ts">\n\tshowToast("saved.");\n</script>', 'saved.'],
+		['<p>{names.join(" and ")}</p>', 'and'],
+		['<PageBar heading="Games" />', 'Games'],
+		['<Panel caption="All games" />', 'All games'],
+		['<div aria-placeholder="name"></div>', 'name'],
+		['<svelte:head><meta name="description" content="games" /></svelte:head>', 'games']
 	])('finds the text in %s', (source, text) => {
 		expect(leftovers('routes/a.svelte', source)).toEqual([text]);
 	});
@@ -153,6 +189,9 @@ describe('the search itself', () => {
 		'<Field label={kind === "Tag" ? t.a : t.b} />',
 		'<script lang="ts">\n\timport { a } from "#lib/a.js";\n\t// A comment\n\ttype A = "One" | "Two";\n\tthrow new Error("Not below the layout.");\n</script>',
 		'<p>{name} – {year}</p>',
+		'<p>{kind === "tag" ? t.a : t.b}{names.join(", ")}</p>',
+		'<Button variant="primary" href="/games" />',
+		'<svelte:head><meta name="viewport" content="width=device-width" /></svelte:head>',
 		'<style>p { color: red; }</style>'
 	])('lets %s pass', (source) => {
 		expect(leftovers('routes/a.svelte', source)).toEqual([]);

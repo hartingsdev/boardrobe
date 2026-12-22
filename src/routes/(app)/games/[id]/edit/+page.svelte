@@ -30,14 +30,16 @@
 			// Only there, so that the page now visible reads it out.
 			showToast(message);
 		});
+
+	const stored = $derived(formValues(data.game, data.everybody, t.formats.decimal));
 </script>
 
 <svelte:head><title>{t.common.pageTitle({ page: t.gameForm.editTitleOf(data.game.title), app: appName })}</title></svelte:head>
 
 <PageBar title={t.gameForm.editTitle} back={{ href: `/games/${data.game.id}${query}`, label: data.game.title }} />
 <GameForm
-	values={form?.values ?? formValues(data.game, data.everybody)}
-	before={form ? form.before : JSON.stringify(formValues(data.game, data.everybody))}
+	values={form?.values ?? stored}
+	before={form ? form.before : JSON.stringify(stored)}
 	locations={data.locations}
 	categories={data.categories}
 	tags={data.tags}

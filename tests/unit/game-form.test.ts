@@ -10,6 +10,7 @@ import {
 	keptEstimates,
 	mergedValues,
 	motifChoices,
+	onTopOf,
 	posterPreview,
 	submittedValues,
 	weightComplexity
@@ -23,6 +24,8 @@ import { createLocation } from '#lib/server/domain/locations.js';
 import { createPlayer, listPlayers } from '#lib/server/domain/players.js';
 import { expectDomainError } from '../support/domain';
 import { testDb } from '../support/db';
+import german from '#lib/texts/de/index.js';
+import english from '#lib/texts/en/index.js';
 import { texts } from '../support/texts';
 
 /** A form; a list becomes several values under the same name, as with the buttons of the player counts. */
@@ -237,6 +240,20 @@ describe('form for games', () => {
 			bestPlayers: [3, 12],
 			poorPlayers: [2]
 		});
+	});
+
+	it('writes and reads decimal places as the language does', () => {
+		const { db, a } = testDb();
+		const game = createGame(db, a, { title: 'Azul', locationId: createLocation(db, a, 'Home'), weight: 2.27, bggRating: 7.8 });
+		const values = formValues(game, [], german.formats.decimal);
+		expect(values).toMatchObject({ weight: '2,27', bggRating: '7,8' });
+		expect(formValues(game, [], english.formats.decimal)).toEqual(formValues(game, []));
+		expect(inputFromForm(data({ ...values, locationId: '1' }))).toMatchObject({ weight: 2.27, bggRating: 7.8 });
+		// Opened in English, sent after the change to German, while somebody else set another rating: theirs stays.
+		const before = formValues(game, []);
+		const stored = { ...values, bggRating: '8,1' };
+		expect(onTopOf(stored, before, data({ ...before, locations: '' })).get('bggRating')).toBe('8,1');
+		expect(onTopOf(values, before, data({ ...before, bggRating: '9', locations: '' })).get('bggRating')).toBe('9');
 	});
 
 	it('fills the form again with the submitted lists after an error; what is unreadable is dropped', () => {
