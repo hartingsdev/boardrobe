@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOTIFS, type Game, type GameInput } from '#lib/shared/types.js';
 import { openDb } from '#lib/server/db.js';
 import { createPlayer, deletePlayer, listPlayers } from '#lib/server/domain/players.js';
@@ -775,6 +775,19 @@ describe('searchGames', () => {
 		expect(titles(searchGames(fx.db, fx.a, { category: 'tile-laying' }))).toEqual(['Light']);
 		expect(titles(searchGames(fx.db, fx.a, { category: ' STRATEGY ' }))).toEqual(['Heavy']);
 		expect(searchGames(fx.db, fx.a, { category: 'Tile' })).toEqual([]);
+	});
+
+	it('finds nothing for a text, category or tag that is longer than any can be', () => {
+		make('Azul', { categories: ['Tile-laying'], tags: ['Solo'] });
+		const long = `${'x'.repeat(4_001)}`;
+		const normalize = vi.spyOn(String.prototype, 'normalize');
+		for (const field of ['text', 'category', 'tag']) expect(searchGames(fx.db, fx.a, { [field]: long }), field).toEqual([]);
+		// Measured before it is normalised.
+		const longest = Math.max(0, ...normalize.mock.contexts.map((text) => String(text).length));
+		normalize.mockRestore();
+		expect(longest).toBeLessThanOrEqual(4_000);
+		expect(titles(searchGames(fx.db, fx.a, { category: `${' '.repeat(5_000)}tile-laying` }))).toEqual(['Azul']);
+		expect(titles(searchGames(fx.db, fx.a, { category: '  ', tag: '' }))).toEqual(['Azul']);
 	});
 
 	it('combines filters', () => {

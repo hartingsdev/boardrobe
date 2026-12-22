@@ -1,7 +1,14 @@
 // Pure logic of `TokenField`, also runs in the browser.
 
-/** Comparison key: whitespace collapsed and trimmed, upper and lower case make no difference. */
-export const key = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLocaleLowerCase('en');
+/** Longer than any entry. The server also compares what a form sent before anything has checked it. */
+const LONGEST = 1000;
+
+/**
+ * Comparison key: whitespace collapsed and trimmed, upper and lower case make no difference. Limits the length before
+ * normalising; text beyond it is compared with its characters as they are.
+ */
+export const key = (text: string) =>
+	(text.length > LONGEST ? text : text.normalize('NFKC')).replace(/\s+/gu, ' ').trim().toLocaleLowerCase('en');
 
 export const sameText = (a: string, b: string): boolean => key(a) === key(b);
 

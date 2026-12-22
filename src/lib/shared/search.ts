@@ -1,5 +1,5 @@
 // Searching a list of names by typed text. Pure, for the server and the browser alike.
-import { TITLE_MAX, textKey } from '#lib/shared/types.js';
+import { TITLE_MAX, searchKey, textKey } from '#lib/shared/types.js';
 
 export interface SearchResult<T> {
 	/** Exact matches in the order of the list, or the similar ones with the best match first. */
@@ -12,12 +12,13 @@ export interface SearchResult<T> {
  * Finds the items whose name contains the text as typed (by `textKey`). Only if there are none does it look
  * for similar names: every typed word has to be found in a word of its own, whatever the accents, the
  * punctuation and the order, and with few typing mistakes (`mistakesAllowed`). An empty text finds everything.
- * A text too long for a title resembles none; it can be half a megabyte long, so it is not even compared.
+ * A text too long for a title resembles none, so it is not even compared.
  *
  * Similar never means the same: whether two names are the same is decided by `textKey` alone.
  */
 export function search<T>(items: readonly T[], text: string, nameOf: (item: T) => string): SearchResult<T> {
-	const key = textKey(text);
+	const key = searchKey(text);
+	if (key === null) return { items: [], onlySimilar: false };
 	const exact = key ? items.filter((item) => textKey(nameOf(item)).includes(key)) : [...items];
 	if (exact.length) return { items: exact, onlySimilar: false };
 
@@ -63,12 +64,20 @@ interface Words {
 	words: Word[];
 	/** The words with a space in between, “and” always as “&”. */
 	spaced: string;
-	/** The same without the spaces, except between two numbers: “1 2” is not “12”. */
-	joined: string;
-	/** Where the words start in `joined`, and where the last one ends. */
-	bounds: number[];
+	/** The same without the spaces, first with “&”, then with the other ways to write it. */
+	joined: Joined[];
 }
 
+interface Joined {
+	/** The words without the spaces, except between two numbers: “1 2” is not “12”. */
+	text: string;
+	/** Where a match may start: at the words, but not at an “and” that is spelled out (“andor” is not in “… and Orléans”). */
+	starts: number[];
+	/** Where a word ends. */
+	ends: number[];
+}
+
+const ENDS_IN_NUMBER = /\p{Nd}$/u;
 const IS_NUMBER = /^\p{Nd}/u;
 /** All of them say “and”. */
 const AND = ['&', 'and', 'und'];
@@ -86,18 +95,22 @@ function split(name: string): Words {
 	const words = (plain.match(/\p{Nd}+|\p{L}[\p{L}\p{M}]*|&/gu) ?? []).map(
 		(text): Word => ({ text, isNumber: IS_NUMBER.test(text), isAnd: AND.includes(text), mask: 0 })
 	);
-	let spaced = '';
-	let joined = '';
-	const bounds: number[] = [];
-	for (const [index, { text, isNumber, isAnd }] of words.entries()) {
-		if (index > 0) spaced += ' ';
-		if (index > 0 && isNumber && words[index - 1].isNumber) joined += ' ';
-		bounds.push(joined.length);
-		spaced += isAnd ? '&' : text;
-		joined += isAnd ? '&' : text;
+	const joined = [join(words, '&')];
+	// As written, spelled out in either language, or left out: “dd” for “D&D”.
+	if (words.some(({ isAnd }) => isAnd)) joined.push(join(words), join(words, 'and'), join(words, 'und'), join(words, ''));
+	return { words, spaced: words.map(({ text, isAnd }) => (isAnd ? '&' : text)).join(' '), joined };
+}
+
+/** `and`: what every “and” becomes; without it, each stays as it is written. */
+function join(words: Word[], and?: string): Joined {
+	const joined: Joined = { text: '', starts: [], ends: [] };
+	for (const { text, isNumber, isAnd } of words) {
+		if (isNumber && ENDS_IN_NUMBER.test(joined.text)) joined.text += ' ';
+		if (!isAnd || and === '&') joined.starts.push(joined.text.length);
+		joined.text += isAnd ? (and ?? text) : text;
+		joined.ends.push(joined.text.length);
 	}
-	bounds.push(joined.length);
-	return { words, spaced, joined, bounds };
+	return joined;
 }
 
 /** Mistakes weigh more than the order of the words, and that more than what the name has beyond the text. */
@@ -106,7 +119,7 @@ const OTHER_ORDER = 500;
 
 /** How far a name is from the typed text; `null`: not similar. */
 function distanceTo(typed: Words, name: Words): number | null {
-	const beyond = Math.min(Math.max(name.joined.length - typed.joined.length, 0), OTHER_ORDER - 1);
+	const beyond = Math.min(Math.max(name.joined[0].text.length - typed.joined[0].text.length, 0), OTHER_ORDER - 1);
 	// A number does not start in the middle of another one: “2 wonders” is not in “12 wonders”.
 	const contained = typed.words[0].isNumber
 		? ` ${name.spaced}`.includes(` ${typed.spaced}`)
@@ -121,10 +134,11 @@ function distanceTo(typed: Words, name: Words): number | null {
  * with a word of the name and, for a short text, ends with one: otherwise it would turn up by chance.
  */
 function containsJoined(typed: Words, name: Words): boolean {
-	return name.bounds.some(
-		(from) =>
-			name.joined.startsWith(typed.joined, from) &&
-			(typed.joined.length > 3 || name.bounds.includes(from + typed.joined.length))
+	// Of what was typed only the first two, with “&” and as written: a typed “and” has to be in the name.
+	return typed.joined.slice(0, 2).some(({ text }) =>
+		name.joined.some(({ text: whole, starts, ends }) =>
+			starts.some((from) => whole.startsWith(text, from) && (text.length > 3 || ends.includes(from + text.length)))
+		)
 	);
 }
 
