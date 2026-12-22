@@ -612,6 +612,8 @@ test('shows the latest 100 and older ones on request', async ({ page }) => {
 	await expect(august.getByText('31 plays, 8 of them in the list')).toBeVisible();
 	await expect(august.getByTestId('calendar').locator('svg')).toHaveCount(31);
 	await expect(page.getByTestId('calendar')).toHaveCount(5);
+	// Before the page is ready, the link loads the longer list as a page of its own, which starts at the top.
+	await page.waitForFunction(() => window.earlySubmits === undefined);
 	await page.getByRole('link', { name: 'Show older' }).click();
 	await expect(entries).toHaveCount(130);
 	await expect(page.getByRole('link', { name: 'Show older' })).toHaveCount(0);
