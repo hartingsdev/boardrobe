@@ -74,6 +74,20 @@
 
 	/** The plays of the diary open in a sheet above it. */
 	const pageOf = ({ pathname }: URL) => (pathname.startsWith('/diary/') ? '/diary' : pathname);
+
+	// A new page takes the focus to its heading. Otherwise it is nowhere: Tab would start at the top of the window again,
+	// and a screen reader would not say where somebody is. Registered after the way back, which comes first.
+	afterNavigate(({ from, to }) => {
+		if (!from?.url || !to?.url || pageOf(from.url) === pageOf(to.url)) return;
+		// A game is a sheet above the collection, which looks after the focus itself on closing. From a game on to a
+		// form is a new page like any other.
+		const game = '/(app)/games/(list)/[id]';
+		const closed = from.route.id === game && to.route.id === '/(app)/games/(list)';
+		if (closed || to.route.id === game || topDialog()) return;
+		if (document.activeElement && document.activeElement !== document.body) return;
+		document.querySelector<HTMLElement>('#content h1')?.focus({ preventScroll: true });
+	});
+
 	let dropProblems = () => {};
 	beforeNavigate(() => void (dropProblems = problemsHere()));
 	afterNavigate(({ from, to }) => {
