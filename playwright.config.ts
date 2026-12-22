@@ -11,12 +11,13 @@ export default defineConfig({
 	webServer: [
 		{
 			// Test sign-in service with the users “anna” and “ben”, as with `npm run dev:oidc`, and with “marta” and
-			// “jonas” for the acceptance test (tests/e2e/acceptance.spec.ts): their accounts belong to that test only.
+			// “jonas” for the acceptance test (tests/e2e/acceptance.spec.ts): their accounts belong to that test only. “lena” signs in
+			// for the first time in tests/e2e/german.spec.ts.
 			command: 'node scripts/dev-oidc.ts',
 			url: `${oidcIssuer}/.well-known/openid-configuration`,
 			timeout: 30_000,
 			stdout: 'ignore',
-			env: { OIDC_PORT: String(ports.oidc), OIDC_AGENT_PORT: String(ports.agentOidc), ORIGIN: origin, OIDC_USERS: 'anna,ben,marta,jonas' }
+			env: { OIDC_PORT: String(ports.oidc), OIDC_AGENT_PORT: String(ports.agentOidc), ORIGIN: origin, OIDC_USERS: 'anna,ben,marta,jonas,lena' }
 		},
 		{
 			command: `npx --silent vite --config tests/support/ui/vite.config.ts --port ${ports.ui} --strictPort`,

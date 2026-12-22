@@ -1,0 +1,434 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Browser, type Page } from '../support/test';
+import { app, freshUser, keyFor, provider, rest, restOk, signInAs } from '../support/api';
+import { germanUser, layoutFaults, notGerman, seedGerman, TITLES, type GermanData } from '../support/german';
+
+// The interface in German: every page, sheet, form, empty state and many messages, each with a German browser and no
+// choice in the account. On every one of them: no word that is not German (tests/support/german.ts), and the layout at
+// all four widths, light and dark. A page is loaded once and then made wider, so this is much shorter than
+// layout.spec.ts, which does the same for English with a load per width.
+//
+// With LAYOUT_SCREENSHOTS=<folder> every page is photographed at 390 px.
+
+test.use({ locale: 'de-DE', reducedMotion: 'reduce' });
+test.describe.configure({ mode: 'parallel' });
+
+const WIDTHS = { 320: 640, 390: 800, 768: 1024, 1280: 900 };
+
+async function expectGerman(page: Page) {
+	await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+	expect(await notGerman(page), 'only German').toEqual([]);
+}
+
+let fx: GermanData;
+
+interface Area {
+	name: string;
+	user?: () => string;
+	path: () => string;
+	prepare?: (page: Page) => Promise<unknown>;
+	/** A text that has to be there; most of all where `prepare` leads to it. */
+	shows: string | RegExp;
+}
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+const save = (page: Page) => button(page, 'Speichern').click();
+const suggest = (page: Page) => button(page, /^Was spielen wir\?/).click();
+const openAll = async (page: Page) => {
+	const parts = page.locator('summary:visible');
+	await expect(parts.first()).toBeVisible();
+	for (const part of await parts.all()) await part.click();
+};
+
+const AREAS: Area[] = [
+	{ name: 'Spiele', path: () => '/games', shows: 'Angaben fehlen' },
+	{ name: 'Spiele gefiltert', path: () => '/games?players=2&minutes=60', shows: /Treffer/ },
+	{ name: 'Spiele ohne Treffer', path: () => '/games?q=xyz', shows: 'Kein Spiel passt' },
+	{ name: 'Vorschlag', path: () => '/games?players=3&minutes=60', prepare: suggest, shows: 'Das spielen wir' },
+	{ name: 'Vorschlag ohne Angaben', user: () => fx.oneGame, path: () => '/games?players=3&minutes=60', prepare: suggest, shows: /Personenzahl und Spielzeit fehlen hier/ },
+	{ name: 'Vorschlag, nichts passt', user: () => fx.known, path: () => '/games?players=7', prepare: suggest, shows: 'Keins deiner Spiele passt zu siebt.' },
+	{
+		name: 'Vorschlag, keins mehr',
+		user: () => fx.oneGame,
+		path: () => '/games',
+		prepare: async (page) => {
+			await suggest(page);
+			await button(page, 'Was anderes').click();
+		},
+		shows: 'Das war das einzige, das passt'
+	},
+	{ name: 'Tagebuch', path: () => '/diary', shows: 'Mo, 14. Dezember' },
+	{ name: 'Statistik', path: () => '/stats', shows: 'Wer gewonnen hat' },
+	{ name: 'Statistik, ganze Liste', path: () => '/stats?list=open', shows: 'Alle auswählen' },
+	{
+		name: 'Statistik, Auswahl',
+		path: () => '/stats?list=open',
+		prepare: (page) => button(page, 'Alle auswählen').click(),
+		shows: /Spiele ausgewählt/
+	},
+	{ name: 'Meins', path: () => '/more', shows: 'Dein Konto' },
+	{ name: 'Spiel', path: () => `/games/${fx.bare}`, shows: 'Noch keine Partie eingetragen' },
+	{ name: 'Spiel mit allem', path: () => `/games/${fx.full}`, prepare: openAll, shows: 'Am besten mit 3 oder 4, eher nicht mit 7' },
+	{ name: 'Spiel im Archiv', path: () => `/games/${fx.archived}`, shows: 'Im Archiv, nicht mehr im Regal.' },
+	{ name: 'Spiel hinzufügen', path: () => '/games/new', prepare: openAll, shows: 'Schon vor der App gespielt?' },
+	{ name: 'Spiel ändern', path: () => `/games/${fx.full}/edit`, prepare: openAll, shows: /Komplexität: Leicht, ergibt sich aus der Zahl|Komplexität: Mittel, ergibt sich aus der Zahl/ },
+	{
+		name: 'Spiel mit Fehler',
+		path: () => `/games/${fx.bare}/edit`,
+		prepare: async (page) => {
+			await page.getByLabel('Personen ab').fill('viele');
+			await save(page);
+		},
+		shows: 'Die Personenzahl muss eine ganze Zahl von 1 bis 999 sein.'
+	},
+	{
+		name: 'Spiel ohne Titel',
+		path: () => '/games/new',
+		prepare: (page) => page.locator('form').getByRole('button', { name: 'Spiel hinzufügen' }).click(),
+		shows: 'Gib einen Titel ein.'
+	},
+	{
+		name: 'Neue Kategorie im Formular',
+		path: () => `/games/${fx.bare}/edit`,
+		prepare: (page) => page.getByRole('combobox', { name: 'Kategorien' }).pressSequentially('xyz'),
+		shows: '„xyz“ anlegen'
+	},
+	{
+		name: 'Eingaben verwerfen',
+		path: () => '/diary/new',
+		prepare: async (page) => {
+			await page.getByLabel('Notiz').fill('xyz');
+			await button(page, 'Schließen').click();
+		},
+		shows: 'Eingaben verwerfen?'
+	},
+	{ name: 'Erweiterung hinzufügen', path: () => `/games/${fx.full}/expansions/new`, shows: 'Ohne den Titel des Spiels.' },
+	{
+		name: 'Erweiterung mit Fehler',
+		path: () => `/games/${fx.full}/expansions/${fx.expansion}`,
+		prepare: async (page) => {
+			await page.getByLabel('Link zu den Regeln').fill('example.org');
+			await save(page);
+		},
+		shows: 'Der Link zu den Regeln muss eine ganze Adresse sein, die mit https:// oder http:// anfängt.'
+	},
+	{ name: 'Partie eintragen', path: () => '/diary/new', shows: 'Wie war’s heute?' },
+	{
+		name: 'Partie, passte nicht',
+		path: () => `/diary/new?game=${fx.full}`,
+		prepare: async (page) => {
+			await button(page, 'Passte nicht').click();
+			await page.getByRole('dialog').getByLabel('Ort', { exact: true }).selectOption('Woanders …');
+			const field = page.getByRole('combobox', { name: 'Wer hat gespielt?' });
+			for (const name of ['Anna', 'Jonas']) {
+				await field.fill(name);
+				await field.press('Enter');
+			}
+			await field.fill('Theodora');
+		},
+		shows: '„Theodora“ zu deinen Leuten'
+	},
+	{ name: 'Kooperative Partie', path: () => `/diary/new?game=${fx.coop}`, shows: 'Habt ihr gewonnen?' },
+	{
+		name: 'Partie ohne Spiel',
+		path: () => '/diary/new',
+		prepare: (page) => page.getByRole('dialog').getByRole('button', { name: /[Ee]intragen$/ }).click(),
+		shows: 'Wähle ein Spiel.'
+	},
+	{ name: 'Partie ändern', path: () => `/diary/${fx.play}`, shows: 'Woran lag’s?' },
+	{ name: 'Partie löschen', path: () => `/diary/${fx.play}`, prepare: (page) => button(page, 'Löschen').click(), shows: 'Diese Partie löschen?' },
+	{ name: 'Orte', path: () => '/more/locations', shows: /Stammplatz, \d+ Spiele/ },
+	{ name: 'Ort', path: () => `/more/locations?edit=${fx.location}`, shows: 'Zum Stammplatz machen' },
+	{
+		name: 'Ort mit Spielen löschen',
+		path: () => `/more/locations?edit=${fx.location}`,
+		prepare: async (page) => {
+			await button(page, 'Löschen').click();
+			await button(page, 'Ja, löschen').click();
+		},
+		shows: 'Hier stehen noch Spiele. Stell sie zuerst woanders hin.'
+	},
+	{
+		name: 'Ort doppelt',
+		path: () => '/more/locations',
+		prepare: async (page) => {
+			await page.getByLabel('Neuer Ort').fill('Keller');
+			await button(page, 'Ort hinzufügen').click();
+		},
+		shows: 'Einen Ort namens „Keller“ gibt es schon.'
+	},
+	{ name: 'Leute', path: () => '/more/players', shows: 'Neue Person' },
+	{ name: 'Person', path: () => `/more/players?edit=${fx.player}`, shows: 'Von der Liste nehmen' },
+	{ name: 'Kategorien', path: () => '/more/categories', shows: 'Neue Kategorie' },
+	{ name: 'Kategorie', path: () => `/more/categories?edit=${fx.category}`, prepare: (page) => button(page, 'Löschen').click(), shows: /Zusammenlegen mit/ },
+	{ name: 'Stichwörter', path: () => '/more/tags', shows: 'Neues Stichwort' },
+	{ name: 'Archiv', path: () => '/more/archive', shows: 'Zurück ins Regal' },
+	{ name: 'KI verbinden', path: () => '/more/access', shows: 'Deine Schlüssel' },
+	...['Claude Code', 'Codex', 'Andere'].map((agent) => ({
+		name: `KI verbinden, ${agent}`,
+		path: () => '/more/access',
+		prepare: (page: Page) => page.getByRole('radio', { name: agent }).check(),
+		shows: /Schlüssel/
+	})),
+	{ name: 'Schlüssel erneuern', path: () => '/more/access', prepare: (page) => button(page, /^Erneuern: /).first().click(), shows: 'Der alte gilt dann sofort nicht mehr.' },
+	{ name: 'Schlüssel sperren', path: () => '/more/access', prepare: (page) => button(page, /^Sperren: /).first().click(), shows: 'Ja, sperren' },
+	{ name: 'Kopie sichern', path: () => '/more/export', shows: 'Datei herunterladen' },
+	{ name: 'Über die App', path: () => '/more/about', shows: 'Verwendete Software' },
+	{ name: 'Seite gibt es nicht', path: () => '/no-such-page', shows: 'Diese Seite gibt es nicht' },
+	{ name: 'Spiel gibt es nicht', path: () => '/games/999999', shows: 'Dieses Spiel gibt es nicht.' },
+	{ name: 'Anmeldung fehlgeschlagen', path: () => '/auth/callback?code=x&state=y', shows: 'Die Anmeldung hat nicht geklappt oder ist abgelaufen. Melde dich noch einmal an.' },
+	{ name: 'Leer, Ort fehlt', user: () => fx.nothing, path: () => '/games', shows: 'Leg zuerst einen Ort an' },
+	{ name: 'Leer, Spiele', user: () => fx.onlyLocation, path: () => '/games', shows: 'Noch nichts im Regal' },
+	{ name: 'Leer, Tagebuch', user: () => fx.oneGame, path: () => '/diary', shows: 'Spiel und Datum reichen.' },
+	{ name: 'Leer, Partie ohne Regal', user: () => fx.nothing, path: () => '/diary', shows: 'Dafür brauchst du erst ein Spiel im Regal.' },
+	{ name: 'Leer, Statistik', user: () => fx.nothing, path: () => '/stats', shows: 'Noch nichts zu zählen' },
+	{ name: 'Leer, erste Partie', user: () => fx.oneGame, path: () => '/stats', shows: 'Trag deine erste Partie ein' },
+	{ name: 'Leer, Meins', user: () => fx.nothing, path: () => '/more', shows: 'Noch niemand dabei' },
+	{ name: 'Leer, Orte', user: () => fx.nothing, path: () => '/more/locations', shows: 'Noch kein Ort' },
+	{ name: 'Leer, Leute', user: () => fx.nothing, path: () => '/more/players', shows: 'Noch niemand dabei' },
+	{ name: 'Leer, Stichwörter', user: () => fx.nothing, path: () => '/more/tags', shows: 'Noch kein Stichwort' },
+	{ name: 'Leer, Archiv', user: () => fx.nothing, path: () => '/more/archive', shows: 'Das Archiv ist leer' }
+];
+
+test.describe('Every page', () => {
+	test.beforeAll(async () => {
+		fx = await seedGerman();
+	});
+
+	for (const colorScheme of ['light', 'dark'] as const) {
+		test.describe(colorScheme, () => {
+			test.use({ colorScheme });
+
+			for (const area of AREAS) {
+				test(area.name, async ({ page }) => {
+					await signInAs(page.context(), area.user?.() ?? fx.user);
+					await page.setViewportSize({ width: 390, height: WIDTHS[390] });
+					await page.goto(area.path());
+					await area.prepare?.(page);
+					await expect(page.getByText(area.shows).filter({ visible: true }).first()).toBeVisible();
+					await page.evaluate(() => document.fonts.ready);
+					await expectGerman(page);
+
+					const folder = process.env.LAYOUT_SCREENSHOTS;
+					if (folder) {
+						mkdirSync(folder, { recursive: true });
+						await page.screenshot({ path: join(folder, `${area.name.replace(/[^\p{L}\d]+/gu, '-')}-390-${colorScheme}.png`) });
+					}
+					const faults: string[] = [];
+					for (const [width, height] of Object.entries(WIDTHS)) {
+						await page.setViewportSize({ width: Number(width), height });
+						faults.push(...(await page.evaluate(layoutFaults, 44)).map((fault) => `${width} px: ${fault}`));
+						// Other words at other widths, for example a short label.
+						faults.push(...(await notGerman(page)).map((text) => `${width} px: ${text}`));
+						// Names, roles and contrast hardly depend on the width; the narrowest and the widest differ most.
+						if (width !== '320' && width !== '1280') continue;
+						const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+						faults.push(...violations.map(({ id, nodes }) => `${width} px: ${id} at ${nodes.map(({ target }) => target.join(' ')).join(' | ')}`));
+					}
+					expect(faults).toEqual([]);
+				});
+			}
+		});
+	}
+});
+
+test('from the first location to an archived game, every message is German', async ({ page }) => {
+	await signInAs(page.context(), germanUser('german-walk'));
+	const says = async (text: string | RegExp) => {
+		await expect(page.getByText(text).filter({ visible: true }).first()).toBeVisible();
+		await expectGerman(page);
+	};
+	await page.goto('/games');
+	await page.getByLabel('Name des Orts').fill('Zuhause');
+	await button(page, 'Ort hinzufügen').click();
+	await says('Noch nichts im Regal');
+	await page.goto('/games/new');
+	await page.getByLabel('Titel').fill('Azul');
+	await page.locator('form').getByRole('button', { name: 'Spiel hinzufügen' }).click();
+	await says('„Azul“ steht jetzt im Regal.');
+	await page.getByRole('link', { name: 'Partie eintragen' }).click();
+	const players = page.getByRole('combobox', { name: 'Wer hat gespielt?' });
+	for (const name of ['Anna', 'Ben']) {
+		await players.fill(name);
+		await players.press('Enter');
+	}
+	await players.press('Tab');
+	await page.getByRole('group', { name: 'Wer hat gewonnen?' }).getByRole('button', { name: 'Anna' }).click();
+	await button(page, 'Super').click();
+	await page.getByRole('dialog').getByRole('button', { name: /[Ee]intragen$/ }).last().click();
+	await says('Partie eingetragen');
+	await page.goto('/diary');
+	await says('Anna hat gewonnen');
+	await page.goto('/games');
+	await page.getByRole('link', { name: /Azul/ }).first().click();
+	await page.getByRole('link', { name: 'Ändern' }).first().click();
+	await says(/Ein archiviertes Spiel steht nicht mehr im Regal/);
+	await button(page, 'Archivieren').click();
+	await says('„Azul“ ist jetzt im Archiv.');
+	await page.goto('/more/archive');
+	await button(page, 'Zurück ins Regal: Azul').click();
+	await says('„Azul“ steht wieder im Regal: Zuhause');
+	await page.goto('/more/access');
+	await page.getByLabel('Wofür ist der Schlüssel?').fill('Testschlüssel');
+	await button(page, 'Schlüssel erstellen').last().click();
+	await says('Dein neuer Schlüssel „Testschlüssel“');
+});
+
+test('without an answer from the server, the message is German too', async ({ page }) => {
+	const user = germanUser('german-offline');
+	const key = keyFor(user);
+	await restOk(key, 'POST', '/locations', { name: 'Zuhause' }, 201);
+	await signInAs(page.context(), user);
+	await page.goto('/games');
+	// Before the page is ready, the link would be an ordinary one.
+	await page.waitForFunction(() => window.earlySubmits === undefined);
+	// What a proxy says, without a message of the app: SvelteKit would show “Internal Error”. The data of the layout alone,
+	// which it asks for next, arrives; otherwise it would load the whole page from the server instead.
+	await page.route('**/more/__data.json**', (route) =>
+		new URL(route.request().url()).searchParams.get('x-sveltekit-invalidated') === '1'
+			? route.continue()
+			: route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad gateway</h1>' })
+	);
+	await page.getByRole('navigation').getByRole('link', { name: 'Meins' }).filter({ visible: true }).first().click();
+	await expect(page.getByText('Versuch es in ein paar Minuten noch einmal.')).toBeVisible();
+	await expectGerman(page);
+});
+
+test.describe('The choice of a language', () => {
+	const at = (page: Page) => page.getByRole('heading', { level: 1 });
+	const choose = async (page: Page, language: string) => {
+		await page.getByRole('radio', { name: language }).click();
+	};
+	/** Another device: its own cookies and its own language. */
+	const device = async (browser: Browser, user: string, options: object) => {
+		const context = await browser.newContext(options);
+		await signInAs(context, user);
+		return context.newPage();
+	};
+
+	test('applies at once and on every device, and can go back to the browser', async ({ browser }) => {
+		const user = freshUser('language');
+		const phone = await device(browser, user, { locale: 'de-DE', baseURL: app });
+		const laptop = await device(browser, user, { locale: 'en-GB', baseURL: app });
+		await phone.goto('/more');
+		await laptop.goto('/more');
+		await expect(at(phone)).toHaveText('Meins');
+		await expect(at(laptop)).toHaveText('My stuff');
+		await expect(phone.getByRole('radio', { name: 'Wie im Browser' })).toBeChecked();
+
+		await choose(phone, 'English');
+		await expect(at(phone)).toHaveText('My stuff');
+		await expect(phone.locator('html')).toHaveAttribute('lang', 'en');
+		await expect(phone.getByRole('radio', { name: 'English' })).toBeChecked();
+		// Also after moving on inside the app, without loading the page again.
+		await phone.getByRole('link', { name: /^People/ }).click();
+		await expect(at(phone)).toHaveText('People');
+
+		await laptop.reload();
+		await expect(laptop.getByRole('radio', { name: 'English' })).toBeChecked();
+		await choose(laptop, 'Deutsch');
+		await expect(at(laptop)).toHaveText('Meins');
+		await phone.goto('/diary');
+		await expect(at(phone)).toHaveText('Tagebuch');
+
+		await choose(laptop, 'Wie im Browser');
+		await expect(at(laptop)).toHaveText('My stuff');
+		await phone.reload();
+		await expect(at(phone)).toHaveText('Tagebuch');
+		await Promise.all([phone, laptop].map((page) => page.context().close()));
+	});
+
+	test('works without JavaScript', async ({ browser }) => {
+		const page = await device(browser, freshUser('language-plain'), { locale: 'de-DE', baseURL: app, javaScriptEnabled: false });
+		await page.goto('/more');
+		await expect(at(page)).toHaveText('Meins');
+		await choose(page, 'English');
+		await page.getByRole('button', { name: 'Sprache speichern' }).click();
+		await expect(at(page)).toHaveText('My stuff');
+		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+		await choose(page, 'Deutsch');
+		await page.getByRole('button', { name: 'Save language' }).click();
+		await expect(at(page)).toHaveText('Meins');
+		await page.context().close();
+	});
+
+	test('waits for the button when chosen with the arrow keys', async ({ page }) => {
+		await signInAs(page.context(), freshUser('language-keys'));
+		await page.goto('/more');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		const save = page.getByRole('button', { name: 'Sprache speichern' });
+		await expect(save).toHaveCount(0);
+		let sent = 0;
+		page.on('request', (request) => request.method() === 'POST' && sent++);
+		await page.getByRole('radio', { name: 'Wie im Browser' }).focus();
+		await page.keyboard.press('ArrowLeft');
+		await expect(page.getByRole('radio', { name: 'English' })).toBeChecked();
+		await expect(save).toBeVisible();
+		await page.keyboard.press('ArrowLeft');
+		await expect(page.getByRole('radio', { name: 'Deutsch' })).toBeFocused();
+		await page.keyboard.press('ArrowRight');
+		expect(sent).toBe(0);
+		await page.keyboard.press('Tab');
+		await expect(save).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(at(page)).toHaveText('My stuff');
+		expect(sent).toBe(1);
+	});
+
+	test('keeps the draft of a form', async ({ page }) => {
+		const user = freshUser('language-draft');
+		await restOk(keyFor(user), 'POST', '/locations', { name: 'Zuhause' }, 201);
+		await signInAs(page.context(), user);
+		await page.goto('/games/new');
+		await page.getByLabel('Titel').fill('Azul');
+		await page.route('**/games/new*', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()));
+		await page.locator('form').getByRole('button', { name: 'Spiel hinzufügen' }).click();
+		await expect(page.getByText('Deine Eingaben sind noch da.')).toBeVisible();
+		await page.unroute('**/games/new*');
+
+		await page.goto('/more');
+		await choose(page, 'English');
+		await expect(at(page)).toHaveText('My stuff');
+		await page.goto('/games/new');
+		await expect(page.getByText('Your entries are still here. Save them again.')).toBeVisible();
+		await expect(page.getByLabel('Title')).toHaveValue('Azul');
+	});
+});
+
+test('requests in both languages at the same time never mix', async () => {
+	const pages = await Promise.all(
+		Array.from({ length: 40 }, async (_, index) => {
+			const german = index % 2 === 0;
+			const response = await fetch(`${app}/no-such-page-${index}`, { headers: { 'accept-language': german ? 'de' : 'en' } });
+			return { german, vary: response.headers.get('vary'), html: await response.text() };
+		})
+	);
+	for (const { german, vary, html } of pages) {
+		expect(html).toContain(`<html lang="${german ? 'de' : 'en'}"`);
+		expect(html.includes('Diese Seite gibt es nicht')).toBe(german);
+		expect(html.includes('This page doesn’t exist')).toBe(!german);
+		expect(vary).toContain('Accept-Language');
+	}
+});
+
+test('REST and MCP stay in English for a German account', async () => {
+	const key = keyFor(freshUser('german-rest'));
+	const german = { 'accept-language': 'de-DE' };
+	expect((await rest(key, 'POST', '/games', { title: '' }, german)).body).toMatchObject({ error: { message: 'Enter a title.' } });
+	expect((await rest(key, 'GET', '/games/999999', undefined, german)).body).toMatchObject({ error: { message: 'This game doesn’t exist.' } });
+	const unknown = await fetch(`${app}/api/v1/nothing`, { headers: { ...german, accept: 'application/json' } });
+	expect(await unknown.text()).not.toContain('Vielleicht');
+});
+
+test('a first sign-in with a German browser starts with German categories', async ({ page }) => {
+	await page.goto('/more/categories');
+	await expect(page).toHaveURL(new RegExp(`^${provider}/interaction/`));
+	await page.getByRole('button', { name: 'lena' }).click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kategorien');
+	for (const name of ['Familie', 'Strategie', 'Party', 'Thematisch', 'Abstrakt', 'Kinder', 'Konflikt', 'Sammelspiel']) {
+		await expect(page.getByRole('link', { name: new RegExp(`^${name}`) })).toBeVisible();
+	}
+	await expect(page.getByRole('link', { name: /^Family/ })).toHaveCount(0);
+});
