@@ -292,6 +292,62 @@ async function holdSending(page: Page) {
 	};
 }
 
+test('leaving asks while a key is being created or rotated, since its secret would never be seen', async ({ page }) => {
+	await account(page);
+	await page.setViewportSize(phone);
+	// From within the app, so that the browser's Back stays in it.
+	await visit(page, '/more');
+	await page.getByRole('link', { name: /Connect agent/ }).click();
+	const early = page.getByRole('dialog', { name: 'Leave before you see the key?' });
+	const shown = page.getByRole('heading', { name: 'Your new key “Kitchen”' });
+	const name = page.getByLabel('What is the key for?');
+	const create = page.getByRole('button', { name: 'Create key', exact: true });
+
+	// It fails while the question is open: the question goes, the entries are still there.
+	let held = await holdSending(page);
+	await name.fill('Kitchen');
+	await create.click();
+	await held.sent();
+	await section(page, 'Games').click();
+	await expect(early).toContainText('It is being created right now.');
+	await held.release(true);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(name).toHaveValue('Kitchen');
+
+	// The answer comes while the question is open: it is now about the key that can be read.
+	held = await holdSending(page);
+	await create.click();
+	await held.sent();
+	await back(page);
+	await expect(early).toBeVisible();
+	await held.release();
+	const leaving = page.getByRole('dialog', { name: 'Leave without the key?' });
+	await leaving.getByRole('button', { name: 'Stay here' }).click();
+	await expect(shown).toBeVisible();
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	held = await holdSending(page);
+	await page.getByRole('button', { name: 'Rotate: Kitchen' }).click();
+	await page.getByRole('button', { name: 'Yes, rotate' }).click();
+	await held.sent();
+	await page.getByRole('link', { name: 'Back: My stuff' }).click();
+	await expect(early).toContainText('The old key is being replaced right now.');
+	await early.getByRole('button', { name: 'Stay here' }).click();
+	await held.release();
+	await expect(shown).toBeVisible();
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	// Whoever wants to go anyway gets there.
+	held = await holdSending(page);
+	await name.fill('Script');
+	await create.click();
+	await held.sent();
+	await section(page, 'Games').click();
+	await early.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL('/games');
+	await held.release();
+});
+
 /** In the live region only where it was read out first; after a change of page it stands beside it. */
 const lost = (page: Page) => page.getByText('What you entered wasn’t saved');
 

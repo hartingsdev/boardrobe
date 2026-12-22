@@ -62,6 +62,19 @@
 
 	const creating = new Sender(t);
 	const revoking = new Sender(t);
+	/** Rotations that have been sent and not been answered yet. */
+	let rotating = $state(0);
+	function sentRotation() {
+		rotating++;
+		return () => void rotating--;
+	}
+	/** A key is on its way: leaving now would not stop that, only keep its secret from being seen. */
+	const making = $derived(creating.busy || rotating > 0);
+	let guard = $state<LeaveGuard>();
+	// It failed while the question was open: there is nothing left to ask about.
+	$effect(() => {
+		if (!making && created === null) guard?.close();
+	});
 	const draft = keepDraft(
 		'key',
 		() => $state.snapshot(values),
@@ -225,6 +238,7 @@
 										{lifetime}
 										today={data.today}
 										bind:asking={() => isAsked(id, 'rotate'), (open) => (asked = open ? { id, what: 'rotate' } : null)}
+										onsent={sentRotation}
 										onrotated={show}
 									/>
 								{/if}
@@ -259,9 +273,10 @@
 	</div>
 </SubPage>
 <LeaveGuard
-	unsaved={created !== null}
-	title={t.access.leaveTitle}
-	text={t.access.copyNow}
+	bind:this={guard}
+	unsaved={created !== null || making}
+	title={created ? t.access.leaveTitle : t.access.leaveEarlyTitle}
+	text={created ? t.access.copyNow : rotating ? t.access.leaveRotating : t.access.leaveCreating}
 	stay={t.access.stay}
 	leave={t.access.leave}
 />

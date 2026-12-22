@@ -51,6 +51,11 @@
 		asking = true;
 	}
 
+	/** Takes the question back, for when there is nothing left to lose. */
+	export function close() {
+		asking = false;
+	}
+
 	function discard() {
 		asking = false;
 		passing = true;

@@ -39,6 +39,10 @@ export const access = {
 	leaveTitle: 'Leave without the key?',
 	stay: 'Stay here',
 	leave: 'Leave',
+	/** The question before the page is left while a key is being created or rotated, with one of the two below it. */
+	leaveEarlyTitle: 'Leave before you see the key?',
+	leaveCreating: 'It is being created right now. Leaving won’t stop that, and you would never see it.',
+	leaveRotating: 'The old key is being replaced right now. Leaving won’t stop that, and you would never see the new one.',
 	name: 'What is the key for?',
 	nameHint: 'For example the name of the program.',
 	readOnly: 'Read only',
