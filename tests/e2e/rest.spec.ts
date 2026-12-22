@@ -720,6 +720,24 @@ test.describe('bulk import', () => {
 	});
 });
 
+test('GET /games?text= says when the titles are only similar', async () => {
+	const token = keyFor('rest-similar');
+	const location = await newLocation(token);
+	for (const title of ['Ticket to Ride: Europe', 'Orléans', 'Wingspan: Europe', 'Wingspan']) await newGame(token, location, { title });
+	const found = async (text: string) => {
+		const { games, onlySimilar } = await restOk(token, 'GET', `/games?text=${encodeURIComponent(text)}`);
+		return [onlySimilar, ...games.map(({ title }: { title: string }) => title)];
+	};
+	expect(await found('Wingpsan')).toEqual([true, 'Wingspan', 'Wingspan: Europe']);
+	expect(await found('Orleans')).toEqual([true, 'Orléans']);
+	expect(await found('Ticket to Ride Europe')).toEqual([true, 'Ticket to Ride: Europe']);
+	expect(await found('ride europe ticket')).toEqual([true, 'Ticket to Ride: Europe']);
+	expect(await found('europe')).toEqual([false, 'Ticket to Ride: Europe', 'Wingspan: Europe']);
+	expect(await found('Terraforming')).toEqual([false]);
+	expect(Object.keys(await restOk(token, 'GET', '/games'))).toEqual(['games']);
+	expect((await restOk(keyFor('rest-similar-other'), 'GET', '/games?text=Wingpsan')).games).toEqual([]);
+});
+
 test.describe('locations, players and plays', () => {
 	test('create and list locations and players', async () => {
 		const token = keyFor('rest-people');

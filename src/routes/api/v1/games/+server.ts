@@ -1,6 +1,6 @@
 import type { GameInput } from '#lib/shared/types.js';
 import { api, methodNotAllowed } from '#lib/server/api.js';
-import { createGame, publicGame, searchGames, type GameQuery } from '#lib/server/domain/games.js';
+import { createGame, findGames, publicGame, type GameQuery } from '#lib/server/domain/games.js';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = api(
@@ -16,7 +16,10 @@ export const GET: RequestHandler = api(
 			archived: 'bool'
 		}
 	},
-	({ db, owner, filters }) => ({ games: searchGames(db, owner, filters as GameQuery).map(publicGame) })
+	({ db, owner, filters }) => {
+		const { games, onlySimilar } = findGames(db, owner, filters as GameQuery);
+		return { ...(filters.text === undefined ? {} : { onlySimilar }), games: games.map(publicGame) };
+	}
 );
 
 export const POST: RequestHandler = api(

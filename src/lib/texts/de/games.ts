@@ -99,12 +99,15 @@ export const games: Texts['games'] = {
 	minuteChoiceAlone: (minutes) => (minutes === 0 ? 'Zeit' : minuteChoice(minutes)),
 	onlyAt: (location) => `Nur ${location}`,
 	matches: (count) => `${count} Treffer`,
+	similarMatches: (count) => `Kein genauer Treffer, ${count === 1 ? '1 ähnlicher Titel' : `${count} ähnliche Titel`}`,
 	shelves: {
 		short: 'Bis 30 min',
 		medium: '30 bis 60 min',
 		long: 'Über 1 Stunde',
-		unknown: 'Angaben fehlen'
+		unknown: 'Angaben fehlen',
+		similar: 'Ähnliche Titel'
 	},
+	onlySimilar: (text) => `Kein genauer Treffer für „${text}“.`,
 	elsewhere: (locations) => `${locations.length > 1 ? 'Orte' : 'Ort'}: ${locations.join(', ')}`,
 	noMatchTitle: 'Kein Spiel passt',
 	noMatchText: 'Ändere Personen, Zeit oder Suche.',

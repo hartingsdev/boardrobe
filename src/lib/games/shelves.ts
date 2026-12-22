@@ -1,9 +1,11 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating, type Rating } from '#lib/games/rating.js';
-import { textKey, type Game } from '#lib/shared/types.js';
+import { search } from '#lib/shared/search.js';
+import type { Game } from '#lib/shared/types.js';
 import { compareNames } from '#lib/texts/formats.js';
 
-export type ShelfKey = 'short' | 'medium' | 'long' | 'unknown';
+/** By playing time; `similar` stands alone, with titles that only resemble the text. */
+export type ShelfKey = 'short' | 'medium' | 'long' | 'unknown' | 'similar';
 
 export interface Shelf {
 	key: ShelfKey;
@@ -11,7 +13,7 @@ export interface Shelf {
 }
 
 export interface ShelfFilter {
-	/** Part of the title; empty: all. */
+	/** Part of the title, or something similar if no title contains it; empty: all. */
 	text: string;
 	/** “How many players?”; `null`: any. */
 	players: number | null;
@@ -22,7 +24,7 @@ export interface ShelfFilter {
 }
 
 /** In the order of the page: up to 30 min, up to an hour, longer, and those with missing details. */
-const SHELVES: ShelfKey[] = ['short', 'medium', 'long', 'unknown'];
+const SHELVES = ['short', 'medium', 'long', 'unknown'] as const;
 
 /** What counts is the longest given playing time, otherwise the shortest. */
 export const duration = (game: Pick<Game, 'minMinutes' | 'maxMinutes'>): number | null =>
@@ -64,16 +66,24 @@ export const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2
  * of players, whose player count is unknown are on the shelf `unknown`. Empty shelves are left
  * out. The function does not filter archived games; whoever calls it passes only games
  * on the shelf.
+ *
+ * If no title contains the text, there is only the shelf `similar` with the titles that resemble it, best
+ * match first. That is decided before the other filters: a game they hide is there all the same, and
+ * offering similar ones instead would make it look missing.
  */
 export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
-	const text = textKey(f.text);
-	const placed: Record<ShelfKey, Game[]> = { short: [], medium: [], long: [], unknown: [] };
+	const { items, onlySimilar } = search(games, f.text, (game) => game.title);
+	const placed: Record<(typeof SHELVES)[number], Game[]> = { short: [], medium: [], long: [], unknown: [] };
+	const similar: Game[] = [];
 
-	for (const game of games) {
-		if (text && !textKey(game.title).includes(text)) continue;
+	for (const game of items) {
 		if (fitsLocation(game, f.locationId) === 'out' || fitsMinutes(game, f.minutes) === 'out') continue;
 		const fit = fitsPlayers(game, f.players);
 		if (fit === 'out') continue;
+		if (onlySimilar) {
+			similar.push(game);
+			continue;
+		}
 
 		const minutes = duration(game);
 		if (fit === 'unknown' || minutes === null) placed.unknown.push(game);
@@ -82,6 +92,7 @@ export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 		else placed.long.push(game);
 	}
 
+	if (onlySimilar) return similar.length ? [{ key: 'similar', games: similar }] : [];
 	const players = f.players;
 	const rank = (game: Game) => (players === null ? 0 : RANK[rating(game, players) ?? 'none']);
 	return SHELVES.filter((key) => placed[key].length > 0).map((key) => ({

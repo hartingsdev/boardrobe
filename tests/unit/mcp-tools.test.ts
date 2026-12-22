@@ -644,6 +644,30 @@ describe('Games', () => {
 		expect([filtered.total, filtered.games.length]).toEqual([10, 5]);
 	});
 
+	it('search_games says when titles are only similar, and limit keeps the best ones', async () => {
+		const client = await connect(fixture.a);
+		const where = place();
+		for (const title of ['A Wingspan Guide', 'Wingspan', 'Wingspan: Europe', 'Azul']) game(where, title);
+
+		const found = await ok(client, 'search_games', { text: 'Wingpsan', limit: 1 });
+		expect(found).toMatchObject({ onlySimilar: true, total: 3, games: [{ title: 'Wingspan' }] });
+		expect(found.games).toHaveLength(1);
+		expect(await ok(client, 'search_games', { text: 'wingspan', limit: 2 })).toMatchObject({ onlySimilar: false, total: 3 });
+		expect(await ok(client, 'search_games', { text: 'Terraforming' })).toEqual({ onlySimilar: false, total: 0, games: [] });
+		// Without a text there is nothing to be similar to.
+		expect(await ok(client, 'search_games')).not.toHaveProperty('onlySimilar');
+		expect(await ok(await connect(fixture.b), 'search_games', { text: 'Wingpsan' })).toMatchObject({ total: 0 });
+	});
+
+	it('warns an AI against changing a game that is only similar', async () => {
+		const { tools } = await (await connect(fixture.a)).listTools();
+		const text = (name: string) => tools.find((tool) => tool.name === name)!.description!;
+		expect(text('search_games')).toMatch(/onlySimilar[^]*best match first[^]*not[^]*change[^]*ask the user/);
+		for (const name of ['update_game', 'add_expansion', 'archive_game', 'restore_game', 'set_played_before', 'log_play']) {
+			expect(text(name), name).toMatch(/onlySimilar[^]*make sure/);
+		}
+	});
+
 	it('stores the motif when creating, changing and importing, empties it with null and names the allowed ones in errors', async () => {
 		const client = await connect(fixture.a);
 		const locationId = place('Shelf');

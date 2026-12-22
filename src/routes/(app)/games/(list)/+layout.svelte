@@ -154,6 +154,7 @@
 		})
 	);
 	const found = $derived(shelves.reduce((sum, shelf) => sum + shelf.games.length, 0));
+	const onlySimilar = $derived(shelves[0]?.key === 'similar');
 	const query = $derived(filterQuery(filter));
 	const searched = $derived(filter.text.trim());
 </script>
@@ -235,8 +236,9 @@
 			</search>
 		</div>
 
-		<p class="visually-hidden" aria-live="polite">{t.games.matches(found)}</p>
+		<p class="visually-hidden" aria-live="polite">{onlySimilar ? t.games.similarMatches(found) : t.games.matches(found)}</p>
 		<div class="walls" bind:this={walls}>
+			{#if onlySimilar}<p class="similar">{t.games.onlySimilar(searched)}</p>{/if}
 			{#each shelves as shelf (shelf.key)}
 				<PosterWall title={t.games.shelves[shelf.key]} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
@@ -267,6 +269,12 @@
 					{/snippet}
 				</EmptyState>
 			{/each}
+			{#if onlySimilar}
+				<!-- After the similar ones, so that nobody adds a game a second time without having seen them. -->
+				<div class="actions">
+					<Button href="/games/new?title={encodeURIComponent(searched)}">{t.games.addSearched(searched)}</Button>
+				</div>
+			{/if}
 		</div>
 	{:else}
 		<PageBar title={t.games.title} bind:heading />
@@ -321,6 +329,12 @@
 		gap: var(--s2);
 		/* A long title wraps instead of widening the page. */
 		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.similar {
+		/* Belongs to the heading below it. */
+		margin-bottom: calc(var(--s3) - var(--s6));
+		color: var(--muted);
 		overflow-wrap: anywhere;
 	}
 	.add {

@@ -281,6 +281,38 @@ describe('buildShelves', () => {
 			expect(titlesIn(shelves(library(), { text: '.*' }))).toEqual([]);
 		});
 
+		it('puts games that are only similar into one list, best match first, whatever their playing time', () => {
+			const games = [
+				item('Wingspan: Europe', { maxMinutes: 20 }),
+				item('Wingspan', { maxMinutes: 70, minPlayers: 1, maxPlayers: 5 }),
+				item('Azul', { maxMinutes: 30 })
+			];
+			const result = shelves(games, { text: 'Wingpsan' });
+			expect(keys(result)).toEqual(['similar']);
+			expect(shelf(result, 'similar')).toEqual(['Wingspan', 'Wingspan: Europe']);
+			expect(keys(shelves(games, { text: 'wingspan' }))).toEqual(['short', 'long']);
+			expect(shelves(games, { text: 'Terraforming' })).toEqual([]);
+		});
+
+		it('applies the other filters to similar games and keeps those with missing details', () => {
+			const games = [
+				item('Wingspan', { locationId: 1, locationIds: [1], minPlayers: 1, maxPlayers: 5, maxMinutes: 70 }),
+				item('Wingspan Asia', { locationId: 2, locationIds: [2], minPlayers: 1, maxPlayers: 2, maxMinutes: 45 }),
+				item('Wingspan Oceania')
+			];
+			const found = (f: Partial<ShelfFilter>) => shelf(shelves(games, { text: 'wingpsan', ...f }), 'similar');
+			expect(found({ players: 4 })).toEqual(['Wingspan', 'Wingspan Oceania']);
+			expect(found({ minutes: 60 })).toEqual(['Wingspan Asia', 'Wingspan Oceania']);
+			expect(found({ locationId: 2 })).toEqual(['Wingspan Asia']);
+			expect(shelves(games.slice(0, 2), { text: 'wingpsan', players: 6 })).toEqual([]);
+		});
+
+		it('does not call a title missing that the other filters hide: no similar ones then', () => {
+			const games = [item('Catan', { maxPlayers: 4 }), item('Cartan', { minPlayers: 2, maxPlayers: 6 })];
+			expect(shelves(games, { text: 'catan', players: 6 })).toEqual([]);
+			expect(shelf(shelves(games, { text: 'cattan', players: 6 }), 'similar')).toEqual(['Cartan']);
+		});
+
 		it('with a chosen location shows only its games', () => {
 			const games = [
 				item('Home 1', { locationId: 1, locationIds: [1], maxMinutes: 20 }),

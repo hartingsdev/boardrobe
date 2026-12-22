@@ -193,6 +193,47 @@ test('a search without a match offers to add the searched title', async ({ page 
 	await expect(page.getByLabel('Title')).toHaveValue('');
 });
 
+test('a search that only finds similar titles says so and still offers to add the searched one', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	await newGame(key, home, { title: 'Wingspan: Europe', minPlayers: 1, maxPlayers: 5, maxMinutes: 20 });
+	await newGame(key, home, { title: 'Wingspan', minPlayers: 1, maxPlayers: 5, maxMinutes: 70 });
+	await newGame(key, home, { title: 'Ticket to Ride: Europe', minPlayers: 2, maxPlayers: 5, maxMinutes: 60 });
+	await newGame(key, home, { title: 'Orléans', minPlayers: 2, maxPlayers: 4, maxMinutes: 90 });
+	await page.setViewportSize(phone);
+	await page.goto('/games');
+	const search = page.getByRole('searchbox', { name: 'Search games' });
+	const note = page.getByText('No exact match for “Wingpsan”.');
+
+	await search.fill('Wingpsan');
+	await expect(note).toBeVisible();
+	await expect(titles(page, 'Similar titles')).toHaveText(['Wingspan', 'Wingspan: Europe']);
+	await expect(page.getByRole('region')).toHaveCount(1);
+	await expect(page.locator('[aria-live]').filter({ hasText: 'No exact match, 2 similar titles' })).toHaveCount(1);
+	await expect(search).toBeFocused();
+
+	await search.fill('Orleans');
+	await expect(titles(page, 'Similar titles')).toHaveText(['Orléans']);
+	await search.fill('ride europe ticket');
+	await expect(titles(page, 'Similar titles')).toHaveText(['Ticket to Ride: Europe']);
+
+	// The text as typed: on the shelves as always, without a word about similar ones.
+	await search.fill('wingspan');
+	await expect(titles(page, 'Up to 30 min')).toHaveText(['Wingspan: Europe']);
+	await expect(titles(page, 'Over 1 hour')).toHaveText(['Wingspan']);
+	await expect(page.getByText('No exact match')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /^Add “/ })).toHaveCount(0);
+
+	// The filters apply here too.
+	await search.fill('Wingpsan');
+	await choose(page, 'How much time do you have?', '30 min');
+	await expect(titles(page, 'Similar titles')).toHaveText(['Wingspan: Europe']);
+
+	await page.getByRole('link', { name: 'Add “Wingpsan”' }).click();
+	await expect(page).toHaveURL('/games/new?title=Wingpsan');
+	await expect(page.getByLabel('Title')).toHaveValue('Wingpsan');
+});
+
 test('filters survive reloading, choosing a game and Back', async ({ page }) => {
 	await page.setViewportSize(phone);
 	const key = await account(page);

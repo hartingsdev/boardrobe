@@ -46,6 +46,7 @@ const AREAS: Area[] = [
 	{ name: 'Spiele', path: () => '/games', shows: 'Angaben fehlen' },
 	{ name: 'Spiele gefiltert', path: () => '/games?players=2&minutes=60', shows: /Treffer/ },
 	{ name: 'Spiele ohne Treffer', path: () => '/games?q=xyz', shows: 'Kein Spiel passt' },
+	{ name: 'Spiele, nur ähnliche', path: () => '/games?q=azzul', shows: 'Kein genauer Treffer für „azzul“.' },
 	{ name: 'Vorschlag', path: () => '/games?players=3&minutes=60', prepare: suggest, shows: 'Das spielen wir' },
 	{ name: 'Vorschlag ohne Angaben', user: () => fx.oneGame, path: () => '/games?players=3&minutes=60', prepare: suggest, shows: /Personenzahl und Spielzeit fehlen hier/ },
 	{ name: 'Vorschlag, nichts passt', user: () => fx.known, path: () => '/games?players=7', prepare: suggest, shows: 'Keins deiner Spiele passt zu siebt.' },

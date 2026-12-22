@@ -134,12 +134,17 @@ export const games = {
 	minuteChoiceAlone: (minutes: number) => (minutes === 0 ? 'Any time' : minuteChoice(minutes)),
 	onlyAt: (location: string) => `Only ${location}`,
 	matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
+	/** The same, read out by a screen reader, if the titles are only similar; `onlySimilar` is what can be seen. */
+	similarMatches: (count: number) => `No exact match, ${count === 1 ? '1 similar title' : `${count} similar titles`}`,
 	shelves: {
 		short: 'Up to 30 min',
 		medium: '30 to 60 min',
 		long: 'Over 1 hour',
-		unknown: 'Missing details'
+		unknown: 'Missing details',
+		similar: 'Similar titles'
 	},
+	/** Above the shelf `similar`. */
+	onlySimilar: (text: string) => `No exact match for “${text}”.`,
 	elsewhere: (locations: string[]) => `Location: ${locations.join(', ')}`,
 	noMatchTitle: 'No game fits',
 	noMatchText: 'Change the players, time or search.',

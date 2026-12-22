@@ -334,6 +334,8 @@ curl -X POST https://games.example.org/api/v1/games/12/archive \
   -H "Content-Type: application/json"
 ```
 
+**Searching by title:** `GET /api/v1/games?text=…` returns the games whose title contains the text. If there are none, it returns those with a similar title, best match first: typing mistakes, accents, punctuation and the order of the words then do not matter. The answer says which of the two it is, next to `games`: `"onlySimilar": true` means that no title contains the text and that every game in the list may be a different one, so a script must not change it without checking. `false` means exact matches, or none of either kind. Without `text` the field is missing. Whether a title contains the text is decided among all games on the shelf (with `archived=true`: in the archive), before the other filters; if they hide the only exact match, the list is empty. MCP says the same in the answer of `search_games`.
+
 Read requests (GET) do not need the header. The same goes for the reverse proxy: it must not remove `Content-Type` and `Authorization`.
 
 ## Ending a person's access
