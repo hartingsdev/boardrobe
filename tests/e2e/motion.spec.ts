@@ -66,8 +66,10 @@ test('a poster grows into its game and back, by arrow, Escape and history', asyn
 
 test('a tap in the middle of the motion counts', async ({ page }) => {
 	const { catan } = await shelf(page);
-	await page.goto('/games');
 	for (let round = 0; round < 3; round += 1) {
+		await page.goto('/games');
+		// Before the page is ready, the link loads the game as a page of its own, without any motion.
+		await page.waitForFunction(() => window.earlySubmits === undefined);
 		await page.getByRole('link', { name: /Azul/ }).click();
 		// The game is there, but its poster is still growing.
 		await page.waitForFunction(() => document.querySelector('dialog[open] .poster') !== null);
@@ -79,7 +81,6 @@ test('a tap in the middle of the motion counts', async ({ page }) => {
 		await expect(page).toHaveURL(`/games/${catan.id}`);
 		await game(page, 'Catan').getByRole('link', { name: 'Log a play' }).click();
 		await expect(page).toHaveURL(/\/diary\/new\?game=/);
-		await page.goto('/games');
 	}
 });
 

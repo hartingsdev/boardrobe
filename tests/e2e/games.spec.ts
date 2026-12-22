@@ -140,6 +140,9 @@ test('5 players and 1 hr show exactly the matching games, ordered by recommendat
 		'Puzzle',
 		'Zenith'
 	]);
+	// The page still fetches its language and parts of SvelteKit after loading; they are not what this is about.
+	await page.waitForFunction(() => window.earlySubmits === undefined);
+	await page.waitForLoadState('networkidle');
 	const requests: string[] = [];
 	page.on('request', (request) => requests.push(request.url()));
 	await choose(page, 'How many players?', '5');

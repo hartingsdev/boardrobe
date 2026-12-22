@@ -31,7 +31,8 @@ test('two answers lead to exactly one game with its poster and the reason, and o
 	await restOk(key, 'POST', '/plays', { gameId: azul.id, playedOn: daysAgo(17) }, 201);
 	await page.setViewportSize({ width: 390, height: 800 });
 	await page.goto('/games');
-	// SvelteKit fetches its own parts a little later; they are not what this is about.
+	// The page still fetches its language and parts of SvelteKit after loading; they are not what this is about.
+	await page.waitForFunction(() => window.earlySubmits === undefined);
 	await page.waitForLoadState('networkidle');
 	const requests: string[] = [];
 	page.on('request', (request) => requests.push(request.url()));
