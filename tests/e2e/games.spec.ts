@@ -234,6 +234,50 @@ test('a search that only finds similar titles says so and still offers to add th
 	await expect(page.getByLabel('Title')).toHaveValue('Wingpsan');
 });
 
+test('titles that only the other filters hide are not offered as missing', async ({ page }) => {
+	const key = await account(page);
+	const home = await newLocation(key, 'Home');
+	const cellar = await newLocation(key, 'Cellar');
+	await newGame(key, cellar, { title: 'Catan', minPlayers: 2, maxPlayers: 4, maxMinutes: 90 });
+	await newGame(key, home, { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
+	await page.setViewportSize(phone);
+	const main = page.getByRole('main');
+	const hidden = page.getByRole('heading', { name: 'Hidden by the filters' });
+	const reset = page.getByRole('button', { name: 'Reset filters' });
+	const add = page.getByRole('link', { name: /^Add “/ });
+	for (const [address, text] of [
+		['/games?q=Catan&players=7', '1 title contains “Catan” but doesn’t fit the other filters.'],
+		['/games?q=Cattan&players=7', 'No exact match for “Cattan”. 1 similar title doesn’t fit the other filters.'],
+		['/games?q=Catan&minutes=30', '1 title contains “Catan” but doesn’t fit the other filters.'],
+		['/games?q=Catan&location=main', '1 title contains “Catan” but doesn’t fit the other filters.']
+	]) {
+		await page.goto(address);
+		await expect(hidden, address).toBeVisible();
+		await expect(main.getByText(text).last(), address).toBeVisible();
+		await expect(page.locator('[aria-live]').filter({ hasText: text })).toHaveCount(1);
+		// Resetting comes first, adding stays possible.
+		await expect(main.locator('.actions').getByRole('button').or(main.locator('.actions').getByRole('link'))).toHaveText([
+			'Reset filters',
+			/^Add “/
+		]);
+	}
+
+	await page.goto('/games?q=Cattan&players=7&minutes=30&location=main');
+	await reset.click();
+	await expect(page).toHaveURL('/games?q=Cattan');
+	await expect(page.getByRole('searchbox', { name: 'Search games' })).toHaveValue('Cattan');
+	await expect(titles(page, 'Similar titles')).toHaveText(['Catan']);
+	await expect(page.getByRole('heading', { level: 1, name: 'Games' })).toBeFocused();
+
+	// Nothing there at all: as before, and resetting clears everything.
+	await page.goto('/games?q=Everdell&players=7');
+	await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
+	await expect(hidden).toHaveCount(0);
+	await expect(add).toHaveText('Add “Everdell”');
+	await reset.click();
+	await expect(page).toHaveURL('/games');
+});
+
 test('filters survive reloading, choosing a game and Back', async ({ page }) => {
 	await page.setViewportSize(phone);
 	const key = await account(page);

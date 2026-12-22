@@ -493,6 +493,7 @@ const TOOLS: Tool[] = [
 		title: 'Change play',
 		description:
 			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, guests, expansionIds, note, outcome, outcomeReasons, winners, won); everything else stays. ' +
+			RIGHT_GAME +
 			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
 			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. guests is the complete new list of guests; without it they stay, but a guest who is now a player of this play is no longer a guest and keeps the win. ' +
 			GUESTS +

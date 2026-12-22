@@ -11,6 +11,7 @@
 	import Poster from '#lib/games/Poster.svelte';
 	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves, type ShelfGame } from '#lib/games/shelves.js';
+	import { search as searchTitles } from '#lib/shared/search.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
@@ -36,8 +37,8 @@
 		beside?: Snippet;
 		/** A further filter below the others. */
 		further?: Snippet;
-		/** What to do about a title that was searched for and is not there; `alone` if there are not even similar ones. */
-		add?: Snippet<[title: string, alone: boolean]>;
+		/** What to do about a title that was searched for and is not there; `first` if that is the most likely next step. */
+		add?: Snippet<[title: string, first: boolean]>;
 	}
 
 	let {
@@ -113,7 +114,8 @@
 	}
 
 	function reset() {
-		filter.set(NO_FILTER);
+		// Where only the other filters are in the way, the text stays: it does find something.
+		filter.set(hidden ? { ...NO_FILTER, text: filter.value.text } : NO_FILTER);
 		// The button disappears along with the focus.
 		heading?.focus({ preventScroll: true });
 	}
@@ -129,8 +131,15 @@
 	const found = $derived(shelves.reduce((sum, shelf) => sum + shelf.games.length, 0));
 	const onlySimilar = $derived(shelves[0]?.key === 'similar');
 	const searched = $derived(filter.value.text.trim());
+	/** What to say if the text finds titles and only the other filters hide them; otherwise empty. */
+	const hidden = $derived.by(() => {
+		if (found || !searched) return '';
+		const { items, onlySimilar } = searchTitles(games, filter.value.text, ({ title }) => title);
+		if (!items.length) return '';
+		return (onlySimilar ? t.games.hiddenSimilarText : t.games.hiddenText)(searched, items.length);
+	});
 	const filtered = $derived(searched !== '' || filter.value.players > 0 || filter.value.minutes > 0);
-	const count = $derived(onlySimilar ? t.games.similarMatches(found) : t.games.matches(found));
+	const count = $derived(hidden || (onlySimilar ? t.games.similarMatches(found) : t.games.matches(found)));
 	/** Nothing found and only similar ones have a visible message of their own. */
 	const visible = $derived(lead !== undefined && !onlySimilar && found > 0);
 </script>
@@ -206,12 +215,16 @@
 			{/each}
 		</PosterWall>
 	{:else}
-		<EmptyState title={t.games.noMatchTitle} text={t.games.noMatchText}>
+		<EmptyState title={hidden ? t.games.hiddenTitle : t.games.noMatchTitle} text={hidden || t.games.noMatchText}>
 			{#snippet picture()}<Poster game={samplePoster('moon')} />{/snippet}
 			{#snippet action()}
 				<div class="actions">
-					{#if searched}{@render add?.(searched, true)}{/if}
-					<Button onclick={reset}>{t.games.resetFilters}</Button>
+					{#if hidden}
+						<!-- Adding comes second here: the game is probably there already. -->
+						<Button variant="primary" onclick={reset}>{t.games.resetFilters}</Button>
+					{/if}
+					{#if searched}{@render add?.(searched, !hidden)}{/if}
+					{#if !hidden}<Button onclick={reset}>{t.games.resetFilters}</Button>{/if}
 				</div>
 			{/snippet}
 		</EmptyState>

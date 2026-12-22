@@ -9,13 +9,13 @@
 	import { openPicture, tilePicture } from '#lib/games/poster.js';
 	import PosterTile from '#lib/games/PosterTile.svelte';
 	import SuggestGame from '#lib/games/SuggestGame.svelte';
+	import type { Game } from '#lib/shared/types.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import { morph } from '#lib/ui/motion.js';
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
-	import type { Game } from '#lib/shared/types.js';
 	import { SHARE_ICON } from '../../../nav.js';
 	import type { LayoutProps } from './$types';
 
@@ -112,9 +112,9 @@
 						: locationIds.map((location) => names.get(location) ?? '').filter(Boolean)}
 				/>
 			{/snippet}
-			{#snippet add(title: string, alone: boolean)}
+			{#snippet add(title: string, first: boolean)}
 				<!-- Whoever searches for a game that is not there often wants to add it next. -->
-				<Button variant={alone ? 'primary' : undefined} href="/games/new?title={encodeURIComponent(title)}">
+				<Button variant={first ? 'primary' : undefined} href="/games/new?title={encodeURIComponent(title)}">
 					{t.games.addSearched(title)}
 				</Button>
 			{/snippet}

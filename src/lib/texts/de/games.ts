@@ -111,6 +111,16 @@ export const games: Texts['games'] = {
 	elsewhere: (locations) => `${locations.length > 1 ? 'Orte' : 'Ort'}: ${locations.join(', ')}`,
 	noMatchTitle: 'Kein Spiel passt',
 	noMatchText: 'Ändere Personen, Zeit oder Suche.',
+	hiddenTitle: 'Von den Filtern ausgeblendet',
+	hiddenText: (text, count) =>
+		count === 1
+			? `1 Titel enthält „${text}“, passt aber nicht zu den anderen Filtern.`
+			: `${count} Titel enthalten „${text}“, passen aber nicht zu den anderen Filtern.`,
+	hiddenSimilarText: (text, count) =>
+		`Kein genauer Treffer für „${text}“. ` +
+		(count === 1
+			? '1 ähnlicher Titel passt nicht zu den anderen Filtern.'
+			: `${count} ähnliche Titel passen nicht zu den anderen Filtern.`),
 	addSearched: (title) => `„${title}“ hinzufügen`,
 	resetFilters: 'Filter zurücksetzen',
 	emptyTitle: 'Noch nichts im Regal',

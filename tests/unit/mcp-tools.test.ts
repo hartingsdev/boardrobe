@@ -663,7 +663,7 @@ describe('Games', () => {
 		const { tools } = await (await connect(fixture.a)).listTools();
 		const text = (name: string) => tools.find((tool) => tool.name === name)!.description!;
 		expect(text('search_games')).toMatch(/onlySimilar[^]*best match first[^]*not[^]*change[^]*ask the user/);
-		for (const name of ['update_game', 'add_expansion', 'archive_game', 'restore_game', 'set_played_before', 'log_play']) {
+		for (const name of ['update_game', 'add_expansion', 'archive_game', 'restore_game', 'set_played_before', 'log_play', 'update_play']) {
 			expect(text(name), name).toMatch(/onlySimilar[^]*make sure/);
 		}
 	});
