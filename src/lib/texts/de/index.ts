@@ -13,6 +13,7 @@ import { pictures } from './pictures.js';
 import { diary, playForm, plays } from './plays.js';
 import { stats } from './stats.js';
 import { suggest } from './suggest.js';
+import { whatsNew } from './whats-new.js';
 
 const german: Texts = {
 	formats,
@@ -37,6 +38,7 @@ const german: Texts = {
 	labels,
 	archive,
 	exporting,
+	whatsNew,
 	about,
 	access
 };

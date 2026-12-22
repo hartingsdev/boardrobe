@@ -22,6 +22,7 @@ export const more = {
 	accessText: 'Add games from a photo or by chatting',
 	export: 'Save a copy',
 	exportText: 'Download everything you entered',
+	whatsNewText: 'What the last update brought',
 	about: 'About and licences',
 	aboutText: 'Source code and the software it uses',
 	/** The languages themselves are always written in their own language. */

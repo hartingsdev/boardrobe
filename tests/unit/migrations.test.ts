@@ -10,7 +10,7 @@ import { callerForKey } from '#lib/server/auth/keys.js';
 import { getGame } from '#lib/server/domain/games.js';
 import { listPlays } from '#lib/server/domain/plays.js';
 import { START_CATEGORIES } from '#lib/server/domain/start-categories.js';
-import { chosenLanguage } from '#lib/server/domain/account.js';
+import { chosenLanguage, hasNews } from '#lib/server/domain/account.js';
 import { accountOf, ownerOf } from '#lib/server/scope.js';
 import { COMPLEXITIES, MODES, MOTIFS, OUTCOMES } from '#lib/shared/types.js';
 
@@ -750,6 +750,22 @@ describe('Migration 12: the language of an account', () => {
 		expect(rows(db, 'SELECT * FROM accounts')).toEqual(before.map((row) => ({ ...row, language: 'en' })));
 		for (const owner of there) expect(chosenLanguage(newest(db), owner)).toBe('en');
 		expect(chosenLanguage(db, add('c'))).toBeNull();
+		expect(rows(db, 'SELECT name FROM locations')).toEqual([{ name: 'Home' }]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+});
+
+describe('Migration 13: the notes an account has seen', () => {
+	it('points everybody who is already there to the notes and changes nothing else', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 12));
+		const id = Number(db.prepare("INSERT INTO accounts(issuer, sub, language) VALUES ('https://id.test', 'a', 'de')").run().lastInsertRowid);
+		db.prepare("INSERT INTO locations(account_id, name, name_key) VALUES (?, 'Home', 'home')").run(id);
+		const before = rows(db, 'SELECT * FROM accounts') as object[];
+		migrate(db, migrations.filter(({ version }) => version <= 13));
+		expect(rows(db, 'SELECT * FROM accounts')).toEqual(before.map((row) => ({ ...row, news_seen: null })));
+		expect(hasNews(newest(db), ownerOf(id))).toBe(true);
 		expect(rows(db, 'SELECT name FROM locations')).toEqual([{ name: 'Home' }]);
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');

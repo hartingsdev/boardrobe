@@ -134,6 +134,8 @@ const READS = (mine: Ids): Call[] => [
 /** Show nothing personal, not even to Anna; otherwise they are treated like READS. */
 const IMPERSONAL: Call[] = [
 	page(`${MORE}/about`),
+	// Notes that opening it was enough to have seen them, for the own account.
+	page(`${MORE}/whats-new`),
 	page(`${MORE}/export`),
 	tool('check_connection'),
 	http('GET', '/'),

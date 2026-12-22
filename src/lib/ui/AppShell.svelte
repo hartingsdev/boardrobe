@@ -4,14 +4,15 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import Dot from './Dot.svelte';
 	import { useUiTexts } from './texts.js';
 	import Toast from './Toast.svelte';
 
 	interface Props {
 		/** Name of the app, shown at the top left from 720 px. */
 		title: string;
-		/** Sections; `icon` is the path of a line icon on 24 x 24. */
-		nav: { href: string; label: string; icon: string }[];
+		/** Sections; `icon` is the path of a line icon on 24 x 24, `dot` says what a dot there means. */
+		nav: { href: string; label: string; icon: string; dot?: string }[];
 		/** Path of the current page; marks the entry it belongs to. */
 		current: string;
 		children: Snippet;
@@ -31,10 +32,11 @@
 <nav id="sections" aria-label={t.sections} inert={covered}>
 	<div class="brand">{title}</div>
 	{#if active >= 0}<span class="mark" style:--at={active} style:--of={nav.length}></span>{/if}
-	{#each nav as { href, label, icon } (href)}
+	{#each nav as { href, label, icon, dot } (href)}
 		<a {href} aria-current={isActive(href) ? 'page' : undefined}>
 			<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={icon} /></svg>
 			{label}
+			{#if dot}<span class="dot"><Dot label={dot} /></span>{/if}
 		</a>
 	{/each}
 </nav>
@@ -80,6 +82,7 @@
 		background: var(--bg);
 	}
 	nav a {
+		position: relative;
 		display: grid;
 		flex: 1;
 		place-content: center;
@@ -113,6 +116,16 @@
 	}
 	nav a[aria-current] svg {
 		color: var(--on-brand);
+	}
+	/* At the corner of the icon, with a ring that sets it apart from the mark behind the current one. */
+	.dot {
+		position: absolute;
+		top: 6px;
+		left: calc(50% + 10px);
+		border: 2px solid var(--bg);
+		border-radius: 50%;
+		background: var(--bg);
+		color: var(--danger);
 	}
 	/* Behind the icon of the current section; one for all, so that it can glide to the next. */
 	.mark {
@@ -191,6 +204,13 @@
 		svg,
 		.mark {
 			display: none;
+		}
+		.dot {
+			position: static;
+			margin-left: var(--s1);
+			border: 0;
+			background: none;
+			color: var(--on-bar);
 		}
 		.brand {
 			display: block;

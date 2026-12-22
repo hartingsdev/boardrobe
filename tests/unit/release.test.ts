@@ -1,11 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const script = fileURLToPath(new URL('../../scripts/release.ts', import.meta.url));
+const NOTES = 'src/lib/texts/en/whats-new.ts';
+const realNotes = fileURLToPath(new URL(`../../${NOTES}`, import.meta.url));
 
 // Every test has a repository of its own and nothing of the settings on this machine, signing in particular.
 const env = {
@@ -28,6 +30,13 @@ function commit(subject: string, path = 'app.txt') {
 	// What a checkout on GitHub brings along.
 	if (git('branch', '--show-current') === 'main') git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 }
+/** The notes for the people who use the app; every version has some here unless a test says otherwise. */
+function writeNotes(notes: Record<string, string[]>) {
+	mkdirSync(join(repo, 'src/lib/texts/en'), { recursive: true });
+	writeFileSync(join(repo, NOTES), `export const notes = ${JSON.stringify(notes)} as const;\n`);
+}
+const NOTED = Object.fromEntries(['1.1.0', ...Array.from({ length: 12 }, (_, patch) => `1.0.${patch}`)].map((version) => [version, [`New in ${version}.`]]));
+
 /** Sets the tag like the workflow does after a successful release. */
 const released = (version: string) => git('tag', version);
 
@@ -40,6 +49,7 @@ const version = (branch: string) => run('version', branch);
 beforeEach(() => {
 	repo = mkdtempSync(join(tmpdir(), 'boardrobe-release-'));
 	git('init', '-q', '-b', 'main');
+	writeNotes(NOTED);
 	commit('feat: Begin', 'migrations/0001_init.sql');
 	commit('feat: Second table', 'migrations/0002_second.sql');
 });
@@ -133,7 +143,47 @@ describe('the version of a release branch', () => {
 	});
 });
 
+describe('the notes for the people who use the app', () => {
+	it.each([
+		['is missing', { '0.9.0': ['Old.'] }],
+		['is empty', { '1.0.0': [] }]
+	])('refuses a version whose entry %s', (_, notes) => {
+		writeNotes(notes);
+		commit('docs: Notes');
+		git('switch', '-q', '-c', 'release/1.0');
+		expect(version('release/1.0')).toMatchObject({ status: 1, output: '', problem: expect.stringContaining('no notes for 1.0.0') });
+	});
+
+	it('refuses a fix without notes too', () => {
+		writeNotes({ '1.0.0': ['First.'] });
+		commit('docs: Notes');
+		git('switch', '-q', '-c', 'release/1.0');
+		released('1.0.0');
+		commit('fix: One');
+		expect(version('release/1.0')).toMatchObject({ status: 1, output: '', problem: expect.stringContaining('no notes for 1.0.1') });
+	});
+
+	it('refuses a version if the file is not there', () => {
+		rmSync(join(repo, NOTES));
+		commit('chore: Without notes');
+		git('switch', '-q', '-c', 'release/1.0');
+		expect(version('release/1.0')).toMatchObject({ status: 1, output: '', problem: expect.stringContaining(`${NOTES} is missing`) });
+	});
+
+	it('reads the real file', () => {
+		copyFileSync(realNotes, join(repo, NOTES));
+		expect(run('notes', '1.2.0')).toMatchObject({ status: 0, output: expect.stringContaining('- Boardrobe now speaks German.') });
+	});
+});
+
 describe('the draft of the release notes', () => {
+	it('starts with what is new for the people who use the app', () => {
+		released('1.0.0');
+		commit('fix: Something technical');
+		const { output } = run('notes', '1.0.1');
+		expect(output).toMatch(/^## What’s new\n\n- New in 1\.0\.1\.\n\n## Changes\n\n- fix: Something technical\n/);
+	});
+
 	it('names changes and database since the version before', () => {
 		released('1.0.0');
 		commit('feat: Third table', 'migrations/0003_third.sql');

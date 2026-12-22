@@ -32,4 +32,4 @@
 	});
 </script>
 
-<AppShell title={appName} nav={nav(t)} current={page.url.pathname} {covered} {children} />
+<AppShell title={appName} nav={nav(t, data.news)} current={page.url.pathname} {covered} {children} />

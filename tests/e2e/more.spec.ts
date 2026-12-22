@@ -31,7 +31,7 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await page.goto('/more');
-	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'People', 'Connect agent', 'Save a copy', 'About and licences', 'Sign out'];
+	const names = ['Where your games are', 'Categories', 'Tags', 'Archive', 'People', 'Connect agent', 'Save a copy', 'What’s new', 'About and licences', 'Sign out'];
 	const entries = page.getByRole('main').locator('li');
 	await expect(entries.locator('b')).toHaveText(names);
 	await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Your shelf', 'Who you play with', 'Your account']);
@@ -55,6 +55,48 @@ test('“My stuff” names all areas in a fixed order, each has its page', async
 	await page.reload();
 	await expect(entries.nth(4)).toContainText('Anna, Ben, Cem and 2 more');
 	await expect(entries.nth(3)).toContainText('1 game no longer on your shelf');
+});
+
+test('after an update a dot leads to “What’s new” and goes once the page has been opened, on every device', async ({ page, browser }) => {
+	const user = unique('news').replace(' ', '-');
+	await signInAs(page.context(), user);
+	const dots = (on: Page) => on.getByRole('img', { name: 'New', exact: true });
+	const main = page.getByRole('main');
+	const link = main.getByRole('link', { name: /What’s new/ });
+	// A new account has nothing to catch up on.
+	await page.goto('/more');
+	await expect(link).toBeVisible();
+	await expect(dots(page)).toHaveCount(0);
+
+	withDb((db) => db.prepare('UPDATE accounts SET news_seen = NULL WHERE sub = ?').run(`${user}-${process.pid}`));
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 800 });
+		await page.goto('/games');
+		await expect(dots(page)).toBeVisible();
+	}
+	await page.getByRole('navigation').getByRole('link', { name: 'My stuff New' }).click();
+	await expect(dots(page)).toHaveCount(2);
+	// Pointing at the link loads other pages in advance; that is not reading.
+	await link.hover();
+	await page.waitForTimeout(300);
+	await page.reload();
+	await expect(dots(page)).toHaveCount(2);
+
+	await link.click();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What’s new');
+	await expect(main.getByRole('heading', { level: 2 }).first()).toHaveText(/^Version \d+\.\d+\.\d+$/);
+	await expect(dots(page)).toHaveCount(0);
+	await main.getByRole('link', { name: 'Back: My stuff' }).click();
+	await expect(link).toBeVisible();
+	await expect(dots(page)).toHaveCount(0);
+
+	const other = await browser.newContext();
+	await signInAs(other, user);
+	const elsewhere = await other.newPage();
+	await elsewhere.goto('/more');
+	await expect(elsewhere.getByRole('link', { name: /What’s new/ })).toBeVisible();
+	await expect(dots(elsewhere)).toHaveCount(0);
+	await other.close();
 });
 
 test('signing out ends the session and deletes drafts', async ({ page }) => {
