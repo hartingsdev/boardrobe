@@ -6,6 +6,7 @@
 	import { useTexts } from '#lib/texts/context.js';
 	import AppShell from '#lib/ui/AppShell.svelte';
 	import { firstIn, focusIfLost, topDialog } from '#lib/ui/focus.js';
+	import { arrivedAt, problemsHere } from '#lib/ui/Toast.svelte';
 	import { appName, nav } from '../nav.js';
 	import type { LayoutProps } from './$types';
 
@@ -32,29 +33,53 @@
 		void refreshAll();
 	});
 
-	/** The link that led away from a page, by the address of that page: whoever comes back goes on from there. */
-	const followed = new Map<string, string>();
 	const address = ({ pathname, search }: { pathname: string; search: string }) => pathname + search;
+	/** The visible links to `target` in the topmost sheet or, without one, in the content. */
+	const linksTo = (target: string, scope: Element | null | undefined) =>
+		[...(scope?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].filter((a) => address(a) === target && a.checkVisibility());
+
+	/**
+	 * The link that led away from a page, by the address of that page: whoever comes back goes on from there. A page may
+	 * have several to the same address, hence `nth`. `null`: it was outside the content, for example in the navigation.
+	 */
+	const followed = new Map<string, { target: string; nth: number; inSheet: boolean } | null>();
 	// Before, not after: somebody may turn back while the page is still opening.
-	beforeNavigate(({ type, from, to }) => {
-		if (type === 'link' && from?.url && to?.url) followed.set(address(from.url), address(to.url));
+	beforeNavigate((navigation) => {
+		const { type, from, to } = navigation;
+		if (type !== 'link' || !from?.url || !to?.url) return;
+		const pressed = navigation.event.target;
+		const link = pressed instanceof Element ? pressed.closest('a') : null;
+		const sheet = link?.closest('dialog');
+		const target = address(to.url);
+		const nth = link ? linksTo(target, sheet ?? document.getElementById('content')).indexOf(link) : -1;
+		followed.set(address(from.url), nth < 0 ? null : { target, nth, inSheet: !!sheet });
 	});
 	afterNavigate(({ type, from, to }) => {
 		if (type === 'link' || !from?.url || !to?.url) return;
 		// The collection does this itself, because its posters move there.
 		if (from.route.id === '/(app)/games/(list)/[id]' && to.route.id === '/(app)/games/(list)') return;
-		const target = followed.get(address(to.url));
+		const pressed = followed.get(address(to.url));
 		const dialog = topDialog();
 		const active = document.activeElement;
 		// Only from where every page and every sheet starts; a page may have put the focus somewhere else on purpose.
-		if (!target || !(active === null || active === document.body || (dialog && active === firstIn(dialog)))) return;
-		const scope = dialog ?? document.getElementById('content');
-		const link = [...(scope?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])].find((a) => address(a) === target && a.checkVisibility());
-		// Without the link it was in a sheet that is closed now: on with the button that opens it.
-		const next = link ?? (dialog ? null : scope?.querySelector('[data-return]'));
+		if (!pressed || !(active === null || active === document.body || (dialog && active === firstIn(dialog)))) return;
+		// It was in a sheet without an address of its own, which is closed now: on with the button that opens it.
+		const closed = pressed.inSheet && !dialog;
+		const links = linksTo(pressed.target, dialog ?? document.getElementById('content'));
+		const next = closed ? document.querySelector('#content [data-return]') : (links[pressed.nth] ?? links.at(-1));
 		if (!next) return;
 		if (active instanceof HTMLElement) active.blur();
 		focusIfLost(next);
+	});
+
+	/** The plays of the diary open in a sheet above it. */
+	const pageOf = ({ pathname }: URL) => (pathname.startsWith('/diary/') ? '/diary' : pathname);
+	let dropProblems = () => {};
+	beforeNavigate(() => void (dropProblems = problemsHere()));
+	afterNavigate(({ from, to }) => {
+		if (!to?.url) return;
+		if (from?.url && pageOf(from.url) !== pageOf(to.url)) dropProblems();
+		arrivedAt(address(to.url));
 	});
 </script>
 
