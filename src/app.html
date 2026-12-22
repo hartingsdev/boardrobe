@@ -13,6 +13,8 @@
 			//    lost. Instead this script remembers it and locks the button.
 			//  - A choice (list, checkbox, radio button, button with two states) would be reset at startup.
 			//    It is remembered too, with or without submitting.
+			//  - Enter in a field for several names (`TokenField`) would submit the form instead of taking the name.
+			//    The name is remembered and shown, and the field is free for the next one.
 			// `releaseEarlySubmits` (src/lib/ui/early-submit.ts) replays everything as soon as the page is ready.
 			// If it never becomes ready (file cannot be loaded, connection hangs), after a load error or a few
 			// seconds things go off just as they would without JavaScript. Giving up does not mean the page is
@@ -109,6 +111,45 @@
 				true
 			);
 			window.addEventListener('unhandledrejection', giveUp);
+
+			// Fields for several names: Enter takes the text, a comma takes what is before it, as when the page is
+			// ready. This goes on after giving up: the names then go along when the form is sent without JavaScript.
+			function collectNames(element, box, confirmed) {
+				const parts = element.value.split(',');
+				const rest = confirmed ? '' : parts.pop().trimStart();
+				const before = window.earlyChoices.find((choice) => choice.element === element);
+				const names = [...(before ? before.names : []), ...parts.map((part) => part.trim()).filter(Boolean)];
+				element.value = rest;
+				if (names.length === 0) return;
+				remember({ kind: 'names', element, names });
+				box.dataset.earlyNames = names.join(', ');
+			}
+			const nameBox = (target) =>
+				window.earlyChoices && target instanceof HTMLInputElement ? target.closest('[data-early-names]') : null;
+
+			document.addEventListener(
+				'keydown',
+				(event) => {
+					const box = event.key === 'Enter' && !event.isComposing && nameBox(event.target);
+					if (!box) return;
+					event.preventDefault();
+					collectNames(event.target, box, true);
+				},
+				true
+			);
+			document.addEventListener(
+				'input',
+				({ target }) => {
+					const box = nameBox(target);
+					if (box && target.value.includes(',')) collectNames(target, box, false);
+				},
+				true
+			);
+			document.addEventListener('formdata', ({ target: form, formData }) => {
+				for (const { kind, element, names } of window.earlyChoices ?? []) {
+					if (kind === 'names' && element.form === form) for (const name of names) formData.append(element.name, name);
+				}
+			});
 		</script>
 		%sveltekit.head%
 	</head>

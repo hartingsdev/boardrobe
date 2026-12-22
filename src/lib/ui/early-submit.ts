@@ -14,7 +14,9 @@ export interface EarlySubmit {
 export type EarlyChoice =
 	| { kind: 'select'; element: HTMLSelectElement; values: string[] }
 	| { kind: 'check'; element: HTMLInputElement; checked: boolean }
-	| { kind: 'toggle'; element: HTMLButtonElement; clicks: number };
+	| { kind: 'toggle'; element: HTMLButtonElement; clicks: number }
+	/** Names confirmed in a `TokenField`; what is still being typed is in the field itself. */
+	| { kind: 'names'; element: HTMLInputElement; names: string[] };
 
 export interface EarlyState {
 	/** Forms submitted early; `undefined` as soon as the page is ready (or has given up). */
@@ -34,6 +36,14 @@ function restore(choice: EarlyChoice): void {
 		if (choice.clicks % 2 === 1) choice.element.click();
 		return;
 	}
+	if (choice.kind === 'names') {
+		// The field takes a list with commas apart and keeps the rest as text.
+		const { element, names } = choice;
+		element.closest('[data-early-names]')?.setAttribute('data-early-names', '');
+		element.value = [...names, element.value].join(',');
+		element.dispatchEvent(new Event('input', { bubbles: true }));
+		return;
+	}
 	if (choice.kind === 'select') {
 		const { element, values } = choice;
 		if (element.multiple) {
@@ -46,6 +56,22 @@ function restore(choice: EarlyChoice): void {
 	}
 	// This way the state of the page follows too, as after an input by hand.
 	for (const type of ['input', 'change']) choice.element.dispatchEvent(new Event(type, { bubbles: true }));
+}
+
+/**
+ * While hydrating, Svelte writes the values of the fields again, and the browser then drops the selection: whoever had
+ * selected a text to replace it would add to it instead. Call this before the fields are hydrated and the returned
+ * function once that is done; both in the same task, so that no input comes in between.
+ */
+export function holdSelection(): () => void {
+	const field = document.activeElement;
+	if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return () => {};
+	const { value, selectionStart: start, selectionEnd: end, selectionDirection: direction } = field;
+	return () => {
+		// Fields such as a date know no selection. A value from a draft is a different text.
+		if (start === null || document.activeElement !== field || field.value !== value) return;
+		if (field.selectionStart !== start || field.selectionEnd !== end) field.setSelectionRange(start, end, direction ?? undefined);
+	};
 }
 
 /**
