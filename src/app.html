@@ -114,15 +114,17 @@
 
 			// Fields for several names: Enter takes the text, a comma takes what is before it, as when the page is
 			// ready. This goes on after giving up: the names then go along when the form is sent without JavaScript.
-			function collectNames(element, box, confirmed) {
-				const parts = element.value.split(',');
-				const rest = confirmed ? '' : parts.pop().trimStart();
-				const before = window.earlyChoices.find((choice) => choice.element === element);
-				const names = [...(before ? before.names : []), ...parts.map((part) => part.trim()).filter(Boolean)];
-				element.value = rest;
-				if (names.length === 0) return;
+			// Backspace in the empty field takes back the last one.
+			const namesOf = (element) => window.earlyChoices.find((choice) => choice.element === element)?.names ?? [];
+			function keepNames(element, box, names) {
 				remember({ kind: 'names', element, names });
 				box.dataset.earlyNames = names.join(', ');
+			}
+			function collectNames(element, box, confirmed) {
+				const parts = element.value.split(',');
+				element.value = confirmed ? '' : parts.pop().trimStart();
+				const added = parts.map((part) => part.trim()).filter(Boolean);
+				if (added.length > 0) keepNames(element, box, [...namesOf(element), ...added]);
 			}
 			const nameBox = (target) =>
 				window.earlyChoices && target instanceof HTMLInputElement ? target.closest('[data-early-names]') : null;
@@ -130,10 +132,15 @@
 			document.addEventListener(
 				'keydown',
 				(event) => {
-					const box = event.key === 'Enter' && !event.isComposing && nameBox(event.target);
+					const { key, target } = event;
+					const box = !event.isComposing && nameBox(target);
 					if (!box) return;
-					event.preventDefault();
-					collectNames(event.target, box, true);
+					if (key === 'Enter') {
+						event.preventDefault();
+						collectNames(target, box, true);
+					} else if (key === 'Backspace' && target.value === '' && namesOf(target).length > 0) {
+						keepNames(target, box, namesOf(target).slice(0, -1));
+					}
 				},
 				true
 			);

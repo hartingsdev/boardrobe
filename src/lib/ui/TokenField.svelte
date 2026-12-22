@@ -132,7 +132,8 @@
 		} else if (event.key === 'Enter') {
 			// Also in the empty field: whoever confirms a name twice does not want to submit the form.
 			event.preventDefault();
-			const suggestion = expanded || text.trim() ? entries[active] : undefined;
+			// Only what can be seen: with the list closed, the text itself counts.
+			const suggestion = expanded ? entries[active] : undefined;
 			if (suggestion) take(suggestion);
 			else if (text.trim()) add(text);
 		} else if (event.key === 'Escape' && expanded) {
@@ -157,10 +158,11 @@
 			// Also if the state was the same before: the comma must not stay in the field.
 			event.currentTarget.value = text;
 		}
+		// Early names can arrive when the focus is already elsewhere; then nothing would close the list.
+		if (document.activeElement !== event.currentTarget) return;
 		// The best match is highlighted, so that Enter takes it.
 		active = text.trim() ? 0 : -1;
-		// Early names can arrive when the focus is already elsewhere; then nothing would close the list.
-		if (document.activeElement === event.currentTarget) void show();
+		void show();
 	}
 </script>
 
