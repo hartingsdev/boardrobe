@@ -29,13 +29,14 @@ Changes to documentation alone need no local test run.
 | `src/lib/server/operations.ts` | Input schemas and helpers that REST and MCP share |
 | `src/lib/server/api.ts`, `src/routes/api/v1/` | REST interface |
 | `src/lib/server/mcp.ts`, `src/routes/mcp/` | MCP tools and their access point |
-| `src/lib/server/auth/` | OIDC sign-in, sessions, personal keys, access tokens |
+| `src/lib/server/auth/` | OIDC sign-in, sessions, personal keys, links to a shelf, access tokens |
 | `src/lib/server/config.ts` | All environment variables with checks and defaults (`src/env.ts` only lists them) |
 | `src/lib/texts/` | Every text of the interface per language, errors included, and the formats for dates, numbers, lists and sorting |
 | `src/lib/shared/` | What server and interface both need: types, limits, days, and the input schemas |
 | `src/lib/ui/` | Theme and general building blocks |
 | `src/lib/games/` | Everything in the interface that is about board games |
-| `src/routes/(app)/` | Pages |
+| `src/routes/(app)/` | Pages, all behind the sign-in |
+| `src/routes/s/` | The shelf for people with a link, without a sign-in |
 | `migrations/` | SQL migrations, applied in order at startup |
 | `tests/unit/`, `tests/e2e/`, `tests/support/` | Vitest, Playwright, shared test helpers |
 
@@ -58,7 +59,9 @@ None of them imports from `src/routes/` or from files directly in `src/lib/`; th
 **Accounts and privacy**
 - Every query for data of a person contains `account_id`. Other people's records give `not_found`, never `forbidden`.
 - A function that touches data of an account takes `owner: Owner` (`src/lib/server/scope.ts`), never a plain id, and binds `accountOf(owner)`. Never spread or copy an `Owner`, never build one from parsed data, and do not use `any` in `src/lib/server/`: `accountOf` throws for everything that is not a real one. An `Owner` comes only from a session, a key or a token (`auth/session.ts`, `auth/keys.ts`); pages get it from `session(locals)`, REST and MCP from their context, tests from `testDb()` or `ownerOf`. Whether a key may write is still decided at the entrance (`write: true` in REST and MCP).
-- `Owner` is the default and the only choice for everything that changes data or returns notes, plays, people, statistics or keys. A function that somebody with granted access may call as well says so with `Owner | GrantedReader`. `tests/unit/scope.test.ts` finds every declaration in `src/` that mentions `GrantedReader`, also in a new file, and fails until it is in the list `FOR_READERS`. Nobody has such access yet.
+- `Owner` is the default and the only choice for everything that changes data or returns notes, plays, people, statistics or keys. A function that somebody with granted access may call as well says so with `Owner | GrantedReader`. `tests/unit/scope.test.ts` finds every declaration in `src/` that mentions `GrantedReader`, also in a new file, and fails until it is in the list `FOR_READERS`. The only `GrantedReader` is whoever opens a link to a shelf; only `readerForLink` (`auth/links.ts`) makes one with `readerOf`, beside the check of token and expiry. Such a function binds `sharedAccountOf(viewer)`; `accountOf` refuses a reader.
+- What a visitor gets has its own list of columns (`domain/shared-games.ts`). Never load a whole game for them and leave something out later: the data of a page is sent to the browser. A new field stays private unless somebody decides otherwise.
+- Everything below `/s/` ignores the session, sets no cookie and answers every link that does not work in the same way (`src/hooks.server.ts`). A route outside `(app)` is public: `tests/unit/hooks.test.ts` fails until it is in its list `OPEN`. Links are made and deleted only in the web interface, never over REST or MCP. The database has their secret as it is; only `listLinksWithToken` returns it, and only the page on which the owner copies links may call that. Expired links are deleted when an account lists or creates links, at startup and before the daily backup, never when somebody opens one: that writes nothing.
 - Each statement has its own condition on the account, even if the id was checked before: `WHERE id = ? AND account_id = ?`. Tables without that column go through their parent (`play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)`, `INSERT … SELECT … WHERE account_id = ?`). `tests/unit/account-queries.test.ts` reads every `prepare` and `exec` and says at the top what it refuses and what it cannot find; write the SQL as text right there or as a `const` in the same file. Ids that are only stored as a value are checked with `requireLocation` and its like.
 - Logs contain no tokens, keys, names, titles or notes.
 - Apart from the OIDC provider, the app sends no requests to other services. Fonts ship with the app.

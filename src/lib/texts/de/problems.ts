@@ -188,6 +188,14 @@ export const problems: Problems = {
 	keyLifetime: 'Wähle, wie lange der Schlüssel gelten soll.',
 	keyLastDay: 'Wähle den letzten Tag, an dem der Schlüssel gelten soll.',
 
+	// Links to the shelf
+	linkMissing: 'Diesen Link gibt es nicht.',
+	linkNoteTooLong: tooLong('Die Notiz'),
+	linkNameTooLong: tooLong('Der Name'),
+	linkLifetime: 'Wähle, wie lange der Link gelten soll.',
+	linksTooMany: (max) => `Du hast schon ${max} Links. Lösche einen, bevor du einen neuen erstellst.`,
+	linkUnavailable: 'Dieser Link ist abgelaufen, wurde gelöscht oder ist unvollständig. Frag dort nach, wo du ihn bekommen hast.',
+
 	...pictureProblems,
 
 	// Pages

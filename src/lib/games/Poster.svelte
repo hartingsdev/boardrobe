@@ -13,11 +13,13 @@
 		/** Description of the game’s own picture; empty when the title is beside it. */
 		alt?: string;
 		fill?: boolean;
+		/** Address of its own picture if it is not the one for the owner; `null` without a picture. */
+		address?: string | null;
 	}
 
-	let { game, size = 'small', alt = '', fill = false }: Props = $props();
+	let { game, size = 'small', alt = '', fill = false, address }: Props = $props();
 
-	const url = $derived(imageUrl({ id: game.id, imageId: game.imageId ?? null }, size));
+	const url = $derived(address === undefined ? imageUrl({ id: game.id, imageId: game.imageId ?? null }, size) : address);
 	let failed = $state<string | null>(null);
 	const picture = $derived(url !== failed ? url : null);
 </script>

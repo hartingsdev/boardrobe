@@ -51,6 +51,9 @@ interface Ids {
 	category: Id;
 	tag: Id;
 	key: Id;
+	/** A link to the shelf, and its secret. */
+	link: Id;
+	linkSecret: string;
 	/** Identifier of a picture, part of its address. */
 	image: Id;
 	playerName: string;
@@ -78,6 +81,8 @@ const NOTHING: Ids = {
 	category: 900006,
 	tag: 900007,
 	key: 900008,
+	link: 900009,
+	linkSecret: 'A'.repeat(43),
 	image: '0'.repeat(32),
 	playerName: 'somebody unheard of',
 	locationName: 'somewhere unheard of'
@@ -87,6 +92,9 @@ const LIST = '/(app)/games/(list)';
 const GAME = '/(app)/games/[id]';
 const EXPANSION = `${GAME}/expansions/[expansion]`;
 const MORE = '/(app)/more';
+/** What everybody with a link sees, without an account. */
+const SHARED = '/s/[...token]';
+const SHARED_PICTURE = '/s/[token]/pictures/[image]';
 
 const READS = (mine: Ids): Call[] => [
 	page('/(app)/diary'),
@@ -104,7 +112,9 @@ const READS = (mine: Ids): Call[] => [
 	page(`${MORE}/categories`),
 	page(`${MORE}/locations`),
 	page(`${MORE}/players`),
+	page(`${MORE}/share`),
 	page(`${MORE}/tags`),
+	page(SHARED, { token: mine.linkSecret }),
 	page('/(app)/stats'),
 	http('GET', `${MORE}/export/file`),
 	rest('GET', '/categories'),
@@ -199,6 +209,7 @@ const FOREIGN = (theirs: Ids, mine: Ids, image: Uint8Array): Call[] => {
 		http('GET', `${GAME}/image`, { id: mine.game }, { query: { v: theirs.image } }),
 		http('POST', `${GAME}/image`, { id: theirs.game }, { bytes: image }),
 		http('DELETE', `${GAME}/image`, { id: theirs.game }),
+		http('GET', SHARED_PICTURE, { token: mine.linkSecret, image: theirs.image }),
 
 		// Forms
 		action('/(app)/diary/[id]', 'save', { id: theirs.play }, playForm(mine)),
@@ -226,6 +237,7 @@ const FOREIGN = (theirs: Ids, mine: Ids, image: Uint8Array): Call[] => {
 		action('/(app)/games/new', 'default', {}, { title: 'New', locations: '1', locationIds: [mine.location, theirs.location] }),
 		action(`${MORE}/access`, 'rotate', {}, { id: theirs.key, lifetime: 'custom', until: '2999-12-31' }),
 		action(`${MORE}/access`, 'revoke', {}, { id: theirs.key }),
+		action(`${MORE}/share`, 'delete', {}, { id: theirs.link }),
 		action(`${MORE}/archive`, 'restore', {}, { id: theirs.game }),
 		action(`${MORE}/archive`, 'restore', {}, { id: mine.game, locationId: theirs.location }),
 		action(`${MORE}/archive`, 'delete', {}, { id: theirs.game }),
@@ -324,6 +336,7 @@ const NAMES = (mine: Ids): Call[] => {
 		action('/(app)/diary/new', 'default', {}, { ...elsewhere, requestId: same('request') }),
 		action('/(app)/diary/[id]', 'save', { id: mine.play }, elsewhere),
 		action(`${MORE}/access`, 'create', {}, { name: same('key'), lifetime: 'custom', until: '2999-12-31' }),
+		action(`${MORE}/share`, 'create', {}, { note: same('key'), shownName: same('key'), lifetime: '7' }),
 		...labels(`${MORE}/categories`, mine.category, same('category')),
 		...labels(`${MORE}/tags`, mine.tag, same('tag')),
 		...labels(`${MORE}/locations`, mine.location, same('cabin')),
@@ -380,6 +393,7 @@ const OWN = (mine: Own, image: Uint8Array): Call[][] => {
 		[action(EXPANSION, 'delete', { id: mine.game, expansion: mine.expansion })],
 		[action(`${MORE}/access`, 'rotate', {}, { id: mine.key, lifetime: 'custom', until: '2999-12-31' })],
 		[action(`${MORE}/access`, 'revoke', {}, { id: mine.key })],
+		[action(`${MORE}/share`, 'delete', {}, { id: mine.link })],
 		[archive(mine.game), action(`${MORE}/archive`, 'restore', {}, { id: mine.game })],
 		[archive(mine.game), action(`${MORE}/archive`, 'restore', {}, { id: mine.game, locationId: mine.spareLocation })],
 		[archive(mine.spareGame), action(`${MORE}/archive`, 'delete', {}, { id: mine.spareGame })],
@@ -455,6 +469,8 @@ async function little(who: Visitor): Promise<Own> {
 		tag: idOf(tags, 'Small'),
 		spareTag: idOf(tags, 'Spare'),
 		key: who.keyId,
+		link: who.linkId,
+		linkSecret: who.link,
 		image: NOTHING.image,
 		playerName: 'Ben',
 		locationName: 'Ben’s shelf'
@@ -518,6 +534,8 @@ async function everything(who: Visitor, image: Uint8Array): Promise<Ids> {
 		category: await idOf('categories'),
 		tag: await idOf('tags'),
 		key: who.keyId,
+		link: who.linkId,
+		linkSecret: who.link,
 		image: imageId,
 		playerName: same('player'),
 		locationName: same('cabin')
@@ -572,6 +590,8 @@ let image: Uint8Array;
 let alone: string[];
 /** Anna’s own READS that fail or lack the mark. */
 let unmarked: string[];
+/** What Anna reads that contains the secret of her link. */
+let withSecret: string[];
 let before: ReturnType<typeof belongings>;
 
 beforeAll(async () => {
@@ -587,8 +607,11 @@ beforeAll(async () => {
 	anna = visitor(app, 'anna', `${MARK} key`);
 	hers = await everything(anna, image);
 	unmarked = [];
-	for (const call of READS(hers)) {
+	withSecret = [];
+	for (const call of [...READS(hers), ...IMPERSONAL]) {
 		const answer = await call.send(anna);
+		if (answer.all.includes(hers.linkSecret)) withSecret.push(call.surface);
+		if (IMPERSONAL.includes(call)) continue;
 		if (!answer.ok || !answer.body.includes(MARK)) unmarked.push(describeCall(call));
 	}
 	const own = await http('GET', `${GAME}/image`, { id: hers.game }, { query: { v: hers.image } }).send(anna);
@@ -640,6 +663,8 @@ describe('the test itself', () => {
 		const missing: string[] = [];
 		for (const surface of routes.filter((name) => name.includes('[') && !IMPERSONAL.some((call) => call.surface === name))) {
 			for (const [, name] of surface.matchAll(/\[(?:\.\.\.)?(\w+)\]/g)) {
+				// Not an id: whoever has the secret of a link may see that shelf. “Whoever has a link” below looks at what.
+				if (name === 'token') continue;
 				if (!written.some((call) => call.surface === surface && theirsIn(call.given.params[name]))) missing.push(`${surface}: ${name}`);
 			}
 		}
@@ -695,6 +720,47 @@ describe('Ben', () => {
 		untouched();
 		expect(answer.status).toBe(405);
 		expect(leaked(answer), answer.all).toBe(false);
+	});
+});
+
+describe('The secret of a link', () => {
+	it('is on the page where its owner copies it and behind the link, and in nothing else that can be read', () => {
+		// The export, REST and MCP are in the lists, too.
+		expect(withSecret).toEqual([`page ${MORE}/share`, `page ${SHARED}`]);
+	});
+});
+
+describe('Whoever has a link of Anna’s', () => {
+	it.each([
+		['Ben, signed in', () => ben],
+		['Anna herself', () => anna],
+		['somebody without an account', () => ({ ...ben, cookie: '' })]
+	])('sees the shelf without anything private, and the same as everybody else: %s', async (_, who) => {
+		const open = page(SHARED, { token: hers.linkSecret });
+		const answer = await open.send(who());
+		untouched();
+		expect(answer.status).toBe(200);
+		expect(answer.body).toBe((await open.send({ ...ben, cookie: 'brb_session=unknown' })).body);
+		// Titles are wrapped in elements word by word, so there may be tags before the next word. The answer is searched as
+		// it arrived, with nothing taken out: a private word in an attribute or in the data of the page counts as well.
+		const marked = answer.all.matchAll(new RegExp(`(${MARK})(?:(?:\\s|<[^<>]*>)+([a-z]+))?`, 'gi'));
+		const found = [...new Set(Array.from(marked, ([, mark, word]) => (word ? `${mark} ${word}` : mark)))].sort();
+		// The name chosen for the link and the titles on the shelf; no archived game, place, person, note, tag or link.
+		expect(found).toEqual([`${MARK} classic`, `${MARK} game`, `${MARK} key`, `${MARK} unplayed`]);
+		expect(answer.all).not.toMatch(/ben’s|small game/i);
+		expect(answer.all).not.toMatch(/set-cookie/i);
+		const shown = await http('GET', SHARED_PICTURE, { token: hers.linkSecret, image: hers.image }).send(who());
+		expect(shown.status).toBe(200);
+	});
+
+	it('gets nowhere else with it', async () => {
+		const { status, all } = await page(SHARED, { token: hers.key }).send(ben);
+		expect(status).toBe(404);
+		expect(leaked({ all } as Answer)).toBe(false);
+		const asKey = await rest('GET', '/games').send({ ...ben, key: hers.linkSecret });
+		expect(asKey.status).toBe(401);
+		const asSession = await page(LIST).send({ ...ben, cookie: `brb_session=${hers.linkSecret}` });
+		expect(asSession.status).toBe(303);
 	});
 });
 

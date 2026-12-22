@@ -13,3 +13,8 @@ export function todayInBerlin(now: Date): string {
 	const part = (type: string) => parts.find((p) => p.type === type)?.value;
 	return `${part('year')}-${part('month')}-${part('day')}`;
 }
+
+const berlinTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', timeStyle: 'medium' });
+
+/** The time `HH:MM:SS` in Europe/Berlin at this point in time. */
+export const timeInBerlin = (now: Date): string => berlinTime.format(now);

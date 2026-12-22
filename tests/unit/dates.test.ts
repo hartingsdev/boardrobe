@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { todayInBerlin } from '#lib/shared/dates.js';
+import { timeInBerlin, todayInBerlin } from '#lib/shared/dates.js';
 import { texts } from '../support/texts';
 
 describe('a day in words', () => {
@@ -24,6 +24,11 @@ describe('todayInBerlin', () => {
 
 	it('returns year, month and day with leading zeros', () => {
 		expect(todayInBerlin(new Date('2026-01-05T09:00:00Z'))).toBe('2026-01-05');
+	});
+
+	it('gives the time in Berlin, on 24 hours with leading zeros', () => {
+		expect(timeInBerlin(new Date('2026-12-18T23:05:09Z'))).toBe('00:05:09');
+		expect(timeInBerlin(new Date('2026-07-01T12:30:00Z'))).toBe('14:30:00');
 	});
 
 	it('belongs in a module without server and Node imports, so that the browser can use it', () => {
