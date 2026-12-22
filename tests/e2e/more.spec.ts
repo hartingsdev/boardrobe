@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { expect, test, type Page } from '../support/test';
 import { app, keyFor, newGame, newLocation, provider, rest, restOk, signInAs, unique, withDb } from '../support/api';
+import { daysAgo, today } from '../support/days';
 
 async function account(page: Page) {
 	const user = unique('more').replace(' ', '-');
@@ -335,7 +336,7 @@ test('a key gets an end and can be rotated, which ends the old one at once', asy
 	await life.selectOption('Until a day you pick');
 	await page.getByRole('button', { name: 'Create key' }).click();
 	await expect(page.getByText(/^brb_/)).toHaveCount(0);
-	const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+	const day = daysAgo(-3);
 	await page.getByLabel('Last day').fill(day);
 	const shown = page.getByText(/^brb_[\w-]{43}$/);
 	const read = async () => {
@@ -351,7 +352,7 @@ test('a key gets an end and can be rotated, which ends the old one at once', asy
 	await expect(page.getByRole('button', { name: /^Rotate/ })).toHaveCount(0);
 	const first = await read();
 	const item = entry(page, 'My agent');
-	await expect(item).toContainText(/Expires in [234] days/);
+	await expect(item).toContainText(/Expires in [23] days/);
 
 	const rotate = item.getByRole('button', { name: 'Rotate: My agent' });
 	await rotate.click();
@@ -534,12 +535,13 @@ test('the export downloads your own data as a file', async ({ page }) => {
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
 	await restOk(key, 'POST', '/plays', { gameId: game.id, newPlayers: ['Anna'] }, 201);
 	await page.goto('/more/export');
+	const before = today();
 	const [download] = await Promise.all([
 		page.waitForEvent('download'),
 		page.getByRole('link', { name: 'Download file' }).click()
 	]);
-	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
-	expect(download.suggestedFilename()).toBe(`boardrobe-${today}.json`);
+	// Two different days only if midnight fell into the test.
+	expect([before, today()].map((day) => `boardrobe-${day}.json`)).toContain(download.suggestedFilename());
 	const text = await readFile(await download.path(), 'utf8');
 	expect(JSON.parse(text)).toMatchObject({
 		version: 3,

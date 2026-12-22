@@ -3,6 +3,7 @@ import { expect, test, type Page } from '../support/test';
 import { createKey } from '../../src/lib/server/auth/keys';
 import { accountFor } from '../../src/lib/server/auth/session';
 import { app, keyFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
+import { onOneDay, today } from '../support/days';
 
 // Every test has its own account; only the tests for signing in need the users of the test service.
 async function account(page: Page) {
@@ -26,7 +27,6 @@ async function enter(page: Page, name: string) {
 	await who(page).fill(name);
 	await who(page).press('Enter');
 }
-const berlin = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Berlin' });
 const plays = async (key: string) => (await restOk(key, 'GET', '/plays')).plays;
 
 test('three taps from the games view: today, location of the game, back to the details', async ({ page }) => {
@@ -35,6 +35,7 @@ test('three taps from the games view: today, location of the game, back to the d
 	await newLocation(key, 'Home');
 	const away = await newLocation(key, 'Cabin');
 	const game = await newGame(key, away, { title: 'Azul', maxMinutes: 45 });
+	const before = today();
 	await page.goto('/games?minutes=60');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await sheet(page, 'Azul').getByRole('link', { name: 'Log a play' }).click();
@@ -46,8 +47,11 @@ test('three taps from the games view: today, location of the game, back to the d
 	await expect(toast(page, 'Play logged')).toBeVisible();
 	await expect(page).toHaveURL(`/games/${game.id}?minutes=60`);
 	await expect(sheet(page, 'Azul')).toContainText('1 play, rank 1 of 1');
-	expect(await plays(key)).toMatchObject([
-		{ game: { id: game.id }, playedOn: berlin(), locationName: 'Cabin', players: [], note: null }
+	const logged = await plays(key);
+	// Two different days only if midnight fell into the test.
+	expect([before, today()]).toContain(logged[0].playedOn);
+	expect(logged).toMatchObject([
+		{ game: { id: game.id }, locationName: 'Cabin', players: [], note: null }
 	]);
 });
 
@@ -516,9 +520,11 @@ test('the calendar shows the poster of the latest play for each day and outlines
 	await enter(azul.id, '2024-02-29');
 	await enter(gone.id, '2024-02-29');
 	await enter(azul.id, '2024-02-01');
-	await enter(azul.id, berlin());
 	await restOk(key, 'POST', `/games/${gone.id}/archive`);
-	await page.goto('/diary');
+	await onOneDay(async (day) => {
+		await enter(azul.id, day);
+		await page.goto('/diary');
+	});
 
 	const month = page.locator('section', { has: page.getByRole('heading', { name: 'February 2024' }) });
 	await expect(month.getByText('3 plays')).toBeVisible();
@@ -536,9 +542,9 @@ test('the calendar shows the poster of the latest play for each day and outlines
 	expect(await look(calendar.locator(':scope > *').nth(10))).toBe(await look(entry('Azul')));
 
 	// Today is outlined, with a poster too, and no other day is.
-	const today = page.getByTestId('calendar').first().getByTestId('today');
-	await expect(today.locator('svg')).toHaveCount(1);
-	expect(await today.evaluate((cell) => getComputedStyle(cell).outlineStyle)).toBe('solid');
+	const cell = page.getByTestId('calendar').first().getByTestId('today');
+	await expect(cell.locator('svg')).toHaveCount(1);
+	expect(await cell.evaluate((cell) => getComputedStyle(cell).outlineStyle)).toBe('solid');
 	await expect(page.getByTestId('today')).toHaveCount(1);
 });
 
