@@ -85,8 +85,11 @@ export async function restOk(
 }
 
 let counter = 0;
-/** A name that exists only once in this test run. */
-export const unique = (prefix: string): string => `${prefix} ${++counter}`;
+/**
+ * A name that exists only once in this test run. All test processes share one database, and each of them counts
+ * from the start, also the one Playwright starts after a failure: hence the number of the process.
+ */
+export const unique = (prefix: string): string => `${prefix} ${process.pid}-${++counter}`;
 
 /**
  * A user for `beforeAll`, a different one on every call: Playwright can run `beforeAll` several times in
