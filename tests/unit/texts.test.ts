@@ -77,7 +77,7 @@ async function open(language: string, wait: () => Promise<void> = async () => {}
 const textsOf = (html: string) => [
 	...[...html.matchAll(/ (?:aria-label|title|alt|placeholder)="([^"]*)"/g)].map(([, text]) => text),
 	...html
-		.replace(/<svg.*?<\/svg>|<!--.*?-->/gs, '')
+		// Tags, and the comments in which Svelte marks its blocks
 		.split(/<[^>]*>/)
 		.map((text) => text.trim())
 		.filter(Boolean)
