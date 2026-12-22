@@ -21,6 +21,7 @@
 	import { tick } from 'svelte';
 	import Field from './Field.svelte';
 	import { adopt, suggest } from './suggestions.js';
+	import { useUiTexts } from './texts.js';
 
 	interface Props {
 		label: string;
@@ -44,6 +45,8 @@
 		several?: boolean;
 	}
 
+	const t = useUiTexts();
+
 	let {
 		label,
 		name,
@@ -53,7 +56,7 @@
 		hint,
 		error,
 		maxlength,
-		creations = [{ label: (entry) => `Create “${entry}”` }],
+		creations = [{ label: t.create }],
 		note,
 		sentAs = (entry) => ({ name, value: entry }),
 		several = false
@@ -68,11 +71,13 @@
 	let input: HTMLInputElement;
 
 	const found = $derived(suggest(options, value, text));
-	const entries = $derived.by((): { entry: string; label: string; chosen?: Creation['chosen'] }[] => {
+	const entries = $derived.by((): { id: string | number; entry: string; label: string; chosen?: Creation['chosen'] }[] => {
 		const { matches, create } = found;
 		return [
-			...matches.map((entry) => ({ entry, label: entry })),
-			...(create === null ? [] : creations.map(({ label, chosen }) => ({ entry: create, label: label(create), chosen })))
+			...matches.map((entry) => ({ id: entry, entry, label: entry })),
+			...(create === null
+				? []
+				: creations.map(({ label, chosen }, n) => ({ id: n, entry: create, label: label(create), chosen })))
 		];
 	});
 	const expanded = $derived(open && entries.length > 0);
@@ -92,7 +97,7 @@
 		value = next;
 		text = '';
 		active = -1;
-		announcement = fresh.length > 0 ? `${fresh.join(', ')} added.` : 'Already chosen.';
+		announcement = fresh.length > 0 ? t.added(fresh) : t.alreadyChosen;
 	}
 	function take(suggestion: (typeof entries)[number]) {
 		add(suggestion.entry);
@@ -100,7 +105,7 @@
 	}
 	async function remove(entry: string, position: number) {
 		value = value.filter((other) => other !== entry);
-		announcement = `${entry} removed.`;
+		announcement = t.removed(entry);
 		await tick();
 		// Stay among the chips: focusing the field would open the keyboard of a phone.
 		const chips = root.querySelectorAll<HTMLElement>('.chip');
@@ -134,7 +139,7 @@
 		} else if (event.key === 'Backspace' && text === '' && value.length > 0) {
 			const entry = value[value.length - 1];
 			value = value.slice(0, -1);
-			announcement = `${entry} removed.`;
+			announcement = t.removed(entry);
 		}
 	}
 	function oninput(event: Event & { currentTarget: HTMLInputElement }) {
@@ -170,7 +175,7 @@
 						{@const word = note?.(entry)}
 						{@const sent = sentAs(entry)}
 						<li in:scale={{ start: 0.8, duration: prefersReducedMotion.current ? 0 : 180 }}>
-							<button type="button" class="chip" aria-label="Remove {entry}{word ? `, ${word}` : ''}" onclick={() => remove(entry, position)}>
+							<button type="button" class="chip" aria-label={t.remove({ entry, note: word })} onclick={() => remove(entry, position)}>
 								<span>{entry}{#if word}{' '}<small>{word}</small>{/if}</span>
 								<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
 									<path d="M6 6l12 12M18 6L6 18" />
@@ -206,12 +211,12 @@
 					class="list"
 					role="listbox"
 					id="{id}-list"
-					aria-label="Suggestions: {label}"
+					aria-label={t.suggestions(label)}
 					hidden={!expanded}
 					onpointerdown={(event) => event.preventDefault()}
 				>
 					{#if expanded}
-						{#each entries as suggestion, position (suggestion.label)}
+						{#each entries as suggestion, position (suggestion.id)}
 							<!-- svelte-ignore a11y_click_events_have_key_events -->
 							<li
 								role="option"
