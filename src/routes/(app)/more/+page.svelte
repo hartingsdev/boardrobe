@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { clearDrafts, dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
 	import { PALETTES } from '#lib/games/poster.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -34,9 +34,20 @@
 	/** Without JavaScript the message comes with the page. */
 	const message = $derived(sender.problem?.message ?? form?.message);
 
+	/** The language being saved. */
+	let sent: FormDataEntryValue | null = null;
+	const save: SubmitFunction = (input) => {
+		if (!sender.busy) sent = input.formData.get('language');
+		return sender.send(reload)(input);
+	};
 	const here = () => ({ account: data.account, url: '/more' });
 	/** The texts of a page are loaded once, so another language needs the page anew. The browser keeps the scroll position. */
 	function reload() {
+		// Somebody tapped another one meanwhile: the last tap counts. The sender takes it once this one is finished.
+		if (tapped && language !== sent) {
+			setTimeout(() => choice?.querySelector('form')?.requestSubmit());
+			return;
+		}
 		// Kept like a draft: where the choice is on the screen.
 		if (choice) writeDraft(tabStorage(), 'language', here(), choice.getBoundingClientRect().top);
 		location.reload();
@@ -59,7 +70,8 @@
 		const { target, currentTarget, detail } = event;
 		if (!(target instanceof HTMLInputElement)) return;
 		tapped = detail > 0;
-		if (tapped && target.value !== data.chosen) currentTarget.requestSubmit();
+		// After a problem nobody knows which one is saved, so even the one of the page is sent.
+		if (tapped && (target.value !== data.chosen || sender.problem)) currentTarget.requestSubmit();
 	}
 
 	interface Entry {
@@ -193,7 +205,7 @@
 				{#if index === groups.length - 1}
 					<li class="language" id="language" bind:this={choice}>
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-						<form method="POST" action="?/language" onclick={chooseByTap} use:enhance={sender.send(reload)}>
+						<form method="POST" action="?/language" onclick={chooseByTap} use:enhance={save}>
 							<Segmented label={t.more.language.label} name="language" options={languages} bind:value={language} />
 							{#if message}<p class="problem" role="alert">{message}</p>{/if}
 							{#if offersSaving}

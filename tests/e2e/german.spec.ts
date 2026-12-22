@@ -379,6 +379,28 @@ test.describe('The choice of a language', () => {
 		await from(260, 'Deutsch', 'Meins', 'Save language');
 	});
 
+	test('the last of two quick taps counts', async ({ page }) => {
+		const user = freshUser('language-quick');
+		await signInAs(page.context(), user);
+		await page.goto('/more');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		await choose(page, 'English');
+		await expect(at(page)).toHaveText('My stuff');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		await page.route('**/more?/language', async (route) => {
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			await route.continue();
+		});
+		// To another language and at once back to the one the page is in.
+		await choose(page, 'Deutsch');
+		await choose(page, 'English');
+		await page.waitForEvent('load');
+		await expect(at(page)).toHaveText('My stuff');
+		await expect(page.getByRole('radio', { name: 'English' })).toBeChecked();
+		await page.reload();
+		await expect(at(page)).toHaveText('My stuff');
+	});
+
 	test('says so when it could not be saved, and offers to try again', async ({ page }) => {
 		await signInAs(page.context(), freshUser('language-offline'));
 		await page.goto('/more');
@@ -387,6 +409,16 @@ test.describe('The choice of a language', () => {
 		await choose(page, 'English');
 		await expect(page.locator('#language').getByRole('alert')).toBeVisible();
 		await expect(at(page)).toHaveText('Meins');
+		await page.unroute('**/more?/language');
+		// Back to the language of the page: that is sent as well, and the message goes.
+		await choose(page, 'Wie im Browser');
+		await expect(page.locator('#language').getByRole('alert')).toHaveCount(0);
+		await expect(at(page)).toHaveText('Meins');
+
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		await page.route('**/more?/language', (route) => route.abort());
+		await choose(page, 'English');
+		await expect(page.locator('#language').getByRole('alert')).toBeVisible();
 		await page.unroute('**/more?/language');
 		await page.getByRole('button', { name: 'Sprache speichern' }).click();
 		await expect(at(page)).toHaveText('My stuff');
