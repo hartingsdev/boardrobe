@@ -1,4 +1,6 @@
-import { cutText, importRowSchema, textKey, TITLE_MAX, type ImportRow } from '#lib/shared/types.js';
+import { importRowSchema } from '#lib/shared/schemas.js';
+import { cutText, textKey, TITLE_MAX, type ImportRow } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { createGame } from '#lib/server/domain/games.js';
@@ -112,7 +114,6 @@ function importAll(
 		.all(accountOf(owner), accountOf(owner)) as { titleKey: string; locationId: number | null; archived: number }[]) {
 		remember(game.titleKey, { locationId: game.locationId, archived: game.archived === 1 });
 	}
-	const collator = new Intl.Collator('en');
 
 	return Array.from({ length: rows.length }, (_, index): ImportRowResult => {
 		const raw = rows[index];
@@ -157,7 +158,7 @@ function importAll(
 			...new Set(same.flatMap((entry) => (entry.locationId === null ? [] : [entry.locationId])))
 		]
 			.map((id) => nameOf.get(id) as string)
-			.sort(collator.compare);
+			.sort(compareNames);
 
 		try {
 			const created = createGame(db, owner, { ...game, locationId });

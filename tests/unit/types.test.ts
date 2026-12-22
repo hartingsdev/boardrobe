@@ -1,15 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-	cutText,
-	gameInputPatchSchema,
-	gameInputSchema,
-	importRowSchema,
-	nameSchema,
-	playInputPatchSchema,
-	playInputSchema,
-	textKey
-} from '#lib/shared/types.js';
+import { gameInputPatchSchema, gameInputSchema, importRowSchema, nameSchema, playInputPatchSchema, playInputSchema } from '#lib/shared/schemas.js';
+import { cutText, textKey } from '#lib/shared/types.js';
 
 describe('textKey', () => {
 	it('collapses whitespace, trims and lower-cases', () => {

@@ -8,16 +8,13 @@ import {
 import { z } from 'zod';
 import { COLOR_NAMES } from '#lib/shared/poster-source.js';
 import {
-	ESTIMABLE,
-	FEELS,
-	MODES,
-	OUTCOME_REASONS,
 	expansionObjectSchema,
 	gameObjectSchema,
 	importRowSchema,
 	newGameObjectSchema,
 	playObjectSchema
-} from '#lib/shared/types.js';
+} from '#lib/shared/schemas.js';
+import { ESTIMABLE, FEELS, MODES, OUTCOME_REASONS } from '#lib/shared/types.js';
 import type { Caller } from '#lib/server/auth/bearer.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';

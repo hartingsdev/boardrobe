@@ -4,13 +4,6 @@
 export const LIFETIMES = ['30', '90', '365', 'none', 'custom'] as const;
 export type Lifetime = (typeof LIFETIMES)[number];
 
-export const LIFETIME_LABELS: Record<Lifetime, string> = {
-	'30': '30 days',
-	'90': '90 days',
-	'365': '1 year',
-	none: 'No end',
-	custom: 'Until a day you pick'
-};
 export const DEFAULT_LIFETIME: Lifetime = '90';
 
 const DAY_MS = 86_400_000;

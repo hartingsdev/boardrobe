@@ -1,5 +1,7 @@
-import { dayText } from '#lib/shared/dates.js';
-import { nameSchema, textKey } from '#lib/shared/types.js';
+import { nameSchema } from '#lib/shared/schemas.js';
+import { textKey } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
+import { problem, type Problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { accountOf, type Owner } from '#lib/server/scope.js';
@@ -20,7 +22,7 @@ export function requirePlayer(db: Database, owner: Owner, id: number, field?: st
 		Number.isSafeInteger(id) &&
 		db.prepare('SELECT 1 FROM players WHERE id = ? AND account_id = ?').get(id, accountOf(owner)) !==
 			undefined;
-	if (!found) throw new DomainError('not_found', 'This player doesn’t exist.', field);
+	if (!found) throw new DomainError('not_found', problem('playerMissing'), field);
 }
 
 function assertNameFree(db: Database, owner: Owner, name: string, exceptId: number): void {
@@ -28,8 +30,7 @@ function assertNameFree(db: Database, owner: Owner, name: string, exceptId: numb
 		.prepare('SELECT retired_at AS retiredAt FROM players WHERE account_id = ? AND name_key = ? AND id <> ?')
 		.get(accountOf(owner), textKey(name), exceptId) as { retiredAt: string | null } | undefined;
 	if (taken) {
-		const where = taken.retiredAt === null ? '' : ' It is no longer on the list, but still in old plays.';
-		throw new DomainError('conflict', `There is already a player called “${name}”.${where}`, 'name');
+		throw new DomainError('conflict', problem('playerNameTaken', { name, former: taken.retiredAt !== null }), 'name');
 	}
 }
 
@@ -38,10 +39,9 @@ export function allPlayers(db: Database, owner: Owner): KnownPlayer[] {
 	const rows = db
 		.prepare('SELECT id, name, retired_at IS NULL AS regular FROM players WHERE account_id = ?')
 		.all(accountOf(owner)) as (Player & { regular: number })[];
-	const collator = new Intl.Collator('en');
 	return rows
 		.map((row) => ({ ...row, regular: row.regular === 1 }))
-		.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+		.sort((a, b) => compareNames(a.name, b.name) || a.id - b.id);
 }
 
 const only = (players: KnownPlayer[], regular: boolean): Player[] =>
@@ -126,7 +126,7 @@ export function resolvePlayers(
 	owner: Owner,
 	playerIds: number[] = [],
 	newPlayers: string[] = [],
-	limit: { ids: string; names: string; max: number; tooMany: string }
+	limit: { ids: string; names: string; max: number; tooMany: Problem }
 ): number[] {
 	const ids = new Set<number>();
 	for (const id of playerIds) {
@@ -206,11 +206,7 @@ export function renamePlayer(db: Database, owner: Owner, id: number, name: strin
 			)
 			.get(accountOf(owner), id, textKey(clean)) as { title: string; playedOn: string } | undefined;
 		if (met) {
-			throw new DomainError(
-				'conflict',
-				`A guest called “${clean}” played “${met.title}” on ${dayText(met.playedOn)} together with this player. Change that play first or choose another name.`,
-				'name'
-			);
+			throw new DomainError('conflict', problem('guestHasName', { name: clean, ...met }), 'name');
 		}
 		db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ? AND account_id = ?').run(
 			clean,
@@ -232,10 +228,7 @@ export function deletePlayer(db: Database, owner: Owner, id: number): void {
 			)
 			.get(id, accountOf(owner));
 		if (played) {
-			throw new DomainError(
-				'conflict',
-				'This player appears in logged plays. Take them off the list instead; the plays keep the name.'
-			);
+			throw new DomainError('conflict', problem('playerInPlays'));
 		}
 		db.prepare('DELETE FROM players WHERE id = ? AND account_id = ?').run(id, accountOf(owner));
 	}).immediate();

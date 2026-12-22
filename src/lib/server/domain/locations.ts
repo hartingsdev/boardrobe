@@ -1,4 +1,6 @@
-import { nameSchema, textKey } from '#lib/shared/types.js';
+import { nameSchema } from '#lib/shared/schemas.js';
+import { textKey } from '#lib/shared/types.js';
+import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { accountOf, type Owner } from '#lib/server/scope.js';
@@ -23,7 +25,7 @@ export function requireLocation(
 				| { name: string }
 				| undefined)
 		: undefined;
-	if (!row) throw new DomainError('not_found', 'This location doesn’t exist.', field);
+	if (!row) throw new DomainError('not_found', problem('locationMissing'), field);
 	return row.name;
 }
 
@@ -31,7 +33,7 @@ function assertNameFree(db: Database, owner: Owner, name: string, exceptId: numb
 	const taken = db
 		.prepare('SELECT 1 FROM locations WHERE account_id = ? AND name_key = ? AND id <> ?')
 		.get(accountOf(owner), textKey(name), exceptId);
-	if (taken) throw new DomainError('conflict', `There is already a location called “${name}”.`, 'name');
+	if (taken) throw new DomainError('conflict', problem('locationNameTaken', name), 'name');
 }
 
 /** The locations of the account in the order in which they were created. */
@@ -107,7 +109,7 @@ export function deleteLocation(db: Database, owner: Owner, id: number): void {
 			)
 			.get(accountOf(owner), id, id);
 		if (shelved) {
-			throw new DomainError('conflict', 'There are still games at this location. Move them first.');
+			throw new DomainError('conflict', problem('locationInUse'));
 		}
 		// Another location of the game takes the place of the first one.
 		db.prepare(

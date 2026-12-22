@@ -3,7 +3,9 @@
 // same way.
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/shared/dates.js';
-import { nameSchema, type Game } from '#lib/shared/types.js';
+import { nameSchema } from '#lib/shared/schemas.js';
+import type { Game } from '#lib/shared/types.js';
+import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, strict } from '#lib/server/domain/errors.js';
 import { publicGame } from '#lib/server/domain/games.js';
@@ -34,9 +36,9 @@ export const restoreBodySchema = strict({ locationId: locationIdSchema.optional(
 export const importBodySchema = strict({ dryRun: z.unknown().optional(), rows: z.unknown().optional() });
 
 /** What the domain logic reports for an id that does not exist in the account. */
-export const NO_GAME = 'This game doesn’t exist.';
-export const NO_EXPANSION = 'This expansion doesn’t exist.';
-export const NO_PLAY = 'This play doesn’t exist.';
+export const NO_GAME = problem('gameMissing');
+export const NO_EXPANSION = problem('expansionMissing');
+export const NO_PLAY = problem('playMissing');
 
 /** Lists that set no other limit return this many games: default and maximum. */
 export const LIST_LIMIT = { default: 200, max: 500 } as const;
@@ -118,7 +120,7 @@ export const briefGame = (game: Game): BriefGame => ({
 export function addLocation(db: Database, owner: Owner, name: string): LocationSummary {
 	const id = createLocation(db, owner, name);
 	const created = listLocations(db, owner).find((location) => location.id === id);
-	if (!created) throw new DomainError('not_found', 'This location doesn’t exist.');
+	if (!created) throw new DomainError('not_found', problem('locationMissing'));
 	return created;
 }
 
@@ -126,7 +128,7 @@ export function addLocation(db: Database, owner: Owner, name: string): LocationS
 export function addPlayer(db: Database, owner: Owner, name: string): Player {
 	const id = createPlayer(db, owner, name);
 	const created = listPlayers(db, owner).find((player) => player.id === id);
-	if (!created) throw new DomainError('not_found', 'This player doesn’t exist.');
+	if (!created) throw new DomainError('not_found', problem('playerMissing'));
 	return created;
 }
 

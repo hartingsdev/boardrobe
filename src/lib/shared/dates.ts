@@ -13,13 +13,3 @@ export function todayInBerlin(now: Date): string {
 	const part = (type: string) => parts.find((p) => p.type === type)?.value;
 	return `${part('year')}-${part('month')}-${part('day')}`;
 }
-
-const day = new Intl.DateTimeFormat('en-GB', {
-	day: 'numeric',
-	month: 'short',
-	year: 'numeric',
-	timeZone: 'UTC'
-});
-
-/** A calendar day `YYYY-MM-DD` as “1 Dec 2026”. */
-export const dayText = (date: string): string => day.format(new Date(`${date}T00:00:00Z`));

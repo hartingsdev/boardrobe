@@ -1,4 +1,6 @@
-import { dateSchema, type Game } from '#lib/shared/types.js';
+import { dateSchema } from '#lib/shared/schemas.js';
+import type { Game } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
 import type { Database } from '#lib/server/db.js';
 import { getGame, searchGames } from '#lib/server/domain/games.js';
 import { listPlayers, type Player } from '#lib/server/domain/players.js';
@@ -102,7 +104,6 @@ const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 export function statistics(db: Database, owner: Owner, today: string): Statistics {
 	parseInput(dateSchema, today, 'today');
 	const byGame = totals(db, owner);
-	const collator = new Intl.Collator('en');
 	const shelf = searchGames(db, owner, {});
 	const archived = searchGames(db, owner, { archived: true });
 
@@ -111,7 +112,7 @@ export function statistics(db: Database, owner: Owner, today: string): Statistic
 		.map((game) => ({ game, count: (byGame.get(game.id) as Totals).count }))
 		.sort(
 			(a, b) =>
-				b.count - a.count || collator.compare(a.game.title, b.game.title) || a.game.id - b.game.id
+				b.count - a.count || compareNames(a.game.title, b.game.title) || a.game.id - b.game.id
 		);
 	const mostPlayedRanks = ranks(mostPlayed, (entry) => entry.count);
 
@@ -121,7 +122,7 @@ export function statistics(db: Database, owner: Owner, today: string): Statistic
 		.sort(
 			(a, b) =>
 				(a.lastPlayed < b.lastPlayed ? -1 : a.lastPlayed > b.lastPlayed ? 1 : 0) ||
-				collator.compare(a.game.title, b.game.title) ||
+				compareNames(a.game.title, b.game.title) ||
 				a.game.id - b.game.id
 		);
 	const longestAgoRanks = ranks(longestAgo, (entry) => entry.lastPlayed);

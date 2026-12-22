@@ -1,10 +1,8 @@
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/shared/dates.js';
+import { TOO_MANY_PLAYERS, dateSchema, playInputPatchSchema, playInputSchema } from '#lib/shared/schemas.js';
 import {
 	MAX_PLAYERS_PER_PLAY,
-	dateSchema,
-	playInputPatchSchema,
-	playInputSchema,
 	textKey,
 	type Mode,
 	type Outcome,
@@ -13,6 +11,8 @@ import {
 	type PlayInput,
 	type PlayPatch
 } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
+import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError, parseInput, strictFilters } from '#lib/server/domain/errors.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
@@ -57,8 +57,7 @@ function withDetails(db: Database, owner: Owner, rows: PlayRow[]): Play[] {
 		name: string;
 		won: number;
 	}[];
-	const collator = new Intl.Collator('en');
-	links.sort((a, b) => collator.compare(a.name, b.name) || a.id - b.id);
+	links.sort((a, b) => compareNames(a.name, b.name) || a.id - b.id);
 	// Appends in place: a play can have hundreds of people, too many to copy the list for each of them.
 	const add = <T>(lists: Map<number, T[]>, playId: number, entry: T) => {
 		const list = lists.get(playId);
@@ -117,7 +116,7 @@ function withDetails(db: Database, owner: Owner, rows: PlayRow[]): Play[] {
 		locationName: row.locationName,
 		players: byPlay.get(row.id) ?? [],
 		guests: guests.get(row.id) ?? [],
-		expansions: (expansions.get(row.id) ?? []).sort((a, b) => collator.compare(a.name, b.name)),
+		expansions: (expansions.get(row.id) ?? []).sort((a, b) => compareNames(a.name, b.name)),
 		note: row.note,
 		outcome: row.outcome,
 		outcomeReasons: JSON.parse(row.outcomeReasons),
@@ -131,7 +130,7 @@ export function getPlay(db: Database, owner: Owner, id: number): Play {
 	const row = db.prepare(`${SELECT} WHERE p.id = ? AND p.account_id = ?`).get(id, accountOf(owner)) as
 		| PlayRow
 		| undefined;
-	if (!row) throw new DomainError('not_found', 'This play doesn’t exist.');
+	if (!row) throw new DomainError('not_found', problem('playMissing'));
 	return withDetails(db, owner, [row])[0];
 }
 
@@ -143,7 +142,7 @@ function requireGame(
 	const game = db
 		.prepare('SELECT id, location_id AS locationId, mode FROM games WHERE id = ? AND account_id = ?')
 		.get(id, accountOf(owner)) as { id: number; locationId: number | null; mode: Mode | null } | undefined;
-	if (!game) throw new DomainError('not_found', 'This game doesn’t exist.', 'gameId');
+	if (!game) throw new DomainError('not_found', problem('gameMissing'), 'gameId');
 	return game;
 }
 
@@ -170,7 +169,7 @@ function chosenPlace(
 		return locationId === undefined ? undefined : resolveLocation(db, owner, locationId);
 	}
 	if (locationId != null) {
-		throw new DomainError('invalid', 'Give either a location or the name of another place, not both.', 'locationName');
+		throw new DomainError('invalid', problem('locationAndPlace'), 'locationName');
 	}
 	const known = db
 		.prepare('SELECT id, name FROM locations WHERE account_id = ? AND name_key = ?')
@@ -191,11 +190,7 @@ export function otherPlaces(db: Database, owner: Owner): string[] {
 
 function assertNotFuture(playedOn: string, now: Date): void {
 	if (playedOn > todayInBerlin(now)) {
-		throw new DomainError(
-			'invalid',
-			'A play can’t be in the future. Choose today or an earlier day.',
-			'playedOn'
-		);
+		throw new DomainError('invalid', problem('playInFuture'), 'playedOn');
 	}
 }
 
@@ -203,7 +198,7 @@ const PLAYER_FIELDS = {
 	ids: 'playerIds',
 	names: 'newPlayers',
 	max: MAX_PLAYERS_PER_PLAY,
-	tooMany: `A play can have at most ${MAX_PLAYERS_PER_PLAY} players.`
+	tooMany: TOO_MANY_PLAYERS
 };
 
 /**
@@ -277,7 +272,7 @@ function setExpansions(
 	const used = [...new Set(expansionIds)].map((id) => {
 		const expansion = find.get(id, gameId, accountOf(owner)) as { name: string } | undefined;
 		if (!expansion) {
-			throw new DomainError('not_found', 'This expansion doesn’t exist for this game.', 'expansionIds');
+			throw new DomainError('not_found', problem('playExpansionMissing'), 'expansionIds');
 		}
 		return { id, name: expansion.name };
 	});
@@ -296,11 +291,7 @@ function setExpansions(
 /** Reasons explain only why a play didn’t fit. */
 function assertReasonsFit(outcome: Outcome | null, reasons: OutcomeReason[] = []): void {
 	if (reasons.length > 0 && outcome !== 'didnt_fit') {
-		throw new DomainError(
-			'invalid',
-			'Reasons only go with the answer “didn’t fit” (didnt_fit).',
-			'outcomeReasons'
-		);
+		throw new DomainError('invalid', problem('reasonsWithoutAnswer'), 'outcomeReasons');
 	}
 }
 
@@ -323,18 +314,10 @@ function resolveResult(
 	const named = winners !== undefined && winners.length > 0;
 	const answered = won !== undefined && won !== null;
 	if (named && (answered || (together && (otherGame || before.winners.length === 0)))) {
-		throw new DomainError(
-			'invalid',
-			'In a cooperative game everybody wins or loses together. Say whether you won instead of naming winners.',
-			'winners'
-		);
+		throw new DomainError('invalid', problem('winnersOfCooperative'), 'winners');
 	}
 	if (answered && !together && (otherGame || before.won === null)) {
-		throw new DomainError(
-			'invalid',
-			'Only a cooperative game is won or lost together. Name the winners instead, or change the mode of the game.',
-			'won'
-		);
+		throw new DomainError('invalid', problem('wonNotCooperative'), 'won');
 	}
 	if (named) return { winners, won: null };
 	if (answered) return { winners: [], won };
@@ -351,7 +334,7 @@ function setResult(db: Database, owner: Owner, playId: number, { winners, won }:
 	const present = new Set([...players, ...guests].map(({ name }) => textKey(name)));
 	const stranger = named ? winners.find((name) => !present.has(textKey(name))) : undefined;
 	if (stranger !== undefined) {
-		throw new DomainError('invalid', `“${stranger}” is not in this play. Only people who played can win.`, 'winners');
+		throw new DomainError('invalid', problem('winnerNotInPlay', stranger), 'winners');
 	}
 	const keys = new Set(winners.map(textKey));
 	const mine = 'play_id IN (SELECT id FROM plays WHERE id = ? AND account_id = ?)';
@@ -554,7 +537,7 @@ export function updatePlay(
 			const current = db
 				.prepare('SELECT location_id AS locationId, game_id AS gameId, outcome FROM plays WHERE id = ? AND account_id = ?')
 				.get(id, accountOf(owner)) as Pick<PlayRow, 'locationId' | 'gameId' | 'outcome'> | undefined;
-			if (!current) throw new DomainError('not_found', 'This play doesn’t exist.');
+			if (!current) throw new DomainError('not_found', problem('playMissing'));
 			const data = parseInput(playInputPatchSchema, patch);
 
 			const set: string[] = [];

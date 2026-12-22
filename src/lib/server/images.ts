@@ -13,12 +13,12 @@ import { lstat, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promi
 import { join } from 'node:path';
 import sharp from 'sharp';
 import {
-	IMAGE_MESSAGES,
 	MAX_HEAVY_IMAGE_PIXELS,
 	MAX_IMAGE_BYTES,
 	MAX_IMAGE_PIXELS,
 	type ImageSize
 } from '#lib/shared/picture.js';
+import { englishText, problem, type PictureProblem } from '#lib/texts/problem.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';
@@ -35,10 +35,11 @@ export type ImageConfig = Pick<Config, 'dataDir'>;
 export const MAX_CONVERSIONS = 1;
 export const MAX_WAITING = 10;
 
+export const PICTURES_BUSY = problem('picturesBusy');
 /** So many pictures are already waiting that this one is no longer accepted. */
 export class ImageBusyError extends Error {
 	constructor() {
-		super(IMAGE_MESSAGES.busy);
+		super(englishText(PICTURES_BUSY));
 		this.name = 'ImageBusyError';
 	}
 }
@@ -48,7 +49,7 @@ const WIDTH: Record<ImageSize, number> = { large: 1200, small: 160 };
 const HEIGHT_FACTOR = 4;
 const QUALITY: Record<ImageSize, number> = { large: 82, small: 80 };
 
-const NO_GAME = 'This game doesn’t exist.';
+const NO_GAME = problem('gameMissing');
 /** An identifier consists of 32 lower-case hexadecimal digits; only then does it end up in a path. */
 const ID = /^[0-9a-f]{32}$/;
 /** Files of the app: finished or still temporary. `removeOrphans` deletes only these. */
@@ -76,7 +77,7 @@ function sniff(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | null {
 	return null;
 }
 
-const invalid = (message: string) => new DomainError('invalid', message, 'image');
+const invalid = (code: PictureProblem) => new DomainError('invalid', problem(code), 'image');
 
 let running = 0;
 const waiting: (() => void)[] = [];
@@ -110,22 +111,22 @@ async function withSlot<T>(work: () => Promise<T>): Promise<T> {
  * counts; rotation is applied, all metadata is dropped.
  */
 async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
-	if (bytes.length === 0) throw invalid(IMAGE_MESSAGES.empty);
-	if (bytes.length > MAX_IMAGE_BYTES) throw invalid(IMAGE_MESSAGES.tooBig);
-	if (sniff(bytes) === null) throw invalid(IMAGE_MESSAGES.format);
+	if (bytes.length === 0) throw invalid('pictureEmpty');
+	if (bytes.length > MAX_IMAGE_BYTES) throw invalid('pictureTooBig');
+	if (sniff(bytes) === null) throw invalid('pictureFormat');
 
 	const options = { limitInputPixels: MAX_IMAGE_PIXELS, failOn: 'error', pages: 1 } as const;
 	try {
 		// Only the header is read; we check the limit ourselves so that the message is right.
 		const { width = 0, height = 0, isProgressive, depth } = await sharp(bytes, { ...options, limitInputPixels: false }).metadata();
-		if (width * height > MAX_IMAGE_PIXELS) throw invalid(IMAGE_MESSAGES.tooManyPixels);
+		if (width * height > MAX_IMAGE_PIXELS) throw invalid('pictureTooManyPixels');
 		// Interlaced, progressive and more than 8 bits per colour: the whole picture is in memory while it is scaled down.
 		if (width * height > MAX_HEAVY_IMAGE_PIXELS && (isProgressive || (depth !== undefined && depth !== 'uchar'))) {
-			throw invalid(IMAGE_MESSAGES.heavy);
+			throw invalid('pictureTooHeavy');
 		}
 	} catch (problem) {
 		if (problem instanceof DomainError) throw problem;
-		throw invalid(IMAGE_MESSAGES.unreadable);
+		throw invalid('pictureUnreadable');
 	}
 
 	return withSlot(async () => {
@@ -142,7 +143,7 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 			const small = await sharp(large).resize(fit('small')).webp({ quality: QUALITY.small }).toBuffer();
 			return { large, small };
 		} catch {
-			throw invalid(IMAGE_MESSAGES.unreadable);
+			throw invalid('pictureUnreadable');
 		}
 	});
 }
@@ -269,13 +270,13 @@ export async function readImage(
 	const current = currentImageId(db, owner, gameId);
 	if (current === undefined) throw new DomainError('not_found', NO_GAME);
 	if (current === null || !ID.test(current) || (imageId !== undefined && imageId !== current)) {
-		throw new DomainError('not_found', IMAGE_MESSAGES.missing);
+		throw new DomainError('not_found', problem('pictureMissing'));
 	}
 	try {
 		return await readFile(join(accountFolder(config, owner), fileName(current, size)));
-	} catch (problem) {
-		if ((problem as NodeJS.ErrnoException).code === 'ENOENT') throw new DomainError('not_found', IMAGE_MESSAGES.missing);
-		throw problem;
+	} catch (failure) {
+		if ((failure as NodeJS.ErrnoException).code === 'ENOENT') throw new DomainError('not_found', problem('pictureMissing'));
+		throw failure;
 	}
 }
 
