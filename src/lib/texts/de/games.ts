@@ -99,15 +99,28 @@ export const games: Texts['games'] = {
 	minuteChoiceAlone: (minutes) => (minutes === 0 ? 'Zeit' : minuteChoice(minutes)),
 	onlyAt: (location) => `Nur ${location}`,
 	matches: (count) => `${count} Treffer`,
+	similarMatches: (count) => `Kein genauer Treffer, ${count === 1 ? '1 ähnlicher Titel' : `${count} ähnliche Titel`}`,
 	shelves: {
 		short: 'Bis 30 min',
 		medium: '30 bis 60 min',
 		long: 'Über 1 Stunde',
-		unknown: 'Angaben fehlen'
+		unknown: 'Angaben fehlen',
+		similar: 'Ähnliche Titel'
 	},
+	onlySimilar: (text) => `Kein genauer Treffer für „${text}“.`,
 	elsewhere: (locations) => `${locations.length > 1 ? 'Orte' : 'Ort'}: ${locations.join(', ')}`,
 	noMatchTitle: 'Kein Spiel passt',
 	noMatchText: 'Ändere Personen, Zeit oder Suche.',
+	hiddenTitle: 'Von den Filtern ausgeblendet',
+	hiddenText: (text, count) =>
+		count === 1
+			? `1 Titel enthält „${text}“, passt aber nicht zu den anderen Filtern.`
+			: `${count} Titel enthalten „${text}“, passen aber nicht zu den anderen Filtern.`,
+	hiddenSimilarText: (text, count) =>
+		`Kein genauer Treffer für „${text}“. ` +
+		(count === 1
+			? '1 ähnlicher Titel passt nicht zu den anderen Filtern.'
+			: `${count} ähnliche Titel passen nicht zu den anderen Filtern.`),
 	addSearched: (title) => `„${title}“ hinzufügen`,
 	resetFilters: 'Filter zurücksetzen',
 	emptyTitle: 'Noch nichts im Regal',

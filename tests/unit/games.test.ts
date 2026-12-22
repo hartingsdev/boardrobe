@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MOTIFS, type Game, type GameInput } from '#lib/shared/types.js';
 import { openDb } from '#lib/server/db.js';
 import { createPlayer, deletePlayer, listPlayers } from '#lib/server/domain/players.js';
@@ -13,11 +13,13 @@ import {
 	confirmEstimates,
 	createGame,
 	deleteGame,
+	findGames,
 	getGame,
 	restoreGame,
 	searchGames,
 	setPlayedBefore,
-	updateGame
+	updateGame,
+	type GameQuery
 } from '#lib/server/domain/games.js';
 import { ownerOf, type Owner } from '#lib/server/scope.js';
 import { testDb } from '../support/db.js';
@@ -671,6 +673,50 @@ describe('searchGames', () => {
 		expect(titles(searchGames(fx.db, fx.a, { text: '\\' }))).toEqual([]);
 	});
 
+	it('finds similar titles only if none contains the text, best match first', () => {
+		make('Ticket to Ride: Europe');
+		make('Orléans');
+		make('Wingspan: Europe');
+		make('Wingspan');
+		make('Wingpsan’s Nest');
+		const found = (text: string) => {
+			const { games, onlySimilar } = findGames(fx.db, fx.a, { text });
+			return [onlySimilar, ...titles(games)];
+		};
+		expect(found('Wingpsan')).toEqual([false, 'Wingpsan’s Nest']);
+		expect(found('Wingspaan')).toEqual([true, 'Wingspan', 'Wingspan: Europe', 'Wingpsan’s Nest']);
+		expect(found('Orleans')).toEqual([true, 'Orléans']);
+		expect(found('Ticket to Ride Europe')).toEqual([true, 'Ticket to Ride: Europe']);
+		expect(found('ride europe ticket')).toEqual([true, 'Ticket to Ride: Europe']);
+		expect(found('Terraforming')).toEqual([false]);
+		expect(found('')).toEqual([false, 'Orléans', 'Ticket to Ride: Europe', 'Wingpsan’s Nest', 'Wingspan', 'Wingspan: Europe']);
+		expect(titles(searchGames(fx.db, fx.a, { text: 'orleans' }))).toEqual(['Orléans']);
+	});
+
+	it('combines similar titles with the other filters, and a title they hide is not missing', () => {
+		make('Catan', { minPlayers: 3, maxPlayers: 4, maxMinutes: 90 });
+		make('Cartan', { minPlayers: 2, maxPlayers: 6, maxMinutes: 30, tags: ['Maths'] });
+		const found = (query: GameQuery) => titles(searchGames(fx.db, fx.a, query));
+		expect(found({ text: 'cattan' })).toEqual(['Cartan', 'Catan']);
+		expect(found({ text: 'cattan', players: 6 })).toEqual(['Cartan']);
+		expect(found({ text: 'cattan', maxMinutes: 60 })).toEqual(['Cartan']);
+		expect(found({ text: 'cattan', tag: 'maths' })).toEqual(['Cartan']);
+		expect(found({ text: 'cattan', locationId: cellarA })).toEqual([]);
+		expect(findGames(fx.db, fx.a, { text: 'catan', players: 6 })).toEqual({ games: [], onlySimilar: false });
+		expect(findGames(fx.db, fx.a, { text: 'cattan', players: 9 })).toEqual({ games: [], onlySimilar: false });
+	});
+
+	it('compares only with titles of the same account, and the archive apart from the shelf', () => {
+		make('Wingspan', {}, fx.b, homeB);
+		expect(findGames(fx.db, fx.a, { text: 'wingpsan' })).toEqual({ games: [], onlySimilar: false });
+		// An exact title of somebody else, or in the archive, does not stand in the way either.
+		make('Wingspam');
+		expect(findGames(fx.db, fx.a, { text: 'wingspan' })).toMatchObject({ games: [{ title: 'Wingspam' }], onlySimilar: true });
+		archiveGame(fx.db, fx.a, make('Wingspan').id);
+		expect(findGames(fx.db, fx.a, { text: 'wingspan' })).toMatchObject({ games: [{ title: 'Wingspam' }], onlySimilar: true });
+		expect(findGames(fx.db, fx.a, { text: 'wingpsan', archived: true })).toMatchObject({ games: [{ title: 'Wingspan' }], onlySimilar: true });
+	});
+
 	it('filters by location', () => {
 		make('Azul');
 		make('Cellar game', {}, fx.a, cellarA);
@@ -729,6 +775,19 @@ describe('searchGames', () => {
 		expect(titles(searchGames(fx.db, fx.a, { category: 'tile-laying' }))).toEqual(['Light']);
 		expect(titles(searchGames(fx.db, fx.a, { category: ' STRATEGY ' }))).toEqual(['Heavy']);
 		expect(searchGames(fx.db, fx.a, { category: 'Tile' })).toEqual([]);
+	});
+
+	it('finds nothing for a text, category or tag that is longer than any can be', () => {
+		make('Azul', { categories: ['Tile-laying'], tags: ['Solo'] });
+		const long = `${'x'.repeat(4_001)}`;
+		const normalize = vi.spyOn(String.prototype, 'normalize');
+		for (const field of ['text', 'category', 'tag']) expect(searchGames(fx.db, fx.a, { [field]: long }), field).toEqual([]);
+		// Measured before it is normalised.
+		const longest = Math.max(0, ...normalize.mock.contexts.map((text) => String(text).length));
+		normalize.mockRestore();
+		expect(longest).toBeLessThanOrEqual(4_000);
+		expect(titles(searchGames(fx.db, fx.a, { category: `${' '.repeat(5_000)}tile-laying` }))).toEqual(['Azul']);
+		expect(titles(searchGames(fx.db, fx.a, { category: '  ', tag: '' }))).toEqual(['Azul']);
 	});
 
 	it('combines filters', () => {

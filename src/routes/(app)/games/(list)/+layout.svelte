@@ -16,6 +16,7 @@
 	import PosterTile from '#lib/games/PosterTile.svelte';
 	import PosterWall from '#lib/games/PosterWall.svelte';
 	import { buildShelves } from '#lib/games/shelves.js';
+	import { search as searchTitles } from '#lib/shared/search.js';
 	import SuggestGame from '#lib/games/SuggestGame.svelte';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -102,7 +103,8 @@
 	}
 
 	function reset() {
-		setFilter(NO_FILTER);
+		// Where only the other filters are in the way, the text stays: it does find something.
+		setFilter(hidden ? { ...NO_FILTER, text: filter.text } : NO_FILTER);
 		// The button disappears along with the focus.
 		heading?.focus({ preventScroll: true });
 	}
@@ -154,8 +156,16 @@
 		})
 	);
 	const found = $derived(shelves.reduce((sum, shelf) => sum + shelf.games.length, 0));
+	const onlySimilar = $derived(shelves[0]?.key === 'similar');
 	const query = $derived(filterQuery(filter));
 	const searched = $derived(filter.text.trim());
+	/** What to say if the text finds titles and only the other filters hide them; otherwise empty. */
+	const hidden = $derived.by(() => {
+		if (found || !searched) return '';
+		const { items, onlySimilar } = searchTitles(data.games, filter.text, ({ title }) => title);
+		if (!items.length) return '';
+		return (onlySimilar ? t.games.hiddenSimilarText : t.games.hiddenText)(searched, items.length);
+	});
 </script>
 
 <div inert={!ready && page.params.id !== undefined}>
@@ -235,8 +245,9 @@
 			</search>
 		</div>
 
-		<p class="visually-hidden" aria-live="polite">{t.games.matches(found)}</p>
+		<p class="visually-hidden" aria-live="polite">{hidden || (onlySimilar ? t.games.similarMatches(found) : t.games.matches(found))}</p>
 		<div class="walls" bind:this={walls}>
+			{#if onlySimilar}<p class="similar">{t.games.onlySimilar(searched)}</p>{/if}
 			{#each shelves as shelf (shelf.key)}
 				<PosterWall title={t.games.shelves[shelf.key]} count={shelf.games.length}>
 					{#each shelf.games as game (game.id)}
@@ -252,21 +263,31 @@
 					{/each}
 				</PosterWall>
 			{:else}
-				<EmptyState title={t.games.noMatchTitle} text={t.games.noMatchText}>
+				<EmptyState title={hidden ? t.games.hiddenTitle : t.games.noMatchTitle} text={hidden || t.games.noMatchText}>
 					{#snippet picture()}<Poster game={samplePoster('moon')} />{/snippet}
 					{#snippet action()}
 						<div class="actions">
+							{#if hidden}
+								<!-- Adding comes second here: the game is probably there already. -->
+								<Button variant="primary" onclick={reset}>{t.games.resetFilters}</Button>
+							{/if}
 							<!-- Whoever searches for a game that is not there often wants to add it next. -->
 							{#if searched}
-								<Button variant="primary" href="/games/new?title={encodeURIComponent(searched)}">
+								<Button variant={hidden ? undefined : 'primary'} href="/games/new?title={encodeURIComponent(searched)}">
 									{t.games.addSearched(searched)}
 								</Button>
 							{/if}
-							<Button onclick={reset}>{t.games.resetFilters}</Button>
+							{#if !hidden}<Button onclick={reset}>{t.games.resetFilters}</Button>{/if}
 						</div>
 					{/snippet}
 				</EmptyState>
 			{/each}
+			{#if onlySimilar}
+				<!-- After the similar ones, so that nobody adds a game a second time without having seen them. -->
+				<div class="actions">
+					<Button href="/games/new?title={encodeURIComponent(searched)}">{t.games.addSearched(searched)}</Button>
+				</div>
+			{/if}
 		</div>
 	{:else}
 		<PageBar title={t.games.title} bind:heading />
@@ -321,6 +342,12 @@
 		gap: var(--s2);
 		/* A long title wraps instead of widening the page. */
 		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.similar {
+		/* Belongs to the heading below it. */
+		margin-bottom: calc(var(--s3) - var(--s6));
+		color: var(--muted);
 		overflow-wrap: anywhere;
 	}
 	.add {

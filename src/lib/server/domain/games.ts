@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/shared/dates.js';
+import { search } from '#lib/shared/search.js';
 import {
 	TOO_MANY_EXPLAINERS,
 	complexitySchema,
@@ -11,6 +12,7 @@ import {
 import {
 	ESTIMABLE,
 	complexityOf,
+	searchKey,
 	textKey,
 	type Complexity,
 	type Estimable,
@@ -348,7 +350,7 @@ export const gameSearchSchema = strictFilters({
 });
 
 export interface GameQuery {
-	/** Part of the title, regardless of upper and lower case. */
+	/** Part of the title, regardless of upper and lower case; similar titles if none contains it. */
 	text?: string;
 	locationId?: number;
 	/** Games whose range includes this number of players; a game without both limits is left out. */
@@ -364,25 +366,30 @@ export interface GameQuery {
 	archived?: boolean;
 }
 
+export interface FoundGames {
+	games: Game[];
+	/** No title contains the text; the games only have a similar one. */
+	onlySimilar: boolean;
+}
+
 /**
- * Searches the account's games, sorted by title. With `players` or `maxMinutes`, games for which that
+ * Searches the account's games, sorted by title. If no title contains the text, it finds similar ones, best
+ * match first, and says so. That is decided among all games on the shelf (or in the archive), before the other
+ * filters: a game they hide is there all the same.
+ *
+ * With `players` or `maxMinutes`, games for which that
  * detail is unknown are left out. With `players`, both limits have to be known and include the number.
  * The shelf filter (`buildShelves`) comes to the same verdict; it only shows games with an unknown detail
  * under “Missing details” instead of leaving them out. The lists of recommended player counts are not a
  * filter: they only order the shelf.
  */
-export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[] {
+export function findGames(db: Database, owner: Owner, query: GameQuery): FoundGames {
 	const q = parseInput(gameSearchSchema, query);
 	if (q.locationId !== undefined) requireLocation(db, owner, q.locationId, 'locationId');
 
-	const where = [q.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL'];
+	const shelf = q.archived ? 'archived_at IS NOT NULL' : 'archived_at IS NULL';
+	const where: string[] = [shelf];
 	const params: (string | number)[] = [];
-	const text = q.text === undefined ? '' : textKey(q.text);
-	// instr instead of LIKE: special characters such as % and _ are taken literally.
-	if (text) {
-		where.push('instr(title_key, ?) > 0');
-		params.push(text);
-	}
 	if (q.locationId !== undefined) {
 		where.push(
 			'(location_id = ? OR EXISTS (SELECT 1 FROM game_further_locations fl WHERE fl.game_id = games.id AND fl.location_id = ?))'
@@ -409,12 +416,28 @@ export function searchGames(db: Database, owner: Owner, query: GameQuery): Game[
 			.all(accountOf(owner), ...params) as GameRow[]
 	).map(toGame);
 	for (const [field, wanted] of [['categories', q.category], ['tags', q.tag]] as const) {
-		const key = wanted === undefined ? '' : textKey(wanted);
+		const key = wanted === undefined ? '' : searchKey(wanted);
+		if (key === null) games = [];
 		if (key) games = games.filter((game) => game[field].some((name) => textKey(name) === key));
 	}
 
-	return games.sort((a, b) => compareNames(a.title, b.title) || a.id - b.id);
+	const byTitle = (a: { id: number; title: string }, b: { id: number; title: string }) =>
+		compareNames(a.title, b.title) || a.id - b.id;
+	games.sort(byTitle);
+	if (q.text === undefined) return { games, onlySimilar: false };
+
+	const all = db
+		.prepare(`SELECT id, title FROM games WHERE account_id = ? AND ${shelf}`)
+		.all(accountOf(owner)) as { id: number; title: string }[];
+	const { items, onlySimilar } = search(all.sort(byTitle), q.text, ({ title }) => title);
+	const rank = new Map(items.map(({ id }, index) => [id, index]));
+	games = games.filter(({ id }) => rank.has(id));
+	if (onlySimilar) games.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+	return { games, onlySimilar: onlySimilar && games.length > 0 };
 }
+
+/** Only the games of `findGames`. Whoever passes a `text` on to somebody needs `findGames`, to say what is only similar. */
+export const searchGames = (db: Database, owner: Owner, query: GameQuery): Game[] => findGames(db, owner, query).games;
 
 /**
  * Changes the given fields. If the patch changes fields that can be estimated, `estimated` decides only

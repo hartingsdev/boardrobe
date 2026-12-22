@@ -22,12 +22,12 @@ import { DomainError, parseInput, strict } from '#lib/server/domain/errors.js';
 import {
 	archiveGame,
 	createGame,
+	findGames,
 	gameSearchSchema,
 	getGame,
 	publicGame,
 	playedBeforeSchema,
 	restoreGame,
-	searchGames,
 	setPlayedBefore,
 	updateGame
 } from '#lib/server/domain/games.js';
@@ -115,6 +115,10 @@ const MOTIF =
 const COLOR =
 	`color is the colour set of the poster: ${COLOR_NAMES.map((name, index) => `${index + 1} ${name}`).join(', ')}. Without color the app chooses one that suits the motif. `;
 
+/** Goes into every tool that writes to a game named by its id: a similar title may be another game. */
+const RIGHT_GAME =
+	'If you found the game with search_games and the answer said onlySimilar: true, make sure that it is the right one before you call this: ask the user. ';
+
 /** How people who are not regular players are named; applies to both tools for plays. */
 const GUESTS =
 	'Everybody else belongs in guests: a list of names, for example ["Jonas"]. For somebody whose name you don’t know, use a description such as “Friend of Ben”. Guests belong only to this play and count as players; a name that belongs to a known player means that player. ' +
@@ -166,16 +170,20 @@ const TOOLS: Tool[] = [
 		title: 'Search games',
 		description:
 			'Searches the games on the shelf, or the archived ones with archived: true. All filters are optional and apply together: ' +
-			'text (part of the title), locationId, players (games that suit this number of players), maxMinutes (at most this long), ' +
+			'text (title, see below), locationId, players (games that suit this number of players), maxMinutes (at most this long), ' +
 			'complexity (light, medium, heavy) category and tag (each the whole name of one). Filtering by players or maxMinutes leaves out games for which ' +
 			'that detail is missing; players goes by the allowed number of players of the game itself (minPlayers, maxPlayers), not by expansions and not by bestPlayers and poorPlayers. ' +
+			'text finds the titles that contain it. If none does, it finds similar ones instead, despite typing mistakes, missing accents, other punctuation or another order of the words, and the answer says onlySimilar: true, best match first. ' +
+			'A similar title may belong to another game: do not change, archive or log a play for such a game before you have checked that it is the right one, and ask the user if in doubt; nor conclude that the user owns the game you searched for. ' +
+			'onlySimilar: false means that the titles contain the text, or that nothing was found; without text it is left out. A game that the other filters hide still counts as found, so repeat the search without them before you say that a game is missing. ' +
 			'The answer contains compact games (of the expansions only id and name, without note, description, edition, rating, links, explainerIds, colour and estimated) and, in total, the number of all matches; ' +
 			`limit caps the list (default ${LIST_LIMIT.default}, at most ${LIST_LIMIT.max}). get_game returns everything about a game.`,
 		input: gameSearchSchema.extend({ limit: limitSchema.optional() }),
 		write: false,
 		run: ({ limit, ...filters }, { db, owner }) => {
-			const games = searchGames(db, owner, filters);
+			const { games, onlySimilar } = findGames(db, owner, filters);
 			return {
+				...(filters.text === undefined ? {} : { onlySimilar }),
 				total: games.length,
 				games: games.slice(0, limit ?? LIST_LIMIT.default).map(compactGame)
 			};
@@ -221,7 +229,9 @@ const TOOLS: Tool[] = [
 		name: 'update_game',
 		title: 'Change or move game',
 		description:
-			'Changes the given details of a game; everything else stays. With locationId you move the game to that location alone; locationIds is the complete new list if it is kept in several places. ' +
+			'Changes the given details of a game; everything else stays. ' +
+			RIGHT_GAME +
+			'With locationId you move the game to that location alone; locationIds is the complete new list if it is kept in several places. ' +
 			'Setting a field to null empties it (for example minPlayers, complexity, weight, bggUrl, note). ' +
 			'Exceptions: title, locationId and locationIds cannot be emptied, lists (categories, tags, bestPlayers, poorPlayers, feel, explainerIds) are emptied with [], and estimated is a list (see below). ' +
 			'The lists bestPlayers (best with) and poorPlayers (not great with) say how well the game works with which number of players, whereas minPlayers and maxPlayers say what the box allows; the example is in create_game. ' +
@@ -251,6 +261,7 @@ const TOOLS: Tool[] = [
 		title: 'Add expansion',
 		description:
 			'Adds an expansion to a game (gameId from search_games). Only gameId and name are required; a name exists only once per game. ' +
+			RIGHT_GAME +
 			EXPANSIONS +
 			'Enter a link only if you found it and opened it and it belongs to this expansion; never guess or construct one, leave it out instead.',
 		input: expansionObjectSchema.extend({ gameId: gameIdSchema }),
@@ -294,7 +305,8 @@ const TOOLS: Tool[] = [
 		description:
 			'Puts a game into the archive. It keeps its location but is no longer on the shelf there and no longer counts in gameCount; its plays stay. ' +
 			'Only when the location is deleted in the app does an archived game no longer have one. ' +
-			'With restore_game you bring it back. A game can be deleted for good only in the app.',
+			'With restore_game you bring it back. A game can be deleted for good only in the app. ' +
+			RIGHT_GAME.trim(),
 		input: strict({ id: gameIdSchema }),
 		write: true,
 		destructive: true,
@@ -307,7 +319,8 @@ const TOOLS: Tool[] = [
 		title: 'Restore game',
 		description:
 			'Brings an archived game back to the shelf: without locationId to its old location or locations, with locationId to that one alone. ' +
-			'If the game no longer has a location because it was deleted, locationId is required. A game on the shelf stays where it is.',
+			'If the game no longer has a location because it was deleted, locationId is required. A game on the shelf stays where it is. ' +
+			RIGHT_GAME.trim(),
 		input: restoreBodySchema.extend({ id: gameIdSchema }),
 		write: true,
 		destructive: false,
@@ -320,7 +333,8 @@ const TOOLS: Tool[] = [
 		title: 'Set played before',
 		description:
 			'Sets for up to 200 games at once whether they were already played before the app came into use: value true (yes), false (no) or null (unknown). ' +
-			'All or nothing: if one of the games does not exist in this collection, none is changed. Answer: updated, the number of changed games.',
+			'All or nothing: if one of the games does not exist in this collection, none is changed. Answer: updated, the number of changed games. ' +
+			RIGHT_GAME.trim(),
 		input: playedBeforeSchema,
 		write: true,
 		destructive: true,
@@ -455,7 +469,9 @@ const TOOLS: Tool[] = [
 		name: 'log_play',
 		title: 'Log a play',
 		description:
-			'Logs a play. Only gameId is required. playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
+			'Logs a play. Only gameId is required. ' +
+			RIGHT_GAME +
+			'playedOn (YYYY-MM-DD, not in the future) is today if not given, ' +
 			'locationId the first location of the game if not given (null: none). If the game was played somewhere else, for example taken along to friends, give the place as locationName instead. Name the regular players with playerIds. ' +
 			GUESTS +
 			'Name the expansions that were used with expansionIds (ids from the game). ' +
@@ -477,6 +493,7 @@ const TOOLS: Tool[] = [
 		title: 'Change play',
 		description:
 			'Changes the given details of a play (gameId, playedOn, locationId, locationName, playerIds, newPlayers, guests, expansionIds, note, outcome, outcomeReasons, winners, won); everything else stays. ' +
+			RIGHT_GAME +
 			'Give locationId, or locationName for a place that is not one of the locations, only if the place should change, otherwise leave it out; locationId: null empties the place together with its recorded name. ' +
 			'If you give playerIds or newPlayers, the two together are the complete new list of players; playerIds: [] removes all of them. guests is the complete new list of guests; without it they stay, but a guest who is now a player of this play is no longer a guest and keeps the win. ' +
 			GUESTS +

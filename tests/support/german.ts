@@ -34,7 +34,7 @@ const ENTERED = [
 	'Keller Flur Wohnzimmer Zuhause Büro Balkon Alex Anna Ben Clara Dana Emil Jonas Maximiliane Theodora',
 	'Drafting Kartenspiel Klassiker Familienrunde Sonderauflage Waldtiere Kaskade Flussläufe Knapp Schön Neuling Testschlüssel',
 	'Familie Strategie Party Thematisch Abstrakt Kinder Konflikt Sammelspiel',
-	'xyz viele https example org Browser test',
+	'xyz azzul viele https example org Browser test',
 	// Names of products, formats and licences
 	'Boardrobe BoardGameGeek GNU Affero General Public License version SIL Open Font brb development',
 	// Written in their own language on purpose
