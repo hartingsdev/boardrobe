@@ -78,6 +78,7 @@ export const playForm: Texts['playForm'] = {
 	deleted: 'Partie gelöscht.',
 	savedBeforeRestored:
 		'Diese Partie war schon gespeichert. Das hier sind deine neuen Angaben. Sie zählen erst, wenn du „Speichern“ wählst.',
+	savedBeforeLeft: 'Diese Partie war schon gespeichert, aber ohne deine letzte Änderung.',
 	savedBefore: 'Diese Partie war schon gespeichert, aber ohne deine letzte Änderung. Trag sie hier nach.',
 	game: 'Spiel',
 	chooseGame: 'Spiel wählen',

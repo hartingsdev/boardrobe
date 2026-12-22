@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { goto, invalidateAll } from '$app/navigation';
+	import { goto, invalidateAll, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import type { SubmitFunction } from '$app/forms';
 	import {
@@ -26,7 +26,7 @@
 	import { applyPicture, gameIdFromLocation } from '#lib/games/picture-upload.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import { PALETTES } from '#lib/games/poster.js';
-	import { handleProblem, keepDraft, keepNotice, reloadedForLanguage } from '#lib/games/submit.js';
+	import { arrived, handleProblem, keepDraft, keepNotice, reloadedForLanguage, reportUnsaved, showUnsaved } from '#lib/games/submit.js';
 	import { COMPLEXITIES, FEELS, isVisible, MODES, type Estimable } from '#lib/shared/types.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -43,6 +43,8 @@
 	interface Props {
 		/** Initial values; after that, whatever is in the form counts. */
 		values: GameFormValues;
+		/** What the form holds without anything entered, if `values` are entries that were rejected. */
+		blank?: GameFormValues;
 		/**
 		 * The values of the stored game when the form was opened, as JSON. They go along, so that saving does not undo
 		 * what others have changed in the meantime.
@@ -70,6 +72,7 @@
 
 	let {
 		values,
+		blank: untouched,
 		before,
 		locations,
 		categories,
@@ -93,7 +96,7 @@
 	// Belongs to the inputs: it stays as long as they do, even if the page loads its data again.
 	let basis = $state(untrack(() => before));
 	/** What the form holds without anything entered; when changing a game, `basis` says that. */
-	let blank = $state.raw(untrack(() => values));
+	let blank = $state.raw(untrack(() => untouched ?? values));
 	/** What was sent when no answer came: it may be saved or not. */
 	let unanswered: GameFormValues | null = null;
 	/** A category still in the field, not taken yet. */
@@ -159,6 +162,15 @@
 	const unsaved = $derived(
 		!sameValues(basis === undefined ? blank : JSON.parse(basis), entered()) || (sending === null && (removing || pictureChosen))
 	);
+
+	/** What was sent last, and the picture that goes with it. */
+	let last: { values: GameFormValues; file: File | null; remove: boolean } | null = null;
+	const onItsWay = () =>
+		busy &&
+		last !== null &&
+		sameValues(last.values, entered()) &&
+		(fileInput?.files?.[0] ?? null) === last.file &&
+		removing === last.remove;
 
 	const fields = [
 		'title',
@@ -266,6 +278,8 @@
 		restored = false;
 		pictureLost = false;
 		const sent = entered();
+		// By the time the answer arrives, somebody may be on another page.
+		const address = here();
 		if (basis !== undefined) {
 			if (unanswered) basis = JSON.stringify(afterLostAnswer(JSON.parse(basis), unanswered, sent));
 			formData.set('before', basis);
@@ -275,7 +289,13 @@
 		pictureDraft.save();
 		// Read now: by the time the answer arrives, the form may already be a different one.
 		const wish = { file: fileInput?.files?.[0] ?? null, remove: removing };
+		last = { values: sent, ...wish };
 		return async ({ result, update }) => {
+			await arrived();
+			if (draft.left && (result.type === 'error' || result.type === 'failure')) {
+				reportUnsaved(t, result, draft, pictureDraft);
+				return;
+			}
 			if (result.type === 'error') {
 				busy = false;
 				problem = handleProblem(t, result, t.common.failedKept, draft);
@@ -294,16 +314,19 @@
 				unanswered = null;
 				const saved = picture?.gameId ?? gameIdFromLocation(result.location);
 				// When adding, the way leads to the form of the new game; when editing it stays this page.
-				const editUrl = picture ? here() : `/games/${saved}/edit`;
+				const editUrl = picture ? address : `/games/${saved}/edit`;
 				const doing = wish.file ? 'send' : wish.remove ? 'remove' : null;
 				sending = saved === null ? null : doing;
 				const outcome = saved === null ? { ok: true as const } : await applyPicture(t.pictures, saved, wish);
+				await arrived();
 				sending = null;
 				busy = false;
 				// Whoever has left the form in the meantime is not sent anywhere again. They still learn that only the
 				// picture is missing, at the place where they are now.
-				if (!formElement.isConnected) {
-					if (!outcome.ok) showProblem(t.pictures.savedWithout(outcome.message));
+				if (draft.left) {
+					if (!outcome.ok) showUnsaved(t, t.pictures.savedWithout(outcome.message), editUrl);
+					// What is new may belong on the page they are on.
+					await refreshAll();
 					return;
 				}
 				if (outcome.ok) {
@@ -330,10 +353,11 @@
 					return;
 				}
 				// A new game already exists now; a second attempt here would create a duplicate. The way leads to its
-				// form, and the notice comes along. If the browser cannot store it, a toast carries it across the
-				// change.
-				if (!pictureNotice.leave(editUrl, text)) showProblem(text);
+				// form, and the notice comes along. If the browser cannot store it, a toast says it
+				// there.
+				const left = pictureNotice.leave(editUrl, text);
 				await goto(editUrl, { replace: true, refreshAll: true });
+				if (!left) showProblem(text);
 				return;
 			}
 			busy = false;
@@ -668,7 +692,7 @@
 	</div>
 	<p class="sending" role="status">{sending === 'send' ? t.pictures.sending : sending === 'remove' ? t.pictures.removing : ''}</p>
 </form>
-<LeaveGuard {unsaved} />
+<LeaveGuard {unsaved} {onItsWay} />
 
 <style>
 	form {

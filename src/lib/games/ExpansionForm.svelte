@@ -2,7 +2,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import type { ExpansionFormValues } from '#lib/games/expansion-form.js';
 	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -42,10 +42,16 @@
 		sender.problem && !sender.at(...Object.keys(values)) ? sender.problem.message : null
 	);
 
-	const changed = $derived((Object.keys(values) as (keyof ExpansionFormValues)[]).some((name) => current[name].trim() !== values[name].trim()));
+	const differs = (from: ExpansionFormValues) =>
+		(Object.keys(from) as (keyof ExpansionFormValues)[]).some((name) => current[name].trim() !== from[name].trim());
+	const changed = $derived(differs(values));
+	/** What was sent last. */
+	let sent: ExpansionFormValues | null = null;
 
 	const submit = sender.send(async (result) => {
 		if (result.type !== 'redirect') return;
+		// Whoever has left stays where they are, and sees what is new there.
+		if (draft.left) return refreshAll();
 		const message = done(current.name.trim());
 		// Back should not lead into the form again.
 		await goto(result.location, { replace: true, refreshAll: true });
@@ -68,6 +74,7 @@
 	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
+		if (!sender.busy) sent = $state.snapshot(current);
 		return submit(input);
 	}}
 >
@@ -100,7 +107,7 @@
 		<Button href={cancelHref}>{t.common.cancel}</Button>
 	</div>
 </form>
-<LeaveGuard unsaved={changed} />
+<LeaveGuard unsaved={changed} onItsWay={() => sender.busy && sent !== null && !differs(sent)} />
 
 <style>
 	form {

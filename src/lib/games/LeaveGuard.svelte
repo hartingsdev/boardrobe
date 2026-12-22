@@ -2,6 +2,9 @@
 	Asks before entries are lost, whichever way somebody leaves the page: with a link, the arrow, the browser's Back, or by
 	closing the tab, where only the browser itself can ask. What the app does by itself passes: `goto` after saving,
 	and `leaveFor`. For a way of its own, such as closing a sheet, a component calls `ask`.
+
+	Entries that are being sent are saved wherever somebody goes within the app, and if not, `reportUnsaved` says so. Only
+	closing the tab could stop them.
 -->
 <script lang="ts">
 	import { tick } from 'svelte';
@@ -16,6 +19,8 @@
 	interface Props {
 		/** Leaving would lose something. */
 		unsaved: boolean;
+		/** Everything that is unsaved is being sent right now. */
+		onItsWay?: () => boolean;
 		/** Without these four it asks about entries. */
 		title?: string;
 		text?: string;
@@ -25,6 +30,7 @@
 
 	let {
 		unsaved,
+		onItsWay = () => false,
 		title = t.common.discardTitle,
 		text,
 		stay = t.common.keepEditing,
@@ -59,6 +65,8 @@
 		}
 		const { from, to } = navigation;
 		if (!to || (from && from.url.pathname + from.url.search === to.url.pathname + to.url.search)) return;
+		// `willUnload`: loading another document could stop it.
+		if (onItsWay() && !navigation.willUnload) return;
 		navigation.cancel();
 		const { href } = to.url;
 		const steps = navigation.type === 'popstate' ? navigation.delta : 0;

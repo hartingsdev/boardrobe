@@ -3,7 +3,7 @@
 	was opened from, or to `back` if that is not known. With `unsaved` it asks first, also on the browser's Back.
 -->
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';
 	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
@@ -16,11 +16,13 @@
 		theme?: string;
 		/** The sheet holds inputs that closing would lose. */
 		unsaved?: boolean;
+		/** These inputs are being sent, so that closing loses nothing. */
+		onItsWay?: boolean;
 		/** Gets the function for closing. */
 		children: Snippet<[() => void]>;
 	}
 
-	let { title, back, theme, unsaved = false, children }: Props = $props();
+	let { title, back, theme, unsaved = false, onItsWay = false, children }: Props = $props();
 
 	/** The sheet closes immediately; the address follows. */
 	let closed = $state(false);
@@ -32,9 +34,12 @@
 		opened = type === 'link' && !!from?.url;
 	});
 
+	// Whoever left with Back in the meantime is not sent back once more by an action that closes the sheet.
+	onMount(() => () => void (closed = true));
+
 	function close() {
 		if (closed) return;
-		if (unsaved) void guard.ask(leave);
+		if (unsaved && !onItsWay) void guard.ask(leave);
 		else leave();
 	}
 
@@ -55,4 +60,4 @@
 	{@render children(close)}
 </Sheet>
 
-<LeaveGuard bind:this={guard} unsaved={unsaved && !closed} />
+<LeaveGuard bind:this={guard} unsaved={unsaved && !closed} onItsWay={() => onItsWay} />

@@ -84,6 +84,8 @@ export const playForm = {
 	deleted: 'Play deleted.',
 	savedBeforeRestored:
 		'This play was already saved. These are your new details. They only count once you choose “Save”.',
+	/** The same after the form was left. */
+	savedBeforeLeft: 'This play was already saved, but without your last change.',
 	savedBefore: 'This play was already saved, but without your last change. Add it here.',
 	game: 'Game',
 	chooseGame: 'Choose a game',

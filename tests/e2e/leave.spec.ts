@@ -270,3 +270,272 @@ test('a new key asks before the page is left, until “Done”', async ({ page }
 	await section(page, 'Games').click();
 	await expect(page).toHaveURL('/games');
 });
+
+/** Holds back what is sent to the server until `release`, which lets it through or makes it fail. */
+async function holdSending(page: Page) {
+	let decide!: (fail: boolean) => void;
+	const decision = new Promise<boolean>((resolve) => (decide = resolve));
+	let sent = false;
+	await page.route(/./, async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		sent = true;
+		await ((await decision) ? route.abort() : route.continue()).catch(() => {});
+	});
+	return {
+		decide,
+		sent: () => expect.poll(() => sent).toBe(true),
+		release: async (fail = false) => {
+			decide(fail);
+			await page.waitForTimeout(100);
+			await page.unrouteAll({ behavior: 'wait' });
+		}
+	};
+}
+
+/** In the live region only where it was read out first; after a change of page it stands beside it. */
+const lost = (page: Page) => page.getByText('What you entered wasn’t saved');
+
+/** Opens a form as a link does, without loading the page as a whole, so that Back stays within the app. */
+async function openWithin(page: Page, path: string) {
+	await visit(page, '/more');
+	await page.getByRole('main').evaluate((main, href) => {
+		const link = Object.assign(document.createElement('a'), { href });
+		main.append(link);
+		link.click();
+		link.remove();
+	}, path);
+	await expect(page).toHaveURL(path);
+}
+
+for (const form of ['new game', 'game', 'expansion', 'play'] as const) {
+	test(`nobody is asked while the entries are being sent, and nobody is brought back: ${form}`, async ({ page }) => {
+		test.slow();
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		const { path, field, button, saved } = {
+			'new game': { path: '/games/new', field: 'Title', button: 'Add game', saved: async (text: string) => (await restOk(key, 'GET', '/games')).games.some(({ title }: { title: string }) => title === text) },
+			game: { path: `/games/${game.id}/edit`, field: 'Title', button: 'Save', saved: async (text: string) => (await restOk(key, 'GET', `/games/${game.id}`)).title === text },
+			expansion: { path: `/games/${game.id}/expansions/new`, field: 'Name', button: 'Add expansion', saved: async (text: string) => (await restOk(key, 'GET', `/games/${game.id}`)).expansions.some(({ name }: { name: string }) => name === text) },
+			play: { path: `/diary/new?game=${game.id}`, field: 'Note', button: 'Log a play', saved: async (text: string) => (await restOk(key, 'GET', '/plays')).plays.some(({ note }: { note: string }) => note === text) }
+		}[form];
+		const input = page.getByLabel(field, { exact: form !== 'play' });
+		const cancel = () => (form === 'play' ? page.getByRole('button', { name: 'Cancel' }) : page.getByRole('link', { name: 'Cancel' })).click();
+		const ways: [string, () => Promise<unknown>][] = [['Cancel', cancel], ['Back', () => back(page)]];
+		if (form !== 'play') ways.push(['a link', () => section(page, 'Stats').click()]);
+
+		for (const [name, leave] of ways) {
+			await openWithin(page, path);
+			await input.fill(`By ${name}`);
+			const sending = await holdSending(page);
+			await page.getByRole('button', { name: button, exact: true }).click();
+			await sending.sent();
+			await leave();
+			await expect(page, name).not.toHaveURL(path);
+			await expect(question(page), name).toHaveCount(0);
+			const there = page.url();
+			await sending.release();
+			await expect.poll(() => saved(`By ${name}`), name).toBe(true);
+			await page.waitForTimeout(300);
+			expect(page.url(), name).toBe(there);
+			await expect(lost(page)).toHaveCount(0);
+		}
+
+		// What was entered after sending is not on its way.
+		await visit(page, path);
+		await input.fill('Sent');
+		const sending = await holdSending(page);
+		await page.getByRole('button', { name: button, exact: true }).click();
+		await sending.sent();
+		await input.fill('Sent and changed');
+		await cancel();
+		await expect(question(page)).toBeVisible();
+		await question(page).getByRole('button', { name: 'Keep editing' }).click();
+		await sending.release(true);
+		await expect(page.getByRole('alert')).toContainText('Your entries are still here.');
+		// The answer is there: now leaving loses something again.
+		await cancel();
+		await expect(question(page)).toBeVisible();
+	});
+
+	test(`entries that could not be saved after leaving are reported and can be opened again: ${form}`, async ({ page }) => {
+		const key = await account(page);
+		const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+		const [path, field, button] = {
+			'new game': ['/games/new', 'Title', 'Add game'],
+			game: [`/games/${game.id}/edit`, 'Title', 'Save'],
+			expansion: [`/games/${game.id}/expansions/new`, 'Name', 'Add expansion'],
+			play: [`/diary/new?game=${game.id}`, 'Note', 'Log a play']
+		}[form];
+		const input = page.getByLabel(field, { exact: form !== 'play' });
+		await visit(page, path);
+		await input.fill('Entered');
+		const sending = await holdSending(page);
+		await page.getByRole('button', { name: button, exact: true }).click();
+		await sending.sent();
+		await (form === 'play' ? page.getByRole('button', { name: 'Cancel' }) : page.getByRole('link', { name: 'Cancel' })).click();
+		await expect(page).not.toHaveURL(path);
+		await sending.release(true);
+		await expect(lost(page)).toBeVisible();
+		// It stays on other pages, unlike other messages, until it is dismissed or the form is open again.
+		if (await page.getByRole('dialog').count()) await page.keyboard.press('Escape');
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await section(page, 'My stuff').click();
+		await expect(page).toHaveURL('/more');
+		await expect(lost(page)).toBeVisible();
+		await page.getByRole('link', { name: 'Open the form again' }).click();
+		await expect(page).toHaveURL(path);
+		await expect(lost(page)).toHaveCount(0);
+		await expect(input).toHaveValue('Entered');
+		await expect(page.getByText('Your entries are still here. Save them again.')).toBeVisible();
+		await page.getByRole('button', { name: button, exact: true }).click();
+		await expect(page).not.toHaveURL(path);
+		await expect.poll(async () => {
+			const { games } = await restOk(key, 'GET', '/games');
+			const { plays } = await restOk(key, 'GET', '/plays');
+			return JSON.stringify([games, plays]).split('"Entered"').length - 1;
+		}).toBe(1);
+		// Done with: the form is empty the next time.
+		await visit(page, path);
+		await expect(input).toHaveValue(form === 'game' ? 'Entered' : '');
+		await expect(page.getByText('Your entries are still here. Save them again.')).toHaveCount(0);
+	});
+}
+
+test('whoever is already on the way to another page when the answer comes gets there', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/games/${game.id}/expansions/new`;
+	for (const fail of [false, true]) {
+		await openWithin(page, path);
+		await page.getByLabel('Name', { exact: true }).fill('Entered');
+		const sending = await holdSending(page);
+		await page.getByRole('button', { name: 'Add expansion' }).click();
+		await sending.sent();
+		let arrive!: () => void;
+		const gate = new Promise<void>((resolve) => (arrive = resolve));
+		let asked = false;
+		await page.route('**/stats/__data.json*', async (route) => {
+			asked = true;
+			await gate;
+			await route.continue();
+		});
+		await section(page, 'Stats').click();
+		await expect.poll(() => asked).toBe(true);
+		// Pointing at the link already loads the page ahead; only a moment later has the way there begun.
+		await page.waitForTimeout(200);
+		sending.decide(fail);
+		await page.waitForTimeout(300);
+		await expect(page.getByRole('alert')).toHaveCount(0);
+		arrive();
+		await expect(page.getByRole('heading', { level: 1, name: 'Stats' })).toBeVisible();
+		await expect(lost(page)).toHaveCount(fail ? 1 : 0);
+		await page.waitForTimeout(300);
+		await expect(page).toHaveURL('/stats');
+		await page.unrouteAll({ behavior: 'wait' });
+	}
+});
+
+test('the same for entries that were rejected, and for an expired sign-in', async ({ page, context }) => {
+	const user = freshUser('leave-rejected');
+	await signInAs(context, user);
+	const key = keyFor(user);
+	await newLocation(key);
+	const note = page.getByLabel('Note', { exact: true });
+	const send = async (text: string) => {
+		await visit(page, '/games/new');
+		await note.fill(text);
+		const sending = await holdSending(page);
+		await page.getByRole('button', { name: 'Add game' }).click();
+		await sending.sent();
+		await section(page, 'Stats').click();
+		await expect(page).toHaveURL('/stats');
+		return sending;
+	};
+	await (await send('No title')).release();
+	await expect(lost(page)).toContainText('title');
+	await page.getByRole('link', { name: 'Open the form again' }).click();
+	await expect(note).toHaveValue('No title');
+	await note.fill('');
+
+	const sending = await send('Signed out');
+	const cookies = await context.cookies();
+	await context.clearCookies({ name: 'brb_session' });
+	await sending.release();
+	await expect(lost(page)).toBeVisible();
+	await expect(page).toHaveURL('/stats');
+	await context.addCookies(cookies);
+	await page.getByRole('link', { name: 'Open the form again' }).click();
+	await expect(page).toHaveURL('/games/new');
+	await expect(note).toHaveValue('Signed out');
+});
+
+test('a form that came back rejected before the page was ready asks before it is left', async ({ page, context }) => {
+	const user = freshUser('leave-native');
+	await signInAs(context, user);
+	await newLocation(keyFor(user));
+	await visit(page, '/games/new');
+	await page.getByLabel('Note', { exact: true }).fill('Important');
+	const answered = page.waitForEvent('load');
+	// As without JavaScript: the browser itself sends the form.
+	await page.locator('form').filter({ has: page.getByLabel('Title') }).evaluate((form) => HTMLFormElement.prototype.submit.call(form));
+	await answered;
+	await page.waitForFunction(() => window.earlySubmits === undefined);
+	await expect(page.getByLabel('Note', { exact: true })).toHaveValue('Important');
+	await section(page, 'Stats').click();
+	await expect(question(page)).toBeVisible();
+});
+
+test('the message about lost entries comes back after another one', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await page.setViewportSize({ width: 320, height: 700 });
+	await openWithin(page, `/games/${game.id}/expansions/new`);
+	await page.getByLabel('Name', { exact: true }).fill('Entered');
+	const sending = await holdSending(page);
+	await page.getByRole('button', { name: 'Add expansion' }).click();
+	await sending.sent();
+	await back(page);
+	await expect(page).toHaveURL('/more');
+	await sending.release(true);
+	await expect(lost(page)).toBeInViewport({ ratio: 1 });
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+	await page.getByRole('link', { name: /^Where your games are/ }).click();
+	await page.getByLabel('New location').fill('Attic');
+	await page.getByRole('button', { name: 'Add location' }).click();
+	await expect(page.getByRole('status').filter({ hasText: '“Attic” has been added.' })).toBeVisible();
+	await expect(lost(page)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Dismiss message' }).click();
+	await expect(lost(page)).toBeVisible();
+	await page.getByRole('button', { name: 'Dismiss message' }).click();
+	await expect(lost(page)).toHaveCount(0);
+});
+
+test('a play that was saved without the last change: whoever has left learns about it and can add it', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await openWithin(page, `/diary/new?game=${game.id}`);
+	const note = page.getByLabel('Note');
+	const log = page.getByRole('button', { name: 'Log a play' });
+	await note.fill('First');
+	// Saved, but the answer gets lost.
+	await page.route(/./, async (route) => {
+		if (route.request().method() !== 'POST') return route.fallback();
+		await route.fetch();
+		await route.abort();
+	});
+	await log.click();
+	await expect(page.getByRole('alert')).toContainText('Your entries are still here.');
+	await page.unrouteAll({ behavior: 'wait' });
+	await note.fill('Second');
+	const sending = await holdSending(page);
+	await log.click();
+	await sending.sent();
+	await back(page);
+	await expect(page).toHaveURL('/more');
+	await sending.release();
+	await expect(page.getByText('This play was already saved, but without your last change.')).toBeVisible();
+	await page.getByRole('link', { name: 'Open the form again' }).click();
+	await expect(note).toHaveValue('Second');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect.poll(async () => (await restOk(key, 'GET', '/plays')).plays.map(({ note }: { note: string }) => note)).toEqual(['Second']);
+});

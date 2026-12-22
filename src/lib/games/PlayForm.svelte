@@ -12,7 +12,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
-	import { asksTogether, ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
+	import { asksTogether, ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat, seatPending } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { OUTCOME_REASONS, OUTCOMES, type Mode, type Outcome, type Play } from '#lib/shared/types.js';
@@ -49,10 +49,12 @@
 		action?: string;
 		/** Notice above the form; `restored` says whether a draft is in it. */
 		notice?: (restored: boolean) => string;
-		/** After success, with the inputs. */
-		done: (result: ActionResult, draft: PlayDraft) => Promise<void>;
+		/** After success, with the inputs. `left`: the form is no longer there, so the page must stay as it is. */
+		done: (result: ActionResult, draft: PlayDraft, left: boolean) => Promise<void>;
 		/** Whether something has been entered that closing would lose. */
 		changed?: boolean;
+		/** Whether exactly this is being sent. */
+		onItsWay?: boolean;
 		cancel: () => void;
 	}
 
@@ -69,7 +71,8 @@
 		notice,
 		done,
 		cancel,
-		changed = $bindable(false)
+		changed = $bindable(false),
+		onItsWay = $bindable(false)
 	}: Props = $props();
 
 	const locationOf = (id: string) => {
@@ -140,6 +143,12 @@
 	$effect(() => {
 		changed = !isUnchanged(current, untouched);
 	});
+	/** What was sent last. */
+	let sent = $state.raw<PlayDraft | null>(null);
+	$effect(() => {
+		// A name still in the field may have become an entry since; that changes nothing.
+		onItsWay = sender.busy && sent !== null && isUnchanged(seatPending(current, players), seatPending(sent, players));
+	});
 	$effect(() => {
 		chosen = Number(current.gameId);
 	});
@@ -173,7 +182,8 @@
 	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
-		return sender.send((result) => done(result, snapshot()), draft)(input);
+		if (!sender.busy) sent = snapshot();
+		return sender.send((result) => done(result, snapshot(), draft.left), draft)(input);
 	}}
 >
 	{#if notice}<p role="status">{notice(restored)}</p>{:else if restored}<p role="status">{t.common.entriesKept}</p>{/if}

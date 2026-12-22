@@ -1,7 +1,7 @@
 import { tick } from 'svelte';
 import type { ActionResult, SubmitFunction } from '$app/forms';
 import { onCorrection } from '#lib/games/corrections.js';
-import { handleProblem, reloadedForLanguage, type Draft } from '#lib/games/submit.js';
+import { arrived, handleProblem, reloadedForLanguage, reportUnsaved, type Draft } from '#lib/games/submit.js';
 import type { Texts } from '#lib/texts/index.js';
 
 type Done = (result: Extract<ActionResult, { type: 'success' | 'redirect' }>) => void | Promise<void>;
@@ -27,7 +27,10 @@ export class Sender {
 		return this.problem?.field && fields.includes(this.problem.field) ? this.problem.message : undefined;
 	}
 
-	/** For `use:enhance`; `done` runs after success, and until it is finished `busy` stays set. */
+	/**
+	 * For `use:enhance`; `done` runs after success, and until it is finished `busy` stays set. If the form was left in the
+	 * meantime, `done` has to look at `draft.left`; a problem is then reported wherever somebody is now.
+	 */
 	send(done: Done, draft?: Draft): SubmitFunction {
 		return ({ cancel }) => {
 			if (this.busy) return cancel();
@@ -37,6 +40,11 @@ export class Sender {
 			draft?.save();
 			return async ({ result, formElement }) => {
 				try {
+					if (draft) await arrived();
+					if (draft?.left && (result.type === 'error' || result.type === 'failure')) {
+						reportUnsaved(this.#t, result, draft);
+						return;
+					}
 					if (result.type === 'error') {
 						const { failedKept, failedLater } = this.#t.common;
 						const message = handleProblem(this.#t, result, draft ? failedKept : failedLater, draft);
