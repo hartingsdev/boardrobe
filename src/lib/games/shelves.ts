@@ -7,9 +7,16 @@ import { compareNames } from '#lib/texts/formats.js';
 /** By playing time; `similar` stands alone, with titles that only resemble the text. */
 export type ShelfKey = 'short' | 'medium' | 'long' | 'unknown' | 'similar';
 
-export interface Shelf {
+/** What a game needs to be on a shelf. Visitors get no locations, so there a game has none. */
+export type ShelfGame = Pick<
+	Game,
+	'id' | 'title' | 'minPlayers' | 'maxPlayers' | 'minMinutes' | 'maxMinutes' | 'bestPlayers' | 'poorPlayers'
+> &
+	Partial<Pick<Game, 'locationIds'>>;
+
+export interface Shelf<G extends ShelfGame = Game> {
 	key: ShelfKey;
-	games: Game[];
+	games: G[];
 }
 
 export interface ShelfFilter {
@@ -54,8 +61,8 @@ export function fitsMinutes(game: Pick<Game, 'minMinutes' | 'maxMinutes'>, minut
 }
 
 /** A game can be at several locations; one of them is enough. */
-export const fitsLocation = (game: Pick<Game, 'locationIds'>, locationId: number | null): Fit =>
-	locationId === null || game.locationIds.includes(locationId) ? 'fits' : 'out';
+export const fitsLocation = (game: Partial<Pick<Game, 'locationIds'>>, locationId: number | null): Fit =>
+	locationId === null || game.locationIds?.includes(locationId) ? 'fits' : 'out';
 
 /** With a chosen number of players: “best with” first, “not great with” last, everything else in between. */
 export const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2 };
@@ -71,10 +78,10 @@ export const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2
  * match first. That is decided before the other filters: a game they hide is there all the same, and
  * offering similar ones instead would make it look missing.
  */
-export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
+export function buildShelves<G extends ShelfGame>(games: G[], f: ShelfFilter): Shelf<G>[] {
 	const { items, onlySimilar } = search(games, f.text, (game) => game.title);
-	const placed: Record<(typeof SHELVES)[number], Game[]> = { short: [], medium: [], long: [], unknown: [] };
-	const similar: Game[] = [];
+	const placed: Record<(typeof SHELVES)[number], G[]> = { short: [], medium: [], long: [], unknown: [] };
+	const similar: G[] = [];
 
 	for (const game of items) {
 		if (fitsLocation(game, f.locationId) === 'out' || fitsMinutes(game, f.minutes) === 'out') continue;
@@ -94,7 +101,7 @@ export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 
 	if (onlySimilar) return similar.length ? [{ key: 'similar', games: similar }] : [];
 	const players = f.players;
-	const rank = (game: Game) => (players === null ? 0 : RANK[rating(game, players) ?? 'none']);
+	const rank = (game: G) => (players === null ? 0 : RANK[rating(game, players) ?? 'none']);
 	return SHELVES.filter((key) => placed[key].length > 0).map((key) => ({
 		key,
 		games: placed[key].sort(

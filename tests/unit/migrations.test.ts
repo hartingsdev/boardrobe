@@ -773,6 +773,36 @@ describe('Migration 13: the notes an account has seen', () => {
 	});
 });
 
+describe('Migration 14: links to the shelf', () => {
+	it('adds an empty table, leaves everything else as it is, and links go with their account', () => {
+		const db = openDb(':memory:', migrations.filter(({ version }) => version <= 13));
+		const add = (sub: string) => Number(db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', ?)").run(sub).lastInsertRowid);
+		const [a, b] = [add('a'), add('b')];
+		db.prepare("INSERT INTO locations(account_id, name, name_key) VALUES (?, 'Home', 'home')").run(a);
+		db.prepare("INSERT INTO games(account_id, title, title_key, archived_at) VALUES (?, 'Azul', 'azul', '2026-12-01T10:00:00.000Z')").run(a);
+		db.prepare("INSERT INTO api_keys(account_id, name, key_hash) VALUES (?, 'Key', 'kh')").run(a);
+		const tables = ['accounts', 'locations', 'games', 'api_keys'];
+		const all = () => tables.map((table) => rows(db, `SELECT * FROM ${table}`));
+		const before = all();
+		migrate(db, migrations.filter(({ version }) => version <= 14));
+		expect(all()).toEqual(before);
+		expect(rows(db, 'SELECT * FROM share_links')).toEqual([]);
+		// Nobody’s shelf is public because of the update, and from now on both can share.
+		const link = db.prepare("INSERT INTO share_links(account_id, token_hash, created_at) VALUES (?, ?, '2026-12-20T10:00:00.000Z')");
+		link.run(a, 'one');
+		link.run(b, 'two');
+		expect(() => link.run(b, 'one')).toThrow(/UNIQUE/);
+		expect(() => link.run(999, 'three')).toThrow(/FOREIGN KEY/);
+		db.prepare('DELETE FROM accounts WHERE id = ?').run(b);
+		expect(rows(db, 'SELECT account_id, token_hash, note, shown_name, expires_on FROM share_links')).toEqual([
+			{ account_id: a, token_hash: 'one', note: null, shown_name: null, expires_on: null }
+		]);
+		expect(db.pragma('foreign_key_check')).toEqual([]);
+		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+		db.close();
+	});
+});
+
 it('the newest version accepts exactly the complexities, motifs and modes that the app knows', () => {
 	const db = openDb(':memory:');
 	const account = db.prepare("INSERT INTO accounts(issuer, sub) VALUES ('https://id.test', 'a')").run().lastInsertRowid;

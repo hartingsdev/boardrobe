@@ -1,4 +1,4 @@
-// How long a key works. Also runs in the browser: nothing from `src/lib/server`.
+// How long a key or a link to the shelf works. Also runs in the browser: nothing from `src/lib/server`.
 
 /** The templates, plus no end and a day of one's own. */
 export const LIFETIMES = ['30', '90', '365', 'none', 'custom'] as const;
@@ -16,8 +16,8 @@ export const addDays = (day: string, days: number): string =>
 export const daysBetween = (from: string, to: string): number =>
 	(Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS;
 
-/** The last day of a key that gets this template today; `null` for no end. Today is the first day, the last one counts in full. */
-export const lastDay = (lifetime: Exclude<Lifetime, 'custom'>, today: string): string | null =>
+/** The last day of a key or link that gets this number of days today; `null` for no end. Today is the first day, the last one counts in full. */
+export const lastDay = (lifetime: `${number}` | 'none', today: string): string | null =>
 	lifetime === 'none' ? null : addDays(today, Number(lifetime) - 1);
 
 /** The template with which a key from `start` got its last day, so that rotating suggests it again. */

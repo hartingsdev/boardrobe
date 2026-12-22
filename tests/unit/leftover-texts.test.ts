@@ -15,12 +15,11 @@ import { describe, expect, it } from 'vitest';
 const ALLOWED: { file?: string; texts: (string | RegExp)[]; reason: string }[] = [
 	{ texts: ['Boardrobe', 'BoardGameGeek'], reason: 'names, the same in every language' },
 	{ texts: [/^<(?:svg|rect|circle|ellipse|html) /], reason: 'markup without a text of its own' },
-	{ texts: [/^private, /, 'Accept-Language, Cookie', '(prefers-reduced-motion: reduce)', 'select, button', /^color-mix\(/], reason: 'headers and CSS' },
+	{ texts: [/^private, /, 'Accept-Language', 'Accept-Language, Cookie', 'noindex, nofollow', '(prefers-reduced-motion: reduce)', 'select, button', /^color-mix\(/], reason: 'headers and CSS' },
 	{ file: 'hooks.server.ts', texts: ['Unknown'], reason: 'name of an error in the log' },
 	{ file: 'routes/+error.svelte', texts: ['Not Found', 'Internal Error'], reason: 'what SvelteKit says itself, replaced there' },
-	{ file: 'lib/games/poster.ts', texts: ['push your luck', 'game of chance'], reason: 'tags that people may have entered, compared to choose a motif' },
 	{ file: 'lib/shared/dates.ts', texts: ['Europe/Berlin'], reason: 'time zone' },
-	{ file: 'lib/shared/poster-source.ts', texts: [/./], reason: 'names of the colours for the descriptions of the MCP tools' },
+	{ file: 'lib/shared/poster-source.ts', texts: [/./], reason: 'names of the colours for the descriptions of the MCP tools, and tags that people may have entered, compared to choose a motif' },
 	{ file: 'lib/ui/early-submit.ts', texts: [/early/], reason: 'warnings in the console' },
 	{ file: 'routes/(app)/more/access/+page.svelte', texts: [/^claude mcp add /, /^codex mcp add /, 'Authorization: Bearer {}'], reason: 'commands and a header to copy' }
 ];
@@ -32,7 +31,7 @@ const SHOWN = /^(?:label|title|text|hint|alt|placeholder|description|question|su
 /** Functions that show what they are given. */
 const SAYS = /^(?:showToast|alert|confirm)$|\.join$/;
 /** `<meta>` with these names is for the browser, any other is for people. */
-const FOR_BROWSER = /^(?:viewport|color-scheme|theme-color)$/;
+const FOR_BROWSER = /^(?:viewport|color-scheme|theme-color|robots|referrer)$/;
 /** Error of a programmer or a line in the log: in English for everybody. */
 const INTERNAL = /^(?:Error|TypeError|RangeError|console\..*|Symbol)$/;
 
