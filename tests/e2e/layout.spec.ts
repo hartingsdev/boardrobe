@@ -312,6 +312,7 @@ const AREAS: Area[] = [
 	{ name: 'About and licences', path: () => '/more/about', ready: heading('About and licences') },
 	{ name: 'Error page', path: () => '/no-such-page', ready: heading('This page doesn’t exist') },
 	{ name: 'Failed sign-in', path: () => '/auth/callback?code=x&state=y', ready: heading('That didn’t work') },
+	{ name: 'Games, hidden by the filters', path: () => '/games?q=catan&players=7', ready: (page) => page.getByRole('heading', { name: 'Hidden by the filters' }) },
 	{ name: 'Games, only similar titles', path: () => '/games?q=azzul', ready: (page) => page.getByText('No exact match for “azzul”') },
 	{ name: 'Games without a match', path: () => '/games?q=xyz', ready: (page) => page.getByRole('heading', { name: 'No game fits' }) },
 	{

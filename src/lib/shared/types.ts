@@ -175,6 +175,18 @@ export interface Game extends Required<Omit<GameInput, 'locationId' | 'locationI
 /** A title has at most this many characters (UTF-16 units, as `String.length` counts them). */
 export const TITLE_MAX = 200;
 
+/** Text to search by may be this long. A title typed with every accent as a character of its own is still far shorter. */
+export const SEARCH_MAX = 4000;
+
+/**
+ * `textKey` for text to search by, which no schema has checked: limits the length before normalising. `null`: longer
+ * than anything it could be compared with, so it matches nothing.
+ */
+export function searchKey(text: string): string | null {
+	const trimmed = text.trim();
+	return trimmed.length > SEARCH_MAX ? null : textKey(trimmed);
+}
+
 /** Cuts to at most `max` UTF-16 units without tearing apart a character made of two units (emoji). */
 export function cutText(value: string, max: number): string {
 	if (value.length <= max) return value;

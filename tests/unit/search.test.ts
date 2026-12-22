@@ -204,6 +204,40 @@ describe('search', () => {
 		expect(similar('legende and', ['Die Legenden von Andor'])).toEqual(['Die Legenden von Andor']);
 	});
 
+	it('finds a title with “and” when a space is missing beside it', () => {
+		for (const [text, title] of [
+			['Mausund Mystik', 'Maus und Mystik'],
+			['Maus undMystik', 'Maus und Mystik'],
+			['Carcassonne Jägerund Sammler', 'Carcassonne: Jäger und Sammler'],
+			['dungeonsanddragons', 'Dungeons and Dragons'],
+			['Dungeons andDragons', 'Dungeons and Dragons'],
+			['swordandsorcery', 'Sword and Sorcery'],
+			['HändeundFüße', 'Hände und Füße'],
+			// One of several, and the rest as it should be.
+			['Krieg undFrieden und Liebe', 'Krieg und Frieden und Liebe'],
+			// The sign stands for the word, or is left out.
+			['swordandsorcery', 'Sword & Sorcery'],
+			['euphratundtigris', 'Euphrat & Tigris'],
+			['swordsorcery', 'Sword & Sorcery'],
+			['dd', 'D&D'],
+			['d&d', 'D and D']
+		]) expect(similar(text, [title]), text).toEqual([title]);
+		// Not the beginning of a word that starts with it.
+		expect(similar('andor', ['Heaven & Orléans', 'Heaven and Orléans'])).toEqual([]);
+		expect(similar('under', ['Himmel und Erde'])).toEqual([]);
+		expect(similar('78', ['7 & 8'])).toEqual([]);
+	});
+
+	it('limits the length of the text before anything else', () => {
+		// Accents typed as characters of their own make a text longer than its title.
+		const title = 'é\u0323'.normalize('NFC').repeat(100);
+		expect(exact(title.normalize('NFD'), [title])).toEqual([title]);
+		expect(exact('  \n'.repeat(5_000), LIBRARY)).toEqual(LIBRARY);
+		expect(exact(`${' '.repeat(5_000)}azul${' '.repeat(5_000)}`)).toEqual(['Azul']);
+		expect(find('x'.repeat(4_001), ['x'.repeat(5_000)])).toEqual({ items: [], onlySimilar: false });
+		expect(find('x'.repeat(4_000), ['x'.repeat(5_000)]).items).toHaveLength(1);
+	});
+
 	it('does not put numbers together or take them apart', () => {
 		expect(similar('pandemic season 12', ['Pandemic: Season 1 2'])).toEqual([]);
 		expect(similar('catan 1 0', ['Catan 10', 'Catan: 10'])).toEqual([]);

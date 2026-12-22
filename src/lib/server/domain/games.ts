@@ -12,6 +12,7 @@ import {
 import {
 	ESTIMABLE,
 	complexityOf,
+	searchKey,
 	textKey,
 	type Complexity,
 	type Estimable,
@@ -415,7 +416,8 @@ export function findGames(db: Database, owner: Owner, query: GameQuery): FoundGa
 			.all(accountOf(owner), ...params) as GameRow[]
 	).map(toGame);
 	for (const [field, wanted] of [['categories', q.category], ['tags', q.tag]] as const) {
-		const key = wanted === undefined ? '' : textKey(wanted);
+		const key = wanted === undefined ? '' : searchKey(wanted);
+		if (key === null) games = [];
 		if (key) games = games.filter((game) => game[field].some((name) => textKey(name) === key));
 	}
 
