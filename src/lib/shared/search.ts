@@ -1,5 +1,5 @@
 // Searching a list of names by typed text. Pure, for the server and the browser alike.
-import { textKey } from '#lib/shared/types.js';
+import { TITLE_MAX, textKey } from '#lib/shared/types.js';
 
 export interface SearchResult<T> {
 	/** Exact matches in the order of the list, or the similar ones with the best match first. */
@@ -12,6 +12,7 @@ export interface SearchResult<T> {
  * Finds the items whose name contains the text as typed (by `textKey`). Only if there are none does it look
  * for similar names: every typed word has to be found in a word of its own, whatever the accents, the
  * punctuation and the order, and with few typing mistakes (`mistakesAllowed`). An empty text finds everything.
+ * A text too long for a title resembles none; it can be half a megabyte long, so it is not even compared.
  *
  * Similar never means the same: whether two names are the same is decided by `textKey` alone.
  */
@@ -20,6 +21,7 @@ export function search<T>(items: readonly T[], text: string, nameOf: (item: T) =
 	const exact = key ? items.filter((item) => textKey(nameOf(item)).includes(key)) : [...items];
 	if (exact.length) return { items: exact, onlySimilar: false };
 
+	if (key.length > TITLE_MAX) return { items: [], onlySimilar: false };
 	const typed = split(text);
 	if (!typed.words.length) return { items: [], onlySimilar: false };
 	const similar: { item: T; distance: number }[] = [];
@@ -46,12 +48,30 @@ const PLAIN: Record<string, string> = {
 	ς: 'σ'
 };
 
-interface Words {
-	words: string[];
-	/** The words with a space in between, and without. */
-	spaced: string;
-	joined: string;
+interface Word {
+	text: string;
+	isNumber: boolean;
+	/** The word says “and”. */
+	isAnd: boolean;
+	/** `lettersOf` fills these in once they are needed. */
+	letters?: string[];
+	/** A bit for each letter that occurs (several letters share one): tells most words apart without comparing them. */
+	mask: number;
 }
+
+interface Words {
+	words: Word[];
+	/** The words with a space in between, “and” always as “&”. */
+	spaced: string;
+	/** The same without the spaces, except between two numbers: “1 2” is not “12”. */
+	joined: string;
+	/** Where the words start in `joined`, and where the last one ends. */
+	bounds: number[];
+}
+
+const IS_NUMBER = /^\p{Nd}/u;
+/** All of them say “and”. */
+const AND = ['&', 'and', 'und'];
 
 /** The words of a name without accents and punctuation. Letters and digits are separate words: “7wonders” is “7 wonders”. */
 function split(name: string): Words {
@@ -63,11 +83,23 @@ function split(name: string): Words {
 		.replace(/[\u0300-\u036f'’‘ʼ`´]|\p{Default_Ignorable_Code_Point}/gu, '')
 		.replace(/[ßæœøłđðþħıς]/gu, (letter) => PLAIN[letter])
 		.normalize('NFC');
-	const words = plain.match(/\p{Nd}+|\p{L}[\p{L}\p{M}]*/gu) ?? [];
-	return { words, spaced: words.join(' '), joined: words.join('') };
+	const words = (plain.match(/\p{Nd}+|\p{L}[\p{L}\p{M}]*|&/gu) ?? []).map(
+		(text): Word => ({ text, isNumber: IS_NUMBER.test(text), isAnd: AND.includes(text), mask: 0 })
+	);
+	let spaced = '';
+	let joined = '';
+	const bounds: number[] = [];
+	for (const [index, { text, isNumber, isAnd }] of words.entries()) {
+		if (index > 0) spaced += ' ';
+		if (index > 0 && isNumber && words[index - 1].isNumber) joined += ' ';
+		bounds.push(joined.length);
+		spaced += isAnd ? '&' : text;
+		joined += isAnd ? '&' : text;
+	}
+	bounds.push(joined.length);
+	return { words, spaced, joined, bounds };
 }
 
-const IS_NUMBER = /^\p{Nd}/u;
 /** Mistakes weigh more than the order of the words, and that more than what the name has beyond the text. */
 const MISTAKE = 1000;
 const OTHER_ORDER = 500;
@@ -75,7 +107,11 @@ const OTHER_ORDER = 500;
 /** How far a name is from the typed text; `null`: not similar. */
 function distanceTo(typed: Words, name: Words): number | null {
 	const beyond = Math.min(Math.max(name.joined.length - typed.joined.length, 0), OTHER_ORDER - 1);
-	if (name.spaced.includes(typed.spaced) || containsJoined(typed, name)) return beyond;
+	// A number does not start in the middle of another one: “2 wonders” is not in “12 wonders”.
+	const contained = typed.words[0].isNumber
+		? ` ${name.spaced}`.includes(` ${typed.spaced}`)
+		: name.spaced.includes(typed.spaced);
+	if (contained || containsJoined(typed, name)) return beyond;
 	const mistakes = matchWords(typed.words, name.words);
 	return mistakes === null ? null : mistakes * MISTAKE + OTHER_ORDER + beyond;
 }
@@ -85,23 +121,26 @@ function distanceTo(typed: Words, name: Words): number | null {
  * with a word of the name and, for a short text, ends with one: otherwise it would turn up by chance.
  */
 function containsJoined(typed: Words, name: Words): boolean {
-	let start = 0;
-	const ends = new Set<number>();
-	for (const word of name.words) ends.add((start += word.length));
-	const fits = (from: number) =>
-		name.joined.startsWith(typed.joined, from) && (typed.joined.length > 3 || ends.has(from + typed.joined.length));
-	return fits(0) || [...ends].some(fits);
+	return name.bounds.some(
+		(from) =>
+			name.joined.startsWith(typed.joined, from) &&
+			(typed.joined.length > 3 || name.bounds.includes(from + typed.joined.length))
+	);
 }
 
+/** Matching the words one by one takes long for many of them, and nobody types more from memory. */
+const MAX_WORDS = 16;
+
 /** Finds a word of its own in the name for every typed one and adds up the mistakes; `null` if one is left over. */
-function matchWords(typed: string[], name: string[]): number | null {
-	if (typed.length > name.length) return null;
+function matchWords(typed: Word[], name: Word[]): number | null {
+	if (typed.length > name.length || typed.length > MAX_WORDS) return null;
 	const choices: { at: number; mistakes: number }[][] = [];
 	for (const [index, word] of typed.entries()) {
-		const found = name.flatMap((other, at) => {
-			const mistakes = mistakesIn(word, other, index === typed.length - 1);
-			return mistakes === null ? [] : [{ at, mistakes }];
-		});
+		const found: { at: number; mistakes: number }[] = [];
+		for (let at = 0; at < name.length; at++) {
+			const mistakes = mistakesIn(word, name[at], index === typed.length - 1, index > 0);
+			if (mistakes !== null) found.push({ at, mistakes });
+		}
 		if (!found.length) return null;
 		choices.push(found.sort((a, b) => a.mistakes - b.mistakes));
 	}
@@ -125,44 +164,82 @@ function matchWords(typed: string[], name: string[]): number | null {
 /** A short word with a mistake would be another word. */
 const mistakesAllowed = (letters: number) => (letters < 4 ? 0 : letters < 8 ? 1 : 2);
 
-/** The mistakes in a typed word if it stands for this word of the name, whole or as far as it is typed; `null` if not. */
-function mistakesIn(typed: string, word: string, last: boolean): number | null {
-	// Another number is another game. Only the number at the end may still be being typed.
-	if (IS_NUMBER.test(typed)) return typed === word || (last && word.startsWith(typed)) ? 0 : null;
-	if (word.startsWith(typed)) return 0;
-	if (IS_NUMBER.test(word) || typed.length < 4) return null;
-	// The second half of a compound: “schlag” in “Flügelschlag”.
-	if (word.includes(typed)) return 0;
+/** The letters of a word (not the UTF-16 units), kept for the next comparison. */
+function lettersOf(word: Word): string[] {
+	if (word.letters) return word.letters;
+	word.letters = [...word.text];
+	for (const letter of word.letters) word.mask |= 1 << (letter.codePointAt(0)! & 31);
+	return word.letters;
+}
 
-	const letters = [...typed];
+/** Are more than `count` letters of one word missing in the other? Each of them is a mistake. */
+function missesMore(typed: Word, word: Word, count: number): boolean {
+	let missing = typed.mask & ~word.mask;
+	for (; missing && count > 0; count--) missing &= missing - 1;
+	return missing !== 0;
+}
+
+/** The mistakes in a typed word if it stands for this word of the name, whole or as far as it is typed; `null` if not. */
+function mistakesIn(typed: Word, word: Word, last: boolean, further: boolean): number | null {
+	if (word.isAnd) {
+		if (typed.isAnd) return 0;
+		// Half an “and” only counts where one belongs: at the end, after something else.
+		if (last && further && AND.some((and) => and.startsWith(typed.text))) return 0;
+	}
+	// Another number is another game. Only the number at the end may still be being typed.
+	if (typed.isNumber) return typed.text === word.text || (last && word.text.startsWith(typed.text)) ? 0 : null;
+	if (word.text.startsWith(typed.text)) return 0;
+	if (word.isNumber || typed.text.length < 4) return null;
+	// The second half of a compound: “schlag” in “Flügelschlag”.
+	if (word.text.includes(typed.text)) return 0;
+
+	const letters = lettersOf(typed);
 	const allowed = mistakesAllowed(letters.length);
 	if (allowed === 0) return null;
+	const others = lettersOf(word);
 	// With four letters, a mistake in a beginning would leave three: too little to tell words apart.
 	const beginning = letters.length > 4;
-	const others = [...word].slice(0, letters.length + allowed + 1);
 	if (others.length < letters.length - allowed || (!beginning && others.length > letters.length + allowed)) return null;
+	if (missesMore(typed, word, allowed)) return null;
 	const mistakes = editDistance(letters, others, beginning, allowed);
 	return mistakes <= allowed ? mistakes : null;
 }
 
+/** More than any number of mistakes that is allowed. */
+const FAR = 100;
+
 /**
  * Letters left out, added, wrong or swapped with their neighbour (optimal string alignment). `beginning`: the
- * distance to whichever beginning of `b` is closest. Gives up with `Infinity` once it is more than `allowed`.
+ * distance to whichever beginning of `b` is closest. Gives up with `FAR` once it is more than `allowed`.
  */
 function editDistance(a: string[], b: string[], beginning: boolean, allowed: number): number {
-	let earlier: number[] = [];
-	let previous = Array.from({ length: b.length + 1 }, (_, j) => j);
+	// Further from the diagonal, more letters are left out or added than allowed; so only a narrow band counts.
+	const width = Math.min(b.length, a.length + allowed);
+	let earlier = new Array<number>(width + 1).fill(FAR);
+	let previous = new Array<number>(width + 1).fill(FAR);
+	let row = new Array<number>(width + 1).fill(FAR);
+	for (let j = 0; j <= Math.min(width, allowed); j++) previous[j] = j;
+	let leastBefore = 0;
 	for (let i = 1; i <= a.length; i++) {
-		const row = [i];
-		for (let j = 1; j <= b.length; j++) {
+		const from = Math.max(1, i - allowed);
+		const to = Math.min(width, i + allowed);
+		// The rows are used again: whatever lies beside the band must not be left from an earlier one.
+		row[from - 1] = from === 1 && i <= allowed ? i : FAR;
+		let leastHere = row[from - 1];
+		for (let j = from; j <= to; j++) {
 			let least = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
 			if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) least = Math.min(least, earlier[j - 2] + 1);
-			row.push(least);
+			row[j] = least;
+			if (least < leastHere) leastHere = least;
 		}
+		if (to < width) row[to + 1] = FAR;
 		// Two rows, because a swap reaches back over one.
-		if (Math.min(...row) > allowed && Math.min(...previous) > allowed) return Infinity;
-		earlier = previous;
-		previous = row;
+		if (leastHere > allowed && leastBefore > allowed) return FAR;
+		leastBefore = leastHere;
+		[earlier, previous, row] = [previous, row, earlier];
 	}
-	return beginning ? Math.min(...previous) : previous[b.length];
+	if (!beginning) return width < b.length ? FAR : previous[b.length];
+	let least = FAR;
+	for (let j = Math.max(0, a.length - allowed); j <= width; j++) least = Math.min(least, previous[j]);
+	return least;
 }

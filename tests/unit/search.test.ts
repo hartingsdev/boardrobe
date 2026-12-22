@@ -152,6 +152,93 @@ describe('search', () => {
 		expect(performance.now() - start).toBeLessThan(2_000);
 	});
 
+	it('looks for similar titles only if the text could be a title', () => {
+		const title = `É${'x'.repeat(199)}`;
+		expect(similar(`e${'x'.repeat(199)}`, [title])).toEqual([title]);
+		expect(similar(`e${'x'.repeat(199)}!`, [title])).toEqual([]);
+		// Spaces around it are not part of it.
+		expect(similar(` e${'x'.repeat(199)} `, [title])).toEqual([title]);
+		// What contains the text is found whatever its length.
+		expect(exact('x'.repeat(300), ['x'.repeat(400)])).toHaveLength(1);
+		const start = performance.now();
+		expect(similar('x'.repeat(490_000), Array.from({ length: 1000 }, (_, n) => `Wingspan Expansion ${n} Ticket Europe`))).toEqual([]);
+		// Took ten seconds before.
+		expect(performance.now() - start).toBeLessThan(2_000);
+	});
+
+	it('matches up to 16 words in any order, more only as they stand in the title', () => {
+		const words = [...'abcdefghijklmnopq'].map((letter) => letter.repeat(4));
+		const title = [words.join(': ')];
+		const turned = [...words].reverse();
+		expect(similar(turned.slice(0, 16).join(' '), title)).toEqual(title);
+		expect(similar(turned.join(' '), title)).toEqual([]);
+		expect(similar(words.join(' '), title)).toEqual(title);
+	});
+
+	it('takes “&”, “and” and “und” for the same', () => {
+		for (const [text, title] of [
+			['heaven and ale', 'Heaven & Ale'],
+			['heaven und ale', 'Heaven & Ale'],
+			['ale and heaven', 'Heaven & Ale'],
+			['euphrat und tigris', 'Euphrat & Tigris'],
+			['euphrat and tigris', 'Euphrat und Tigris'],
+			['dungeons and dragons', 'Dungeons & Dragons'],
+			['dungeons & dragons', 'Dungeons and Dragons'],
+			['Dungeons&Dragons', 'Dungeons und Dragons'],
+			['dungeosn and dragons', 'Dungeons & Dragons'],
+			// Still being typed.
+			['heaven an', 'Heaven & Ale'],
+			['euphrat un', 'Euphrat & Tigris'],
+			// Left out, as with other punctuation.
+			['heaven ale', 'Heaven & Ale']
+		]) expect(similar(text, [title]), text).toEqual([title]);
+
+		// Half a word alone, or before others, is not “and”.
+		for (const text of ['an', 'un', 'u', 'an heaven', 'heaven an ele']) expect(similar(text, ['Heeven & Eile', 'Heaven & Ele']), text).toEqual([]);
+		// It has to be there.
+		expect(similar('heaven and ale', ['Heaven: Ale'])).toEqual([]);
+		// Other words that begin or end like it stay what they are.
+		expect(exact('and', ['Andor', 'Heaven & Ale'])).toEqual(['Andor']);
+		expect(similar('und', ['Hände', 'Heaven & Ale'])).toEqual(['Heaven & Ale']);
+		expect(similar('&', ['Island', 'Andor', 'Heaven and Ale'])).toEqual(['Heaven and Ale']);
+		expect(similar('legende and', ['Die Legenden von Andor'])).toEqual(['Die Legenden von Andor']);
+	});
+
+	it('does not put numbers together or take them apart', () => {
+		expect(similar('pandemic season 12', ['Pandemic: Season 1 2'])).toEqual([]);
+		expect(similar('catan 1 0', ['Catan 10', 'Catan: 10'])).toEqual([]);
+		expect(similar('catan 1 0', ['Catan: 1.0'])).toEqual(['Catan: 1.0']);
+		expect(similar('2 wonders', ['12: Wonders', '2: Wonders'])).toEqual(['2: Wonders']);
+	});
+
+	it('takes only the number at the end for half typed', () => {
+		expect(similar('catan 2', ['Catan: 20'])).toEqual(['Catan: 20']);
+		expect(similar('2 catan', ['Catan: 20'])).toEqual([]);
+	});
+
+	it('joins words only from the start of a word, and up to 3 letters only whole words', () => {
+		expect(similar('loveletter', ['Glove Letter'])).toEqual([]);
+		expect(similar('loveletter', ['My Love Letter'])).toEqual(['My Love Letter']);
+		expect(similar('uno', ['Un Oeuf'])).toEqual([]);
+		expect(similar('igo', ['I Go!'])).toEqual(['I Go!']);
+	});
+
+	it('allows the second mistake from 8 letters, not from 7', () => {
+		expect(similar('abxlxne', ['Abalone'])).toEqual([]);
+		expect(similar('abxlone', ['Abalone'])).toEqual(['Abalone']);
+		expect(similar('domxnxon', ['Dominion'])).toEqual(['Dominion']);
+	});
+
+	it('puts the title first that has less beyond the text, with a mistake and without', () => {
+		expect(similar('orleans', ['Orléans: Trade & Intrigue', 'Orléans: Invasion', 'Orléans'])).toEqual([
+			'Orléans',
+			'Orléans: Invasion',
+			'Orléans: Trade & Intrigue'
+		]);
+		expect(similar('orlaens', ['Orleans Invasion', 'Orleans'])).toEqual(['Orleans', 'Orleans Invasion']);
+		expect(similar('europe ride', ['Ride through Europe', 'Ride: Europe'])).toEqual(['Ride: Europe', 'Ride through Europe']);
+	});
+
 	it('takes any kind of item and leaves the list as it is', () => {
 		const people = [{ n: 'Zoë' }, { n: 'Zoe B' }, { n: 'Ann' }];
 		const before = [...people];
