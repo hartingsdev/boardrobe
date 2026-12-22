@@ -6,7 +6,7 @@
 	import { samplePoster } from '#lib/games/poster.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import PosterTile from '#lib/games/PosterTile.svelte';
-	import { SHARED_PATH, type SharedGame } from '#lib/shared/share-link.js';
+	import { SHARED_PATH, tokenIn, type SharedGame } from '#lib/shared/share-link.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
@@ -21,7 +21,7 @@
 	const filter = new ListFilter();
 	const title = $derived(t.shared.heading(data.name));
 	const address = (imageId: string | null) =>
-		imageId && `${SHARED_PATH}${encodeURIComponent(page.params.token ?? '')}/pictures/${imageId}`;
+		imageId && `${SHARED_PATH}${encodeURIComponent(tokenIn(page.params.token ?? ''))}/pictures/${imageId}`;
 </script>
 
 <Frame {title}>

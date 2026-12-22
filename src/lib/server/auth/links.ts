@@ -13,8 +13,6 @@ import { accountOf, readerOf, type GrantedReader, type Owner } from '../scope.js
 
 export interface ShareLink {
 	id: number;
-	/** The secret in its address. Only for the page on which the owner copies it: never for a log, the export, REST or MCP. */
-	token: string;
 	/** Whom it is for; only for the owner. */
 	note: string | null;
 	/** The name visitors see, if the owner gave one. */
@@ -55,10 +53,22 @@ export function createLink(db: Database, owner: Owner, input: unknown, now: Date
 export const listLinks = (db: Database, owner: Owner): ShareLink[] =>
 	db
 		.prepare(
-			`SELECT id, token, note, shown_name AS shownName, created_at AS createdAt, expires_on AS expiresOn
+			`SELECT id, note, shown_name AS shownName, created_at AS createdAt, expires_on AS expiresOn
 			 FROM share_links WHERE account_id = ? ORDER BY id DESC`
 		)
 		.all(accountOf(owner)) as ShareLink[];
+
+/**
+ * The same links with the secret in their address. Only for the page on which the owner copies them: never for another
+ * page, a log, the export, REST or MCP. tests/unit/links.test.ts knows who uses it.
+ */
+export const listLinksWithToken = (db: Database, owner: Owner): (ShareLink & { token: string })[] =>
+	db
+		.prepare(
+			`SELECT id, token, note, shown_name AS shownName, created_at AS createdAt, expires_on AS expiresOn
+			 FROM share_links WHERE account_id = ? ORDER BY id DESC`
+		)
+		.all(accountOf(owner)) as (ShareLink & { token: string })[];
 
 /** Deletes a link; it stops working at once. Unknown links and those of other accounts give `not_found`. */
 export function deleteLink(db: Database, owner: Owner, id: number): void {

@@ -122,6 +122,16 @@ test('from the list of games to a link that can be copied again at any time', as
 	expect(await preview.evaluate(() => [document.referrer, window.opener])).toEqual(['', null]);
 	await preview.close();
 
+	// Not in what the browser keeps either: the draft that survives a lost answer has only what was typed.
+	await page.route('**/more/share?/create', (route) => route.abort());
+	await page.getByLabel('Who is the link for?').fill('Typed');
+	await page.getByRole('button', { name: 'Create link' }).click();
+	await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
+	const kept = await page.evaluate(() => JSON.stringify([{ ...sessionStorage }, { ...localStorage }]));
+	expect(kept).toContain('Typed');
+	expect(kept).not.toContain(token);
+	await page.unroute('**/more/share?/create');
+
 	// On no other page of the owner.
 	await page.goto('/games');
 	expect(await page.content()).not.toContain(token);
@@ -355,6 +365,42 @@ test('visitors can search and filter as the owner can, also in the slim row', as
 	// Filtering happens in the browser: apart from the reload above, the server hears nothing of it.
 	expect(requests.filter((url) => url.includes('__data.json'))).toEqual([]);
 	await context.close();
+});
+
+test('a link works with slashes at its end, too, pictures and filters included', async ({ browser, page }) => {
+	const { user, azul } = await shelf();
+	await signInAs(page.context(), user);
+	const uploaded = await page.request.post(`/games/${azul}/image`, {
+		headers: { origin: app, accept: 'application/json', 'content-type': 'application/octet-stream' },
+		data: Buffer.from(await picture('jpeg', 600, 800))
+	});
+	const { imageId } = await uploaded.json();
+	const path = linkFor(user, { shownName: 'Kim' });
+	const guest = await visitor(browser);
+	const failed: string[] = [];
+	guest.page.on('response', (response) => void (response.status() >= 400 && failed.push(response.url())));
+	guest.page.on('pageerror', (problem) => void failed.push(problem.message));
+	for (const end of ['/', '//']) {
+		const loaded = guest.page.waitForResponse((response) => response.url().includes('/pictures/'));
+		const response = (await guest.page.goto(path + end))!;
+		expect(response.status()).toBe(200);
+		expect(response.headers()).toMatchObject(HEADERS);
+		await expect(guest.page.getByRole('heading', { level: 1 })).toHaveText('Kim’s games');
+		expect(new URL((await loaded).url()).pathname).toBe(`${path}/pictures/${imageId}`);
+		expect((await loaded).status()).toBe(200);
+		// The styles and the scripts have arrived: the filter works, and so does loading the page with it.
+		const tiles = guest.page.getByRole('main').locator('section b');
+		await guest.page.getByRole('searchbox', { name: 'Search' }).fill('wing');
+		await expect(tiles).toHaveText(['Wingspan']);
+		await expect(guest.page).toHaveURL(`${path}${end}?q=wing`);
+		await guest.page.reload();
+		await expect(tiles).toHaveText(['Wingspan']);
+	}
+	expect(failed).toEqual([]);
+	for (const wrong of [`${path}/x/`, `${path}/games/`, `${path.slice(0, -1)}/`]) {
+		expect((await guest.context.request.get(wrong)).status(), wrong).toBe(404);
+	}
+	await guest.context.close();
 });
 
 test('every link that does not work gives the same page, whatever the reason', async ({ request, page }) => {

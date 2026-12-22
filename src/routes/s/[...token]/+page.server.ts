@@ -3,6 +3,7 @@ import { readerForLink } from '#lib/server/auth/links.js';
 import { sharedGames } from '#lib/server/domain/shared-games.js';
 import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
+import { tokenIn } from '#lib/shared/share-link.js';
 import { problem } from '#lib/texts/problem.js';
 import type { PageServerLoad } from './$types';
 
@@ -17,7 +18,7 @@ export const trailingSlash = 'ignore';
 // work gives one and the same answer. Nothing but the token is read from the address: filtering happens in the browser.
 export const load: PageServerLoad = ({ params, locals }) => {
 	const { db } = getRuntime();
-	const shelf = readerForLink(db, params.token, new Date());
+	const shelf = readerForLink(db, tokenIn(params.token), new Date());
 	if (!shelf) error(404, say(locals, problem('linkUnavailable')));
 	return { name: shelf.shownName, games: sharedGames(db, shelf.reader) };
 };

@@ -590,6 +590,8 @@ let image: Uint8Array;
 let alone: string[];
 /** Anna’s own READS that fail or lack the mark. */
 let unmarked: string[];
+/** What Anna reads that contains the secret of her link. */
+let withSecret: string[];
 let before: ReturnType<typeof belongings>;
 
 beforeAll(async () => {
@@ -605,8 +607,11 @@ beforeAll(async () => {
 	anna = visitor(app, 'anna', `${MARK} key`);
 	hers = await everything(anna, image);
 	unmarked = [];
-	for (const call of READS(hers)) {
+	withSecret = [];
+	for (const call of [...READS(hers), ...IMPERSONAL]) {
 		const answer = await call.send(anna);
+		if (answer.all.includes(hers.linkSecret)) withSecret.push(call.surface);
+		if (IMPERSONAL.includes(call)) continue;
 		if (!answer.ok || !answer.body.includes(MARK)) unmarked.push(describeCall(call));
 	}
 	const own = await http('GET', `${GAME}/image`, { id: hers.game }, { query: { v: hers.image } }).send(anna);
@@ -715,6 +720,13 @@ describe('Ben', () => {
 		untouched();
 		expect(answer.status).toBe(405);
 		expect(leaked(answer), answer.all).toBe(false);
+	});
+});
+
+describe('The secret of a link', () => {
+	it('is on the page where its owner copies it and behind the link, and in nothing else that can be read', () => {
+		// The export, REST and MCP are in the lists, too.
+		expect(withSecret).toEqual([`page ${MORE}/share`, `page ${SHARED}`]);
 	});
 });
 

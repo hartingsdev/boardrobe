@@ -17,6 +17,12 @@ export const MAX_LINKS = 20;
 export const SHARED_PATH = '/s/';
 
 /**
+ * The secret in what follows `SHARED_PATH`. Slashes at the end do not matter: some programs add one to an address. With
+ * anything else behind the secret it is returned as it is, and no link has it.
+ */
+export const tokenIn = (rest: string): string => /^([^/]+)\/+$/.exec(rest)?.[1] ?? rest;
+
+/**
  * A game as visitors get it. All of this reaches the browser of anybody with the link, so nothing may be added here
  * that the shared page does not show.
  */

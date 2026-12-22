@@ -1,6 +1,6 @@
 import { todayInBerlin } from '#lib/shared/dates.js';
 import { SHARED_PATH } from '#lib/shared/share-link.js';
-import { createLink, deleteLink, isOver, listLinks } from '#lib/server/auth/links.js';
+import { createLink, deleteLink, isOver, listLinksWithToken } from '#lib/server/auth/links.js';
 import { formAction, session } from '#lib/server/pages.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -11,7 +11,7 @@ export const load: PageServerLoad = ({ locals }) => {
 	const { origin } = getRuntime().config;
 	return {
 		today,
-		links: listLinks(db, owner).map(({ id, token, note, shownName, createdAt, expiresOn }) => {
+		links: listLinksWithToken(db, owner).map(({ id, token, note, shownName, createdAt, expiresOn }) => {
 			const expired = isOver(expiresOn, today);
 			return {
 				id,

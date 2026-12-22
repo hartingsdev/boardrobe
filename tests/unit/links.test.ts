@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { createLink, deleteLink, listLinks, readerForLink } from '#lib/server/auth/links.js';
+import { createLink, deleteLink, listLinks, listLinksWithToken, readerForLink } from '#lib/server/auth/links.js';
 import { createKey } from '#lib/server/auth/keys.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { exportAccount } from '#lib/server/domain/export.js';
@@ -33,8 +34,8 @@ describe('a link to the shelf', () => {
 		const tokens = Array.from({ length: MAX_LINKS }, () => createLink(db, a, input(), NOW).token);
 		expect(new Set(tokens).size).toBe(MAX_LINKS);
 		for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-		expect(listLinks(db, a).map(({ token }) => token)).toEqual(tokens.toReversed());
-		expect(listLinks(db, b)).toEqual([]);
+		expect(listLinksWithToken(db, a).map(({ token }) => token)).toEqual(tokens.toReversed());
+		expect(listLinksWithToken(db, b)).toEqual([]);
 	});
 
 	it.each([
@@ -85,13 +86,25 @@ describe('a link to the shelf', () => {
 describe('the links of an account', () => {
 	it('are listed newest first with what the owner entered, expired ones included', () => {
 		const { db, a, b } = testDb();
-		const first = createLink(db, a, input({ note: '  New year  ', shownName: 'Kim', lifetime: '7' }), new Date('2026-01-01T12:00:00Z'));
-		const second = createLink(db, a, input({ lifetime: 'none' }), NOW);
+		createLink(db, a, input({ note: '  New year  ', shownName: 'Kim', lifetime: '7' }), new Date('2026-01-01T12:00:00Z'));
+		createLink(db, a, input({ lifetime: 'none' }), NOW);
 		createLink(db, b, input({ note: 'Not mine' }), NOW);
 		expect(listLinks(db, a)).toEqual([
-			{ id: 2, token: second.token, note: null, shownName: null, createdAt: NOW.toISOString(), expiresOn: null },
-			{ id: 1, token: first.token, note: 'New year', shownName: 'Kim', createdAt: '2026-01-01T12:00:00.000Z', expiresOn: '2026-01-07' }
+			{ id: 2, note: null, shownName: null, createdAt: NOW.toISOString(), expiresOn: null },
+			{ id: 1, note: 'New year', shownName: 'Kim', createdAt: '2026-01-01T12:00:00.000Z', expiresOn: '2026-01-07' }
 		]);
+	});
+
+	it('come with their secret only for the page on which their owner copies them', () => {
+		const { db, a } = testDb();
+		const { id, token } = createLink(db, a, input({ note: 'New year' }), NOW);
+		const [plain] = listLinks(db, a);
+		expect(listLinksWithToken(db, a)).toEqual([{ ...plain, id, token }]);
+		expect(JSON.stringify(plain)).not.toContain(token);
+		const src = new URL('../../src/', import.meta.url);
+		const users = readdirSync(src, { recursive: true, encoding: 'utf8' })
+			.filter((name) => /\.(?:ts|svelte)$/.test(name) && readFileSync(new URL(encodeURI(name).replaceAll('?', '%3F').replaceAll('#', '%23'), src), 'utf8').includes('listLinksWithToken'));
+		expect(users.sort()).toEqual(['lib/server/auth/links.ts', 'routes/(app)/more/share/+page.server.ts']);
 	});
 
 	it('can only be deleted by that account', () => {

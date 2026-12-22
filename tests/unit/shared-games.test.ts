@@ -86,14 +86,13 @@ describe('the games a visitor gets', () => {
 		expect(sharedGames(db, viewer()).map(({ title }) => title)).toEqual(['Here']);
 	});
 
-	it('are numbered through, so that the numbers of the account stay in it', () => {
+	it('are sorted by title and numbered through, so that neither the numbers of the account nor the order of adding leave it', () => {
 		const { db, a, b } = fx;
 		const there = createLocation(db, b, 'Elsewhere');
 		for (let index = 0; index < 5; index += 1) createGame(db, b, { title: `Foreign ${index}`, locationId: there });
-		const ids = ['Zoo', 'Azul', 'Moor'].map((title) => createGame(db, a, { title, locationId: home }).id);
+		const ids = ['Zoo', 'Azul', 'moor', 'Ägypten'].map((title) => createGame(db, a, { title, locationId: home }).id);
 		deleteGame(db, config, a, ids[1]);
-		// In the order in which they were added, as the shelves use it for equal titles.
-		expect(sharedGames(db, viewer()).map(({ id, title }) => [id, title])).toEqual([[1, 'Zoo'], [2, 'Moor']]);
+		expect(sharedGames(db, viewer()).map(({ id, title }) => [id, title])).toEqual([[1, 'Ägypten'], [2, 'moor'], [3, 'Zoo']]);
 	});
 
 	it('look exactly as for the owner', () => {
@@ -105,7 +104,7 @@ describe('the games a visitor gets', () => {
 		]);
 		for (const game of [...plain, ...MOTIFS.map((motif) => ({ title: motif, motif })), { title: 'Both', motif: 'mars' as const, color: 5 }]) {
 			const own = createGame(db, a, { ...game, locationId: home });
-			const shared = sharedGames(db, viewer()).at(-1)!;
+			const shared = sharedGames(db, viewer()).find(({ title }) => title === game.title)!;
 			expect(posterSvg({ ...shared, categories: [], tags: [] }), game.title).toBe(posterSvg(getGame(db, a, own.id)));
 		}
 	});

@@ -4,7 +4,7 @@ import { parseSync } from 'vite';
 import { describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db.js';
 import { createKey, listKeys, revokeKey } from '#lib/server/auth/keys.js';
-import { createLink, deleteLink, listLinks } from '#lib/server/auth/links.js';
+import { createLink, deleteLink, listLinks, listLinksWithToken } from '#lib/server/auth/links.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { exportAccount } from '#lib/server/domain/export.js';
 import { createGame, deleteGame, getGame, searchGames, updateGame } from '#lib/server/domain/games.js';
@@ -64,6 +64,8 @@ export function refused(db: Database, config: ImageConfig, owner: Owner, reader:
 	createLink(db, reader, { note: '', shownName: '', lifetime: '7' }, now);
 	// @ts-expect-error
 	listLinks(db, reader);
+	// @ts-expect-error
+	listLinksWithToken(db, reader);
 	// @ts-expect-error
 	deleteLink(db, reader, 1);
 	// @ts-expect-error

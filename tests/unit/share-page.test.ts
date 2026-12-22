@@ -3,7 +3,7 @@ import { testDb } from '../support/db';
 
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 
-import { listLinks, readerForLink } from '#lib/server/auth/links.js';
+import { listLinks, listLinksWithToken, readerForLink } from '#lib/server/auth/links.js';
 import { getRuntime } from '#lib/server/runtime.js';
 import { actions, load } from '../../src/routes/(app)/more/share/+page.server';
 import { inEnglish } from '../support/texts';
@@ -31,7 +31,7 @@ describe('the page “Share your shelf”', () => {
 	it('gives the owner the address of every link that works, again and again', async () => {
 		const { db, a, send, data } = setUp();
 		const made = (await send('create', { note: 'New year', shownName: 'Kim', lifetime: '7' })) as { id: number };
-		const [{ id, token }] = listLinks(db, a);
+		const [{ id, token }] = listLinksWithToken(db, a);
 		// Which one is new; its address comes with the list.
 		expect(made).toEqual({ id });
 		expect(readerForLink(db, token, new Date())!.shownName).toBe('Kim');

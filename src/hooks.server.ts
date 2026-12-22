@@ -101,6 +101,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 /**
  * An answer behind a link to a shelf. No cache keeps it, or it would still be there after the link is deleted; no search
  * engine lists it; and the address, which contains the secret, is not passed on to sites that the page links to.
+ *
+ * SvelteKit gives a few answers before `handle` runs, and they lack these headers: the redirect (308) for a slash after
+ * the address of a picture, the refusal (403) of a form or a writing request from elsewhere, and a request it cannot
+ * read (400). None of them looks at the link, and none contains its secret or anything of a shelf.
  */
 function behindLink(response: Response): Response {
 	const { headers } = response;
