@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '../support/test';
 import { OUTCOME_REASONS } from '../../src/lib/shared/types';
-import { freshUser, keyFor, restOk, signInAs, withDb } from '../support/api';
+import { freshUser, keyFor, linkFor, restOk, signInAs, withDb } from '../support/api';
 
 // Quality of the layout, independent of the current look: it applies to every design of the app. The check
 // therefore selects by role, text and structure of the page, never by classes, colours or sizes from the theme.
@@ -41,6 +41,9 @@ interface Fixture {
 	empty: { nothing: string; location: string; game: string };
 	/** An account whose only game has the title without spaces and all details, with two locations. */
 	single: string;
+	/** Links to the shelf with 100 games and to an empty one. */
+	shared: string;
+	sharedEmpty: string;
 }
 let fx: Fixture;
 
@@ -178,7 +181,12 @@ async function seed() {
 	const coop = games[41].id;
 	await restOk(key, 'PATCH', `/games/${coop}`, { mode: 'cooperative' });
 	await restOk(key, 'POST', '/plays', { gameId: coop, playedOn: '2026-11-03', won: false }, 201);
-	fx = { full, coop, expansion: added[0].id, play: huge, player, archived: games[60].id, empty, single: one, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
+	const LONG = { note: 'Nochmallangergeschriebenernotiztextohneleerzeichenfuerdieliste', shownName: 'Maximiliane-Theodora-Wilhelmine-von-Ho' };
+	const shared = linkFor(user, { ...LONG, note: LONG.note.slice(0, 60) });
+	linkFor(user, { shownName: 'Kim', lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
+	linkFor(user, { note: 'Book club', lifetime: 'none' });
+	const sharedEmpty = linkFor(empty.nothing);
+	fx = { shared, sharedEmpty, full, coop, expansion: added[0].id, play: huge, player, archived: games[60].id, empty, single: one, user, key, game: games.find(({ title }) => title === 'Azul') ?? games[0], long, location };
 }
 
 /** Opens the groups of further details in the form for games. */
@@ -197,6 +205,8 @@ interface Area {
 	path: () => string;
 	/** How to tell that the page (or a sheet on it) is there. */
 	ready: (page: Page) => ReturnType<Page['locator']>;
+	/** A page that is only text, with nothing to tap. */
+	bare?: true;
 	/** Is it in a sheet (`dialog`) at this width? */
 	sheet?: (width: number) => boolean;
 }
@@ -303,6 +313,28 @@ const AREAS: Area[] = [
 		},
 		ready: (page: Page) => page.getByLabel('Last day')
 	},
+	{ name: 'Share your shelf', path: () => '/more/share', ready: heading('Share your shelf') },
+	{
+		name: 'Share your shelf, a new link',
+		user: () => fx.empty.location,
+		path: () => '/more/share',
+		prepare: async (page: Page) => {
+			await page.getByRole('button', { name: 'Create link' }).click();
+			await page.getByRole('button', { name: 'Done' }).click();
+		},
+		ready: (page: Page) => page.getByText('You haven’t copied the link yet. Close it anyway?')
+	},
+	{
+		name: 'Share your shelf, deleting a link',
+		path: () => '/more/share',
+		prepare: (page: Page) => page.getByRole('button', { name: /^Delete: Book club/ }).click(),
+		ready: (page: Page) => page.getByRole('button', { name: 'Yes, delete' })
+	},
+	{ name: 'Shared shelf', path: () => fx.shared, ready: heading('Maximiliane-Theodora-Wilhelmine-von-Ho’s games') },
+	{ name: 'Shared shelf, a tile with advice', path: () => `${fx.shared}?players=4`, ready: (page) => page.getByText(/^\d+ match(?:es)?$/) },
+	{ name: 'Shared shelf, no match', path: () => `${fx.shared}?q=xyz`, ready: (page) => page.getByRole('heading', { name: 'No game fits' }) },
+	{ name: 'Shared shelf, empty', path: () => fx.sharedEmpty, ready: (page) => page.getByText('Nothing on the shelf yet') },
+	{ name: 'Shared shelf, unavailable', path: () => '/s/wrong', bare: true, ready: heading('No longer available') },
 	{ name: 'Stats, all ranks', path: () => '/stats?list=most', ready: (page) => page.getByRole('dialog'), sheet: () => true },
 	{ name: 'Form: edit a play', path: () => `/diary/${fx.play}`, ready: (page) => page.getByRole('dialog', { name: 'Edit play' }), sheet: () => true },
 	{ name: 'Edit player', path: () => `/more/players?edit=${fx.player}`, ready: (page) => page.getByRole('dialog'), sheet: () => true },
@@ -419,6 +451,7 @@ const AREAS: Area[] = [
 	{ name: 'Empty: stats', user: () => fx.empty.nothing, path: () => '/stats', ready: (page) => page.getByText('Nothing to count yet') },
 	{ name: 'Empty: stats without plays', user: () => fx.empty.game, path: () => '/stats', ready: (page) => page.getByText('Log your first play') },
 	{ name: 'Empty: locations', user: () => fx.empty.nothing, path: () => '/more/locations', ready: (page) => page.getByText('No location yet') },
+	{ name: 'Empty: links', user: () => fx.empty.game, path: () => '/more/share', ready: (page) => page.getByText('No link yet') },
 	{ name: 'Empty: players', user: () => fx.empty.nothing, path: () => '/more/players', ready: (page) => page.getByText('Nobody added yet') },
 	{ name: 'Empty: archive', user: () => fx.empty.nothing, path: () => '/more/archive', ready: (page) => page.getByText('The archive is empty') }
 ];
@@ -583,7 +616,8 @@ test.describe('Layout with 100 games', () => {
 						// The check reaches the inner areas of the app: the sheet and its content.
 						if (area.sheet?.(width)) expect(found.areas, 'the sheet is covered').toContain('dialog');
 						if (area.sheet?.(width)) expect(found.areas, 'its content is covered').toContain('div in a sheet');
-						expect(found.controls, 'there are controls to check').toBeGreaterThan(0);
+						if (area.bare) expect(found.controls, 'nothing to tap').toBe(0);
+						else expect(found.controls, 'there are controls to check').toBeGreaterThan(0);
 						expect(found.scrolling, 'no sideways scrolling').toEqual([]);
 						expect(found.small, `controls at least ${TAP} px high`).toEqual([]);
 

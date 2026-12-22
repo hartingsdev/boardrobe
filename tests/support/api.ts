@@ -6,6 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { BrowserContext } from '@playwright/test';
 import { createKey } from '../../src/lib/server/auth/keys';
+import { createLink } from '../../src/lib/server/auth/links';
 import { accountFor, createSession } from '../../src/lib/server/auth/session';
 import { app, provider } from './ports';
 
@@ -29,6 +30,13 @@ export const keyFor = (user: string, readOnly = false): string =>
 	withDb((db) =>
 		createKey(db, accountFor(db, provider, `${user}-${process.pid}`), 'Browser test', readOnly).secret
 	);
+
+/** The path of a link to the shelf of this user; made at `now`, so that it can already be over. */
+export const linkFor = (
+	user: string,
+	{ note = '', shownName = '', lifetime = '30', now = new Date() }: { note?: string; shownName?: string; lifetime?: string; now?: Date } = {}
+): string =>
+	withDb((db) => `/s/${createLink(db, accountFor(db, provider, `${user}-${process.pid}`), { note, shownName, lifetime }, now).token}`);
 
 /** Signs the browser in as this user without going through the sign-in service; the same account as `keyFor`. */
 export async function signInAs(context: BrowserContext, user: string): Promise<void> {

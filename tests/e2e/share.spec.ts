@@ -1,0 +1,439 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import type { APIRequestContext, Browser } from '@playwright/test';
+import { expect, test, type Page } from '../support/test';
+import { app, freshUser, keyFor, linkFor, newGame, newLocation, restOk, signInAs, withDb } from '../support/api';
+import { picture } from '../support/pictures';
+
+// Links to the shelf: making them, and what somebody without an account gets with one.
+
+const shownLink = (page: Page) => page.locator('code');
+const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+const entry = (page: Page, name: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: name });
+
+/** Signed in, on the page for sharing. */
+async function owner(page: Page): Promise<string> {
+	const user = freshUser('share');
+	await signInAs(page.context(), user);
+	await page.goto('/more/share');
+	return user;
+}
+
+/** Everything a shelf can hold that is nobody’s business, all of it with “Secret”. */
+async function shelf() {
+	const user = freshUser('shared');
+	const key = keyFor(user);
+	const place = await newLocation(key, 'SecretPlace');
+	const cellar = await newLocation(key, 'SecretCellar');
+	const azul = await newGame(key, place, {
+		title: 'Azul',
+		minPlayers: 2,
+		maxPlayers: 4,
+		minMinutes: 30,
+		maxMinutes: 45,
+		bestPlayers: [2],
+		poorPlayers: [4],
+		categories: ['SecretCategory'],
+		tags: ['SecretTag'],
+		note: 'SecretNote',
+		description: 'SecretDescription',
+		edition: 'SecretEdition',
+		rulesUrl: 'https://example.org/SecretRules',
+		expansions: [{ name: 'SecretExpansion' }],
+		newExplainers: ['SecretExplainer']
+	});
+	await newGame(key, cellar, { title: 'Dominion', minPlayers: 2, maxPlayers: 4, maxMinutes: 30 });
+	await newGame(key, cellar, { title: 'Wingspan', minPlayers: 1, maxPlayers: 5, maxMinutes: 70 });
+	const archived = await newGame(key, place, { title: 'SecretArchived' });
+	await restOk(key, 'POST', '/plays', { gameId: azul.id, newPlayers: ['SecretPerson'], guests: ['SecretGuest'], note: 'SecretPlay' }, 201);
+	await restOk(key, 'POST', `/games/${archived.id}/archive`, {});
+	return { user, key, azul: azul.id as number, archived: archived.id as number };
+}
+
+/** A browser that has never been here. */
+async function visitor(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}) {
+	const context = await browser.newContext({ baseURL: app, ...options });
+	return { context, page: await context.newPage() };
+}
+
+const HEADERS = {
+	'cache-control': 'private, no-store',
+	'referrer-policy': 'no-referrer',
+	'x-robots-tag': 'noindex, nofollow',
+	vary: 'Accept-Language'
+};
+
+test('from the list of games to a link that is shown once', async ({ page, context, browser }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	const user = freshUser('share');
+	const key = keyFor(user);
+	await newGame(key, await newLocation(key), { title: 'Azul' });
+	await signInAs(context, user);
+	await page.goto('/games');
+	const share = page.getByRole('link', { name: 'Share your shelf' });
+	const add = page.getByRole('link', { name: 'Add game', exact: true });
+	const [one, other] = [(await share.boundingBox())!, (await add.boundingBox())!];
+	expect(Math.abs(one.y - other.y)).toBeLessThan(1);
+	expect(one.width).toBeGreaterThanOrEqual(44);
+	await share.click();
+	await expect(page).toHaveURL('/more/share');
+	await expect(page.getByText('No link yet')).toBeVisible();
+
+	await expect(page.getByRole('radio', { name: '30 days' })).toBeChecked();
+	await page.getByRole('radio', { name: '7 days' }).check();
+	await page.getByLabel('Who is the link for?').fill('New year');
+	await page.getByLabel('Which name should be at the top?').fill('Kim');
+	await page.getByRole('button', { name: 'Create link' }).click();
+	const link = shownLink(page);
+	await expect(link).toHaveText(new RegExp(`^${app}/s/[\\w-]{43}$`));
+	await expect(page.getByRole('region', { name: 'Your link is ready' })).toBeFocused();
+	const url = (await link.textContent())!;
+	const token = url.split('/').at(-1)!;
+	expect(page.url()).not.toContain(token);
+	expect(await page.title()).not.toContain(token);
+	await page.getByRole('button', { name: 'Copy link' }).click();
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+	// Copied, so nothing is asked.
+	await page.getByRole('button', { name: 'Done' }).click();
+	await expect(link).toHaveCount(0);
+	await expect(page.getByLabel('Who is the link for?')).toBeFocused();
+	const item = entry(page, 'New year');
+	await expect(item).toContainText('Works until');
+	await expect(item).toContainText('At the top: “Kim’s games”');
+
+	const guest = await visitor(browser);
+	await guest.page.goto(url);
+	await expect(guest.page.getByRole('heading', { name: 'Kim’s games', level: 1 })).toBeVisible();
+	await expect(guest.page.getByText('Azul')).toBeVisible();
+
+	// Nowhere any more, not even for the owner.
+	await page.reload();
+	await expect(item).toBeVisible();
+	expect(await page.content()).not.toContain(token);
+	await page.goto('/more');
+	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('1 link works right now');
+	expect(await (await page.request.get('/more/export/file')).text()).not.toContain(token);
+
+	// Deleting asks, and works at once.
+	await page.goto('/more/share');
+	await item.getByRole('button', { name: /^Delete: New year, created on / }).click();
+	await expect(item).toContainText('can no longer see your shelf');
+	await item.getByRole('button', { name: 'Cancel' }).click();
+	expect((await guest.page.goto(url))!.status()).toBe(200);
+	await item.getByRole('button', { name: /^Delete/ }).click();
+	await item.getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, 'Link deleted. It no longer works.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Your links' })).toBeFocused();
+	expect((await guest.page.goto(url))!.status()).toBe(404);
+	await expect(guest.page.getByRole('heading', { name: 'No longer available' })).toBeVisible();
+	await guest.context.close();
+	expect(await readFile('.e2e-data/server.log', 'utf8')).not.toContain(token);
+});
+
+test('closing a link that nobody has kept asks first', async ({ page, context }) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await owner(page);
+	const create = page.getByRole('button', { name: 'Create link' });
+	const done = page.getByRole('button', { name: 'Done' });
+	const question = page.getByText('You haven’t copied the link yet. Close it anyway?');
+	await create.click();
+	await done.click();
+	await expect(question).toBeFocused();
+	await page.getByRole('button', { name: 'Copy link' }).click();
+	await expect(question).toHaveCount(0);
+	await done.click();
+	await expect(shownLink(page)).toHaveCount(0);
+
+	await create.click();
+	await done.click();
+	await page.getByRole('button', { name: 'Close anyway' }).click();
+	await expect(shownLink(page)).toHaveCount(0);
+	// Both are in the list, so that a lost one can be deleted.
+	await expect(entry(page, 'Link without a note')).toHaveCount(2);
+});
+
+test('the sharing of the system gets the link; without it there is only copying', async ({ page }) => {
+	await page.addInitScript(() => {
+		Object.assign(window, { shared: [], refuse: '' });
+		Object.defineProperty(navigator, 'share', {
+			configurable: true,
+			value: async (data: unknown) => {
+				const { shared, refuse } = window as unknown as { shared: unknown[]; refuse: string };
+				if (refuse) throw new DOMException('no', refuse);
+				shared.push(data);
+			}
+		});
+	});
+	const refuse = (name: string) => page.evaluate((value) => Object.assign(window, { refuse: value }), name);
+	await owner(page);
+	await page.getByLabel('Which name should be at the top?').fill('Kim');
+	await page.getByRole('button', { name: 'Create link' }).click();
+	const url = await shownLink(page).textContent();
+	const share = page.getByRole('button', { name: 'Share', exact: true });
+	await refuse('NotAllowedError');
+	await share.click();
+	await expect(toast(page, 'Sharing didn’t work. Copy the link instead.')).toBeVisible();
+	// Neither that nor closing the choice of apps counts as shared.
+	await refuse('AbortError');
+	await share.click();
+	await page.getByRole('button', { name: 'Done' }).click();
+	await expect(page.getByText('You haven’t copied the link yet.')).toBeVisible();
+	await page.getByRole('button', { name: 'Close anyway' }).click();
+
+	await refuse('');
+	await page.getByRole('button', { name: 'Create link' }).click();
+	await share.click();
+	expect(await page.evaluate(() => (window as unknown as { shared: unknown[] }).shared)).toEqual([
+		{ url: await shownLink(page).textContent(), title: 'A shelf of games' }
+	]);
+	expect(await shownLink(page).textContent()).not.toBe(url);
+	await page.getByRole('button', { name: 'Done' }).click();
+	await expect(shownLink(page)).toHaveCount(0);
+
+	await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+	await page.reload();
+	await page.getByRole('button', { name: 'Create link' }).click();
+	await expect(shownLink(page)).toBeVisible();
+	await expect(share).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
+});
+
+test('without the request in the background no link is created', async ({ page }) => {
+	const user = await owner(page);
+	const response = await page.request.post('/more/share?/create', {
+		headers: { origin: app, accept: 'text/html' },
+		form: { note: 'Lost', shownName: '', lifetime: '7' }
+	});
+	expect(response.status()).toBe(400);
+	expect(await response.text()).not.toMatch(/\/s\/[\w-]{43}/);
+	expect(withDb((db) => db.prepare("SELECT COUNT(*) FROM share_links WHERE note = 'Lost'").pluck().get())).toBe(0);
+	// A key can read and change everything, but not make it public: there is no such address.
+	const key = keyFor(user);
+	for (const path of ['/links', '/share', '/share-links']) {
+		const { status } = await fetch(`${app}/api/v1${path}`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: '{}' });
+		expect(status).toBe(404);
+	}
+});
+
+test('an expired link says so in the list and can be removed', async ({ page }) => {
+	const user = freshUser('share');
+	const path = linkFor(user, { note: 'Holiday', lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
+	await signInAs(page.context(), user);
+	await page.goto('/more');
+	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('Show what you have with a link');
+	await page.goto('/more/share');
+	await expect(entry(page, 'Holiday')).toContainText('Expired, worked until 7 Jan 2026');
+	expect((await page.request.get(path)).status()).toBe(404);
+	await entry(page, 'Holiday').getByRole('button', { name: /^Delete/ }).click();
+	await expect(page.getByText('Remove this expired link from the list?')).toBeVisible();
+	await page.getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, 'Link deleted.')).toBeVisible();
+	await expect(page.getByText('No link yet')).toBeVisible();
+});
+
+test('visitors see the shelf and nothing private, without a cookie', async ({ browser, page }) => {
+	const { user } = await shelf();
+	const path = linkFor(user, { note: 'SecretLinkNote', shownName: 'Kim' });
+	const guest = await visitor(browser);
+	const response = (await guest.page.goto(path))!;
+	expect(response.status()).toBe(200);
+	expect(response.headers()).toMatchObject(HEADERS);
+	const main = guest.page.getByRole('main');
+	await expect(guest.page.getByRole('heading', { level: 1 })).toHaveText('Kim’s games');
+	await expect(main.getByText('3 games, sorted by playing time')).toBeVisible();
+	await expect(guest.page.getByRole('heading', { level: 2 })).toHaveText(['Up to 30 min', '30 to 60 min', 'Over 1 hour']);
+	await expect(main).toContainText('2–4 players, 30–45 min');
+
+	// Nothing leads anywhere, except to the source of the app.
+	await expect(guest.page.getByRole('navigation')).toHaveCount(0);
+	await expect(guest.page.getByRole('link')).toHaveText(['Source code']);
+	await expect(guest.page.getByRole('button', { name: /What shall we play/ })).toHaveCount(0);
+	await expect(guest.page.getByRole('button', { name: /Only at|SecretPlace/ })).toHaveCount(0);
+	for (const [name, content] of [['robots', 'noindex, nofollow'], ['referrer', 'no-referrer']]) {
+		await expect(guest.page.locator(`meta[name=${name}]`)).toHaveAttribute('content', content);
+	}
+	expect(await guest.context.cookies()).toEqual([]);
+
+	const data = await guest.context.request.get(`${path}/__data.json`);
+	expect(data.headers()).toMatchObject(HEADERS);
+	for (const text of [await response.text(), await data.text()]) {
+		expect(text).toContain('Azul');
+		expect(text).not.toMatch(/secret/i);
+		expect(text).not.toContain(user);
+		for (const field of ['location', 'note', 'tags":', 'categories":', 'archived', 'playedBefore', 'explainer', 'expansion', 'account', 'owner']) {
+			expect(text.toLowerCase()).not.toContain(`"${field.toLowerCase()}`);
+		}
+	}
+
+	// The same address, spelled in another way, is under the same protection.
+	const spelled = await guest.context.request.get(path.replace('/s/', '/%73/'), { maxRedirects: 0 });
+	expect(spelled.status()).toBe(200);
+	expect(spelled.headers()).toMatchObject(HEADERS);
+
+	// Whoever is signed in, even the owner with another language, sees the same and stays signed in.
+	await signInAs(page.context(), user);
+	await page.goto('/more');
+	withDb((db) => db.prepare("UPDATE accounts SET language = 'de' WHERE sub = ?").run(`${user}-${process.pid}`));
+	const signedIn = await page.request.get(path);
+	expect(await signedIn.text()).toBe(await (await guest.context.request.get(path)).text());
+	expect(signedIn.headers()['set-cookie']).toBeUndefined();
+	expect((await page.request.get('/more', { maxRedirects: 0 })).status()).toBe(200);
+	await guest.context.close();
+});
+
+test('visitors can search and filter as the owner can, also in the slim row', async ({ browser }) => {
+	const { user, key } = await shelf();
+	const place = await newLocation(key);
+	for (let index = 0; index < 12; index += 1) await newGame(key, place, { title: `Filler ${index}`, minPlayers: 6, maxPlayers: 8, maxMinutes: 200 });
+	const { context, page } = await visitor(browser, { viewport: { width: 390, height: 800 } });
+	const requests: string[] = [];
+	await page.goto(linkFor(user));
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('A shelf of games');
+	page.on('request', (request) => void requests.push(request.url()));
+	const tiles = page.getByRole('main').locator('section b');
+	await page.getByRole('radio', { name: '2', exact: true }).check();
+	await expect(tiles).toHaveText(['Dominion', 'Azul', 'Wingspan']);
+	await expect(page.getByText('Best with two')).toBeVisible();
+	await expect(page.getByText('3 matches')).toBeVisible();
+	await page.getByRole('radio', { name: '1 hr' }).check();
+	await expect(tiles).toHaveText(['Dominion', 'Azul']);
+	await expect(page).toHaveURL(/\?players=2&minutes=60$/);
+	await page.reload();
+	await expect(tiles).toHaveText(['Dominion', 'Azul']);
+
+	const search = page.getByRole('searchbox', { name: 'Search' });
+	await search.fill('wingspan');
+	// The filters hide it; there is nothing to add for visitors.
+	await expect(page.getByRole('heading', { name: 'Hidden by the filters' })).toBeVisible();
+	await expect(page.getByRole('link')).toHaveText(['Source code']);
+	await page.getByRole('button', { name: 'Reset filters' }).click();
+	await expect(tiles).toHaveText(['Wingspan']);
+	await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+	await search.fill('azzul');
+	await expect(page.getByText('No exact match for “azzul”.')).toBeVisible();
+	await expect(tiles).toHaveText(['Azul']);
+	await expect(page.getByRole('link')).toHaveText(['Source code']);
+	await search.fill('qqqq');
+	await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
+	await page.getByRole('button', { name: 'Reset filters' }).click();
+	await expect(tiles).toHaveCount(15);
+
+	const slim = page.getByRole('search').getByRole('combobox', { name: 'How many players?' });
+	await expect(slim).toHaveCount(0);
+	for (const width of [390, 1280]) {
+		await page.setViewportSize({ width, height: 500 });
+		await page.evaluate(() => scrollTo(0, 700));
+		await expect(slim).toBeInViewport();
+	}
+	await slim.selectOption('4 players');
+	await expect(tiles).toHaveText(['Dominion', 'Azul', 'Wingspan']);
+	// Filtering happens in the browser: apart from the reload above, the server hears nothing of it.
+	expect(requests.filter((url) => url.includes('__data.json'))).toEqual([]);
+	await context.close();
+});
+
+test('every link that does not work gives the same page, whatever the reason', async ({ request, page }) => {
+	const { user, azul, archived } = await shelf();
+	const [works, deleted] = [linkFor(user), linkFor(user)];
+	const expired = linkFor(user, { shownName: 'Kim', lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
+	const hash = createHash('sha256').update(deleted.slice(3)).digest('hex');
+	expect(withDb((db) => db.prepare('DELETE FROM share_links WHERE token_hash = ?').run(hash).changes)).toBe(1);
+	const links = {
+		deleted,
+		expired,
+		unknown: `/s/${'A'.repeat(43)}`,
+		short: works.slice(0, -1),
+		long: `${works}x`,
+		'with a full stop': `${works}.`,
+		word: '/s/x',
+		'not decodable': '/s/%zz',
+		'beyond ASCII': '/s/%C3%BC'
+	};
+	const answer = async (get: APIRequestContext, path: string, language: string) => {
+		const response = await get.get(path, { headers: { 'accept-language': language }, maxRedirects: 0 });
+		const { date, ...headers } = response.headers();
+		void date;
+		return { status: response.status(), headers, body: await response.text() };
+	};
+	expect((await answer(request, works, 'en')).status).toBe(200);
+	await signInAs(page.context(), user);
+	for (const language of ['en', 'de']) {
+		const expected = await answer(request, links.unknown, language);
+		expect(expected.status).toBe(404);
+		expect(expected.headers).toMatchObject(HEADERS);
+		expect(expected.body).toContain(language === 'en' ? 'No longer available' : 'Nicht mehr verfügbar');
+		expect(expected.body).not.toMatch(/Kim|Azul|secret/i);
+		const data = await answer(request, `${links.unknown}/__data.json`, language);
+		expect(data.headers).toMatchObject(HEADERS);
+		const missing = await answer(request, `${links.unknown}/pictures/${'0'.repeat(32)}`, language);
+		expect(missing.status).toBe(404);
+		expect(missing.headers).toMatchObject(HEADERS);
+		for (const [reason, path] of Object.entries(links)) {
+			for (const get of [request, page.request]) {
+				expect(await answer(get, path, language), reason).toEqual(expected);
+				if (path !== links['not decodable']) expect(await answer(get, `${path}/__data.json`, language), reason).toEqual(data);
+				if (path !== links['not decodable']) {
+					expect(await answer(get, `${path}/pictures/${'0'.repeat(32)}`, language), reason).toEqual(missing);
+				}
+			}
+		}
+		// Whatever is appended to a link that works is not a link; without a redirect, which would repeat the address.
+		for (const path of ['/s', '/s/', `${works}/games`, `${works}/pictures`, `${works}/games/${azul}`, `${works}/${archived}/x`]) {
+			const other = await answer(request, path, language);
+			expect([other.status, other.headers['x-robots-tag'], other.headers.location], path).toEqual([404, 'noindex, nofollow', undefined]);
+			expect(other.body, path).not.toMatch(/Azul|secret/i);
+		}
+	}
+	// The link is no key either.
+	expect((await fetch(`${app}/api/v1/games`, { headers: { authorization: `Bearer ${works.slice(3)}` } })).status).toBe(401);
+	const log = await readFile('.e2e-data/server.log', 'utf8');
+	for (const path of [works, deleted, expired]) expect(log).not.toContain(path.slice(3));
+});
+
+test('pictures are there for visitors as long as the link works and the game is on the shelf', async ({ browser, page }) => {
+	const { user, key, azul, archived } = await shelf();
+	await signInAs(page.context(), user);
+	const upload = async (id: number) => {
+		const response = await page.request.post(`/games/${id}/image`, {
+			headers: { origin: app, accept: 'application/json', 'content-type': 'application/octet-stream' },
+			data: Buffer.from(await picture('jpeg', 600, 800))
+		});
+		return (await response.json()).imageId as string;
+	};
+	const [shown, hidden] = [await upload(azul), await upload(archived)];
+	const [path, second] = [linkFor(user), linkFor(user)];
+	const guest = await visitor(browser);
+	const loaded = guest.page.waitForResponse((response) => response.url().includes('/pictures/'));
+	await guest.page.goto(path);
+	const image = await loaded;
+	expect(new URL(image.url()).pathname).toBe(`${path}/pictures/${shown}`);
+	expect(image.status()).toBe(200);
+	// Not kept anywhere, unlike the owner’s.
+	expect(image.headers()).toMatchObject({ ...HEADERS, 'content-type': 'image/webp', 'x-content-type-options': 'nosniff' });
+	expect(image.headers().etag).toBeUndefined();
+	await expect(guest.page.locator('main img')).toHaveJSProperty('complete', true);
+
+	const status = async (address: string) => (await guest.context.request.get(address)).status();
+	expect(await status(`${path}/pictures/${hidden}`)).toBe(404);
+	// Without a link the owner’s address leads to the sign-in.
+	expect((await guest.context.request.get(`/games/${azul}/image?v=${shown}`, { maxRedirects: 0 })).status()).toBe(303);
+	await restOk(key, 'POST', `/games/${azul}/archive`, {});
+	expect(await status(`${path}/pictures/${shown}`)).toBe(404);
+	await restOk(key, 'POST', `/games/${azul}/restore`, {});
+	expect(await status(`${path}/pictures/${shown}`)).toBe(200);
+	await page.goto('/more/share');
+	await page.getByRole('button', { name: /^Delete/ }).last().click();
+	await page.getByRole('button', { name: 'Yes, delete' }).click();
+	await expect(toast(page, 'Link deleted.')).toBeVisible();
+	expect(await status(`${path}/pictures/${shown}`)).toBe(404);
+	expect(await status(`${second}/pictures/${shown}`)).toBe(200);
+	await guest.context.close();
+});
+
+test('the page works without JavaScript, too', async ({ browser }) => {
+	const { user } = await shelf();
+	const { context, page } = await visitor(browser, { javaScriptEnabled: false });
+	await page.goto(`${linkFor(user)}?q=azul`);
+	await expect(page.getByRole('main').locator('section b')).toHaveText(['Azul']);
+	await context.close();
+});

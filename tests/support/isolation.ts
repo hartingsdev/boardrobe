@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import BetterSqlite3 from 'better-sqlite3';
 import { createServer } from 'vite';
 import { createKey } from '#lib/server/auth/keys.js';
+import { createLink } from '#lib/server/auth/links.js';
 import { accountFor, createSession } from '#lib/server/auth/session.js';
 
 export interface App {
@@ -83,24 +84,30 @@ export function spreadIds({ db }: App): void {
 	if ((db.pragma('foreign_key_check') as unknown[]).length > 0) throw new Error('spreadIds broke a link');
 }
 
-/** Somebody with an account: signed in to the web interface and with a key for REST and MCP. */
+/** Somebody with an account: signed in to the web interface, with a key for REST and MCP and with a link to the shelf. */
 export interface Visitor {
 	app: App;
 	account: number;
 	cookie: string;
 	key: string;
 	keyId: number;
+	/** The secret of a link to the shelf. */
+	link: string;
+	linkId: number;
 }
 
 export function visitor(app: App, name: string, keyName: string): Visitor {
 	const owner = accountFor(app.db, 'https://id.test', name);
 	const { id, secret } = createKey(app.db, owner, keyName, false);
+	const link = createLink(app.db, owner, { note: keyName, shownName: keyName, lifetime: 'none' }, new Date());
 	return {
 		app,
 		account: owner.accountId,
 		cookie: `brb_session=${createSession(app.db, owner, new Date())}`,
 		key: secret,
-		keyId: id
+		keyId: id,
+		link: link.token,
+		linkId: link.id
 	};
 }
 

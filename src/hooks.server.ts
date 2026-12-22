@@ -19,9 +19,10 @@ const IMAGE_ROUTE = '/(app)/games/[id]/image';
 
 /**
  * Everything behind a link to a shelf (src/routes/s): the only pages with data of an account that need no session. By
- * path and not by route, because an address that cannot even be read has no route.
+ * route, because `/%73/…` leads there as well, and by path, because an address that cannot even be read has no route.
  */
-const isShared = ({ pathname }: URL) => /^\/s(?:\/|$)/.test(pathname);
+const isShared = ({ route, url }: Pick<RequestEvent, 'route' | 'url'>) =>
+	(route.id?.startsWith('/s/') ?? false) || /^\/s(?:\/|$)/.test(url.pathname);
 
 /**
  * Runs once when the server starts. Configuration and database (with its migrations) are opened here,
@@ -61,7 +62,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// nobody has a session: pages under (app) redirect to the sign-in, which reports the error, and /healthz
 	// reports it itself (503), instead of this function crashing.
 	const runtime = tryRuntime();
-	const shared = isShared(event.url);
+	const shared = isShared(event);
 	const token = runtime && !shared && event.cookies.get(sessionCookieName(runtime.config));
 	if (runtime && token) event.locals.owner = accountForSession(runtime.db, token, new Date());
 	const { owner } = event.locals;
@@ -106,7 +107,7 @@ function behindLink(response: Response): Response {
 	headers.set('cache-control', 'private, no-store');
 	headers.set('referrer-policy', 'no-referrer');
 	headers.set('x-robots-tag', 'noindex, nofollow');
-	headers.append('vary', 'Accept-Language');
+	headers.set('vary', 'Accept-Language');
 	return response;
 }
 

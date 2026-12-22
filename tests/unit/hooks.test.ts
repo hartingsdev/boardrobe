@@ -331,6 +331,15 @@ describe('below a link to a shelf', () => {
 			expect(resolve).toHaveBeenCalledOnce();
 		}
 	});
+
+	it('the same address in another spelling is under the same protection', async () => {
+		const cookie = createSession(fixture.db, fixture.a, new Date());
+		for (const routeId of routes) {
+			const { response, locals } = call({ routeId, url: 'http://127.0.0.1:4173/%73/some-token', cookie });
+			expect((await response).headers.get('x-robots-tag')).toBe('noindex, nofollow');
+			expect(locals.owner).toBeNull();
+		}
+	});
 });
 
 describe('the language of a request', () => {
