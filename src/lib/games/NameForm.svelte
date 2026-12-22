@@ -3,9 +3,12 @@
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Sender } from '#lib/games/sender.svelte.js';
-	import { keepDraft, KEPT } from '#lib/games/submit.js';
+	import { keepDraft } from '#lib/games/submit.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		action: string;
@@ -23,7 +26,7 @@
 
 	let name = $state(untrack(() => value));
 	let restored = $state(false);
-	const sender = new Sender();
+	const sender = new Sender(t);
 	$effect(() => {
 		changed = name.trim() !== value.trim();
 	});
@@ -51,7 +54,7 @@
 		}, draft)(input);
 	}}
 >
-	{#if restored}<p role="status">{KEPT}</p>{/if}
+	{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 	{#if id !== undefined}<input type="hidden" name="id" value={id} />{/if}
 	<div class="row">
 		<Field {label} error={sender.problem?.message}>

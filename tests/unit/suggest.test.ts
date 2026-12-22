@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
-	lastPlayedText,
-	missingText,
 	obstacle,
 	obstacleText,
 	reasonText,
+	sinceLastPlay,
 	suggestions,
 	type Evening
 } from '#lib/games/suggest.js';
 import type { Game } from '#lib/shared/types.js';
+import { texts } from '../support/texts';
 
 type Candidate = Pick<
 	Game,
@@ -182,12 +182,12 @@ describe('obstacle', () => {
 
 	it('becomes a sentence', () => {
 		const asked = { players: 7, minutes: 30, locationId: 1 };
-		expect(obstacleText(['players'], asked, 'Home')).toBe('None of your games is for seven players.');
-		expect(obstacleText(['players'], { ...asked, players: 1 }, 'Home')).toBe('None of your games is for one player.');
-		expect(obstacleText(['minutes'], asked, 'Home')).toBe('None of your games is done in 30 min.');
-		expect(obstacleText(['minutes'], { ...asked, minutes: 60 }, 'Home')).toBe('None of your games is done in 1 hr.');
-		expect(obstacleText(['location'], asked, 'Home')).toBe('None of your games is at “Home”.');
-		expect(obstacleText(['players', 'minutes', 'location'], asked, 'Home')).toBe(
+		expect(obstacleText(texts, ['players'], asked, 'Home')).toBe('None of your games is for seven players.');
+		expect(obstacleText(texts, ['players'], { ...asked, players: 1 }, 'Home')).toBe('None of your games is for one player.');
+		expect(obstacleText(texts, ['minutes'], asked, 'Home')).toBe('None of your games is done in 30 min.');
+		expect(obstacleText(texts, ['minutes'], { ...asked, minutes: 60 }, 'Home')).toBe('None of your games is done in 1 hr.');
+		expect(obstacleText(texts, ['location'], asked, 'Home')).toBe('None of your games is at “Home”.');
+		expect(obstacleText(texts, ['players', 'minutes', 'location'], asked, 'Home')).toBe(
 			'None of your games is for seven players, done in 30 min and at “Home”.'
 		);
 	});
@@ -195,10 +195,10 @@ describe('obstacle', () => {
 
 describe('reasonText', () => {
 	const reason = (game: Candidate, over: Partial<Evening>, lastPlayed: string | null = null) =>
-		reasonText(game, evening(over), lastPlayed, TODAY).replaceAll('\u00a0', ' ');
+		reasonText(texts, game, evening(over), lastPlayed, TODAY).replaceAll('\u00a0', ' ');
 
 	it('keeps the minutes and their unit on one line', () => {
-		expect(reasonText(item('A'), ANY, null, TODAY)).toContain('45\u00a0min');
+		expect(reasonText(texts, item('A'), ANY, null, TODAY)).toContain('45\u00a0min');
 	});
 
 	it('says what fits and when it was last played', () => {
@@ -230,10 +230,14 @@ describe('reasonText', () => {
 		expect(reason(item('A', { ...unknown, maxMinutes: null }), { players: 4 })).toBe('No play logged yet.');
 	});
 
+	/** Without any other detail only the last play is left of the reason. */
+	const lastPlayed = (last: string | null, playedBefore: boolean | null, today: string) =>
+		texts.suggest.reason({ fits: null, range: null, rating: null, minutes: null, last: sinceLastPlay(last, playedBefore, today) });
+
 	it('tells never played from no play logged', () => {
-		expect(lastPlayedText(null, false, TODAY)).toBe('Never played.');
-		expect(lastPlayedText(null, true, TODAY)).toBe('No play logged yet.');
-		expect(lastPlayedText(null, null, TODAY)).toBe('No play logged yet.');
+		expect(lastPlayed(null, false, TODAY)).toBe('Never played.');
+		expect(lastPlayed(null, true, TODAY)).toBe('No play logged yet.');
+		expect(lastPlayed(null, null, TODAY)).toBe('No play logged yet.');
 	});
 
 	it.each([
@@ -251,15 +255,14 @@ describe('reasonText', () => {
 		['2024-12-20', 'Not played for two years.'],
 		['2006-01-01', 'Not played for 20 years.']
 	])('last played on %s: %s', (date, text) => {
-		expect(lastPlayedText(date, true, TODAY)).toBe(text);
+		expect(lastPlayed(date, true, TODAY)).toBe(text);
 	});
 });
 
-it('missingText says which detail to check', () => {
-	expect(missingText([])).toBe('');
-	expect(missingText(['players'])).toBe('The number of players is missing here, so have a look at the box.');
-	expect(missingText(['minutes'])).toBe('The playing time is missing here, so have a look at the box.');
-	expect(missingText(['players', 'minutes'])).toBe(
+it('says which detail to check', () => {
+	expect(texts.suggest.missing(['players'])).toBe('The number of players is missing here, so have a look at the box.');
+	expect(texts.suggest.missing(['minutes'])).toBe('The playing time is missing here, so have a look at the box.');
+	expect(texts.suggest.missing(['players', 'minutes'])).toBe(
 		'The number of players and the playing time are missing here, so have a look at the box.'
 	);
 });

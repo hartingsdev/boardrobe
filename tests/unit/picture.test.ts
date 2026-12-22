@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IMAGE_MESSAGES, imageUrl, MAX_IMAGE_BYTES, savedWithoutPicture } from '#lib/shared/picture.js';
+import { imageUrl, MAX_IMAGE_BYTES } from '#lib/shared/picture.js';
 import { applyPicture, chosenProblem, deletePicture, gameIdFromLocation, uploadPicture } from '#lib/games/picture-upload.js';
+import { pictureProblems } from '#lib/texts/en/pictures.js';
+import { texts } from '../support/texts';
+
+const t = texts.pictures;
 
 describe('imageUrl', () => {
 	it('contains the id of the picture, so that a new picture has a new address', () => {
@@ -19,9 +23,9 @@ describe('imageUrl', () => {
 	});
 });
 
-describe('savedWithoutPicture', () => {
+describe('savedWithout', () => {
 	it('says that the details are saved and the picture is not, and gives the reason', () => {
-		expect(savedWithoutPicture(IMAGE_MESSAGES.format)).toBe(
+		expect(t.savedWithout(pictureProblems.pictureFormat)).toBe(
 			'The details are saved, the picture isn’t: This format doesn’t work. Use a JPEG, PNG or WebP.'
 		);
 	});
@@ -29,13 +33,13 @@ describe('savedWithoutPicture', () => {
 
 describe('chosenProblem', () => {
 	it('lets a picture of up to 10 MB through', () => {
-		expect(chosenProblem(new File([new Uint8Array(1024)], 'a.jpg'))).toBeNull();
-		expect(chosenProblem({ size: MAX_IMAGE_BYTES } as File)).toBeNull();
+		expect(chosenProblem(t, new File([new Uint8Array(1024)], 'a.jpg'))).toBeNull();
+		expect(chosenProblem(t, { size: MAX_IMAGE_BYTES } as File)).toBeNull();
 	});
 
 	it('reports a larger and an empty picture without asking the server', () => {
-		expect(chosenProblem({ size: MAX_IMAGE_BYTES + 1 } as File)).toBe(IMAGE_MESSAGES.tooBig);
-		expect(chosenProblem({ size: 0 } as File)).toBe(IMAGE_MESSAGES.empty);
+		expect(chosenProblem(t, { size: MAX_IMAGE_BYTES + 1 } as File)).toBe(t.tooBig);
+		expect(chosenProblem(t, { size: 0 } as File)).toBe(t.empty);
 	});
 });
 
@@ -44,7 +48,7 @@ describe('uploadPicture', () => {
 
 	it('sends the picture as the body to the route of the game, as bytes and not as a form', async () => {
 		const send = vi.fn(async () => Response.json({ imageId: 'x' }));
-		expect(await uploadPicture(7, file, send)).toEqual({ ok: true });
+		expect(await uploadPicture(t, 7, file, send)).toEqual({ ok: true });
 		const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/games/7/image');
 		expect(init.method).toBe('POST');
@@ -54,30 +58,30 @@ describe('uploadPicture', () => {
 	});
 
 	it.each([
-		[400, { message: IMAGE_MESSAGES.format }, 'This format doesn’t work. Use a JPEG, PNG or WebP.'],
+		[400, { message: pictureProblems.pictureFormat }, 'This format doesn’t work. Use a JPEG, PNG or WebP.'],
 		[404, { message: 'This game doesn’t exist.' }, 'This game doesn’t exist.'],
-		[413, { message: IMAGE_MESSAGES.tooBig }, IMAGE_MESSAGES.tooBig]
+		[413, { message: t.tooBig }, t.tooBig]
 	])('gives the app’s message on %i', async (status, body, message) => {
-		const result = await uploadPicture(7, file, async () => Response.json(body, { status }));
+		const result = await uploadPicture(t, 7, file, async () => Response.json(body, { status }));
 		expect(result).toEqual({ ok: false, message });
 	});
 
 	it('gives the app’s message on 503 too, when too many pictures are waiting', async () => {
 		const message = 'A lot of pictures are being processed right now. Try again in a minute.';
-		const result = await uploadPicture(7, file, async () => Response.json({ message }, { status: 503 }));
+		const result = await uploadPicture(t, 7, file, async () => Response.json({ message }, { status: 503 }));
 		expect(result).toEqual({ ok: false, message });
 		// A 503 without a message (from the proxy, say) gets the general text.
-		const plain = await uploadPicture(7, file, async () => new Response('<html>Bad Gateway</html>', { status: 503 }));
+		const plain = await uploadPicture(t, 7, file, async () => new Response('<html>Bad Gateway</html>', { status: 503 }));
 		expect(plain).toEqual({ ok: false, message: 'The picture couldn’t be saved. Try again in a moment.' });
 	});
 
 	it('recognises a 413 without a message, from the proxy for example, as “too large”', async () => {
-		const result = await uploadPicture(7, file, async () => new Response('<html>Request Entity Too Large</html>', { status: 413 }));
-		expect(result).toEqual({ ok: false, message: IMAGE_MESSAGES.tooBig });
+		const result = await uploadPicture(t, 7, file, async () => new Response('<html>Request Entity Too Large</html>', { status: 413 }));
+		expect(result).toEqual({ ok: false, message: t.tooBig });
 	});
 
 	it('reports an expired sign-in', async () => {
-		const result = await uploadPicture(7, file, async () => Response.json({ type: 'error', status: 401 }, { status: 401 }));
+		const result = await uploadPicture(t, 7, file, async () => Response.json({ type: 'error', status: 401 }, { status: 401 }));
 		expect(result).toEqual({
 			ok: false,
 			expired: true,
@@ -86,9 +90,9 @@ describe('uploadPicture', () => {
 	});
 
 	it('reports an error of the server and a missing connection in plain words', async () => {
-		const server = await uploadPicture(7, file, async () => new Response('Error', { status: 500 }));
+		const server = await uploadPicture(t, 7, file, async () => new Response('Error', { status: 500 }));
 		expect(server).toEqual({ ok: false, message: 'The picture couldn’t be saved. Try again in a moment.' });
-		const offline = await uploadPicture(7, file, async () => {
+		const offline = await uploadPicture(t, 7, file, async () => {
 			throw new TypeError('Failed to fetch');
 		});
 		expect(offline).toEqual({
@@ -98,7 +102,7 @@ describe('uploadPicture', () => {
 	});
 
 	it('only takes a message if it is text', async () => {
-		const result = await uploadPicture(7, file, async () => Response.json({ message: { evil: 1 } }, { status: 400 }));
+		const result = await uploadPicture(t, 7, file, async () => Response.json({ message: { evil: 1 } }, { status: 400 }));
 		expect(result).toEqual({ ok: false, message: 'The picture couldn’t be saved. Try again in a moment.' });
 	});
 });
@@ -106,7 +110,7 @@ describe('uploadPicture', () => {
 describe('deletePicture', () => {
 	it('deletes with DELETE', async () => {
 		const send = vi.fn(async () => new Response(null, { status: 204 }));
-		expect(await deletePicture(7, send)).toEqual({ ok: true });
+		expect(await deletePicture(t, 7, send)).toEqual({ ok: true });
 		const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
 		expect(url).toBe('/games/7/image');
 		expect(init.method).toBe('DELETE');
@@ -114,8 +118,8 @@ describe('deletePicture', () => {
 	});
 
 	it('reports errors just like the upload', async () => {
-		expect(await deletePicture(7, async () => new Response(null, { status: 401 }))).toMatchObject({ ok: false, expired: true });
-		expect(await deletePicture(7, async () => new Response(null, { status: 502 }))).toMatchObject({
+		expect(await deletePicture(t, 7, async () => new Response(null, { status: 401 }))).toMatchObject({ ok: false, expired: true });
+		expect(await deletePicture(t, 7, async () => new Response(null, { status: 502 }))).toMatchObject({
 			ok: false,
 			message: 'The picture couldn’t be removed. Try again in a moment.'
 		});
@@ -131,31 +135,31 @@ describe('applyPicture', () => {
 
 	it('sends a chosen picture even if “remove” is set at the same time: the new picture counts', async () => {
 		const { send, methods } = calls();
-		expect(await applyPicture(7, { file, remove: true }, send)).toEqual({ ok: true });
+		expect(await applyPicture(t, 7, { file, remove: true }, send)).toEqual({ ok: true });
 		expect(methods()).toEqual(['POST']);
 	});
 
 	it('removes if only that is wanted', async () => {
 		const { send, methods } = calls();
-		expect(await applyPicture(7, { file: null, remove: true }, send)).toEqual({ ok: true });
+		expect(await applyPicture(t, 7, { file: null, remove: true }, send)).toEqual({ ok: true });
 		expect(methods()).toEqual(['DELETE']);
 	});
 
 	it('does nothing without a wish and does not ask the server', async () => {
 		const { send } = calls();
-		expect(await applyPicture(7, { file: null, remove: false }, send)).toEqual({ ok: true });
+		expect(await applyPicture(t, 7, { file: null, remove: false }, send)).toEqual({ ok: true });
 		expect(send).not.toHaveBeenCalled();
 	});
 
 	it('checks size and emptiness before sending', async () => {
 		const { send } = calls();
 		const empty = new File([], 'empty.jpg');
-		expect(await applyPicture(7, { file: empty, remove: false }, send)).toEqual({ ok: false, message: IMAGE_MESSAGES.empty });
+		expect(await applyPicture(t, 7, { file: empty, remove: false }, send)).toEqual({ ok: false, message: t.empty });
 		expect(send).not.toHaveBeenCalled();
 	});
 
 	it('passes the error on', async () => {
-		const result = await applyPicture(7, { file, remove: false }, async () => Response.json({ message: 'No' }, { status: 400 }));
+		const result = await applyPicture(t, 7, { file, remove: false }, async () => Response.json({ message: 'No' }, { status: 400 }));
 		expect(result).toEqual({ ok: false, message: 'No' });
 	});
 });

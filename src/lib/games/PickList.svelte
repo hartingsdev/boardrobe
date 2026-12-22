@@ -1,10 +1,12 @@
 <!-- Games without a play to choose from; the title opens the game. The buttons submit the selection. -->
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { gamesText } from '#lib/games/format.js';
 	import GameRow from '#lib/games/GameRow.svelte';
 	import type { OpenRow } from '#lib/games/statistics-rows.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		rows: OpenRow[];
@@ -28,7 +30,7 @@
 	{#if all && rows.length}
 		<div>
 			<Button onclick={() => (selected = full ? [] : rows.map(({ game }) => game.id))}>
-				{full ? 'Select none' : 'Select all'}
+				{full ? t.stats.selectNone : t.stats.selectAll}
 			</Button>
 		</div>
 	{/if}
@@ -44,23 +46,23 @@
 					/>
 				</label>
 				<GameRow {game} href="/games/{game.id}">
-					{#if playedBefore}<span>Played before</span>{/if}
+					{#if playedBefore}<span>{t.stats.playedBefore}</span>{/if}
 				</GameRow>
 			</li>
 		{:else}
-			<li>All sorted.</li>
+			<li>{t.stats.allSorted}</li>
 		{/each}
 	</ul>
 	{#each selected as id (id)}<input type="hidden" name="game" value={id} />{/each}
 	<!-- The live region is there from the start: one that only appears along with its text often stays silent. -->
 	<div class="count" class:idle={selected.length === 0}>
-		<p aria-live="polite">{#if selected.length}{gamesText(selected.length)} selected{/if}</p>
-		{#if selected.length}<Button onclick={() => (selected = [])}>Clear selection</Button>{/if}
+		<p aria-live="polite">{#if selected.length}{t.stats.selected(selected.length)}{/if}</p>
+		{#if selected.length}<Button onclick={() => (selected = [])}>{t.stats.clearSelection}</Button>{/if}
 	</div>
 	{#if rows.length}
 		<div class="buttons">
-			<Button type="submit" name="played" value="yes" disabled={busy}>Played before</Button>
-			<Button type="submit" name="played" value="no" disabled={busy}>Never played</Button>
+			<Button type="submit" name="played" value="yes" disabled={busy}>{t.stats.playedBefore}</Button>
+			<Button type="submit" name="played" value="no" disabled={busy}>{t.stats.neverPlayed}</Button>
 		</div>
 	{/if}
 </form>

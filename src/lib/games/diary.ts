@@ -1,5 +1,6 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { filterQuery, parseFilter } from '#lib/games/filter.js';
+import { weekdayOf } from '#lib/texts/formats.js';
 
 /** An address, including the read-only one from `$app/state`. */
 interface Address {
@@ -9,25 +10,12 @@ interface Address {
 /** This many plays are added per step. */
 export const PLAYS_STEP = 100;
 
-const month = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const utc = (date: string) => new Date(`${date}T00:00:00Z`);
-
-/** Weekdays from Monday. Not from `Intl`: Node and browsers may abbreviate differently. */
-export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** Which day of the week from Monday, counting from 0. */
-const weekday = (date: string) => (utc(date).getUTCDay() + 6) % 7;
-
-/** A calendar day as “Mon, 14 December”, for lists in which the year is shown above. */
-export const longDay = (date: string): string => `${WEEKDAYS[weekday(date)]}, ${day.format(utc(date))}`;
-
 /** The month `YYYY-MM` of a calendar day. */
 export const monthOf = (date: string): string => date.slice(0, 7);
 
-/** Plays of a month: `month` as `YYYY-MM`, `title` as “December 2026”. */
+/** Plays of a month `YYYY-MM`. */
 export interface DiaryMonth<T> {
 	month: string;
-	title: string;
 	plays: T[];
 }
 
@@ -36,7 +24,7 @@ export function byMonth<T extends { playedOn: string }>(plays: T[]): DiaryMonth<
 	const months: DiaryMonth<T>[] = [];
 	for (const play of plays) {
 		const key = monthOf(play.playedOn);
-		if (months.at(-1)?.month !== key) months.push({ month: key, title: month.format(utc(play.playedOn)), plays: [] });
+		if (months.at(-1)?.month !== key) months.push({ month: key, plays: [] });
 		months.at(-1)!.plays.push(play);
 	}
 	return months;
@@ -47,7 +35,7 @@ export function monthGrid(month: string): { blanks: number; days: string[] } {
 	const [year, number] = month.split('-').map(Number);
 	const length = new Date(Date.UTC(year, number, 0)).getUTCDate();
 	return {
-		blanks: weekday(`${month}-01`),
+		blanks: weekdayOf(`${month}-01`),
 		days: Array.from({ length }, (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`)
 	};
 }

@@ -4,14 +4,17 @@
 	is closed, because the sheet creates its content anew each time.
 -->
 <script lang="ts">
-	import { MINUTE_OPTIONS, PLAYER_OPTIONS, type GameFilter } from '#lib/games/filter.js';
+	import { minuteOptions, playerOptions, type GameFilter } from '#lib/games/filter.js';
 	import { todayInBerlin } from '#lib/shared/dates.js';
 	import Poster from '#lib/games/Poster.svelte';
-	import { missingText, obstacle, obstacleText, reasonText, suggestions } from '#lib/games/suggest.js';
+	import { obstacle, obstacleText, reasonText, suggestions } from '#lib/games/suggest.js';
 	import type { Game } from '#lib/shared/types.js';
 	import Words from '#lib/games/Words.svelte';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Segmented from '#lib/ui/Segmented.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		games: Game[];
@@ -62,15 +65,15 @@
 </script>
 
 <div class="questions">
-	<Segmented plain label="How many players?" options={PLAYER_OPTIONS} bind:value={players} />
-	<Segmented label="How much time do you have?" options={MINUTE_OPTIONS} bind:value={minutes} />
+	<Segmented plain label={t.games.askPlayers} options={playerOptions(t)} bind:value={players} />
+	<Segmented label={t.games.askMinutes} options={minuteOptions(t)} bind:value={minutes} />
 	{#if locations.length > 1}
 		<!-- In one row: on a small phone every line above pushes the suggestion out of view. -->
 		<label>
-			Where are you?
+			{t.suggest.askLocation}
 			<select bind:value={locationId}>
 				{#each locations as { id, name } (id)}<option value={id}>{name}</option>{/each}
-				<option value={0}>Any location</option>
+				<option value={0}>{t.suggest.anyLocation}</option>
 			</select>
 		</label>
 	{/if}
@@ -84,27 +87,27 @@
 				<span class="picture"><Poster {game} /></span>
 				<div class="text">
 					<h3><Words text={game.title} names /></h3>
-					<p>{reasonText(game, evening, lastPlayed.get(game.id) ?? null, today)}</p>
-					{#if missing.length}<p class="missing">{missingText(missing)}</p>{/if}
+					<p>{reasonText(t, game, evening, lastPlayed.get(game.id) ?? null, today)}</p>
+					{#if missing.length}<p class="missing">{t.suggest.missing(missing)}</p>{/if}
 				</div>
 			</div>
 		{/key}
 	{:else if fitting.length}
-		<h3>{fitting.length === 1 ? 'That was the only game that fits' : 'That was every game that fits'}</h3>
-		<p>Change an answer above, or go through them once more.</p>
+		<h3>{fitting.length === 1 ? t.suggest.onlyOne : t.suggest.noMore}</h3>
+		<p>{t.suggest.noMoreText}</p>
 	{:else}
-		<h3>No game fits</h3>
-		<p>{obstacleText(obstacle(games, evening), evening, place)}</p>
+		<h3>{t.suggest.none}</h3>
+		<p>{obstacleText(t, obstacle(games, evening), evening, place)}</p>
 	{/if}
 </div>
 
 {#if fitting.length}
 	<div class="actions">
 		{#if current}
-			<Button variant="primary" href="/diary/new?game={current.game.id}">Let’s play this</Button>
+			<Button variant="primary" href="/diary/new?game={current.game.id}">{t.suggest.play}</Button>
 		{/if}
 		<!-- One and the same button, so that the focus stays on it after the last game. -->
-		<Button onclick={next}>{current ? 'Another one' : 'Start again'}</Button>
+		<Button onclick={next}>{current ? t.suggest.another : t.suggest.startAgain}</Button>
 	</div>
 {/if}
 

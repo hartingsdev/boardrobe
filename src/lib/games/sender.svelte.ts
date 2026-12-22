@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 import type { ActionResult, SubmitFunction } from '$app/forms';
 import { handleProblem, type Draft } from '#lib/games/submit.js';
+import type { Texts } from '#lib/texts/index.js';
 
 type Done = (result: Extract<ActionResult, { type: 'success' | 'redirect' }>) => void | Promise<void>;
 
@@ -9,6 +10,11 @@ export class Sender {
 	busy = $state(false);
 	/** Why it did not work and, if known, at which field. */
 	problem = $state.raw<{ message: string; field: string | null } | null>(null);
+
+	readonly #t: Texts;
+	constructor(t: Texts) {
+		this.#t = t;
+	}
 
 	/** The message for one of these fields, otherwise nothing. */
 	at(...fields: string[]): string | undefined {
@@ -26,17 +32,14 @@ export class Sender {
 			return async ({ result, formElement }) => {
 				try {
 					if (result.type === 'error') {
-						const message = handleProblem(
-							result,
-							`That didn’t work. ${draft ? 'Your entries are still here. ' : ''}Try again in a moment.`,
-							draft
-						);
+						const { failedKept, failedLater } = this.#t.common;
+						const message = handleProblem(this.#t, result, draft ? failedKept : failedLater, draft);
 						this.problem = message === null ? null : { message, field: null };
 						return;
 					}
 					draft?.clear();
 					if (result.type === 'failure') {
-						const { message = 'That didn’t work.', field = null } = result.data ?? {};
+						const { message = this.#t.common.failed, field = null } = result.data ?? {};
 						this.problem = { message, field };
 						await tick();
 						formElement.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();

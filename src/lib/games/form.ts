@@ -1,9 +1,11 @@
 // Translates between the form for games and `GameInput`. Also runs in the browser.
-import { COLOR_NAMES, type PosterSource } from '#lib/shared/poster-source.js';
+import { PALETTES } from '#lib/games/poster.js';
+import type { PosterSource } from '#lib/shared/poster-source.js';
 import { key } from '#lib/ui/suggestions.js';
 import {
 	complexityOf,
 	ESTIMABLE,
+	MOTIFS,
 	type Complexity,
 	type Estimable,
 	type Feel,
@@ -12,6 +14,7 @@ import {
 	type Mode,
 	type MotifName
 } from '#lib/shared/types.js';
+import type { Texts } from '#lib/texts/index.js';
 
 /**
  * The fields of the form as they are in the browser: text, and for lists to choose from what is chosen.
@@ -81,34 +84,9 @@ const EMPTY: GameFormValues = {
 
 const optional = (value: string | number | null): string => (value === null ? '' : String(value));
 
-const MOTIF_LABELS: Record<MotifName, string> = {
-	mountains: 'Mountains',
-	bird: 'Bird',
-	planet: 'Planet',
-	mars: 'Mars',
-	tiles: 'Tiles',
-	factory: 'Factory',
-	castle: 'Castle',
-	island: 'Island',
-	agents: 'Agents',
-	pyramid: 'Pyramid',
-	crown: 'Crown',
-	tree: 'Tree',
-	dice: 'Dice',
-	pencil: 'Pencil',
-	meeples: 'Meeples',
-	globe: 'Globe',
-	cauldron: 'Cauldron',
-	field: 'Field',
-	moon: 'Moon',
-	gem: 'Gem',
-	train: 'Train'
-};
-
 /** The motifs to choose from, sorted by their label. */
-export const MOTIF_CHOICES = Object.entries(MOTIF_LABELS)
-	.map(([value, label]) => ({ value, label }))
-	.sort((a, b) => a.label.localeCompare(b.label, 'en'));
+export const motifChoices = (t: Texts) =>
+	MOTIFS.map((value) => ({ value, label: t.gameForm.motifs[value] })).sort((a, b) => t.formats.compare(a.label, b.label));
 
 /** The two lists of the recommended player count. */
 export type CountList = 'bestPlayers' | 'poorPlayers';
@@ -237,8 +215,8 @@ export const posterPreview = (
 	categories: values.categories,
 	tags: values.tags,
 	// A rejected form can contain values that are not on offer.
-	motif: Object.hasOwn(MOTIF_LABELS, values.motif) ? (values.motif as MotifName) : null,
-	color: COLOR_NAMES[Number(values.color) - 1] ? Number(values.color) : null
+	motif: MOTIFS.find((motif) => motif === values.motif) ?? null,
+	color: PALETTES[Number(values.color) - 1] ? Number(values.color) : null
 });
 
 /**

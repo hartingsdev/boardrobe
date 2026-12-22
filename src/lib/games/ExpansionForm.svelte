@@ -5,10 +5,13 @@
 	import { goto } from '$app/navigation';
 	import type { ExpansionFormValues } from '#lib/games/expansion-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
-	import { keepDraft, KEPT } from '#lib/games/submit.js';
+	import { keepDraft } from '#lib/games/submit.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		/** Initial values; after that, whatever is in the form counts. */
@@ -32,7 +35,7 @@
 			restored = true;
 		}
 	);
-	const sender = new Sender();
+	const sender = new Sender(t);
 	const general = $derived(
 		sender.problem && !sender.at(...Object.keys(values)) ? sender.problem.message : null
 	);
@@ -64,32 +67,32 @@
 	}}
 >
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
-	{#if restored}<p role="status">{KEPT}</p>{/if}
+	{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 
-	<Field label="Name" hint="Without the title of the game." error={sender.at('name')}>
+	<Field label={t.common.name} hint={t.expansionForm.nameHint} error={sender.at('name')}>
 		{#snippet children(control)}
 			<input name="name" autocomplete="off" bind:value={current.name} {...control} />
 		{/snippet}
 	</Field>
-	{@render number('year', 'Year')}
-	<Field label="Link to the rules" error={sender.at('rulesUrl')}>
+	{@render number('year', t.gameForm.year)}
+	<Field label={t.gameForm.rulesUrl} error={sender.at('rulesUrl')}>
 		{#snippet children(control)}
 			<input name="rulesUrl" inputmode="url" autocomplete="off" bind:value={current.rulesUrl} {...control} />
 		{/snippet}
 	</Field>
-	<p>What changes with it? Leave empty what stays the same.</p>
+	<p>{t.expansionForm.changes}</p>
 	<div class="pair">
-		{@render number('minPlayers', 'Minimum players')}
-		{@render number('maxPlayers', 'Maximum players')}
+		{@render number('minPlayers', t.gameForm.minPlayers)}
+		{@render number('maxPlayers', t.gameForm.maxPlayers)}
 	</div>
 	<div class="pair">
-		{@render number('minMinutes', 'Minimum minutes')}
-		{@render number('maxMinutes', 'Maximum minutes')}
+		{@render number('minMinutes', t.gameForm.minMinutes)}
+		{@render number('maxMinutes', t.gameForm.maxMinutes)}
 	</div>
 
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={sender.busy}>{submitLabel}</Button>
-		<Button href={cancelHref}>Cancel</Button>
+		<Button href={cancelHref}>{t.common.cancel}</Button>
 	</div>
 </form>
 

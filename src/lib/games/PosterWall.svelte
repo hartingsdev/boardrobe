@@ -1,7 +1,9 @@
 <!-- A section of the collection with its posters. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { gamesText } from '#lib/games/format.js';
+	import { useTexts } from '#lib/texts/context.js';
+
+	const t = useTexts();
 
 	let { title, count, children }: { title: string; count: number; children: Snippet } = $props();
 
@@ -11,7 +13,7 @@
 <section aria-labelledby={id}>
 	<header>
 		<h2 {id}>{title}</h2>
-		<span>{gamesText(count)}</span>
+		<span>{t.count.games(count)}</span>
 	</header>
 	<div class="wall">{@render children()}</div>
 </section>

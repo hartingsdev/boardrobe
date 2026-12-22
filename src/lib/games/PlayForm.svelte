@@ -12,15 +12,17 @@
 	import { onMount, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import type { ActionResult } from '$app/forms';
-	import { OUTCOME_LABELS, REASON_LABELS } from '#lib/games/format.js';
 	import { asksTogether, ELSEWHERE, isUnchanged, KEEP, playValues, reseat, seat } from '#lib/games/play-form.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
-	import { keepDraft, KEPT } from '#lib/games/submit.js';
+	import { keepDraft } from '#lib/games/submit.js';
 	import { OUTCOME_REASONS, OUTCOMES, type Mode, type Outcome, type Play } from '#lib/shared/types.js';
+	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 	import TokenField from '#lib/ui/TokenField.svelte';
+
+	const t = useTexts();
 
 	interface Props {
 		/** The game already chosen when logging. */
@@ -98,7 +100,7 @@
 	let placeChosen = $state(untrack(() => play !== undefined));
 	let restored = $state(false);
 
-	const sender = new Sender();
+	const sender = new Sender(t);
 	const snapshot = (): PlayDraft => $state.snapshot({ ...current, placeChosen });
 	/** The option that belongs to this location; one deleted in the meantime no longer exists. */
 	const placeOption = (id: string) => {
@@ -173,10 +175,10 @@
 	}}
 >
 	{#if general}<p class="general" role="alert">{general}</p>{/if}
-	{#if notice}<p role="status">{notice(restored)}</p>{:else if restored}<p role="status">{KEPT}</p>{/if}
+	{#if notice}<p role="status">{notice(restored)}</p>{:else if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 	{#if !play}<input type="hidden" name="requestId" value={current.requestId} />{/if}
 
-	<Field label="Game" error={sender.at('gameId')}>
+	<Field label={t.playForm.game} error={sender.at('gameId')}>
 		{#snippet children(control)}
 			<select
 				name="gameId"
@@ -187,7 +189,7 @@
 				}}
 				{...control}
 			>
-				{#if !current.gameId}<option value="">Choose a game</option>{/if}
+				{#if !current.gameId}<option value="">{t.playForm.chooseGame}</option>{/if}
 				{#each games as { id, title } (id)}<option value={String(id)}>{title}</option>{/each}
 			</select>
 		{/snippet}
@@ -195,7 +197,7 @@
 
 	{#if expansions.length}
 		<fieldset aria-describedby={sender.at('expansionIds') ? `${uid}-expansions-error` : undefined}>
-			<legend>Which expansions? <span>(optional)</span></legend>
+			<legend>{t.playForm.expansions} <span>{t.common.optional}</span></legend>
 			<div class="chips">
 				{#each expansions as { id, name } (id)}
 					<Toggle
@@ -217,13 +219,13 @@
 	{/if}
 
 	<div class="pair">
-		<Field label="Date" error={sender.at('playedOn')}>
+		<Field label={t.playForm.date} error={sender.at('playedOn')}>
 			{#snippet children(control)}
 				<input type="date" name="playedOn" max={today} required bind:value={current.playedOn} {...control} />
 			{/snippet}
 		</Field>
 
-		<Field label="Location" error={sender.at('locationId')}>
+		<Field label={t.common.location} error={sender.at('locationId')}>
 			{#snippet children(control)}
 				<select
 					name="locationId"
@@ -237,14 +239,14 @@
 					{#each locations as { id, name } (id)}
 						<option value={play && id === play.locationId ? KEEP : String(id)}>{name}</option>
 					{/each}
-					<option value={ELSEWHERE}>Somewhere else …</option>
-					<option value="">No location</option>
+					<option value={ELSEWHERE}>{t.playForm.elsewhere}</option>
+					<option value="">{t.playForm.noLocation}</option>
 				</select>
 			{/snippet}
 		</Field>
 	</div>
 	{#if current.locationId === ELSEWHERE}
-		<Field label="Where?" hint="For a game you took along, for example “At Alex’s”." error={sender.at('locationName')}>
+		<Field label={t.playForm.place} hint={t.playForm.placeHint} error={sender.at('locationName')}>
 			{#snippet children(control)}
 				<input name="locationName" maxlength="200" list="{uid}-places" bind:value={current.place} {...control} />
 			{/snippet}
@@ -255,17 +257,17 @@
 	{/if}
 
 	<TokenField
-		label="Who played? (optional)"
+		label={t.playForm.company}
 		name="guests"
 		options={players.map(({ name }) => name)}
 		maxlength={200}
-		hint="Choose people or type any name."
+		hint={t.playForm.companyHint}
 		error={sender.at('playerIds', 'newPlayers', 'guests')}
 		several
 		creations={[
-			{ label: (name) => `Add “${name}” as a guest` },
+			{ label: t.playForm.addGuest },
 			{
-				label: (name) => `Add “${name}” to People`,
+				label: t.playForm.addPlayer,
 				chosen: (name) => {
 					const added = companion(name);
 					if (added) added.join = true;
@@ -274,7 +276,7 @@
 		]}
 		note={(name) => {
 			const one = companion(name);
-			return !one || one.id !== null ? undefined : one.join ? 'new' : 'guest';
+			return !one || one.id !== null ? undefined : one.join ? t.playForm.newPlayer : t.playForm.guest;
 		}}
 		sentAs={(name) => {
 			const one = companion(name);
@@ -288,10 +290,10 @@
 
 	{#if asksResult}
 		<fieldset aria-describedby={resultError ? `${uid}-result-error` : undefined}>
-			<legend>{together ? 'Did you win?' : 'Who won?'} <span>(optional)</span></legend>
+			<legend>{together ? t.playForm.askTogether : t.playForm.askWinners} <span>{t.common.optional}</span></legend>
 			<div class="chips">
 				{#if together}
-					{#each [['yes', 'Yes'], ['no', 'No']] as const as [value, label] (value)}
+					{#each [['yes', t.common.yes], ['no', t.common.no]] as const as [value, label] (value)}
 						<Toggle
 							{label}
 							name="won"
@@ -310,11 +312,11 @@
 	{/if}
 
 	<fieldset aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
-		<legend>How was it today? <span>(optional)</span></legend>
+		<legend>{t.playForm.askOutcome} <span>{t.common.optional}</span></legend>
 		<div class="chips">
 			{#each OUTCOMES as outcome (outcome)}
 				<Toggle
-					label={OUTCOME_LABELS[outcome]}
+					label={t.plays.outcome[outcome]}
 					name="outcome"
 					value={outcome}
 					bind:pressed={() => current.outcome === outcome, (on) => answer(outcome, on)}
@@ -323,11 +325,11 @@
 		</div>
 		{#if current.outcome === 'didnt_fit'}
 			<fieldset>
-				<legend>What was it? <span>(optional)</span></legend>
+				<legend>{t.playForm.askReasons} <span>{t.common.optional}</span></legend>
 				<div class="chips">
 					{#each OUTCOME_REASONS as reason (reason)}
 						<Toggle
-							label={REASON_LABELS[reason]}
+							label={t.plays.reason[reason]}
 							name="outcomeReasons"
 							value={reason}
 							bind:pressed={() => current.outcomeReasons.includes(reason),
@@ -343,7 +345,7 @@
 		{#if outcomeError}<p class="general" id="{uid}-outcome-error" role="alert">{outcomeError}</p>{/if}
 	</fieldset>
 
-	<Field label="Note (optional)" error={sender.at('note')}>
+	<Field label={t.playForm.note} error={sender.at('note')}>
 		{#snippet children(control)}
 			<textarea name="note" rows="2" bind:value={current.note} {...control}></textarea>
 		{/snippet}
@@ -351,9 +353,9 @@
 
 	<div class="buttons">
 		<Button type="submit" variant="primary" disabled={sender.busy}>
-			{play ? 'Save' : 'Log a play'}
+			{play ? t.common.save : t.diary.log}
 		</Button>
-		<Button onclick={cancel}>Cancel</Button>
+		<Button onclick={cancel}>{t.common.cancel}</Button>
 	</div>
 </form>
 

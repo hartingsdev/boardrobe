@@ -1,12 +1,12 @@
 // Pure logic, also runs in the browser: import nothing from `src/lib/server` and no Node modules.
 import { rating, type Rating } from '#lib/games/rating.js';
 import { textKey, type Game } from '#lib/shared/types.js';
+import { compareNames } from '#lib/texts/formats.js';
 
 export type ShelfKey = 'short' | 'medium' | 'long' | 'unknown';
 
 export interface Shelf {
 	key: ShelfKey;
-	title: string;
 	games: Game[];
 }
 
@@ -21,12 +21,8 @@ export interface ShelfFilter {
 	locationId: number | null;
 }
 
-const SHELVES: { key: ShelfKey; title: string }[] = [
-	{ key: 'short', title: 'Up to 30 min' },
-	{ key: 'medium', title: '30 to 60 min' },
-	{ key: 'long', title: 'Over 1 hour' },
-	{ key: 'unknown', title: 'Missing details' }
-];
+/** In the order of the page: up to 30 min, up to an hour, longer, and those with missing details. */
+const SHELVES: ShelfKey[] = ['short', 'medium', 'long', 'unknown'];
 
 /** What counts is the longest given playing time, otherwise the shortest. */
 export const duration = (game: Pick<Game, 'minMinutes' | 'maxMinutes'>): number | null =>
@@ -63,9 +59,9 @@ export const fitsLocation = (game: Pick<Game, 'locationIds'>, locationId: number
 export const RANK: Record<Rating | 'none', number> = { best: 0, none: 1, poor: 2 };
 
 /**
- * Filters the games and sorts them onto shelves by playing time, each alphabetically (in English), with a
+ * Filters the games and sorts them onto shelves by playing time, each alphabetically, with a
  * chosen number of players by recommendation first. Games whose playing time or, with a chosen number
- * of players, whose player count is unknown are under “Missing details”. Empty shelves are left
+ * of players, whose player count is unknown are on the shelf `unknown`. Empty shelves are left
  * out. The function does not filter archived games; whoever calls it passes only games
  * on the shelf.
  */
@@ -86,14 +82,12 @@ export function buildShelves(games: Game[], f: ShelfFilter): Shelf[] {
 		else placed.long.push(game);
 	}
 
-	const collator = new Intl.Collator('en');
 	const players = f.players;
 	const rank = (game: Game) => (players === null ? 0 : RANK[rating(game, players) ?? 'none']);
-	return SHELVES.filter(({ key }) => placed[key].length > 0).map(({ key, title }) => ({
+	return SHELVES.filter((key) => placed[key].length > 0).map((key) => ({
 		key,
-		title,
 		games: placed[key].sort(
-			(a, b) => rank(a) - rank(b) || collator.compare(a.title, b.title) || a.id - b.id
+			(a, b) => rank(a) - rank(b) || compareNames(a.title, b.title) || a.id - b.id
 		)
 	}));
 }
