@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { afterNavigate } from '$app/navigation';
-	import { clearDrafts, tabStorage } from '#lib/games/drafts.js';
+	import { onMount, untrack } from 'svelte';
+	import { enhance } from '$app/forms';
+	import { clearDrafts, dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
 	import { PALETTES } from '#lib/games/poster.js';
+	import { Sender } from '#lib/games/sender.svelte.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import { LANGUAGE_NAMES } from '#lib/texts/language.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -24,12 +25,30 @@
 	];
 	let language = $state(untrack(() => data.chosen));
 
+	const sender = new Sender(t);
 	let choice = $state<HTMLElement>();
-	// After a choice the page is new. Whoever made it goes on from there, also with keyboard and screen reader.
-	afterNavigate(({ type }) => {
-		if (type !== 'enter' || location.hash !== '#language') return;
-		choice?.querySelector<HTMLElement>(':checked')?.focus({ preventScroll: true });
-		choice?.scrollIntoView({ block: 'center' });
+	/** Chosen by a tap, which needs no button to save, unless it did not work. */
+	let tapped = $state(false);
+	const offersSaving = $derived(language !== data.chosen && (!tapped || sender.problem !== null));
+
+	/** Without JavaScript the message comes with the page. */
+	const message = $derived(sender.problem?.message ?? form?.message);
+
+	const here = () => ({ account: data.account, url: '/more' });
+	/** The texts of a page are loaded once, so another language needs the page anew. The browser keeps the scroll position. */
+	function reload() {
+		// Kept like a draft: where the choice is on the screen.
+		if (choice) writeDraft(tabStorage(), 'language', here(), choice.getBoundingClientRect().top);
+		location.reload();
+	}
+	// Whoever made the choice goes on from there, also with keyboard and screen reader. The texts above can have another
+	// height in the new language; the choice stays where it was all the same.
+	onMount(() => {
+		const top = readDraft<number>(tabStorage(), 'language', here());
+		if (top === null || !choice) return;
+		dropDraft(tabStorage(), 'language');
+		choice.querySelector<HTMLElement>(':checked')?.focus({ preventScroll: true });
+		scrollBy({ top: choice.getBoundingClientRect().top - top, behavior: 'instant' });
 	});
 
 	/**
@@ -38,7 +57,9 @@
 	 */
 	function chooseByTap(event: MouseEvent & { currentTarget: HTMLFormElement }) {
 		const { target, currentTarget, detail } = event;
-		if (target instanceof HTMLInputElement && detail > 0 && target.value !== data.chosen) currentTarget.requestSubmit();
+		if (!(target instanceof HTMLInputElement)) return;
+		tapped = detail > 0;
+		if (tapped && target.value !== data.chosen) currentTarget.requestSubmit();
 	}
 
 	interface Entry {
@@ -171,13 +192,11 @@
 				{/each}
 				{#if index === groups.length - 1}
 					<li class="language" id="language" bind:this={choice}>
-						<!-- An ordinary form without `enhance`: the texts of a page are loaded once, so another language needs the page
-							 anew. Drafts are in the storage of the tab and stay. -->
 						<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-						<form method="POST" action="?/language" onclick={chooseByTap}>
+						<form method="POST" action="?/language" onclick={chooseByTap} use:enhance={sender.send(reload)}>
 							<Segmented label={t.more.language.label} name="language" options={languages} bind:value={language} />
-							{#if form?.message}<p class="problem" role="alert">{form.message}</p>{/if}
-							{#if language !== data.chosen}
+							{#if message}<p class="problem" role="alert">{message}</p>{/if}
+							{#if offersSaving}
 								<Button type="submit" variant="primary">{t.more.language.save}</Button>
 							{/if}
 							<noscript><Button type="submit" variant="primary">{t.more.language.save}</Button></noscript>

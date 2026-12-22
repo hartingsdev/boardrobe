@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { newestNotes, notes } from '../../src/lib/texts/en/whats-new';
 
 const script = fileURLToPath(new URL('../../scripts/release.ts', import.meta.url));
 const NOTES = 'src/lib/texts/en/whats-new.ts';
@@ -185,7 +186,8 @@ describe('the notes for the people who use the app', () => {
 
 	it('reads the real file', () => {
 		copyFileSync(realNotes, join(repo, NOTES));
-		expect(run('notes', '1.2.0')).toMatchObject({ status: 0, output: expect.stringContaining('- Boardrobe now speaks German.') });
+		const [first] = (notes as Record<string, readonly string[]>)[newestNotes];
+		expect(run('notes', newestNotes)).toMatchObject({ status: 0, output: expect.stringContaining(`- ${first}`) });
 	});
 });
 

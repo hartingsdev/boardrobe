@@ -344,6 +344,54 @@ test.describe('The choice of a language', () => {
 		await Promise.all([phone, laptop].map((page) => page.context().close()));
 	});
 
+	test('leaves everything where it is after a tap, from any position', async ({ page }) => {
+		await signInAs(page.context(), freshUser('language-place'));
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto('/more');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		const group = page.locator('#language');
+		const place = async () => {
+			const { y, height } = (await group.boundingBox())!;
+			return { y: Math.round(y), height: Math.round(height) };
+		};
+		await page.route('**/more?/language', async (route) => {
+			// A slow answer: long enough to look at the page meanwhile.
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			await route.continue();
+		});
+		const from = async (scroll: number, language: string, title: string, save: string) => {
+			await page.evaluate((y) => scrollTo(0, y), scroll);
+			const before = await place();
+			const sent = page.waitForRequest((request) => request.method() === 'POST');
+			// By position, because `click` of the locator may scroll first.
+			const option = (await group.locator('label', { hasText: language }).boundingBox())!;
+			await page.mouse.click(option.x + option.width / 2, option.y + option.height / 2);
+			await sent;
+			// The button for the arrow keys does not flash up meanwhile and push the rest down.
+			await expect(page.getByRole('button', { name: save })).toHaveCount(0);
+			expect(await place()).toEqual(before);
+			await expect(at(page)).toHaveText(title);
+			await expect(page.getByRole('radio', { name: language })).toBeFocused();
+			// Up to one pixel: browsers scroll by whole ones, the page is laid out in fractions.
+			await expect.poll(async () => Math.abs((await place()).y - before.y)).toBeLessThanOrEqual(1);
+		};
+		await from(200, 'English', 'My stuff', 'Sprache speichern');
+		await from(260, 'Deutsch', 'Meins', 'Save language');
+	});
+
+	test('says so when it could not be saved, and offers to try again', async ({ page }) => {
+		await signInAs(page.context(), freshUser('language-offline'));
+		await page.goto('/more');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		await page.route('**/more?/language', (route) => route.abort());
+		await choose(page, 'English');
+		await expect(page.locator('#language').getByRole('alert')).toBeVisible();
+		await expect(at(page)).toHaveText('Meins');
+		await page.unroute('**/more?/language');
+		await page.getByRole('button', { name: 'Sprache speichern' }).click();
+		await expect(at(page)).toHaveText('My stuff');
+	});
+
 	test('works without JavaScript', async ({ browser }) => {
 		const page = await device(browser, freshUser('language-plain'), { locale: 'de-DE', baseURL: app, javaScriptEnabled: false });
 		await page.goto('/more');
