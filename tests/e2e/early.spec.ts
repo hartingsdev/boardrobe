@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../support/test';
-import { keyFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
+import { keyFor, linkFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
 
 // A form submitted before the page is ready (slow network, cold start) must neither lose its inputs
 // nor lead nowhere. For that the tests hold back the JavaScript, tap and type, and then release it.
@@ -377,6 +377,20 @@ test('a search typed early finds the games and is in the address', async ({ page
 	await search.pressSequentially('gs');
 	await expect(page).toHaveURL('/games?q=Wings');
 	await expect(page.getByRole('link', { name: /^Wingspan/ })).toBeVisible();
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('a visitor’s early search behind a link to a shelf finds the games as well', async ({ page }) => {
+	const user = unique('early-shelf').replace(' ', '-');
+	const key = keyFor(user);
+	const home = await newLocation(key, 'Home');
+	for (const title of ['Azul', 'Wingspan']) await newGame(key, home, { title });
+	const path = linkFor(user);
+	const { release } = await openWithoutScripts(page, path);
+	await page.getByRole('searchbox', { name: 'Search' }).pressSequentially('Win');
+	await release();
+	await expect(page.getByRole('main').locator('section b')).toHaveText(['Wingspan']);
+	await expect(page).toHaveURL(`${path}?q=Win`);
 	expect(await sameDocument(page)).toBe(true);
 });
 

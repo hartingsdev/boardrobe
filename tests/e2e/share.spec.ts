@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type { APIRequestContext, Browser } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
 import { app, freshUser, keyFor, linkFor, newGame, newLocation, restOk, signInAs, withDb } from '../support/api';
+import { daysAgo, onOneDay } from '../support/days';
 import { picture } from '../support/pictures';
 
 // Links to the shelf: making them, and what somebody without an account gets with one.
@@ -49,9 +50,6 @@ async function shelf() {
 	await restOk(key, 'POST', `/games/${archived.id}/archive`, {});
 	return { user, key, azul: azul.id as number, archived: archived.id as number };
 }
-
-/** What is typed or chosen before the page has its script would be lost. */
-const ready = (page: Page) => page.waitForFunction(() => window.earlySubmits === undefined);
 
 /** A browser that has never been here. */
 async function visitor(browser: Browser, options: Parameters<Browser['newContext']>[0] = {}) {
@@ -328,22 +326,26 @@ test('a form sent without JavaScript creates a link, too; a key cannot', async (
 });
 
 test('an expired link disappears by itself; one that ends today does not', async ({ page }) => {
-	const user = freshUser('share');
-	const day = 24 * 60 * 60 * 1000;
-	const path = linkFor(user, { note: 'Holiday', lifetime: '7', now: new Date(Date.now() - 7 * day) });
-	linkFor(user, { note: 'Last day', lifetime: '7', now: new Date(Date.now() - 6 * day) });
-	// Making the second one has deleted nothing yet: it was made a day before today.
-	const stored = () => withDb((db) => db.prepare('SELECT COUNT(*) FROM share_links WHERE token = ?').pluck().get(path.slice(3)));
-	expect(stored()).toBe(1);
-	expect((await page.request.get(path)).status()).toBe(404);
-	expect(stored()).toBe(1);
-	await signInAs(page.context(), user);
-	await page.goto('/more');
-	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('1 link works right now');
-	expect(stored()).toBe(0);
-	await page.goto('/more/share');
-	await expect(page.getByRole('main').getByRole('heading', { level: 3 })).toHaveText(['Last day']);
-	expect(await page.content()).not.toContain(path.slice(3));
+	// In the middle of the day, so that neither midnight nor a change of the clocks moves it to another one.
+	const noon = (days: number) => new Date(`${daysAgo(days)}T12:00:00Z`);
+	// The second link works until midnight, so this has to happen on one day.
+	await onOneDay(async () => {
+		const user = freshUser('share');
+		const path = linkFor(user, { note: 'Holiday', lifetime: '7', now: noon(7) });
+		linkFor(user, { note: 'Last day', lifetime: '7', now: noon(6) });
+		// Making the second one has deleted nothing yet: it was made a day before today.
+		const stored = () => withDb((db) => db.prepare('SELECT COUNT(*) FROM share_links WHERE token = ?').pluck().get(path.slice(3)));
+		expect(stored()).toBe(1);
+		expect((await page.request.get(path)).status()).toBe(404);
+		expect(stored()).toBe(1);
+		await signInAs(page.context(), user);
+		await page.goto('/more');
+		await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('1 link works right now');
+		expect(stored()).toBe(0);
+		await page.goto('/more/share');
+		await expect(page.getByRole('main').getByRole('heading', { level: 3 })).toHaveText(['Last day']);
+		expect(await page.content()).not.toContain(path.slice(3));
+	});
 
 	// The choice of the time says so beforehand.
 	await expect(page.getByText(/^Until .+\. After that the link disappears by itself\. You can delete it sooner at any time\.$/)).toBeVisible();
@@ -500,7 +502,6 @@ test('visitors can search and filter as the owner can, also in the slim row', as
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('A shelf of games');
 	page.on('request', (request) => void requests.push(request.url()));
 	const tiles = page.getByRole('main').locator('section b');
-	await ready(page);
 	await page.getByRole('radio', { name: '2', exact: true }).check();
 	await expect(tiles).toHaveText(['Dominion', 'Azul', 'Wingspan']);
 	await expect(page.getByText('Best with two')).toBeVisible();
@@ -511,7 +512,6 @@ test('visitors can search and filter as the owner can, also in the slim row', as
 	await page.reload();
 	await expect(tiles).toHaveText(['Dominion', 'Azul']);
 
-	await ready(page);
 	const search = page.getByRole('searchbox', { name: 'Search' });
 	await search.fill('wingspan');
 	// The filters hide it; there is nothing to add for visitors.
@@ -566,7 +566,6 @@ test('a link works with slashes at its end, too, pictures and filters included',
 		expect((await loaded).status()).toBe(200);
 		// The styles and the scripts have arrived: the filter works, and so does loading the page with it.
 		const tiles = guest.page.getByRole('main').locator('section b');
-		await ready(guest.page);
 		await guest.page.getByRole('searchbox', { name: 'Search' }).fill('wing');
 		await expect(tiles).toHaveText(['Wingspan']);
 		await expect(guest.page).toHaveURL(`${path}${end}?q=wing`);
