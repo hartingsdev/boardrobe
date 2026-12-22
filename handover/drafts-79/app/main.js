@@ -1,0 +1,14 @@
+import { mount } from 'svelte';
+import '#lib/ui/theme.css';
+import '#lib/ui/base.css';
+import './variants.css';
+import Draft from './Draft.svelte';
+import de from '#lib/texts/de/index.js';
+import en from '#lib/texts/en/index.js';
+import { problems as deProblems } from '#lib/texts/de/problems.js';
+import { problems as enProblems } from '#lib/texts/en/problems.js';
+const { point, variant, view, lang } = window.DRAFT;
+const strip = (value) => typeof value === 'string' ? value.replace(/ \(optional\)$/, '') : value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, strip(v)])) : value;
+let texts = lang === 'de' ? de : en;
+if (point === 'marks' && variant !== 'today') texts = { ...texts, gameForm: strip(texts.gameForm), playForm: strip(texts.playForm), pictures: strip(texts.pictures) };
+mount(Draft, { target: document.body, props: { texts, problems: lang === 'de' ? deProblems : enProblems, start: view, point, variant, lang } });

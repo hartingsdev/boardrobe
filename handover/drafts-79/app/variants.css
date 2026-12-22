@@ -1,0 +1,80 @@
+/* The drafts. Each block is what a variant would add to the app. */
+
+/* ---- 1. Low windows ---- */
+@media (max-width: 719px) and (max-height: 500px) {
+	/* Stronger than the rule for the fixed title bar. */
+	:root:root[data-point='bars']:not([data-variant='today']) {
+		scroll-padding-block: var(--s1);
+		/* As many posters side by side as there is room for: a tile fits into the window. */
+		.wall { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
+	}
+	/* A and B: the navigation is the first line of the page and scrolls away with it. */
+	html[data-point='bars']:is([data-variant='A'], [data-variant='B']) {
+		nav#sections { position: relative; border-top: 0; border-bottom: 1px solid var(--line); }
+		main#content { padding-bottom: calc(var(--s5) + env(safe-area-inset-bottom)); }
+		.place:not(.top) { bottom: calc(var(--s3) + env(safe-area-inset-bottom)); }
+	}
+	html[data-point='bars'][data-variant='A'] .page-bar { position: static; }
+	/* B and C: the title slides out above the window, the search stays below it. */
+	html[data-point='bars']:is([data-variant='B'], [data-variant='C']) {
+		.page-bar.tall { top: calc(-1 * (var(--control) + var(--s1))); padding-bottom: 0; }
+		.page-bar.tall .below { padding-block: var(--s1); }
+		.page-bar:not(.tall) { position: static; }
+		/* The buttons beside the title are reached by keyboard too. */
+		.page-bar.tall:has(.line :focus-visible) { top: 0; }
+	}
+	:root:root[data-point='bars'][data-variant='B']:has(.page-bar.tall) { scroll-padding-top: calc(var(--control) + 2 * var(--s1) + var(--s1)); }
+	html[data-point='bars'][data-variant='C'] {
+		.page-bar.tall, nav#sections { transition: translate 0.2s; }
+		&:root:root:not([data-bars-away]):has(.page-bar.tall:focus-within) { scroll-padding-block: calc(var(--control) + 2 * var(--s1) + var(--s3)) calc(var(--nav-height) + var(--s3)); }
+		&[data-bars-away] .page-bar.tall { translate: 0 -110%; }
+		&[data-bars-away] nav#sections { translate: 0 110%; }
+	}
+}
+
+/* ---- 2. Very large text ---- */
+html[data-point='text']:not([data-variant='today']) {
+	nav#sections, fieldset:has(> .options) { container-type: inline-size; }
+	fieldset:has(> .options) { width: 100%; }
+}
+@media (max-width: 719px) {
+	html[data-point='text']:not([data-variant='today']) {
+		scroll-padding-bottom: calc(var(--nav-room, var(--nav-height)) + var(--s5));
+		main#content { padding-bottom: calc(var(--nav-room, var(--nav-height)) + var(--s6)); }
+		.place:not(.top) { bottom: calc(var(--nav-room, var(--nav-height)) + var(--s5)); }
+	}
+	/* The bar measures itself in the size of the text: 17rem is wider than any phone at normal size. */
+	html[data-point='text'][data-variant='A'] {
+		nav#sections { flex-wrap: wrap; }
+		@container (max-width: 17rem) {
+			nav#sections > .mark { display: none; }
+			nav#sections > a { flex: 1 0 50%; min-height: var(--control); padding-block: 2px; }
+			nav#sections > a[aria-current] svg { background: var(--brand); }
+		}
+		/* Room for icon and word beside each other. */
+		@container (min-width: 10.5rem) and (max-width: 17rem) {
+			nav#sections > a { grid-auto-flow: column; gap: var(--s1); }
+			nav#sections > a svg { padding-inline: var(--s2); }
+		}
+	}
+	html[data-point='text'][data-variant='B'] {
+		@container (max-width: 17rem) {
+			nav#sections > .mark { display: none; }
+			nav#sections > a[aria-current] { flex: 0 0 auto; padding-inline: var(--s1); }
+			nav#sections > a[aria-current] svg { background: var(--brand); }
+			nav#sections > a:not([aria-current]) .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+		}
+	}
+	html[data-point='text'][data-variant='C'] nav#sections > a { font-size: min(var(--text-tiny), 5.1cqi); }
+}
+html[data-point='text']:not([data-variant='today']) { @container (max-width: 17rem) { .options.plain label { padding-inline: 0; } } }
+html[data-point='text'][data-variant='A'] { @container (max-width: 17rem) { .options:not(.plain) { grid-template-columns: repeat(2, minmax(0, 1fr)); } } }
+html[data-point='text'][data-variant='B'] { @container (max-width: 17rem) { .options:not(.plain) { grid-template-columns: minmax(0, 1fr); } } }
+html[data-point='text'][data-variant='C'] { @container (max-width: 17rem) { .options:not(.plain) label { font-size: 5.8cqi; } } }
+
+/* The number of games moves below a long heading. */
+@media (max-width: 719px) { html[data-point='text']:not([data-variant='today']) .walls section > header { flex-wrap: wrap; } }
+
+/* ---- 3. Required fields: like “(optional)” today ---- */
+.field-mark { color: var(--muted); font-weight: 400; }
+.field-mark.star { color: var(--ink); font-weight: 650; }
