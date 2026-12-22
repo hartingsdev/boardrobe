@@ -125,6 +125,22 @@ test('early choices come back before anything is submitted: select, checkbox, bu
 	]);
 });
 
+test('names confirmed early are handed to their field as a list, with the text still being typed at the end', async () => {
+	const box = { setAttribute: vi.fn() };
+	const tags = element('tags', { value: 'Fou', closest: () => box });
+	const form = early('form');
+	const choice = { kind: 'names', element: tags, names: ['Solo', 'Second one'] } as unknown as EarlyChoice;
+	// The field gets the list with the event, before the form is sent.
+	tags.dispatchEvent.mockImplementation((event) => {
+		log.push(`${event.type} ${tags.value}`);
+		return true;
+	});
+	await releaseEarlySubmits({ earlySubmits: [form.entry], earlyChoices: [choice] }, settled);
+	expect(log).toEqual(['input Solo,Second one,Fou', 'Svelte settles', 'submit form']);
+	// What the script in app.html showed above the field is gone: the field shows the names itself now.
+	expect(box.setAttribute).toHaveBeenCalledExactlyOnceWith('data-early-names', '');
+});
+
 test('a button pressed an even number of times stays as it was', async () => {
 	const toggle = element('Anna', {});
 	await releaseEarlySubmits({ earlySubmits: [], earlyChoices: [{ kind: 'toggle', element: toggle, clicks: 2 } as unknown as EarlyChoice] }, settled);

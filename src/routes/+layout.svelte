@@ -1,11 +1,12 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
+	import { browser } from '$app/env';
 	import { onNavigate } from '$app/navigation';
 	import '#lib/ui/theme.css';
 	import '#lib/ui/base.css';
 	import favicon from '#lib/assets/favicon.svg';
 	import { isOutdated, pageLoadedIn } from '#lib/games/page-language.js';
-	import { releaseEarlySubmits } from '#lib/ui/early-submit.js';
+	import { holdSelection, releaseEarlySubmits } from '#lib/ui/early-submit.js';
 	import { setUiTexts } from '#lib/ui/texts.js';
 	import { setTexts } from '#lib/texts/context.js';
 	import type { LayoutProps } from './$types';
@@ -25,8 +26,14 @@
 		return new Promise(() => {});
 	});
 
+	// Typing over a selected text has to replace it, also if the page becomes ready in between. This component is set up
+	// before all fields.
+	const returnSelection = browser ? holdSelection() : undefined;
 	// The page is ready: early choices come back, forms submitted early are sent now.
-	onMount(() => void releaseEarlySubmits(window));
+	onMount(() => {
+		void tick().then(returnSelection);
+		void releaseEarlySubmits(window);
+	});
 </script>
 
 <svelte:head>

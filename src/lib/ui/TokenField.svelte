@@ -4,7 +4,10 @@
 	entry goes along under `name`, and so does text still in the field.
 
 	Keyboard: arrow keys move through the suggestions, Enter or a comma takes one, Escape closes the list,
-	Backspace in the empty field removes the last entry.
+	Backspace in the empty field removes the last entry. Enter never submits the form.
+
+	Before the page is ready, the script in src/app.html collects confirmed names in `data-early-names`, which shows
+	them above the field; `releaseEarlySubmits` then hands them over like a typed list.
 -->
 <script module lang="ts">
 	/** A way to take in an entry that is not among the options. */
@@ -126,11 +129,13 @@
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			void move(event.key === 'ArrowDown' ? 1 : -1);
-		} else if (event.key === 'Enter' && (text.trim() || (expanded && active >= 0))) {
+		} else if (event.key === 'Enter') {
+			// Also in the empty field: whoever confirms a name twice does not want to submit the form.
 			event.preventDefault();
-			const suggestion = entries[active];
+			// Only what can be seen: with the list closed, the text itself counts.
+			const suggestion = expanded ? entries[active] : undefined;
 			if (suggestion) take(suggestion);
-			else add(text);
+			else if (text.trim()) add(text);
 		} else if (event.key === 'Escape' && expanded) {
 			// Only the list, not a dialog around the field.
 			event.preventDefault();
@@ -153,6 +158,8 @@
 			// Also if the state was the same before: the comma must not stay in the field.
 			event.currentTarget.value = text;
 		}
+		// Early names can arrive when the focus is already elsewhere; then nothing would close the list.
+		if (document.activeElement !== event.currentTarget) return;
 		// The best match is highlighted, so that Enter takes it.
 		active = text.trim() ? 0 : -1;
 		void show();
@@ -186,7 +193,7 @@
 					{/each}
 				</ul>
 			{/if}
-			<div class="box">
+			<div class="box" data-early-names="">
 				<input
 					{name}
 					{maxlength}
@@ -199,7 +206,7 @@
 					aria-controls="{id}-list"
 					aria-activedescendant={expanded && active >= 0 ? `${id}-${active}` : undefined}
 					bind:this={input}
-					value={text}
+					bind:value={text}
 					{onkeydown}
 					{oninput}
 					onclick={show}
@@ -289,6 +296,13 @@
 	}
 	.box {
 		position: relative;
+	}
+	.box:not([data-early-names=''])::before {
+		display: block;
+		margin-bottom: var(--s2);
+		font-weight: 600;
+		overflow-wrap: anywhere;
+		content: attr(data-early-names);
 	}
 	.list {
 		position: absolute;
