@@ -5,7 +5,7 @@
 
 	Keyboard: arrow keys move through the suggestions, Enter or a comma takes one, Escape closes the list,
 	Backspace in the empty field removes the last entry. Enter never submits the form. Leaving the field takes in what was
-	typed.
+	typed; only with Tab, after moving to a suggestion with the arrow keys, that suggestion.
 
 	Before the page is ready, the script in src/app.html collects confirmed names in `data-early-names`, which shows
 	them above the field; `releaseEarlySubmits` then hands them over like a typed list.
@@ -73,6 +73,8 @@
 	let open = $state(false);
 	/** Position of the highlighted suggestion; -1: none. */
 	let active = $state(-1);
+	/** The arrow keys led to the highlighted suggestion; otherwise it is only the best match for the text. */
+	let moved = false;
 	let announcement = $state('');
 	let root: HTMLElement;
 	let input: HTMLInputElement;
@@ -97,6 +99,7 @@
 	function close() {
 		open = false;
 		active = -1;
+		moved = false;
 	}
 	function add(...added: string[]) {
 		const next = adopt(options, value, added);
@@ -104,6 +107,7 @@
 		value = next;
 		text = '';
 		active = -1;
+		moved = false;
 		void announce(fresh);
 	}
 	async function announce(fresh: string[]) {
@@ -131,6 +135,7 @@
 			await show();
 			active = step > 0 ? 0 : last;
 		} else active = active + step > last ? 0 : active + step < 0 ? last : active + step;
+		moved = true;
 		await tick();
 		root.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
 	}
@@ -155,7 +160,11 @@
 	function onkeydown(event: KeyboardEvent) {
 		if (event.isComposing) return;
 		// Already now: what the new entry adds to the form, such as the question for the winner, comes before the next stop.
-		if (event.key === 'Tab' && text.trim()) add(text);
+		if (event.key === 'Tab') {
+			const suggestion = expanded && moved ? entries[active] : undefined;
+			if (suggestion) take(suggestion);
+			else if (text.trim()) add(text);
+		}
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			void move(event.key === 'ArrowDown' ? 1 : -1);
@@ -192,6 +201,7 @@
 		if (document.activeElement !== event.currentTarget) return;
 		// The best match is highlighted, so that Enter takes it.
 		active = text.trim() ? 0 : -1;
+		moved = false;
 		void show();
 	}
 </script>
