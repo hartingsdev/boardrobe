@@ -387,7 +387,7 @@ describe('Schema', () => {
 		play(a, g, null, null);
 		db.prepare("INSERT INTO sessions(token_hash, account_id, expires_at) VALUES ('h', ?, 'x')").run(a);
 		db.prepare("INSERT INTO api_keys(account_id, name, key_hash) VALUES (?, 'k', 'kh')").run(a);
-		db.prepare("INSERT INTO share_links(account_id, token_hash, created_at) VALUES (?, 'th', 'x')").run(a);
+		db.prepare("INSERT INTO share_links(account_id, token, created_at) VALUES (?, 'th', 'x')").run(a);
 		db.prepare("INSERT INTO players(account_id, name, name_key) VALUES (?, 'Anna', 'anna')").run(a);
 
 		db.prepare('DELETE FROM accounts WHERE id = ?').run(a);

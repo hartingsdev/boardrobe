@@ -28,20 +28,13 @@ describe('a link to the shelf', () => {
 		expect(Object.keys(opened).sort()).toEqual(['reader', 'shownName']);
 	});
 
-	it('has a secret of 256 random bits, of which only the hash is stored', () => {
-		const { db, a } = testDb();
+	it('has a secret of 256 random bits, which is stored, so that its owner can copy it again', () => {
+		const { db, a, b } = testDb();
 		const tokens = Array.from({ length: MAX_LINKS }, () => createLink(db, a, input(), NOW).token);
 		expect(new Set(tokens).size).toBe(MAX_LINKS);
 		for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-		const stored = JSON.stringify(db.prepare('SELECT * FROM share_links').all());
-		for (const token of tokens) {
-			expect(stored).not.toContain(token);
-			expect(stored).toContain(createHash('sha256').update(token).digest('hex'));
-		}
-		// Whoever sees the list, in the page or in a log of it, learns neither.
-		const listed = JSON.stringify(listLinks(db, a));
-		expect(listed).not.toMatch(/[0-9a-f]{64}/);
-		for (const token of tokens) expect(listed).not.toContain(token);
+		expect(listLinks(db, a).map(({ token }) => token)).toEqual(tokens.toReversed());
+		expect(listLinks(db, b)).toEqual([]);
 	});
 
 	it.each([
@@ -92,12 +85,12 @@ describe('a link to the shelf', () => {
 describe('the links of an account', () => {
 	it('are listed newest first with what the owner entered, expired ones included', () => {
 		const { db, a, b } = testDb();
-		createLink(db, a, input({ note: '  New year  ', shownName: 'Kim', lifetime: '7' }), new Date('2026-01-01T12:00:00Z'));
-		createLink(db, a, input({ lifetime: 'none' }), NOW);
+		const first = createLink(db, a, input({ note: '  New year  ', shownName: 'Kim', lifetime: '7' }), new Date('2026-01-01T12:00:00Z'));
+		const second = createLink(db, a, input({ lifetime: 'none' }), NOW);
 		createLink(db, b, input({ note: 'Not mine' }), NOW);
 		expect(listLinks(db, a)).toEqual([
-			{ id: 2, note: null, shownName: null, createdAt: NOW.toISOString(), expiresOn: null },
-			{ id: 1, note: 'New year', shownName: 'Kim', createdAt: '2026-01-01T12:00:00.000Z', expiresOn: '2026-01-07' }
+			{ id: 2, token: second.token, note: null, shownName: null, createdAt: NOW.toISOString(), expiresOn: null },
+			{ id: 1, token: first.token, note: 'New year', shownName: 'Kim', createdAt: '2026-01-01T12:00:00.000Z', expiresOn: '2026-01-07' }
 		]);
 	});
 
@@ -139,11 +132,11 @@ describe('the links of an account', () => {
 		expect(listLinks(db, a)[0].note).toBeNull();
 	});
 
-	it('are not in the export, neither secret nor hash nor note', () => {
+	it('are not in the export, neither secret nor note', () => {
 		const { db, a } = testDb();
 		const { token } = createLink(db, a, input({ note: 'LinkNote', shownName: 'LinkName' }), NOW);
 		const text = JSON.stringify(exportAccount(db, a));
-		for (const secret of [token, createHash('sha256').update(token).digest('hex'), 'LinkNote', 'LinkName', 'share_links']) {
+		for (const secret of [token, 'LinkNote', 'LinkName', 'share_links']) {
 			expect(text).not.toContain(secret);
 		}
 	});

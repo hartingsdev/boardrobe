@@ -1,9 +1,9 @@
--- Links that show the shelf of an account to people without one. Whoever has the link sees the games on the shelf, so
--- only the hash of its secret is here, as with keys: neither the database nor a backup is enough to open one.
+-- Links that show the shelf of an account to people without one. Unlike keys, the secret itself is here, so that its
+-- owner can copy a link again at any time: it opens nothing but games, and whoever can read it here can read those too.
 CREATE TABLE share_links (
 	id INTEGER PRIMARY KEY,
 	account_id INTEGER NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
-	token_hash TEXT NOT NULL UNIQUE,
+	token TEXT NOT NULL UNIQUE,
 	-- Whom it is for. Only the owner sees this.
 	note TEXT,
 	-- The name at the top of the shared page; empty: the page names nobody.

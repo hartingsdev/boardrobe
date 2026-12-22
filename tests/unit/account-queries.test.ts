@@ -23,7 +23,7 @@ import { testDb } from '../support/db';
 const EXCEPTIONS: Record<string, string> = {
 	'lib/server/auth/keys.ts: SELECT id, account_id, read_only, expires_on, key_hash = @hash AS current FROM api_keys WHERE key_hash = @hash OR previous_hash = @hash':
 		'finds out whose key it is',
-	'lib/server/auth/links.ts: SELECT account_id, shown_name AS shownName, expires_on AS expiresOn FROM share_links WHERE token_hash = ?':
+	'lib/server/auth/links.ts: SELECT account_id, shown_name AS shownName, expires_on AS expiresOn FROM share_links WHERE token = ?':
 		'finds out whose shelf a link opens',
 	'lib/server/auth/session.ts: SELECT account_id FROM sessions WHERE token_hash = ? AND expires_at > ?':
 		'finds out whose session it is',

@@ -34,24 +34,12 @@
 	let restored = $state(false);
 	const end = $derived(lastDay(values.lifetime, data.today));
 
-	/** The link just created, only here in memory and only until the page is left. */
-	let created = $state.raw<{ url: string; title: string } | null>(null);
-	/** It has been copied or handed to another app. */
-	let kept = $state(false);
-	/** Asks before a link disappears that nobody has kept. */
-	let asking = $state(false);
-	let panel = $state<HTMLElement>();
-	let question = $state<HTMLElement>();
-	let noteField = $state<HTMLInputElement>();
 	let list = $state<HTMLElement>();
-	/** Only once the form can be sent in the background; the server rejects it otherwise. */
-	let ready = $state(false);
+	/** The link that is asking whether to delete it. */
+	let asked = $state<number | null>(null);
 	/** Whether the system has a way of sharing: phones do, many computers don’t. */
 	let canSend = $state(false);
-	onMount(() => {
-		ready = true;
-		canSend = typeof navigator.share === 'function';
-	});
+	onMount(() => void (canSend = typeof navigator.share === 'function'));
 
 	const creating = new Sender(t);
 	const deleting = new Sender(t);
@@ -64,131 +52,89 @@
 		}
 	);
 
-	async function send() {
-		if (!created) return;
+	async function send(url: string, shownName: string | null) {
 		try {
-			await navigator.share(created);
-			keep();
+			await navigator.share({ url, title: t.shared.heading(shownName) });
 		} catch (problem) {
 			// Closing the choice of apps is not a failure.
 			if ((problem as Error).name !== 'AbortError') showToast(t.share.sendFailed);
 		}
 	}
-	function keep() {
-		kept = true;
-		if (!asking) return;
-		// The question is answered; its buttons go along with the focus.
-		asking = false;
-		panel?.focus();
-	}
-	async function finish() {
-		if (!kept && !asking) {
-			asking = true;
-			await tick();
-			question?.focus();
-			return;
-		}
-		created = null;
+
+	/** Goes to a new link: on a phone the list is below the form, out of sight. */
+	async function show(id: number) {
+		await refreshAll();
 		await tick();
-		noteField?.focus();
+		const title = document.getElementById(`link-${id}`);
+		title?.focus({ preventScroll: true });
+		title?.closest('li')?.scrollIntoView({ block: 'nearest' });
+		showToast(t.share.created);
 	}
 </script>
-
-<!-- “Back” from the browser's cache should not show the link again either. -->
-<svelte:window onpagehide={() => (created = null)} />
 
 <SubPage title={t.share.title} wide>
 	<p class="intro">{t.share.intro}</p>
 	<div class="columns">
-		{#if created}
-			<section class="created" tabindex="-1" aria-labelledby="created" bind:this={panel}>
-				<h2 id="created">{t.share.created}</h2>
-				<code>{created.url}</code>
-				{#if asking}
-					<p class="question" tabindex="-1" bind:this={question}>{t.share.notCopied}</p>
-					<div class="buttons">
-						<CopyButton variant="primary" value={created.url} label={t.share.copy} oncopied={keep} />
-						<Button onclick={finish}>{t.share.closeAnyway}</Button>
-					</div>
-				{:else}
-					<p>{t.share.copyNow}</p>
-					<div class="buttons">
-						{#if canSend}<Button variant="primary" onclick={send}>{t.share.send}</Button>{/if}
-						<CopyButton variant={canSend ? undefined : 'primary'} value={created.url} label={t.share.copy} oncopied={keep} />
-						<Button onclick={finish}>{t.share.done}</Button>
-					</div>
-				{/if}
-				<!-- In a tab of its own, so that the link stays here until it has been copied. -->
-				<a href={created.url} target="_blank" rel="noopener noreferrer">{t.share.preview}</a>
-			</section>
-		{:else}
-			<form
-				method="POST"
-				action="?/create"
-				use:enhance={(input) => {
-					restored = false;
-					return creating.send(async (result) => {
-						if (result.type !== 'success' || !result.data) return;
-						created = { url: result.data.url, title: t.shared.heading(values.shownName.trim() || null) };
-						kept = asking = false;
-						values = { ...blank };
-						await tick();
-						panel?.focus();
-						await refreshAll();
-					}, draft)(input);
-				}}
-			>
-				{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
-				<Field label="{t.share.note} {t.common.optional}" hint={t.share.noteHint} error={creating.at('note')}>
-					{#snippet children(control)}
-						<input
-							name="note"
-							autocomplete="off"
-							maxlength={LINK_NOTE_MAX}
-							bind:value={values.note}
-							bind:this={noteField}
-							{...control}
-						/>
-					{/snippet}
-				</Field>
-				<div class="life">
-					<Segmented
-						label={t.share.lifetime}
-						name="lifetime"
-						options={LINK_LIFETIMES.map((value) => ({ value, label: t.share.lifetimes[value] }))}
-						bind:value={values.lifetime}
+		<form
+			method="POST"
+			action="?/create"
+			use:enhance={(input) => {
+				restored = false;
+				return creating.send(async (result) => {
+					if (result.type !== 'success' || !result.data) return;
+					values = { ...blank };
+					await show(result.data.id);
+				}, draft)(input);
+			}}
+		>
+			{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
+			<Field label="{t.share.note} {t.common.optional}" hint={t.share.noteHint} error={creating.at('note')}>
+				{#snippet children(control)}
+					<input
+						name="note"
+						autocomplete="off"
+						maxlength={LINK_NOTE_MAX}
+						bind:value={values.note}
+						{...control}
 					/>
-					<p class="hint" aria-live="polite">{end === null ? t.share.untilDeleted : t.share.untilDay(end)}</p>
-					{#if creating.at('lifetime')}<p class="problem" role="alert">{creating.at('lifetime')}</p>{/if}
-				</div>
-				<Field label="{t.share.name} {t.common.optional}" hint={t.share.nameHint} error={creating.at('shownName')}>
-					{#snippet children(control)}
-						<input
-							name="shownName"
-							autocomplete="off"
-							maxlength={LINK_NAME_MAX}
-							bind:value={values.shownName}
-							{...control}
-						/>
-					{/snippet}
-				</Field>
-				{#if creating.problem && !creating.problem.field}<p class="problem" role="alert">{creating.problem.message}</p>{/if}
-				<Button type="submit" variant="primary" disabled={!ready || creating.busy}>{t.share.create}</Button>
-			</form>
-		{/if}
+				{/snippet}
+			</Field>
+			<div class="life">
+				<Segmented
+					label={t.share.lifetime}
+					name="lifetime"
+					options={LINK_LIFETIMES.map((value) => ({ value, label: t.share.lifetimes[value] }))}
+					bind:value={values.lifetime}
+				/>
+				<p class="hint" aria-live="polite">{end === null ? t.share.untilDeleted : t.share.untilDay(end)}</p>
+				{#if creating.at('lifetime')}<p class="problem" role="alert">{creating.at('lifetime')}</p>{/if}
+			</div>
+			<Field label="{t.share.name} {t.common.optional}" hint={t.share.nameHint} error={creating.at('shownName')}>
+				{#snippet children(control)}
+					<input
+						name="shownName"
+						autocomplete="off"
+						maxlength={LINK_NAME_MAX}
+						bind:value={values.shownName}
+						{...control}
+					/>
+				{/snippet}
+			</Field>
+			{#if creating.problem && !creating.problem.field}<p class="problem" role="alert">{creating.problem.message}</p>{/if}
+			<Button type="submit" variant="primary" disabled={creating.busy}>{t.share.create}</Button>
+		</form>
 
 		<section class="links" aria-labelledby="links">
 			<h2 id="links" tabindex="-1" bind:this={list}>{t.share.links}</h2>
 			{#if deleting.problem}<p class="problem" role="alert">{deleting.problem.message}</p>{/if}
 			{#if data.links.length}
-				<p>{t.share.linksText}</p>
 				<ul>
-					{#each data.links as { id, note, shownName, created: createdOn, expiresOn, expired } (id)}
-						{@const title = note ?? t.share.withoutNote}
+					{#each data.links as { id, url, note, shownName, created, expiresOn, expired } (id)}
+						{@const link = { title: note ?? t.share.withoutNote, created }}
 						<li>
-							<b>{title}</b>
+							<h3 id="link-{id}" tabindex="-1">{link.title}</h3>
 							<p>
-								{t.share.createdOn(createdOn)}<br />
+								{t.share.createdOn(created)}<br />
 								{#if expiresOn === null}
 									{t.share.worksForever}
 								{:else if expired}
@@ -198,24 +144,38 @@
 								{/if}<br />
 								{t.share.says(shownName)}
 							</p>
-							<Confirm
-								label={t.share.delete}
-								description={t.share.deleteNamed({ title, created: createdOn })}
-								question={expired ? t.share.deleteExpiredQuestion : t.share.deleteQuestion}
-							>
-								<form
-									method="POST"
-									action="?/delete"
-									use:enhance={deleting.send(async () => {
-										await refreshAll();
-										list?.focus();
-										showToast(expired ? t.share.deletedExpired : t.share.deleted);
-									})}
+							{#if url}<code>{url}</code>{/if}
+							<div class="buttons">
+								{#if url && asked !== id}
+									{#if canSend}
+										<Button aria-label={t.share.sendNamed(link)} onclick={() => send(url, shownName)}>{t.share.send}</Button>
+									{/if}
+									<CopyButton value={url} label={t.share.copy} description={t.share.copyNamed(link)} />
+									<!-- In a tab of its own: the page of visitors has no way back into the app. -->
+									<Button href={url} target="_blank" rel="noreferrer" aria-label={t.share.previewNamed(link)}>
+										{t.share.preview}
+									</Button>
+								{/if}
+								<Confirm
+									label={t.share.delete}
+									description={t.share.deleteNamed(link)}
+									question={expired ? t.share.deleteExpiredQuestion : t.share.deleteQuestion}
+									bind:asking={() => asked === id, (open) => (asked = open ? id : null)}
 								>
-									<input type="hidden" name="id" value={id} />
-									<Button type="submit" variant="danger" disabled={deleting.busy}>{t.share.confirmDelete}</Button>
-								</form>
-							</Confirm>
+									<form
+										method="POST"
+										action="?/delete"
+										use:enhance={deleting.send(async () => {
+											await refreshAll();
+											list?.focus();
+											showToast(expired ? t.share.deletedExpired : t.share.deleted);
+										})}
+									>
+										<input type="hidden" name="id" value={id} />
+										<Button type="submit" variant="danger" disabled={deleting.busy}>{t.share.confirmDelete}</Button>
+									</form>
+								</Confirm>
+							</div>
 						</li>
 					{/each}
 				</ul>
@@ -238,8 +198,7 @@
 		min-width: 0;
 	}
 	.columns > form,
-	.links,
-	.created {
+	.links {
 		display: grid;
 		gap: var(--s4);
 		align-content: start;
@@ -263,29 +222,18 @@
 		padding-top: var(--s4);
 		border-top: 1px solid var(--line);
 	}
-	.created {
-		gap: var(--s3);
-		padding: var(--s4);
-		border: 2px solid var(--ink);
-		border-radius: var(--r-card);
-	}
+	/* The first line is enough to recognise it. To copy it by hand, a click selects all of it. */
 	code {
-		max-width: 100%;
-		padding: var(--s2) var(--s3);
-		border: 1px solid var(--line);
-		border-radius: var(--r-card);
-		background: var(--surface);
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 1;
+		line-clamp: 1;
+		margin-bottom: var(--s3);
+		overflow: hidden;
+		color: var(--muted);
 		font-size: var(--text-small);
-		overflow-wrap: anywhere;
+		word-break: break-all;
 		user-select: all;
-	}
-	.question {
-		font-weight: 600;
-	}
-	.created a {
-		display: flex;
-		align-items: center;
-		min-height: var(--tap);
 	}
 	.buttons {
 		display: flex;
@@ -306,9 +254,14 @@
 		list-style: none;
 	}
 	li {
+		/* Room for the message at the bottom when a new link comes into view. */
+		scroll-margin-bottom: calc(2 * var(--control));
 		padding: var(--s3) 0;
 		border-bottom: 1px solid var(--line);
 		overflow-wrap: anywhere;
+	}
+	h3 {
+		font-size: inherit;
 	}
 	li > p {
 		margin-bottom: var(--s2);

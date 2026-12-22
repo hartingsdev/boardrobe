@@ -292,10 +292,7 @@ test('from the first location to an archived game, every message is German', asy
 	await page.goto('/more/share');
 	await page.getByLabel('Für wen ist der Link?').fill('Silvesterrunde');
 	await button(page, 'Link erstellen').click();
-	await says('Dein Link ist fertig');
-	await button(page, 'Fertig').click();
-	await says('Du hast den Link noch nicht kopiert. Wirklich schließen?');
-	await button(page, 'Trotzdem schließen').click();
+	await says('Link erstellt. Du kannst ihn jetzt kopieren oder teilen.');
 	await button(page, /^Löschen: Silvesterrunde/).click();
 	await button(page, 'Ja, löschen').click();
 	await says('Link gelöscht. Er funktioniert ab sofort nicht mehr.');

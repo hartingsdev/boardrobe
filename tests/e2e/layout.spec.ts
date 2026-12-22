@@ -318,11 +318,8 @@ const AREAS: Area[] = [
 		name: 'Share your shelf, a new link',
 		user: () => fx.empty.location,
 		path: () => '/more/share',
-		prepare: async (page: Page) => {
-			await page.getByRole('button', { name: 'Create link' }).click();
-			await page.getByRole('button', { name: 'Done' }).click();
-		},
-		ready: (page: Page) => page.getByText('You haven’t copied the link yet. Close it anyway?')
+		prepare: (page: Page) => page.getByRole('button', { name: 'Create link' }).click(),
+		ready: (page: Page) => page.getByText('Link created. You can copy or share it now.')
 	},
 	{
 		name: 'Share your shelf, deleting a link',

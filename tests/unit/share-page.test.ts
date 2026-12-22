@@ -15,12 +15,11 @@ function setUp() {
 	const { db, a, b } = testDb();
 	const config = { origin: new URL('https://games.example.org') };
 	vi.mocked(getRuntime).mockReturnValue({ db, config } as unknown as ReturnType<typeof getRuntime>);
-	const send = (action: 'create' | 'delete', fields: Record<string, string>, owner = a, background = true) =>
+	const send = (action: 'create' | 'delete', fields: Record<string, string>, owner = a) =>
 		actions[action]({
 			locals: { ...inEnglish, owner },
 			request: new Request('https://games.example.org/more/share', {
 				method: 'POST',
-				headers: background ? { 'x-sveltekit-action': 'true' } : {},
 				body: new URLSearchParams(fields)
 			})
 		} as unknown as Parameters<(typeof actions)['create']>[0]);
@@ -29,27 +28,27 @@ function setUp() {
 }
 
 describe('the page “Share your shelf”', () => {
-	it('gives the address of a new link in the answer to its form, and never again', async () => {
+	it('gives the owner the address of every link that works, again and again', async () => {
 		const { db, a, send, data } = setUp();
-		const made = (await send('create', { note: 'New year', shownName: 'Kim', lifetime: '7' })) as { url: string };
-		expect(made.url).toMatch(/^https:\/\/games\.example\.org\/s\/[\w-]{43}$/);
-		const token = made.url.split('/').at(-1)!;
+		const made = (await send('create', { note: 'New year', shownName: 'Kim', lifetime: '7' })) as { id: number };
+		const [{ id, token }] = listLinks(db, a);
+		// Which one is new; its address comes with the list.
+		expect(made).toEqual({ id });
 		expect(readerForLink(db, token, new Date())!.shownName).toBe('Kim');
-		const page = await data();
-		expect(JSON.stringify(page)).not.toContain(token);
-		expect(page).toMatchObject({
+		expect(await data()).toEqual({
 			today: '2026-12-20',
-			links: [{ note: 'New year', shownName: 'Kim', created: '2026-12-20', expiresOn: '2026-12-26', expired: false }]
+			links: [{ id, url: `https://games.example.org/s/${token}`, note: 'New year', shownName: 'Kim', created: '2026-12-20', expiresOn: '2026-12-26', expired: false }]
 		});
 		vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
-		expect(await data()).toMatchObject({ links: [{ expired: true }] });
-		expect(listLinks(db, a)).toHaveLength(1);
+		const later = await data();
+		expect(later).toMatchObject({ links: [{ id, url: null, expired: true }] });
+		expect(JSON.stringify(later)).not.toContain(token);
 	});
 
-	it('creates nothing for a form that is not sent in the background, where nobody would see the link', async () => {
-		const { db, a, send } = setUp();
-		await expect(async () => send('create', { lifetime: '7' }, a, false)).rejects.toMatchObject({ status: 400 });
-		expect(listLinks(db, a)).toEqual([]);
+	it('shows a link to nobody but the account that made it', async () => {
+		const { b, send, data } = setUp();
+		await send('create', { lifetime: '7' });
+		expect(await data(b)).toEqual({ today: '2026-12-20', links: [] });
 	});
 
 	it('reports what is wrong with the field it belongs to', async () => {

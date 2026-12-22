@@ -788,14 +788,14 @@ describe('Migration 14: links to the shelf', () => {
 		expect(all()).toEqual(before);
 		expect(rows(db, 'SELECT * FROM share_links')).toEqual([]);
 		// Nobody’s shelf is public because of the update, and from now on both can share.
-		const link = db.prepare("INSERT INTO share_links(account_id, token_hash, created_at) VALUES (?, ?, '2026-12-20T10:00:00.000Z')");
+		const link = db.prepare("INSERT INTO share_links(account_id, token, created_at) VALUES (?, ?, '2026-12-20T10:00:00.000Z')");
 		link.run(a, 'one');
 		link.run(b, 'two');
 		expect(() => link.run(b, 'one')).toThrow(/UNIQUE/);
 		expect(() => link.run(999, 'three')).toThrow(/FOREIGN KEY/);
 		db.prepare('DELETE FROM accounts WHERE id = ?').run(b);
-		expect(rows(db, 'SELECT account_id, token_hash, note, shown_name, expires_on FROM share_links')).toEqual([
-			{ account_id: a, token_hash: 'one', note: null, shown_name: null, expires_on: null }
+		expect(rows(db, 'SELECT account_id, token, note, shown_name, expires_on FROM share_links')).toEqual([
+			{ account_id: a, token: 'one', note: null, shown_name: null, expires_on: null }
 		]);
 		expect(db.pragma('foreign_key_check')).toEqual([]);
 		expect(db.pragma('integrity_check', { simple: true })).toBe('ok');

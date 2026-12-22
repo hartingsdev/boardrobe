@@ -4,6 +4,9 @@ import type { Texts } from '../types.js';
 
 const heading: Texts['shared']['heading'] = (name) => (name ? `Spiele von ${name}` : 'Ein Spieleregal');
 
+const named = (action: string, { title, created }: Parameters<Texts['share']['deleteNamed']>[0]) =>
+	`${action}: ${title}, erstellt am ${formats.day(created)}`;
+
 export const share: Texts['share'] = {
 	title: 'Regal teilen',
 	entry: (links) =>
@@ -20,20 +23,18 @@ export const share: Texts['share'] = {
 	nameHint: `Oben steht dann „${heading('Kim')}“. Ohne Namen steht dort „${heading(null)}“.`,
 	create: 'Link erstellen',
 
-	created: 'Dein Link ist fertig',
-	copyNow: 'Kopiere oder teile ihn jetzt. Aus Sicherheitsgründen zeigt die App ihn nicht noch einmal.',
+	created: 'Link erstellt. Du kannst ihn jetzt kopieren oder teilen.',
 	send: 'Teilen',
 	sendFailed: 'Das Teilen hat nicht geklappt. Kopiere den Link stattdessen.',
+	sendNamed: (link) => named('Teilen', link),
 	copy: 'Link kopieren',
-	done: 'Fertig',
-	notCopied: 'Du hast den Link noch nicht kopiert. Wirklich schließen?',
-	closeAnyway: 'Trotzdem schließen',
-	preview: 'So sieht es für andere aus',
+	copyNamed: (link) => named('Link kopieren', link),
+	preview: 'Vorschau',
+	previewNamed: (link) => named('Vorschau', link),
 
 	links: 'Deine Links',
-	linksText: 'Link verloren? Die App kann ihn nicht noch einmal zeigen. Erstelle einen neuen und lösche den alten.',
 	emptyTitle: 'Noch kein Link',
-	emptyText: 'Sobald du einen erstellst, siehst du hier, wie lange er gilt, und kannst ihn löschen.',
+	emptyText: 'Sobald du einen erstellst, kannst du ihn hier jederzeit kopieren und teilen, sehen, wie lange er gilt, und ihn löschen.',
 	withoutNote: 'Link ohne Notiz',
 	createdOn: (day) => `Erstellt am ${formats.day(day)}`,
 	worksUntil: (day) => `Gilt bis ${formats.day(day)}`,
@@ -41,7 +42,7 @@ export const share: Texts['share'] = {
 	expired: (day) => `Abgelaufen, galt bis ${formats.day(day)}`,
 	says: (name) => `Oben steht „${heading(name)}“`,
 	delete: 'Löschen',
-	deleteNamed: ({ title, created }) => `Löschen: ${title}, erstellt am ${formats.day(created)}`,
+	deleteNamed: (link) => named('Löschen', link),
 	deleteQuestion: 'Diesen Link endgültig löschen? Wer ihn hat, sieht dein Regal dann sofort nicht mehr.',
 	deleteExpiredQuestion: 'Diesen abgelaufenen Link aus der Liste löschen?',
 	confirmDelete: 'Ja, löschen',

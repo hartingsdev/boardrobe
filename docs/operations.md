@@ -135,7 +135,7 @@ The app makes a backup every day at 04:00 Berlin time, including across the chan
 - **Failures are in the log**, with the name of the error and without paths or contents, for example `Backup failed: Error ENOSPC. Next attempt within an hour.` It is repeated every hour until it succeeds. Successes report `Backup 2026-12-19 is finished.`
 - **At startup the app checks `BACKUP_DIR`** and writes it to the log if something is wrong; the app keeps running anyway. If the folder is inside `DATA_DIR/images`, the backup would copy the pictures into themselves, and there are no backups until you change `BACKUP_DIR` and restart. If it is not writable (usually permissions: the process runs as uid 1000), it is retried every hour.
 
-**Protect the backups like the database itself.** They contain all the data: games, notes, player names, plays and the hashes of the keys for AI and API (not the keys themselves). Whoever can read a backup knows the whole household. The app creates its folders readable only by its own user (permissions `700`); do not pass them on, and encrypt them if they leave the server. The sign-ins (sessions) are not in them: after a restore everyone has to sign in again.
+**Protect the backups like the database itself.** They contain all the data: games, notes, player names, plays, the hashes of the keys for AI and API (not the keys themselves) and the **links to a shelf, which work as long as they have not expired or been deleted**. Whoever can read a backup knows the whole household. The app creates its folders readable only by its own user (permissions `700`); do not pass them on, and encrypt them if they leave the server. The sign-ins (sessions) are not in them: after a restore everyone has to sign in again.
 
 ### Restoring
 
@@ -174,7 +174,7 @@ Without Docker (development) you set `DATA_DIR` yourself: `DATA_DIR=./data npm r
 
 Afterwards check that `GET /healthz` reports `200` and that sign-in works; the games and plays must match the numbers the script named. The app applies missing migrations at startup, even on an older backup. The clean-up of orphaned pictures at startup (see “Uploaded pictures”) loses nothing in the process: it never deletes a picture that a game of the restored database points to, and the restored files count as new, so at the earliest after a day; only pictures of games that did not exist in this backup yet are left over.
 
-Keys and links to a shelf are as they were at the time of the backup: one that was deleted since then **works again**, and one created since then is gone. Tell the people who use the app to look at “Connect agent” and “Share your shelf”.
+Keys and links to a shelf are as they were at the time of the backup: one that was deleted since then **works again**, and one created since then is gone. A backup contains the links themselves, so whoever has read it can open these again too. Tell the people who use the app to look at “Connect agent” and “Share your shelf”.
 
 Moving the backups to another machine is something you take care of with your server infrastructure; the app does not do it.
 
@@ -359,7 +359,7 @@ Under “My stuff” → “Share your shelf”, each person can create links (`
 
 - **What visitors get:** of each game on the shelf its title, player count, playing time, the player counts it is best and not great with, and its poster or the small copy of its picture; and a name at the top if the person entered one for the link. Not locations, archived games, plays, people, notes, categories, tags, statistics or anything about the account. Visitors cannot change anything.
 - **How long:** 7 days, 30 days (the suggestion) or without an end. The last day counts in full, in the time zone Europe/Berlin. Deleting a link ends it at once, for the pictures too. A page that is already open stays on the screen until it is loaded again. An account can have 20 links, expired ones included.
-- **The secret:** 256 random bits in the address. The database only has its hash (table `share_links`), so nobody can look a link up again, not even you. Links are not in the data export, and they can be neither created nor deleted over REST or MCP.
+- **The secret:** 256 random bits in the address. The database has the link itself (table `share_links`), unlike keys, so that its owner can copy or share it again at any time under “Share your shelf”. Whoever can read the database or a backup can therefore open these links, but could read the games there anyway. Links are not in the data export, and they can be neither read, created nor deleted over REST or MCP.
 - **Not usable:** expired, deleted, incomplete and invented links all give the same page with status 404, so that nobody learns whether a link ever existed.
 - **Search engines and other sites:** all answers below `/s/` have `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer` and `Cache-Control: private, no-store`. They set no cookie and ignore an existing session. Do not put a cache in front that disregards `Cache-Control`.
 - **Logs:** the app never logs the address. **Your reverse proxy probably does:** whoever reads its access log can open the shelf as long as the link works. Switch logging off for `/s/` (example under “Reverse proxy”) or replace the part after `/s/` before it is written, also in anything that collects logs or statistics in front of the app. If addresses have already been logged, delete these entries, or the links concerned.
@@ -408,7 +408,7 @@ docker exec boardrobe node -e '
 
 Use this command and not a `DELETE` with the program `sqlite3`: that respects the references between the tables only after `PRAGMA foreign_keys = ON`, otherwise the data is left behind without an account. Only the command deletes the pictures too; the app itself never touches folders of accounts that no longer exist. With an access token that is still valid, the next call would create a new, empty account; so look at the list from step 2 once more later.
 
-The data and the hashes of the keys and links stay in the backups until the backups are deleted (the app keeps the last 14; you delete your own yourself). If you restore one of them, the keys and links apply again: repeat this step then.
+The data, the hashes of the keys and the links stay in the backups until the backups are deleted (the app keeps the last 14; you delete your own yourself). If you restore one of them, the keys and links apply again: repeat this step then.
 
 With Compose, it is `docker compose exec boardrobe node -e …` each time.
 

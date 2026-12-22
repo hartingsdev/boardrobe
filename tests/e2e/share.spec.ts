@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { APIRequestContext, Browser } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
@@ -7,7 +6,8 @@ import { picture } from '../support/pictures';
 
 // Links to the shelf: making them, and what somebody without an account gets with one.
 
-const shownLink = (page: Page) => page.locator('code');
+/** The addresses in the list, newest link first. */
+const addresses = (page: Page) => page.locator('code');
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 const entry = (page: Page, name: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: name });
 
@@ -63,7 +63,7 @@ const HEADERS = {
 	vary: 'Accept-Language'
 };
 
-test('from the list of games to a link that is shown once', async ({ page, context, browser }) => {
+test('from the list of games to a link that can be copied again at any time', async ({ page, context, browser }) => {
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	const user = freshUser('share');
 	const key = keyFor(user);
@@ -84,20 +84,22 @@ test('from the list of games to a link that is shown once', async ({ page, conte
 	await page.getByLabel('Who is the link for?').fill('New year');
 	await page.getByLabel('Which name should be at the top?').fill('Kim');
 	await page.getByRole('button', { name: 'Create link' }).click();
-	const link = shownLink(page);
+	await expect(toast(page, 'Link created. You can copy or share it now.')).toBeVisible();
+	const item = entry(page, 'New year');
+	await expect(item.getByRole('heading', { name: 'New year' })).toBeFocused();
+	await expect(page.getByLabel('Who is the link for?')).toHaveValue('');
+	const link = item.locator('code');
 	await expect(link).toHaveText(new RegExp(`^${app}/s/[\\w-]{43}$`));
-	await expect(page.getByRole('region', { name: 'Your link is ready' })).toBeFocused();
 	const url = (await link.textContent())!;
 	const token = url.split('/').at(-1)!;
 	expect(page.url()).not.toContain(token);
 	expect(await page.title()).not.toContain(token);
-	await page.getByRole('button', { name: 'Copy link' }).click();
+	// The next stop for the keyboard; without the sharing of the system, copying comes first.
+	await page.keyboard.press('Tab');
+	await expect(item.getByRole('button', { name: /^Copy link: New year, created on / })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(toast(page, 'Copied.')).toBeVisible();
 	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
-	// Copied, so nothing is asked.
-	await page.getByRole('button', { name: 'Done' }).click();
-	await expect(link).toHaveCount(0);
-	await expect(page.getByLabel('Who is the link for?')).toBeFocused();
-	const item = entry(page, 'New year');
 	await expect(item).toContainText('Works until');
 	await expect(item).toContainText('At the top: “Kim’s games”');
 
@@ -106,11 +108,25 @@ test('from the list of games to a link that is shown once', async ({ page, conte
 	await expect(guest.page.getByRole('heading', { name: 'Kim’s games', level: 1 })).toBeVisible();
 	await expect(guest.page.getByText('Azul')).toBeVisible();
 
-	// Nowhere any more, not even for the owner.
-	await page.reload();
-	await expect(item).toBeVisible();
+	// Any time later, too: copied again, and opened as visitors see it.
+	const again = (await page.reload())!;
+	expect(again.headers()['cache-control']).toBe('private, no-store');
+	await page.evaluate(() => navigator.clipboard.writeText(''));
+	await item.getByRole('button', { name: /^Copy link/ }).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+	const opening = context.waitForEvent('page');
+	await item.getByRole('link', { name: /^Preview: New year, created on / }).click();
+	const preview = await opening;
+	await expect(preview.getByRole('heading', { name: 'Kim’s games', level: 1 })).toBeVisible();
+	expect(preview.url()).toBe(url);
+	expect(await preview.evaluate(() => [document.referrer, window.opener])).toEqual(['', null]);
+	await preview.close();
+
+	// On no other page of the owner.
+	await page.goto('/games');
 	expect(await page.content()).not.toContain(token);
 	await page.goto('/more');
+	expect(await page.content()).not.toContain(token);
 	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('1 link works right now');
 	expect(await (await page.request.get('/more/export/file')).text()).not.toContain(token);
 
@@ -130,26 +146,27 @@ test('from the list of games to a link that is shown once', async ({ page, conte
 	expect(await readFile('.e2e-data/server.log', 'utf8')).not.toContain(token);
 });
 
-test('closing a link that nobody has kept asks first', async ({ page, context }) => {
-	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-	await owner(page);
-	const create = page.getByRole('button', { name: 'Create link' });
-	const done = page.getByRole('button', { name: 'Done' });
-	const question = page.getByText('You haven’t copied the link yet. Close it anyway?');
-	await create.click();
-	await done.click();
-	await expect(question).toBeFocused();
-	await page.getByRole('button', { name: 'Copy link' }).click();
-	await expect(question).toHaveCount(0);
-	await done.click();
-	await expect(shownLink(page)).toHaveCount(0);
+test('a new link comes to the top of the list, into view, with everything to pass it on', async ({ page }) => {
+	const user = freshUser('share');
+	linkFor(user, { note: 'Older' });
+	linkFor(user, { note: 'Newer' });
+	await signInAs(page.context(), user);
+	await page.setViewportSize({ width: 320, height: 640 });
+	await page.goto('/more/share');
+	await page.getByRole('button', { name: 'Create link' }).click();
+	const titles = page.getByRole('main').getByRole('heading', { level: 3 });
+	await expect(titles).toHaveText(['Link without a note', 'Newer', 'Older']);
+	await expect(titles.first()).toBeFocused();
+	await expect(titles.first()).toBeInViewport({ ratio: 1 });
+	// Neither below the edge nor behind the message at the bottom.
+	const [copy, message] = [entry(page, 'Link without a note').getByRole('button', { name: /^Copy link/ }), toast(page, 'Link created.')];
+	const [button, over] = [(await copy.boundingBox())!, (await message.boundingBox())!];
+	expect(button.y + button.height).toBeLessThanOrEqual(over.y);
 
-	await create.click();
-	await done.click();
-	await page.getByRole('button', { name: 'Close anyway' }).click();
-	await expect(shownLink(page)).toHaveCount(0);
-	// Both are in the list, so that a lost one can be deleted.
-	await expect(entry(page, 'Link without a note')).toHaveCount(2);
+	// While one asks whether to delete it, there is nothing else to press by mistake; the others stay as they are.
+	await entry(page, 'Newer').getByRole('button', { name: /^Delete/ }).click();
+	await expect(entry(page, 'Newer').getByRole('button')).toHaveText(['Cancel', 'Yes, delete']);
+	await expect(entry(page, 'Older').getByRole('button', { name: /^Copy link/ })).toBeVisible();
 });
 
 test('the sharing of the system gets the link; without it there is only copying', async ({ page }) => {
@@ -168,45 +185,49 @@ test('the sharing of the system gets the link; without it there is only copying'
 	await owner(page);
 	await page.getByLabel('Which name should be at the top?').fill('Kim');
 	await page.getByRole('button', { name: 'Create link' }).click();
-	const url = await shownLink(page).textContent();
-	const share = page.getByRole('button', { name: 'Share', exact: true });
-	await refuse('NotAllowedError');
-	await share.click();
-	await expect(toast(page, 'Sharing didn’t work. Copy the link instead.')).toBeVisible();
-	// Neither that nor closing the choice of apps counts as shared.
-	await refuse('AbortError');
-	await share.click();
-	await page.getByRole('button', { name: 'Done' }).click();
-	await expect(page.getByText('You haven’t copied the link yet.')).toBeVisible();
-	await page.getByRole('button', { name: 'Close anyway' }).click();
-
-	await refuse('');
+	await expect(addresses(page)).toHaveCount(1);
 	await page.getByRole('button', { name: 'Create link' }).click();
-	await share.click();
+	await expect(addresses(page)).toHaveCount(2);
+	const [newer, older] = await addresses(page).allTextContents();
+	const share = page.getByRole('button', { name: /^Share: Link without a note, created on / });
+	await refuse('NotAllowedError');
+	await share.first().click();
+	await expect(toast(page, 'Sharing didn’t work. Copy the link instead.')).toBeVisible();
+	await page.getByRole('button', { name: 'Dismiss message' }).click();
+	// Closing the choice of apps is no failure.
+	await refuse('AbortError');
+	await share.first().click();
+	await expect(toast(page, 'Sharing didn’t work.')).toHaveCount(0);
+
+	// Each button shares its own link, as often as you like.
+	await refuse('');
+	await share.last().click();
+	await share.first().click();
+	await share.last().click();
+	const kims = { url: older, title: 'Kim’s games' };
 	expect(await page.evaluate(() => (window as unknown as { shared: unknown[] }).shared)).toEqual([
-		{ url: await shownLink(page).textContent(), title: 'A shelf of games' }
+		kims,
+		{ url: newer, title: 'A shelf of games' },
+		kims
 	]);
-	expect(await shownLink(page).textContent()).not.toBe(url);
-	await page.getByRole('button', { name: 'Done' }).click();
-	await expect(shownLink(page)).toHaveCount(0);
 
 	await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
 	await page.reload();
-	await page.getByRole('button', { name: 'Create link' }).click();
-	await expect(shownLink(page)).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Copy link/ })).toHaveCount(2);
 	await expect(share).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Copy link' })).toBeVisible();
 });
 
-test('without the request in the background no link is created', async ({ page }) => {
+test('a form sent without JavaScript creates a link, too; a key cannot', async ({ page, browser }) => {
 	const user = await owner(page);
-	const response = await page.request.post('/more/share?/create', {
-		headers: { origin: app, accept: 'text/html' },
-		form: { note: 'Lost', shownName: '', lifetime: '7' }
-	});
-	expect(response.status()).toBe(400);
-	expect(await response.text()).not.toMatch(/\/s\/[\w-]{43}/);
-	expect(withDb((db) => db.prepare("SELECT COUNT(*) FROM share_links WHERE note = 'Lost'").pluck().get())).toBe(0);
+	const plain = await browser.newContext({ baseURL: app, javaScriptEnabled: false });
+	await signInAs(plain, user);
+	const old = await plain.newPage();
+	await old.goto('/more/share');
+	await old.getByLabel('Who is the link for?').fill('Sent plainly');
+	await old.getByRole('button', { name: 'Create link' }).click();
+	await expect(entry(old, 'Sent plainly').locator('code')).toHaveText(/\/s\/[\w-]{43}$/);
+	expect(old.url()).not.toContain('/s/');
+	await plain.close();
 	// A key can read and change everything, but not make it public: there is no such address.
 	const key = keyFor(user);
 	for (const path of ['/links', '/share', '/share-links']) {
@@ -223,6 +244,10 @@ test('an expired link says so in the list and can be removed', async ({ page }) 
 	await expect(page.getByRole('link', { name: /Share your shelf/ })).toContainText('Show what you have with a link');
 	await page.goto('/more/share');
 	await expect(entry(page, 'Holiday')).toContainText('Expired, worked until 7 Jan 2026');
+	// There is nothing left to copy or open.
+	await expect(entry(page, 'Holiday').getByRole('button')).toHaveText(['Delete']);
+	await expect(entry(page, 'Holiday').getByRole('link')).toHaveCount(0);
+	expect(await page.content()).not.toContain(path.slice(3));
 	expect((await page.request.get(path)).status()).toBe(404);
 	await entry(page, 'Holiday').getByRole('button', { name: /^Delete/ }).click();
 	await expect(page.getByText('Remove this expired link from the list?')).toBeVisible();
@@ -336,8 +361,7 @@ test('every link that does not work gives the same page, whatever the reason', a
 	const { user, azul, archived } = await shelf();
 	const [works, deleted] = [linkFor(user), linkFor(user)];
 	const expired = linkFor(user, { shownName: 'Kim', lifetime: '7', now: new Date('2026-01-01T12:00:00Z') });
-	const hash = createHash('sha256').update(deleted.slice(3)).digest('hex');
-	expect(withDb((db) => db.prepare('DELETE FROM share_links WHERE token_hash = ?').run(hash).changes)).toBe(1);
+	expect(withDb((db) => db.prepare('DELETE FROM share_links WHERE token = ?').run(deleted.slice(3)).changes)).toBe(1);
 	const links = {
 		deleted,
 		expired,

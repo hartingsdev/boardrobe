@@ -1,6 +1,6 @@
 // Links that show the shelf of an account to whoever has them, without an account of their own. Only the pages of the
 // owner create and delete them, never REST or MCP: a key must not be able to make data public.
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { Database } from '#lib/server/db.js';
 // Relative, because tests/e2e loads this module without Vite, where no `#lib` is resolved.
 import { todayInBerlin } from '../../shared/dates.js';
@@ -13,6 +13,8 @@ import { accountOf, readerOf, type GrantedReader, type Owner } from '../scope.js
 
 export interface ShareLink {
 	id: number;
+	/** The secret in its address. Only for the page on which the owner copies it: never for a log, the export, REST or MCP. */
+	token: string;
 	/** Whom it is for; only for the owner. */
 	note: string | null;
 	/** The name visitors see, if the owner gave one. */
@@ -30,14 +32,11 @@ export interface SharedShelf {
 
 // 32 random bytes are 43 characters in base64url.
 const FORMAT = /^[A-Za-z0-9_-]{43}$/;
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
 /** Whether a link with this last day is over. */
 export const isOver = (expiresOn: string | null, today: string): boolean => expiresOn !== null && expiresOn < today;
 
-/**
- * Creates a link from what the form sent (see `linkInputSchema`). `token` exists only here; only its hash is stored.
- */
+/** Creates a link from what the form sent (see `linkInputSchema`). */
 export function createLink(db: Database, owner: Owner, input: unknown, now: Date): { id: number; token: string } {
 	const { note, shownName, lifetime } = parseInput(linkInputSchema, input);
 	const token = randomBytes(32).toString('base64url');
@@ -45,8 +44,8 @@ export function createLink(db: Database, owner: Owner, input: unknown, now: Date
 		const count = db.prepare('SELECT COUNT(*) FROM share_links WHERE account_id = ?').pluck().get(accountOf(owner)) as number;
 		if (count >= MAX_LINKS) throw new DomainError('conflict', problem('linksTooMany', MAX_LINKS));
 		const { lastInsertRowid } = db.prepare(
-			'INSERT INTO share_links (account_id, token_hash, note, shown_name, created_at, expires_on) VALUES (?, ?, ?, ?, ?, ?)'
-		).run(accountOf(owner), hashToken(token), note, shownName, now.toISOString(), lastDay(lifetime, todayInBerlin(now)));
+			'INSERT INTO share_links (account_id, token, note, shown_name, created_at, expires_on) VALUES (?, ?, ?, ?, ?, ?)'
+		).run(accountOf(owner), token, note, shownName, now.toISOString(), lastDay(lifetime, todayInBerlin(now)));
 		return Number(lastInsertRowid);
 	}).immediate();
 	return { id, token };
@@ -56,7 +55,7 @@ export function createLink(db: Database, owner: Owner, input: unknown, now: Date
 export const listLinks = (db: Database, owner: Owner): ShareLink[] =>
 	db
 		.prepare(
-			`SELECT id, note, shown_name AS shownName, created_at AS createdAt, expires_on AS expiresOn
+			`SELECT id, token, note, shown_name AS shownName, created_at AS createdAt, expires_on AS expiresOn
 			 FROM share_links WHERE account_id = ? ORDER BY id DESC`
 		)
 		.all(accountOf(owner)) as ShareLink[];
@@ -75,8 +74,8 @@ export function deleteLink(db: Database, owner: Owner, id: number): void {
 export function readerForLink(db: Database, token: string, now: Date): SharedShelf | null {
 	if (!FORMAT.test(token)) return null;
 	const row = db
-		.prepare('SELECT account_id, shown_name AS shownName, expires_on AS expiresOn FROM share_links WHERE token_hash = ?')
-		.get(hashToken(token)) as { account_id: number; shownName: string | null; expiresOn: string | null } | undefined;
+		.prepare('SELECT account_id, shown_name AS shownName, expires_on AS expiresOn FROM share_links WHERE token = ?')
+		.get(token) as { account_id: number; shownName: string | null; expiresOn: string | null } | undefined;
 	if (!row || isOver(row.expiresOn, todayInBerlin(now))) return null;
 	return { reader: readerOf(row.account_id), shownName: row.shownName };
 }

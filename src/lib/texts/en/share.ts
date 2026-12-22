@@ -4,6 +4,14 @@ import { formats } from './formats.js';
 /** What visitors see at the top of the shared page. */
 const heading = (name: string | null) => (name ? `${name}’s games` : 'A shelf of games');
 
+/** What tells the links apart: the note, or the text for none, and the day. */
+interface NamedLink {
+	title: string;
+	created: string;
+}
+/** Name of a button that every link in the list has. */
+const named = (action: string, { title, created }: NamedLink) => `${action}: ${title}, created on ${formats.day(created)}`;
+
 /** The page “Share your shelf” with the links. */
 export const share = {
 	title: 'Share your shelf',
@@ -22,20 +30,18 @@ export const share = {
 	nameHint: `The page then says “${heading('Kim')}”. Without a name it says “${heading(null)}”.`,
 	create: 'Create link',
 
-	created: 'Your link is ready',
-	copyNow: 'Copy or share it now. For security, the app won’t show it again.',
+	created: 'Link created. You can copy or share it now.',
 	send: 'Share',
 	sendFailed: 'Sharing didn’t work. Copy the link instead.',
+	sendNamed: (link: NamedLink) => named('Share', link),
 	copy: 'Copy link',
-	done: 'Done',
-	notCopied: 'You haven’t copied the link yet. Close it anyway?',
-	closeAnyway: 'Close anyway',
-	preview: 'See what others see',
+	copyNamed: (link: NamedLink) => named('Copy link', link),
+	preview: 'Preview',
+	previewNamed: (link: NamedLink) => named('Preview', link),
 
 	links: 'Your links',
-	linksText: 'Lost a link? The app can’t show it again. Create a new one and delete the old one.',
 	emptyTitle: 'No link yet',
-	emptyText: 'Once you create one, you can see here how long it works, and delete it.',
+	emptyText: 'Once you create one, you can copy and share it here at any time, see how long it works, and delete it.',
 	withoutNote: 'Link without a note',
 	createdOn: (day: string) => `Created on ${formats.day(day)}`,
 	worksUntil: (day: string) => `Works until ${formats.day(day)}`,
@@ -43,8 +49,7 @@ export const share = {
 	expired: (day: string) => `Expired, worked until ${formats.day(day)}`,
 	says: (name: string | null) => `At the top: “${heading(name)}”`,
 	delete: 'Delete',
-	deleteNamed: ({ title, created }: { title: string; created: string }) =>
-		`Delete: ${title}, created on ${formats.day(created)}`,
+	deleteNamed: (link: NamedLink) => named('Delete', link),
 	deleteQuestion: 'Delete this link for good? Whoever has it can no longer see your shelf from then on.',
 	deleteExpiredQuestion: 'Remove this expired link from the list?',
 	confirmDelete: 'Yes, delete',
