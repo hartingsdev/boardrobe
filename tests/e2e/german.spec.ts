@@ -377,6 +377,43 @@ test.describe('The choice of a language', () => {
 		expect(sent).toBe(1);
 	});
 
+	test('reaches an open tab with its next page, and a rejected form keeps its inputs', async ({ page, context }) => {
+		const user = freshUser('language-tabs');
+		await restOk(keyFor(user), 'POST', '/locations', { name: 'Zuhause' }, 201);
+		await signInAs(context, user);
+		const other = await context.newPage();
+		await other.goto('/more');
+		await page.goto('/games');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		await choose(other, 'English');
+		await expect(at(other)).toHaveText('My stuff');
+		const link = (name: string) => page.getByRole('navigation').getByRole('link', { name }).filter({ visible: true }).first();
+		// Hovering loads ahead, but leaves the page as it is.
+		await Promise.all([page.waitForResponse(/diary\/__data\.json/), link('Tagebuch').hover()]);
+		await expect(at(page)).toHaveText('Spiele');
+		await link('Tagebuch').click();
+		await expect(at(page)).toHaveText('Diary');
+		await expect(page).toHaveURL(/\/diary$/);
+		await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+		await page.goBack();
+		await expect(at(page)).toHaveText('Games');
+
+		await page.goto('/games/new');
+		await page.waitForFunction(() => window.earlySubmits === undefined);
+		await page.getByLabel('Title').fill('Azul');
+		// Rejected by the server: more players at least than at most.
+		await page.locator('[name=minPlayers]').fill('5');
+		await page.locator('[name=maxPlayers]').fill('2');
+		await choose(other, 'Deutsch');
+		await expect(at(other)).toHaveText('Meins');
+		await page.locator('form').getByRole('button', { name: 'Add game' }).click();
+		await expect(page.getByLabel('Titel')).toHaveValue('Azul');
+		await expect(page.getByText(/Deine Eingaben sind noch da/)).toBeVisible();
+		await page.locator('form').getByRole('button', { name: 'Spiel hinzufügen' }).click();
+		await expect(page.locator('[aria-invalid=true]').first()).toBeVisible();
+		await expectGerman(page);
+	});
+
 	test('keeps the draft of a form', async ({ page }) => {
 		const user = freshUser('language-draft');
 		await restOk(keyFor(user), 'POST', '/locations', { name: 'Zuhause' }, 201);
