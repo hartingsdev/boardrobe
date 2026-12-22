@@ -185,6 +185,15 @@ export const problems = {
 	keyLifetime: 'Choose how long the key should work.',
 	keyLastDay: 'Pick the last day on which the key should work.',
 
+	// Links to the shelf
+	linkMissing: 'This link doesn’t exist.',
+	linkNoteTooLong: tooLong('note'),
+	linkNameTooLong: tooLong('name'),
+	linkLifetime: 'Choose how long the link should work.',
+	linksTooMany: (max: number) => `You already have ${max} links. Delete one before you create another.`,
+	/** For whoever opens a link that does not work. It says the same whatever the reason is. */
+	linkUnavailable: 'This link has expired, was deleted or is incomplete. Ask whoever sent it to you.',
+
 	...pictureProblems,
 
 	// Pages

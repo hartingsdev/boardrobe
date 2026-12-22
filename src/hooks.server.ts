@@ -1,6 +1,7 @@
 import { building, dev } from '$app/env';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
+import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { bodyLimitProblem, limitBody } from '#lib/server/body-limit.js';
@@ -18,6 +19,13 @@ import { problem as about } from '#lib/texts/problem.js';
 const IMAGE_ROUTE = '/(app)/games/[id]/image';
 
 /**
+ * Everything behind a link to a shelf (src/routes/s): the only pages with data of an account that need no session. By
+ * route, because `/%73/…` leads there as well, and by path, because an address that cannot even be read has no route.
+ */
+const isShared = ({ route, url }: Pick<RequestEvent, 'route' | 'url'>) =>
+	(route.id?.startsWith('/s/') ?? false) || /^\/s(?:\/|$)/.test(url.pathname);
+
+/**
  * Runs once when the server starts. Configuration and database (with its migrations) are opened here,
  * not on the first request: if something is wrong, the server does not start. The process exits with an
  * error code, and the message names the faulty variables (never values). During the build there is
@@ -26,8 +34,8 @@ const IMAGE_ROUTE = '/(app)/games/[id]/image';
  * then answers with 500, and the console gives the reason each time. The `handle` below does not run at
  * all in that case.
  *
- * After that the daily backup begins, and orphaned pictures are removed. The development server does
- * neither: it reloads this module on every change and would end up with several schedules.
+ * After that expired links are deleted, the daily backup begins, and orphaned pictures are removed. The
+ * development server does none of this: it reloads this module on every change and would end up with several schedules.
  */
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -35,6 +43,7 @@ export const init: ServerInit = async () => {
 	if (dev) return;
 	const database = runtime.db.pragma('user_version', { simple: true });
 	console.log(`Boardrobe ${APP_VERSION}, database version ${database}`);
+	cleanUpLinks(runtime.db);
 	startBackups(runtime);
 	cleanUpImages(runtime);
 	// If the limit of the Node server is too low for pictures, nobody would notice until they upload one.
@@ -45,7 +54,8 @@ export const init: ServerInit = async () => {
 /**
  * Loads the language and its texts into `event.locals` and the session into `event.locals.owner`, and protects all
  * pages under `(app)`. `/auth`, `/healthz`, `/api`, `/mcp` and `/.well-known` are outside `(app)` and control access to
- * themselves.
+ * themselves. So does `/s`, the pages behind a link to a shelf: there the session is not even looked at, so that
+ * whoever is signed in sees what everybody with the link sees. tests/unit/hooks.test.ts lists all that is open.
  */
 export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.owner = null;
@@ -54,7 +64,8 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// nobody has a session: pages under (app) redirect to the sign-in, which reports the error, and /healthz
 	// reports it itself (503), instead of this function crashing.
 	const runtime = tryRuntime();
-	const token = runtime && event.cookies.get(sessionCookieName(runtime.config));
+	const shared = isShared(event);
+	const token = runtime && !shared && event.cookies.get(sessionCookieName(runtime.config));
 	if (runtime && token) event.locals.owner = accountForSession(runtime.db, token, new Date());
 	const { owner } = event.locals;
 	// If reading the session or the choice fails, there is no language yet, and the error page is in English as a whole:
@@ -73,10 +84,13 @@ export const handle: Handle = async ({ event, resolve }) => {
 	/** The language of the page as a whole, in src/app.html. */
 	const transformPageChunk = ({ html }: { html: string }) => html.replace('<html lang="%lang%"', `<html lang="${language}"`);
 	const isPrivate = event.route.id?.startsWith('/(app)') ?? false;
+	// An address that cannot be decoded would get SvelteKit's own page. It is a broken link like any other.
+	if (shared && event.route.id === null) return behindLink(await event.fetch('/s/-'));
 	const response =
 		isPrivate && event.locals.owner === null
 			? signedOut(event)
 			: await translateErrorPage(await resolve(event, { transformPageChunk }), event.locals);
+	if (shared) return behindLink(response);
 	// Pages and data of an account belong in no cache, not even the browser's. The browser may keep only a
 	// picture (whose address contains its identifier), and only if the route itself has said so.
 	const keep = event.route.id === IMAGE_ROUTE && response.ok && response.headers.has('cache-control');
@@ -85,6 +99,23 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if (event.route.id === null || event.route.id.startsWith('/auth/')) response.headers.append('vary', 'Accept-Language, Cookie');
 	return response;
 };
+
+/**
+ * An answer behind a link to a shelf. No cache keeps it, or it would still be there after the link is deleted; no search
+ * engine lists it; and the address, which contains the secret, is not passed on to sites that the page links to.
+ *
+ * SvelteKit gives a few answers before `handle` runs, and they lack these headers: the redirect (308) for a slash after
+ * the address of a picture, the refusal (403) of a form or a writing request from elsewhere, and a request it cannot
+ * read (400). None of them looks at the link, and none contains its secret or anything of a shelf.
+ */
+function behindLink(response: Response): Response {
+	const { headers } = response;
+	headers.set('cache-control', 'private, no-store');
+	headers.set('referrer-policy', 'no-referrer');
+	headers.set('x-robots-tag', 'noindex, nofollow');
+	headers.set('vary', 'Accept-Language');
+	return response;
+}
 
 /** The answer to pages under `(app)` when nobody is signed in: off to the sign-in. */
 function signedOut(event: RequestEvent): Response {

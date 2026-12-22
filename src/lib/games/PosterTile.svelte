@@ -3,36 +3,46 @@
 	import { rating } from '#lib/games/rating.js';
 	import Poster from '#lib/games/Poster.svelte';
 	import Words from '#lib/games/Words.svelte';
-	import type { Game } from '#lib/shared/types.js';
+	import type { ShelfGame } from '#lib/games/shelves.js';
+	import type { PosterSource } from '#lib/shared/poster-source.js';
 	import { useTexts } from '#lib/texts/context.js';
 
 	const t = useTexts();
 
 	interface Props {
-		game: Game;
-		href: string;
+		game: ShelfGame & PosterSource & { imageId: string | null };
+		/** The page of the game; without one the tile leads nowhere. */
+		href?: string;
 		/** Chosen number of players, 0 for none. */
 		players: number;
 		/** Its locations, if the game is not at the main location; otherwise empty. */
-		elsewhere: string[];
+		elsewhere?: string[];
+		/** See `Poster`. */
+		address?: string | null;
 	}
 
-	let { game, href, players, elsewhere }: Props = $props();
+	let { game, href, players, elsewhere = [], address }: Props = $props();
 
 	const known = $derived(rating(game, players));
 	const advice = $derived(known && t.facts.advice({ rating: known, players }));
 </script>
 
-<a id="game-{game.id}" {href} data-sveltekit-reset="false">
-	<span class="picture"><Poster {game} /></span>
+{#snippet content()}
+	<span class="picture"><Poster {game} {address} /></span>
 	<b><Words text={game.title} names /></b>
 	<span class="facts"><Words text={t.facts.short(game)} /></span>
 	{#if advice}<span class="advice"><Words text={advice} /></span>{/if}
 	{#if elsewhere.length}<span class="facts"><Words text={t.games.elsewhere(elsewhere)} names /></span>{/if}
-</a>
+{/snippet}
+
+{#if href}
+	<a class="tile" id="game-{game.id}" {href} data-sveltekit-reset="false">{@render content()}</a>
+{:else}
+	<div class="tile">{@render content()}</div>
+{/if}
 
 <style>
-	a {
+	.tile {
 		display: block;
 		min-width: 0;
 		border-radius: var(--r-image);

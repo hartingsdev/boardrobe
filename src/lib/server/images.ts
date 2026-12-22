@@ -22,7 +22,7 @@ import { englishText, problem, type PictureProblem } from '#lib/texts/problem.js
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
 import { DomainError } from '#lib/server/domain/errors.js';
-import { accountOf, type Owner } from '#lib/server/scope.js';
+import { accountOf, sharedAccountOf, type GrantedReader, type Owner } from '#lib/server/scope.js';
 
 export type ImageConfig = Pick<Config, 'dataDir'>;
 
@@ -148,11 +148,12 @@ async function convert(bytes: Uint8Array): Promise<Record<ImageSize, Buffer>> {
 	});
 }
 
-const accountFolder = (config: ImageConfig, owner: Owner): string => {
+const folderOf = (config: ImageConfig, id: number): string => {
 	// Only a number becomes part of the path.
-	if (!Number.isSafeInteger(accountOf(owner)) || accountOf(owner) < 1) throw new Error('Invalid account id');
-	return join(config.dataDir, 'images', String(accountOf(owner)));
+	if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid account id');
+	return join(config.dataDir, 'images', String(id));
 };
+const accountFolder = (config: ImageConfig, owner: Owner): string => folderOf(config, accountOf(owner));
 const fileName = (imageId: string, size: ImageSize, temporary = false) =>
 	`${temporary ? TEMP_PREFIX : ''}${imageId}-${size}.webp`;
 
@@ -272,12 +273,34 @@ export async function readImage(
 	if (current === null || !ID.test(current) || (imageId !== undefined && imageId !== current)) {
 		throw new DomainError('not_found', problem('pictureMissing'));
 	}
+	return readPicture(join(accountFolder(config, owner), fileName(current, size)));
+}
+
+/** The content of a picture’s file; `not_found` if it is missing. */
+async function readPicture(path: string): Promise<Buffer> {
 	try {
-		return await readFile(join(accountFolder(config, owner), fileName(current, size)));
+		return await readFile(path);
 	} catch (failure) {
 		if ((failure as NodeJS.ErrnoException).code === 'ENOENT') throw new DomainError('not_found', problem('pictureMissing'));
 		throw failure;
 	}
+}
+
+/**
+ * A picture for somebody who was let in by a link: only the small size, which is all the shared page shows, and only
+ * if it is the current picture of a game on the shelf. Anything else gives `not_found`.
+ */
+export async function readSharedImage(
+	db: Database,
+	config: ImageConfig,
+	viewer: GrantedReader,
+	imageId: string
+): Promise<Buffer> {
+	const shown = db
+		.prepare('SELECT 1 FROM games WHERE account_id = ? AND image_id = ? AND archived_at IS NULL')
+		.get(sharedAccountOf(viewer), imageId);
+	if (!shown || !ID.test(imageId)) throw new DomainError('not_found', problem('pictureMissing'));
+	return readPicture(join(folderOf(config, sharedAccountOf(viewer)), fileName(imageId, 'small')));
 }
 
 /** Removes the picture of the game. Without a picture nothing happens; a game that is unknown or belongs to someone else gives `not_found`. */

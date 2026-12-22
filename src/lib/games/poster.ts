@@ -1,8 +1,8 @@
 // The drawn poster of a game. Pure logic, also runs in the browser: import nothing from `src/lib/server`
 // and no Node modules.
 import { SCENES, type Random } from '#lib/games/scenes.js';
-import type { PosterSource } from '#lib/shared/poster-source.js';
-import { MOTIFS, textKey, type Game, type MotifName } from '#lib/shared/types.js';
+import { colorOf, sceneOf, type PosterSource } from '#lib/shared/poster-source.js';
+import { MOTIFS, type Game, type MotifName } from '#lib/shared/types.js';
 
 /** A palette: five colours of the scene and the colours for text and button on an area in the sky colour. */
 export interface Palette {
@@ -29,76 +29,8 @@ export const PALETTES: readonly Palette[] = [
 	{ sky: '#DCCBF7', accent: '#FFB020', middle: '#7A4FC9', dark: '#2C1A54', light: '#FFFFFF', ink: '#2C1A54', button: '#2C1A54', onButton: '#ffffff' }
 ];
 
-/** For each motif its palette (position in `PALETTES`) when no colour is chosen. */
-const MOTIF_PALETTES: Record<MotifName, number> = {
-	mountains: 1,
-	bird: 0,
-	planet: 3,
-	mars: 3,
-	tiles: 1,
-	factory: 2,
-	castle: 4,
-	island: 6,
-	agents: 5,
-	pyramid: 2,
-	crown: 6,
-	tree: 5,
-	dice: 0,
-	pencil: 7,
-	meeples: 7,
-	globe: 3,
-	cauldron: 2,
-	field: 4,
-	moon: 3,
-	gem: 7,
-	train: 1
-};
-
-/** Beginning of a tag or category and the scene for it, when no motif is set. People write them in English or German. */
-const KINDS: [start: string, scene: MotifName][] = [
-	['tile', 'tiles'],
-	['card', 'crown'],
-	['trick', 'moon'],
-	['coop', 'globe'],
-	['co-op', 'globe'],
-	['building', 'island'],
-	['word', 'pencil'],
-	['econom', 'factory'],
-	['dice', 'dice'],
-	['strateg', 'field'], // also “Strategie”
-	['luck', 'cauldron'],
-	['push your luck', 'cauldron'],
-	['push-your-luck', 'cauldron'],
-	['game of chance', 'cauldron'],
-	['legespiel', 'tiles'],
-	['plättchen', 'tiles'],
-	['karten', 'crown'],
-	['stich', 'moon'],
-	['koop', 'globe'],
-	['aufbau', 'island'],
-	['wort', 'pencil'],
-	['wirtschaft', 'factory'],
-	['würfel', 'dice'],
-	['glück', 'cauldron']
-];
-
-/** The scene of a game: its motif, otherwise that of the first known tag or category, otherwise meeples. */
-export function sceneOf(game: Pick<Game, 'motif' | 'categories' | 'tags'>): MotifName {
-	if (game.motif) return game.motif;
-	// Tags first: “Drafting” or “Card game” says more about the picture than “Strategy”.
-	for (const label of [...game.tags, ...game.categories]) {
-		const key = textKey(label);
-		const kind = KINDS.find(([start]) => key.startsWith(start));
-		if (kind) return kind[1];
-	}
-	return 'meeples';
-}
-
-/** The palette of a game: the chosen one, otherwise that of its motif, otherwise a fixed one by its number. */
-export function paletteOf(game: Pick<Game, 'id' | 'motif' | 'color'>): Palette {
-	if (game.color !== null) return PALETTES[game.color - 1];
-	return PALETTES[game.motif ? MOTIF_PALETTES[game.motif] : game.id % PALETTES.length];
-}
+/** The palette of a game, see `colorOf`. */
+export const paletteOf = (game: Pick<Game, 'id' | 'motif' | 'color'>): Palette => PALETTES[colorOf(game) - 1];
 
 /** Random numbers that depend only on the text: the same text always gives the same sequence. */
 function seeded(text: string): Random {

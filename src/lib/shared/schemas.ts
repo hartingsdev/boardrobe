@@ -3,6 +3,7 @@
 // message of the schema is the English sentence for it, which REST and MCP pass on.
 import { z } from 'zod';
 import { englishText, problem, type Problem } from '../texts/problem.js';
+import { LINK_LIFETIMES, LINK_NAME_MAX, LINK_NOTE_MAX } from './share-link.js';
 import {
 	COMPLEXITIES,
 	ESTIMABLE,
@@ -341,3 +342,17 @@ export const playObjectSchema = playObject;
 export const playInputPatchSchema: z.ZodType<PlayPatch> = playObject
 	.omit({ requestId: true })
 	.partial();
+
+const linkText = (max: number, tooLong: Problem) =>
+	z
+		.string()
+		.trim()
+		.max(max, say(tooLong))
+		.transform((value) => (isVisible(value) ? value : null));
+
+/** What the form for a link to the shelf sends. Without a visible character a text counts as empty. */
+export const linkInputSchema = z.object({
+	note: linkText(LINK_NOTE_MAX, problem('linkNoteTooLong', LINK_NOTE_MAX)),
+	shownName: linkText(LINK_NAME_MAX, problem('linkNameTooLong', LINK_NAME_MAX)),
+	lifetime: z.enum(LINK_LIFETIMES, say(problem('linkLifetime')))
+});

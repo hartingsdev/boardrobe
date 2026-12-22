@@ -1,5 +1,6 @@
 import { basename } from 'node:path';
 import { todayInBerlin } from '#lib/shared/dates.js';
+import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { checkBackupDir, errorName, listBackups, runBackup, type BackupConfig } from '#lib/server/backup.js';
 import type { Database } from '#lib/server/db.js';
 
@@ -124,6 +125,8 @@ let current: BackupSchedule | undefined;
  * Starts the daily backup when the server starts. If `BACKUP_DIR` lies inside the pictures, this is
  * reported and nothing is backed up; the app keeps running. A folder that cannot be written to is
  * reported as well; every run there fails and is repeated, in case that changes.
+ *
+ * Expired links to a shelf are deleted before each run, so that they are not in the backup either.
  */
 export function startBackups({ db, config }: { db: Database; config: BackupConfig }): BackupSchedule {
 	current?.stop();
@@ -150,7 +153,10 @@ export function startBackups({ db, config }: { db: Database; config: BackupConfi
 			}
 			if (stopped) return;
 			schedule = startBackupSchedule({
-				run: (now) => runBackup(db, config, now, { log: console }),
+				run: (now) => {
+					cleanUpLinks(db, now);
+					return runBackup(db, config, now, { log: console });
+				},
 				newestBackup: async () => (await listBackups(config.backupDir))[0] ?? null,
 				log: console
 			});

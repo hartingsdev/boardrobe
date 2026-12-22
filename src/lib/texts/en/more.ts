@@ -126,7 +126,7 @@ export const archive = {
 
 export const exporting = {
 	title: 'Save a copy',
-	text: 'One file with everything you entered: places, people, games including the archive, and all plays. It is in JSON format, so other programs can read it. Your keys are not in it, and for your own pictures it only says which games have one.',
+	text: 'One file with everything you entered: places, people, games including the archive, and all plays. It is in JSON format, so other programs can read it. Your keys and your links for sharing are not in it, and for your own pictures it only says which games have one.',
 	download: 'Download file'
 };
 

@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { listLinks } from '#lib/server/auth/links.js';
 import { chooseLanguage, chosenLanguage } from '#lib/server/domain/account.js';
 import { CATEGORIES, TAGS, listLabels } from '#lib/server/domain/labels.js';
 import { searchGames } from '#lib/server/domain/games.js';
@@ -20,7 +21,9 @@ export const load: PageServerLoad = ({ locals }) => {
 		tags: listLabels(TAGS, db, owner).map(({ name }) => name),
 		/** Counted here: a game kept at several locations is in the number of each. */
 		shelved: searchGames(db, owner, {}).length,
-		archived: searchGames(db, owner, { archived: true }).length
+		archived: searchGames(db, owner, { archived: true }).length,
+		/** Links to the shelf that work. */
+		links: listLinks(db, owner, new Date()).length
 	};
 };
 

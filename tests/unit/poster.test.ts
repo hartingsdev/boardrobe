@@ -1,5 +1,6 @@
 import { describe, expect, it, test } from 'vitest';
-import { featuredPosters, paletteOf, PALETTES, posterStyle, posterSvg, samplePoster, sceneOf } from '#lib/games/poster.js';
+import { featuredPosters, paletteOf, PALETTES, posterStyle, posterSvg, samplePoster } from '#lib/games/poster.js';
+import { sceneOf } from '#lib/shared/poster-source.js';
 import { posterOf } from '#lib/shared/poster-source.js';
 import { SCENES } from '#lib/games/scenes.js';
 import { MOTIFS, type Game, type MotifName } from '#lib/shared/types.js';

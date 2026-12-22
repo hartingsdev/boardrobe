@@ -4,14 +4,16 @@ import { parseSync } from 'vite';
 import { describe, expect, it } from 'vitest';
 import type { Database } from '#lib/server/db.js';
 import { createKey, listKeys, revokeKey } from '#lib/server/auth/keys.js';
+import { createLink, deleteLink, listLinks, listLinksWithToken } from '#lib/server/auth/links.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { exportAccount } from '#lib/server/domain/export.js';
 import { createGame, deleteGame, getGame, searchGames, updateGame } from '#lib/server/domain/games.js';
 import { allPlayers, createPlayer } from '#lib/server/domain/players.js';
 import { createPlay, listPlays } from '#lib/server/domain/plays.js';
+import { sharedGames } from '#lib/server/domain/shared-games.js';
 import { statistics } from '#lib/server/domain/stats.js';
-import { removeImage, type ImageConfig } from '#lib/server/images.js';
-import { accountOf, ownerOf, type GrantedReader, type Owner } from '#lib/server/scope.js';
+import { readImage, readSharedImage, removeImage, type ImageConfig } from '#lib/server/images.js';
+import { accountOf, ownerOf, readerOf, sharedAccountOf, type GrantedReader, type Owner } from '#lib/server/scope.js';
 import { testDb } from '../support/db';
 
 // The types are the guard: `refused` below is checked by `npm run check`, not when the tests run. The tests cover what
@@ -57,6 +59,31 @@ export function refused(db: Database, config: ImageConfig, owner: Owner, reader:
 	// @ts-expect-error
 	createSession(db, reader, now);
 
+	// Links: whoever got one can neither see the others nor make any
+	// @ts-expect-error
+	createLink(db, reader, { note: '', shownName: '', lifetime: '7' }, now);
+	// @ts-expect-error
+	listLinks(db, reader, now);
+	// @ts-expect-error
+	listLinksWithToken(db, reader, now);
+	// @ts-expect-error
+	deleteLink(db, reader, 1);
+	// @ts-expect-error
+	void readImage(db, config, reader, 1, 'small');
+	// What is meant for them has a way of its own, so an owner does not get in there either.
+	// @ts-expect-error
+	sharedGames(db, owner);
+	// @ts-expect-error
+	void readSharedImage(db, config, owner, 'x');
+	// @ts-expect-error
+	accountOf(reader);
+	// @ts-expect-error
+	sharedAccountOf(owner);
+	// @ts-expect-error
+	sharedAccountOf({ ...reader });
+	// @ts-expect-error
+	sharedGames(db, { right: 'reader', accountId: 1 });
+
 	// Neither a number nor an object from a request is an owner.
 	// @ts-expect-error
 	getGame(db, 1, 1);
@@ -87,11 +114,19 @@ export function accepted(owner: Owner, reader: GrantedReader): void {
 }
 
 /**
- * Every declaration in src/ that mentions `GrantedReader`, or a type that does, as “file: name”; today none. A new
+ * Every declaration in src/ that mentions `GrantedReader`, or a type that does, as “file: name”. A new
  * one has to be added here. Before you do, make sure that it gives the reader nothing private: no notes, plays,
  * people, statistics or keys.
  */
-const FOR_READERS: string[] = [];
+const FOR_READERS: string[] = [
+	// The one place that makes them, and what it returns.
+	'lib/server/auth/links.ts: SharedShelf',
+	'lib/server/auth/links.ts: readerForLink',
+	// The games on the shelf, with a list of columns of their own.
+	'lib/server/domain/shared-games.ts: sharedGames',
+	// The small pictures of these games.
+	'lib/server/images.ts: readSharedImage'
+];
 
 type Node = { type: string; [key: string]: unknown };
 interface Source {
@@ -170,12 +205,35 @@ describe('the scope of a call', () => {
 		expect(() => searchGames(db, { ...a } as unknown as Owner, {})).toThrow(TypeError);
 	});
 
+	it('of a reader is just as hard to forge, and neither passes for the other', () => {
+		const reader = readerOf(7);
+		expect(reader).toMatchObject({ right: 'reader', accountId: 7 });
+		expect(sharedAccountOf(reader)).toBe(7);
+		const forged: unknown[] = [
+			7,
+			undefined,
+			JSON.parse('{"right":"reader","accountId":7}'),
+			{ ...reader, accountId: 8 },
+			Object.assign(Object.create(Object.getPrototypeOf(reader)), { right: 'reader', accountId: 8 }),
+			structuredClone(reader),
+			ownerOf(7)
+		];
+		for (const value of forged) expect(() => sharedAccountOf(value as GrantedReader)).toThrow(TypeError);
+		expect(() => Object.assign(reader, { accountId: 8 })).toThrow(TypeError);
+		expect(() => accountOf(reader as unknown as Owner)).toThrow(TypeError);
+		const { db, a } = testDb();
+		expect(() => searchGames(db, readerOf(a.accountId) as unknown as Owner, {})).toThrow(TypeError);
+		expect(() => sharedGames(db, a as unknown as GrantedReader)).toThrow(TypeError);
+	});
+
 	it('is created only where a session, a key or a token has been checked', () => {
 		expect(containing(/\bownerOf\b/)).toEqual([
 			'lib/server/auth/keys.ts',
 			'lib/server/auth/session.ts',
 			'lib/server/scope.ts'
 		]);
+		// Beside the check of token and end, and nowhere else.
+		expect(containing(/\breaderOf\b/)).toEqual(['lib/server/auth/links.ts', 'lib/server/scope.ts']);
 		expect(containing(/\bas (?:unknown as )?(?:Owner|GrantedReader)\b/)).toEqual([]);
 	});
 

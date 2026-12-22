@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RequestEvent } from '@sveltejs/kit';
 import { createSession } from '#lib/server/auth/session.js';
@@ -20,6 +20,7 @@ const configFor = (origin: string) =>
 vi.mock('#lib/server/runtime.js', () => ({ getRuntime: vi.fn() }));
 vi.mock('#lib/server/backup-schedule.js', () => ({ startBackups: vi.fn() }));
 vi.mock('#lib/server/images.js', () => ({ cleanUpImages: vi.fn() }));
+vi.mock('#lib/server/auth/links.js', () => ({ cleanUpLinks: vi.fn() }));
 // `building` is true during the build, `dev` in the development server; here each test can switch them.
 const environment = vi.hoisted(() => ({ building: false, dev: false }));
 vi.mock('$app/env', () => ({
@@ -31,6 +32,7 @@ vi.mock('$app/env', () => ({
 	}
 }));
 
+import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
 import { cleanUpImages } from '#lib/server/images.js';
 import { getRuntime } from '#lib/server/runtime.js';
@@ -266,6 +268,82 @@ describe('handle', () => {
 	});
 });
 
+describe('what is open without a session', () => {
+	/** Every route outside `(app)`, with who controls the access to it. A new one is open to everybody: think twice. */
+	const OPEN: Record<string, string> = {
+		'/': 'only leads on to the list of games',
+		'/.well-known/oauth-protected-resource/[...path]': 'says where to sign in',
+		'/auth/callback': 'the sign-in itself',
+		'/auth/login': 'the sign-in itself',
+		'/auth/logout': 'the sign-in itself',
+		'/healthz': 'says whether the app is running',
+		'/mcp': 'asks for a key or a token itself',
+		'/s/[...token]': 'the link to a shelf is checked by the page',
+		'/s/[token]/pictures/[image]': 'the link to a shelf is checked for each picture'
+	};
+
+	it('is exactly this; REST asks for a key itself, everything else is under (app)', () => {
+		const root = new URL('../../src/routes', import.meta.url);
+		const routes = readdirSync(root, { recursive: true, encoding: 'utf8' })
+			.map((file) => `/${file}`.match(/^(.*)\/\+(?:page|server)(?:\.server)?\.(?:svelte|ts|js)$/)?.[1])
+			.filter((route) => route !== undefined)
+			.map((route) => route || '/');
+		expect(routes.length).toBeGreaterThan(30);
+		const open = [...new Set(routes)].filter((route) => !/^\/(?:\(app\)|api\/v1)(?:\/|$)/.test(route));
+		expect(open.sort()).toEqual(Object.keys(OPEN).sort());
+	});
+});
+
+describe('below a link to a shelf', () => {
+	let fixture: ReturnType<typeof testDb>;
+	beforeEach(() => {
+		fixture = testDb();
+		vi.mocked(getRuntime).mockReturnValue({ db: fixture.db, config: configFor('http://127.0.0.1:4173') } as ReturnType<typeof getRuntime>);
+	});
+	const url = 'http://127.0.0.1:4173/s/some-token';
+	const routes = ['/s/[...token]', '/s/[token]/pictures/[image]'];
+
+	it('every answer stays out of caches and search engines, and the address out of other sites', async () => {
+		for (const routeId of routes) {
+			for (const status of [200, 404, 500]) {
+				const resolve = async () => new Response('x', { status, headers: { 'cache-control': 'public, max-age=9' } });
+				const { headers } = await call({ routeId, url, resolve }).response;
+				expect(headers.get('cache-control')).toBe('private, no-store');
+				expect(headers.get('referrer-policy')).toBe('no-referrer');
+				expect(headers.get('x-robots-tag')).toBe('noindex, nofollow');
+				expect(headers.get('vary')).toBe('Accept-Language');
+			}
+		}
+		// Only there.
+		for (const [routeId, path] of [['/healthz', '/healthz'], ['/(app)/stats', '/stats'], [null, '/something']] as const) {
+			const { headers } = await call({ routeId, url: `http://127.0.0.1:4173${path}` }).response;
+			expect(headers.get('x-robots-tag'), path).toBeNull();
+			expect(headers.get('referrer-policy'), path).toBeNull();
+		}
+	});
+
+	it('nobody is signed in, whatever cookie comes along, and the language is the one of the browser', async () => {
+		chooseLanguage(fixture.db, fixture.a, 'de');
+		const cookie = createSession(fixture.db, fixture.a, new Date());
+		for (const routeId of routes) {
+			const { response, locals, resolve } = call({ routeId, url, cookie, headers: { 'accept-language': 'en' } });
+			await response;
+			expect(locals.owner).toBeNull();
+			expect((locals as { language?: string }).language).toBe('en');
+			expect(resolve).toHaveBeenCalledOnce();
+		}
+	});
+
+	it('the same address in another spelling is under the same protection', async () => {
+		const cookie = createSession(fixture.db, fixture.a, new Date());
+		for (const routeId of routes) {
+			const { response, locals } = call({ routeId, url: 'http://127.0.0.1:4173/%73/some-token', cookie });
+			expect((await response).headers.get('x-robots-tag')).toBe('noindex, nofollow');
+			expect(locals.owner).toBeNull();
+		}
+	});
+});
+
 describe('the language of a request', () => {
 	let fixture: ReturnType<typeof testDb>;
 	beforeEach(() => {
@@ -419,6 +497,7 @@ describe('init', () => {
 		vi.mocked(getRuntime).mockReset();
 		vi.mocked(startBackups).mockReset();
 		vi.mocked(cleanUpImages).mockReset();
+		vi.mocked(cleanUpLinks).mockReset();
 	});
 
 	it('starts the daily backup at start-up with configuration and database', async () => {
@@ -441,6 +520,19 @@ describe('init', () => {
 		environment.building = true;
 		await init();
 		expect(cleanUpImages).not.toHaveBeenCalled();
+	});
+
+	it('deletes expired links at start-up, before a backup could contain them; not during the build', async () => {
+		const runtime = started();
+		vi.mocked(getRuntime).mockReturnValue(runtime);
+		await init();
+		expect(cleanUpLinks).toHaveBeenCalledExactlyOnceWith(runtime.db);
+		expect(cleanUpLinks).toHaveBeenCalledBefore(vi.mocked(startBackups));
+
+		vi.mocked(cleanUpLinks).mockReset();
+		environment.building = true;
+		await init();
+		expect(cleanUpLinks).not.toHaveBeenCalled();
 	});
 
 	it('reports at start-up if BODY_SIZE_LIMIT is missing or too small for pictures, and otherwise stays silent', async () => {

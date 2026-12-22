@@ -50,17 +50,21 @@ interface FormContext {
 	id: () => number;
 }
 
-/** Runs a form action; errors of the domain logic come back as a message (see `failed`). */
-export async function formAction<T>(
+/**
+ * Runs a form action; errors of the domain logic come back as a message (see `failed`), with what `keep` takes from the
+ * form: without JavaScript the page is a new one and has to get back what was entered.
+ */
+export async function formAction<T, K extends Record<string, unknown> = Record<never, never>>(
 	{ locals, request }: { locals: App.Locals; request: Request },
-	run: (context: FormContext) => T
+	run: (context: FormContext) => T,
+	keep?: (form: FormData) => K
 ) {
 	const { db, owner } = session(locals);
 	const form = await request.formData();
 	try {
 		return run({ db, owner, form, id: () => restId(String(form.get('id')), about('gone')) });
 	} catch (problem) {
-		return failed(locals, problem, {});
+		return failed(locals, problem, { ...keep?.(form) } as K);
 	}
 }
 

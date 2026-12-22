@@ -11,6 +11,7 @@ import { count, facts, game, games } from './games.js';
 import { about, archive, exporting, labels, locations, more, named, players } from './more.js';
 import { pictures } from './pictures.js';
 import { diary, playForm, plays } from './plays.js';
+import { share, shared } from './share.js';
 import { stats } from './stats.js';
 import { suggest } from './suggest.js';
 import { whatsNew } from './whats-new.js';
@@ -40,6 +41,8 @@ const german: Texts = {
 	exporting,
 	whatsNew,
 	about,
-	access
+	access,
+	share,
+	shared
 };
 export default german;

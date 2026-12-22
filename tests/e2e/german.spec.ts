@@ -177,6 +177,17 @@ const AREAS: Area[] = [
 	})),
 	{ name: 'Schlüssel erneuern', path: () => '/more/access', prepare: (page) => button(page, /^Erneuern: /).first().click(), shows: 'Der alte gilt dann sofort nicht mehr.' },
 	{ name: 'Schlüssel sperren', path: () => '/more/access', prepare: (page) => button(page, /^Sperren: /).first().click(), shows: 'Ja, sperren' },
+	{ name: 'Regal teilen', path: () => '/more/share', shows: 'Spiele von Kim' },
+	{ name: 'Regal teilen, ohne Link', user: () => fx.oneGame, path: () => '/more/share', shows: 'Noch kein Link' },
+	{ name: 'Link löschen', path: () => '/more/share', prepare: (page) => button(page, /^Löschen: Silvesterrunde/).click(), shows: 'Diesen Link endgültig löschen?' },
+	{ name: 'Link ohne Ende', user: () => fx.oneGame, path: () => '/more/share', prepare: (page) => page.getByRole('radio', { name: 'Ohne Ende' }).check(), shows: 'Bis du ihn löschst.' },
+	{ name: 'Geteiltes Regal', path: () => fx.shared, shows: '10 Spiele, nach Spielzeit sortiert' },
+	{ name: 'Geteiltes Regal gefiltert', path: () => `${fx.shared}?players=3&minutes=60`, shows: 'Am besten zu dritt' },
+	{ name: 'Geteiltes Regal, nur ähnliche', path: () => `${fx.shared}?q=azzul`, shows: 'Kein genauer Treffer für „azzul“.' },
+	{ name: 'Geteiltes Regal ohne Treffer', path: () => `${fx.shared}?q=xyz`, shows: 'Kein Spiel passt' },
+	{ name: 'Geteiltes Regal, Link gilt nicht', path: () => '/s/falsch', shows: 'Nicht mehr verfügbar' },
+	{ name: 'Geteiltes Regal, leer', path: () => fx.sharedEmpty, shows: 'Ein Spieleregal' },
+	{ name: 'Link gilt nicht mehr', path: () => '/s/xyz', shows: 'Nicht mehr verfügbar' },
 	{ name: 'Kopie sichern', path: () => '/more/export', shows: 'Datei herunterladen' },
 	{ name: 'Was ist neu', path: () => '/more/whats-new', shows: 'Boardrobe spricht jetzt Deutsch.' },
 	{ name: 'Über die App', path: () => '/more/about', shows: 'Verwendete Software' },
@@ -278,6 +289,13 @@ test('from the first location to an archived game, every message is German', asy
 	await page.getByLabel('Wofür ist der Schlüssel?').fill('Testschlüssel');
 	await button(page, 'Schlüssel erstellen').last().click();
 	await says('Dein neuer Schlüssel „Testschlüssel“');
+	await page.goto('/more/share');
+	await page.getByLabel('Für wen ist der Link?').fill('Silvesterrunde');
+	await button(page, 'Link erstellen').click();
+	await says('Link erstellt. Du kannst ihn jetzt kopieren oder teilen.');
+	await button(page, /^Löschen: Silvesterrunde/).click();
+	await button(page, 'Ja, löschen').click();
+	await says('Link gelöscht. Er funktioniert ab sofort nicht mehr.');
 });
 
 test('without an answer from the server, the message is German too', async ({ page }) => {
@@ -378,8 +396,8 @@ test.describe('The choice of a language', () => {
 			// Up to one pixel: browsers scroll by whole ones, the page is laid out in fractions.
 			await expect.poll(async () => Math.abs((await place()).y - before.y)).toBeLessThanOrEqual(1);
 		};
-		await from(200, 'English', 'My stuff', 'Sprache speichern');
-		await from(260, 'Deutsch', 'Meins', 'Save language');
+		await from(270, 'English', 'My stuff', 'Sprache speichern');
+		await from(330, 'Deutsch', 'Meins', 'Save language');
 	});
 
 	test('the last of two quick taps counts', async ({ page }) => {
