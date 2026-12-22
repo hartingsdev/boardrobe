@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import Poster from '#lib/games/Poster.svelte';
@@ -27,10 +27,12 @@
 
 	const t = useTexts();
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 
 	const blank = { note: '', shownName: '', lifetime: DEFAULT_LINK_LIFETIME as LinkLifetime };
-	let values = $state({ ...blank });
+	/** What the server says about a form that it rejected, without JavaScript: the page is a new one then. */
+	const rejected = untrack(() => form);
+	let values = $state({ ...blank, ...(rejected?.values && known(rejected.values)) });
 	let restored = $state(false);
 	const end = $derived(lastDay(values.lifetime, data.today));
 
@@ -42,6 +44,7 @@
 	onMount(() => void (canSend = typeof navigator.share === 'function'));
 
 	const creating = new Sender(t);
+	if (rejected?.message) creating.problem = { message: rejected.message, field: rejected.field ?? null };
 	const deleting = new Sender(t);
 	const draft = keepDraft(
 		'link',
@@ -51,6 +54,11 @@
 			restored = true;
 		}
 	);
+
+	/** The entries again; a time that is not offered becomes the suggested one. */
+	function known({ note, shownName, lifetime }: Record<keyof typeof blank, string>): typeof blank {
+		return { note, shownName, lifetime: LINK_LIFETIMES.find((value) => value === lifetime) ?? blank.lifetime };
+	}
 
 	async function send(url: string, shownName: string | null) {
 		try {
@@ -129,8 +137,8 @@
 			{#if deleting.problem}<p class="problem" role="alert">{deleting.problem.message}</p>{/if}
 			{#if data.links.length}
 				<ul>
-					{#each data.links as { id, url, note, shownName, created, expiresOn, expired } (id)}
-						{@const link = { title: note ?? t.share.withoutNote, created }}
+					{#each data.links as { id, url, note, shownName, created, time, expiresOn, expired } (id)}
+						{@const link = { title: t.share.titled(note ?? t.share.withoutNote, time), created }}
 						<li>
 							<h3 id="link-{id}" tabindex="-1">{link.title}</h3>
 							<p>

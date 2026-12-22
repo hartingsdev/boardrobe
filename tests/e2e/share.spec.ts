@@ -182,6 +182,18 @@ test('a new link comes to the top of the list, into view, with everything to pas
 	await expect(entry(page, 'Older').getByRole('button', { name: /^Copy link/ })).toBeVisible();
 });
 
+test('links without a note from the same day can be told apart, by eye and by name', async ({ page }) => {
+	const user = freshUser('share');
+	for (const minute of ['00', '07']) linkFor(user, { lifetime: 'none', now: new Date(`2026-12-20T12:${minute}:00Z`) });
+	linkFor(user, { note: 'Kim', now: new Date() });
+	await signInAs(page.context(), user);
+	await page.goto('/more/share');
+	await expect(page.getByRole('main').getByRole('heading', { level: 3 })).toHaveText(['Kim', 'Link without a note, 13:07', 'Link without a note, 13:00']);
+	for (const [role, action] of [['button', 'Copy link'], ['link', 'Preview'], ['button', 'Delete']] as const) {
+		await expect(page.getByRole(role, { name: `${action}: Link without a note, 13:07, created on 20 Dec 2026`, exact: true })).toHaveCount(1);
+	}
+});
+
 test('the sharing of the system gets the link; without it there is only copying', async ({ page }) => {
 	await page.addInitScript(() => {
 		Object.assign(window, { shared: [], refuse: '' });
@@ -202,7 +214,7 @@ test('the sharing of the system gets the link; without it there is only copying'
 	await page.getByRole('button', { name: 'Create link' }).click();
 	await expect(addresses(page)).toHaveCount(2);
 	const [newer, older] = await addresses(page).allTextContents();
-	const share = page.getByRole('button', { name: /^Share: Link without a note, created on / });
+	const share = page.getByRole('button', { name: /^Share: Link without a note, [\d:]+, created on / });
 	await refuse('NotAllowedError');
 	await share.first().click();
 	await expect(toast(page, 'Sharing didn’t work. Copy the link instead.')).toBeVisible();
@@ -239,7 +251,24 @@ test('a form sent without JavaScript creates a link, too; a key cannot', async (
 	await old.getByLabel('Who is the link for?').fill('Sent plainly');
 	await old.getByRole('button', { name: 'Create link' }).click();
 	await expect(entry(old, 'Sent plainly').locator('code')).toHaveText(/\/s\/[\w-]{43}$/);
-	expect(old.url()).not.toContain('/s/');
+	expect(old.url()).toMatch(/\/more\/share#link-\d+$/);
+	// Loading the page again sends nothing.
+	await old.reload();
+	await expect(old.locator('code')).toHaveCount(1);
+
+	// What is wrong is said at its field, and nothing that was entered is lost.
+	const note = old.getByLabel('Who is the link for?');
+	await note.evaluate((field) => field.removeAttribute('maxlength'));
+	await note.fill('n'.repeat(61));
+	await old.getByLabel('Which name should be at the top?').fill('Kim');
+	await old.getByRole('radio', { name: 'No end' }).check();
+	await old.getByRole('button', { name: 'Create link' }).click();
+	await expect(note).toHaveAttribute('aria-invalid', 'true');
+	await expect(note).toHaveAccessibleDescription(/60/);
+	await expect(note).toHaveValue('n'.repeat(61));
+	await expect(old.getByLabel('Which name should be at the top?')).toHaveValue('Kim');
+	await expect(old.getByRole('radio', { name: 'No end' })).toBeChecked();
+	await expect(old.locator('code')).toHaveCount(1);
 	await plain.close();
 	// A key can read and change everything, but not make it public: there is no such address.
 	const key = keyFor(user);

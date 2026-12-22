@@ -15,11 +15,12 @@ function setUp() {
 	const { db, a, b } = testDb();
 	const config = { origin: new URL('https://games.example.org') };
 	vi.mocked(getRuntime).mockReturnValue({ db, config } as unknown as ReturnType<typeof getRuntime>);
-	const send = (action: 'create' | 'delete', fields: Record<string, string>, owner = a) =>
+	const send = (action: 'create' | 'delete', fields: Record<string, string>, owner = a, background = true) =>
 		actions[action]({
 			locals: { ...inEnglish, owner },
 			request: new Request('https://games.example.org/more/share', {
 				method: 'POST',
+				headers: background ? { 'x-sveltekit-action': 'true' } : {},
 				body: new URLSearchParams(fields)
 			})
 		} as unknown as Parameters<(typeof actions)['create']>[0]);
@@ -37,12 +38,42 @@ describe('the page “Share your shelf”', () => {
 		expect(readerForLink(db, token, new Date())!.shownName).toBe('Kim');
 		expect(await data()).toEqual({
 			today: '2026-12-20',
-			links: [{ id, url: `https://games.example.org/s/${token}`, note: 'New year', shownName: 'Kim', created: '2026-12-20', expiresOn: '2026-12-26', expired: false }]
+			links: [{ id, url: `https://games.example.org/s/${token}`, note: 'New year', shownName: 'Kim', created: '2026-12-20', time: null, expiresOn: '2026-12-26', expired: false }]
 		});
 		vi.setSystemTime(new Date('2026-12-27T12:00:00.000Z'));
 		const later = await data();
 		expect(later).toMatchObject({ links: [{ id, url: null, expired: true }] });
 		expect(JSON.stringify(later)).not.toContain(token);
+	});
+
+	it('leads a form sent without JavaScript to the page, so that loading it again makes no second link', async () => {
+		const { db, a, send } = setUp();
+		const sent = send('create', { lifetime: '7' }, a, false);
+		await expect(sent).rejects.toMatchObject({ status: 303, location: expect.stringMatching(/^\/more\/share#link-\d+$/) });
+		expect(listLinks(db, a)).toHaveLength(1);
+		// What was wrong is shown on the spot, with what was entered.
+		const entered = { note: 'n'.repeat(61), shownName: 'Kim', lifetime: 'none' };
+		expect(await send('create', entered, a, false)).toMatchObject({ status: 400, data: { field: 'note', values: entered } });
+		expect(listLinks(db, a)).toHaveLength(1);
+	});
+
+	it('gives links that would look the same the time they were made, as exactly as needed', async () => {
+		const { send, data } = setUp();
+		const times = async () => (await data())!.links.map(({ time }: { time: string | null }) => time);
+		const make = async (at: string, note = '') => {
+			vi.setSystemTime(new Date(at));
+			await send('create', { lifetime: 'none', note });
+		};
+		await make('2026-12-19T12:00:00Z');
+		await make('2026-12-20T12:00:00Z');
+		await make('2026-12-20T12:01:00Z', 'Kim');
+		// Another day or another note is enough.
+		expect(await times()).toEqual([null, null, null]);
+		await make('2026-12-20T13:05:10Z');
+		expect(await times()).toEqual(['14:05', null, '13:00', null]);
+		await make('2026-12-20T13:05:40Z');
+		await make('2026-12-20T13:06:00Z', 'Kim');
+		expect(await times()).toEqual(['14:06', '14:05:40', '14:05:10', '13:01', '13:00', null]);
 	});
 
 	it('shows a link to nobody but the account that made it', async () => {

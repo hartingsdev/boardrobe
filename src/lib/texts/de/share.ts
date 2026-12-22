@@ -36,6 +36,7 @@ export const share: Texts['share'] = {
 	emptyTitle: 'Noch kein Link',
 	emptyText: 'Sobald du einen erstellst, kannst du ihn hier jederzeit kopieren und teilen, sehen, wie lange er gilt, und ihn löschen.',
 	withoutNote: 'Link ohne Notiz',
+	titled: (title, time) => (time ? `${title}, ${time} Uhr` : title),
 	createdOn: (day) => `Erstellt am ${formats.day(day)}`,
 	worksUntil: (day) => `Gilt bis ${formats.day(day)}`,
 	worksForever: 'Läuft nicht ab',

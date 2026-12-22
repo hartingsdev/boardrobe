@@ -43,6 +43,8 @@ export const share = {
 	emptyTitle: 'No link yet',
 	emptyText: 'Once you create one, you can copy and share it here at any time, see how long it works, and delete it.',
 	withoutNote: 'Link without a note',
+	/** `time`: only if there is another one like it from the same day. */
+	titled: (title: string, time: string | null) => (time ? `${title}, ${time}` : title),
 	createdOn: (day: string) => `Created on ${formats.day(day)}`,
 	worksUntil: (day: string) => `Works until ${formats.day(day)}`,
 	worksForever: 'Doesn’t expire',
