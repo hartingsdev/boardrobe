@@ -4,6 +4,7 @@
  * version without notes and to put them into the release on GitHub, so it imports nothing.
  */
 export const notes = {
+	'1.2.1': ['The page no longer jumps when you change the language.'],
 	'1.2.0': [
 		'Boardrobe now speaks German. Choose the language under “My stuff”.',
 		'For really big groups: games and plays can now have up to 999 players.',

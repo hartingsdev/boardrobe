@@ -219,7 +219,9 @@ describe('startBackupSchedule', () => {
 	});
 
 	it('does not keep a process alive that is shutting down', async () => {
+		// Real timers, but always noon: shortly before 04:00 the next due time would not be hours away.
 		vi.useRealTimers();
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-15T11:00:00Z') });
 		const set = vi.spyOn(globalThis, 'setTimeout');
 		const schedule = startBackupSchedule({
 			run: async () => '/backup/day',

@@ -28,7 +28,7 @@ export const actions: Actions = {
 	language: async (event) => {
 		const failure = await formAction(event, ({ db, owner, form }) => chooseLanguage(db, owner, form.get('language') || null));
 		if (failure) return failure;
-		// Back to the choice, not to the top of the page.
+		// Without JavaScript: back to the choice, not to the top of the page.
 		redirect(303, '/more#language');
 	}
 };
