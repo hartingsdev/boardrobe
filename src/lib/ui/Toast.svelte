@@ -60,6 +60,13 @@
 		if (message?.link?.href === address) dismiss();
 	}
 
+	/** What this address leads to is outdated: its messages stay, without a link, like any other problem. */
+	export function withdrawLink(address: string): void {
+		const without = (one: Message): Message => (one.link?.href === address ? { ...one, link: undefined } : one);
+		covered = covered.map(without);
+		if (message) message = without(message);
+	}
+
 	function show(next: Omit<Message, 'id'>) {
 		// On the server all requests would share this message.
 		if (typeof document === 'undefined') return;

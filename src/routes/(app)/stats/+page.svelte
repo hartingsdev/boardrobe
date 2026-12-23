@@ -57,12 +57,17 @@
 		(stored: number[]) => (selected = stored.filter((game) => data.open.some((row) => row.game.id === game)))
 	);
 
+	/** The selection that was sent last. */
+	let sent = $state<string | null>(null);
+	const inOrder = (games: number[]) => games.toSorted((a, b) => a - b).join();
+
 	const mark: SubmitFunction = (input) => {
 		if (selected.length === 0) {
 			sender.problem = { message: t.stats.selectFirst, field: null };
 			return input.cancel();
 		}
 		const count = selected.length;
+		if (!sender.busy) sent = inOrder(selected);
 		const played = input.formData.get('played') === 'yes';
 		return sender.send(async () => {
 			await refreshAll();
@@ -75,7 +80,7 @@
 	};
 </script>
 
-<LeaveGuard unsaved={selected.length > 0} onItsWay={() => sender.busy} onlyAnew />
+<LeaveGuard unsaved={selected.length > 0} onItsWay={() => sender.busy && inOrder(selected) === sent} onlyAnew />
 
 <svelte:head><title>{t.common.pageTitle({ page: t.stats.title, app: appName })}</title></svelte:head>
 

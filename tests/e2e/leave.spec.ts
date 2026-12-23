@@ -601,6 +601,104 @@ test('the same for a name, whose form asks nothing on the way to another page', 
 	await follow(page, '/more');
 });
 
+test('entries that already failed are dropped once something newer is sent', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/games/${game.id}/edit`;
+	const note = page.getByLabel('Note');
+	await openWithin(page, path);
+	const sending = await holdEach(page);
+	await note.fill('Older');
+	await save(page).click();
+	await sending.sent(1);
+	await cancelLink(page).click();
+	await expect(page).not.toHaveURL(path);
+	await follow(page, path);
+	await sending.release(0, true);
+	await expect(openAgain(page)).toBeVisible();
+	await note.fill('Newer');
+	await save(page).click();
+	await sending.sent(2);
+	await expect(lost(page)).toBeVisible();
+	await expect(openAgain(page)).toHaveCount(0);
+	await cancelLink(page).click();
+	await follow(page, path);
+	await expect(note).toHaveValue('');
+	await sending.release(1);
+});
+
+/** Three games nobody has answered for yet. */
+async function openGames(page: Page) {
+	const key = await account(page);
+	const location = await newLocation(key);
+	for (const title of ['Aaa', 'Bbb', 'Ccc']) await newGame(key, location, { title });
+	await openWithin(page, '/stats');
+}
+const game = (page: Page, name: string) => page.getByRole('checkbox', { name });
+const playedBefore = (page: Page) => page.getByRole('button', { name: 'Played before' });
+
+test('following the message asks about a selection, also from the same page with another query', async ({ page }) => {
+	await openGames(page);
+	const sending = await holdEach(page);
+	await game(page, 'Aaa').check();
+	await playedBefore(page).click();
+	await sending.sent(1);
+	await follow(page, '/more');
+	await follow(page, '/stats?list=open');
+	const sheet = page.getByRole('dialog');
+	await sheet.getByRole('checkbox', { name: 'Bbb' }).check();
+	await sending.release(0, true);
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Keep editing' }).click();
+	await expect(sheet.getByRole('checkbox', { name: 'Bbb' })).toBeChecked();
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Discard' }).click();
+	await expect(page).toHaveURL('/stats');
+	await expect(game(page, 'Aaa')).toBeChecked();
+	await expect(game(page, 'Bbb')).not.toBeChecked();
+});
+
+test('a selection that was added to while it is being sent is asked about', async ({ page }) => {
+	await openGames(page);
+	const sending = await holdEach(page);
+	await game(page, 'Aaa').check();
+	await playedBefore(page).click();
+	await sending.sent(1);
+	await follow(page, '/more');
+	await follow(page, '/stats');
+	await sending.release(0, true);
+	await game(page, 'Bbb').check();
+	await playedBefore(page).click();
+	await sending.sent(2);
+	await game(page, 'Ccc').check();
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Keep editing' }).click();
+	await expect(game(page, 'Ccc')).toBeChecked();
+	await sending.release(1);
+});
+
+test('following the message of a rename asks about a name typed into the field for a new one', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Basement');
+	await openWithin(page, '/more/locations');
+	const sending = await holdEach(page);
+	await page.getByRole('main').getByRole('link', { name: /Basement/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Basement' });
+	await sheet.getByLabel('Name').fill('Cabin');
+	await sheet.getByRole('button', { name: 'Save' }).click();
+	await sending.sent(1);
+	await follow(page, '/more/locations');
+	const name = page.getByLabel('New location');
+	await name.fill('Attic');
+	await sending.release(0, true);
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Keep editing' }).click();
+	await expect(name).toHaveValue('Attic');
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Discard' }).click();
+	await expect(sheet.getByLabel('Name')).toHaveValue('Cabin');
+});
+
 test('following the message stops nothing that is being sent, and keeps the other messages', async ({ page }) => {
 	const key = await account(page);
 	const location = await newLocation(key);

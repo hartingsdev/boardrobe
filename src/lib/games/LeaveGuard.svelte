@@ -22,7 +22,7 @@
 		unsaved: boolean;
 		/** Everything that is unsaved is being sent right now. */
 		onItsWay?: () => boolean;
-		/** Asks only before a message link sets this very page up anew, see anew.ts; leaving it passes. */
+		/** Asks only before a message link sets this page up anew, see anew.ts; leaving it passes. */
 		onlyAnew?: boolean;
 		/** Without these four it asks about entries. */
 		title?: string;
@@ -71,9 +71,10 @@
 		if (!to) return;
 		const url = to.url.pathname + to.url.search;
 		const here = !!from && from.url.pathname + from.url.search === url;
-		// A message link to this very page would set it up anew, and what was entered since would be gone.
+		// A message link to this page, maybe with another query, sets it up anew: what was entered since would be gone.
 		const anew = isWantedAnew(url);
-		if (here ? !anew : onlyAnew) return;
+		if (here && !anew) return;
+		if (onlyAnew && !(anew && from?.url.pathname === to.url.pathname)) return;
 		// `willUnload`: loading another document could stop it.
 		if (onItsWay() && !navigation.willUnload) return;
 		navigation.cancel();

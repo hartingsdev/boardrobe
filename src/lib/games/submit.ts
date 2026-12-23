@@ -8,7 +8,7 @@ import { dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.
 import { leaveFor } from '#lib/games/leaving.js';
 import { isOutdated, serverAnsweredIn } from '#lib/games/page-language.js';
 import type { Language, Texts } from '#lib/texts/index.js';
-import { showProblem } from '#lib/ui/Toast.svelte';
+import { showProblem, withdrawLink } from '#lib/ui/Toast.svelte';
 
 /**
  * Why sending failed: the app's message if the server gave a known answer (404 for example), otherwise
@@ -58,8 +58,8 @@ const underWay = new Map<string, Set<number>>();
  * being sent and they are not saved, `reportUnsaved` brings them back.
  *
  * `edits`: the form changes something that exists, so that newer inputs from the same address replace older ones. A form
- * that adds something does not: the next one added is another one. Entries of an older change are also not brought back
- * while a newer one is being sent.
+ * that adds something does not: the next one added is another one. Entries of an older change are also dropped as soon as
+ * a newer one is sent, and not brought back while it is under way.
  */
 export function keepDraft<T>(form: string, values: () => T, restore: (values: T) => void, { edits = false } = {}): Draft {
 	// The account in which the form was opened, even if another one is signed in by now.
@@ -105,6 +105,13 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 			const { number } = sent;
 			const numbers = underWay.get(kept) ?? new Set();
 			underWay.set(kept, numbers.add(number));
+			// Kept from an older one that failed before this one was sent: the same holds for them.
+			const older = newestKept.get(kept);
+			if (older !== undefined && older < number) {
+				newestKept.delete(kept);
+				dropDraft(tabStorage(), kept);
+				withdrawLink(sent.at.url);
+			}
 			return () => void numbers.delete(number);
 		},
 		get left() {
