@@ -26,6 +26,11 @@ export interface Draft {
 	clear(): void;
 	/** What was sent last is saved: older entries that could not be saved from there are outdated too. */
 	saved(): void;
+	/**
+	 * What was saved last with `save` is being sent now; to be called once the answer is there. Until then older entries
+	 * from the same address are not kept: opened and saved, they could undo what is on its way.
+	 */
+	sending(): () => void;
 	/** The form is no longer there; an answer that comes now must not touch the page. */
 	readonly left: boolean;
 	/**
@@ -43,6 +48,8 @@ let sends = 0;
 /** By `leftDraft`: the number of the newest that was saved, and of the one whose entries are kept. */
 const newestSaved = new Map<string, number>();
 const newestKept = new Map<string, number>();
+/** By `leftDraft`: the numbers of what is being sent. */
+const underWay = new Map<string, Set<number>>();
 
 /**
  * Draft for the form `form`, called while the component is set up. If there still is one at this address
@@ -51,7 +58,8 @@ const newestKept = new Map<string, number>();
  * being sent and they are not saved, `reportUnsaved` brings them back.
  *
  * `edits`: the form changes something that exists, so that newer inputs from the same address replace older ones. A form
- * that adds something does not: the next one added is another one.
+ * that adds something does not: the next one added is another one. Entries of an older change are also not brought back
+ * while a newer one is being sent.
  */
 export function keepDraft<T>(form: string, values: () => T, restore: (values: T) => void, { edits = false } = {}): Draft {
 	// The account in which the form was opened, even if another one is signed in by now.
@@ -91,6 +99,14 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 			// Without a number they are from before the page was loaded, so older.
 			if ((newestKept.get(kept) ?? 0) < sent.number) dropDraft(tabStorage(), kept);
 		},
+		sending: () => {
+			if (!edits || !sent) return () => {};
+			const kept = leftDraft(form, sent.at.url);
+			const { number } = sent;
+			const numbers = underWay.get(kept) ?? new Set();
+			underWay.set(kept, numbers.add(number));
+			return () => void numbers.delete(number);
+		},
 		get left() {
 			return left;
 		},
@@ -100,6 +116,9 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 			if (edits) {
 				// Something newer is saved by now: these entries must not come back over it.
 				if ((newestSaved.get(kept) ?? 0) > sent.number) return null;
+				// The same for something newer that is still on its way.
+				const { number } = sent;
+				if ([...(underWay.get(kept) ?? [])].some((other) => other > number)) return null;
 				if ((newestKept.get(kept) ?? 0) > sent.number) return sent.at.url;
 			}
 			if (!writeDraft(tabStorage(), kept, sent.at, sent.values)) return null;

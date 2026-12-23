@@ -7,6 +7,9 @@ let wanted: string | null = null;
 /** The page at `url` (path and search) is to be set up anew. */
 export const wantAnew = (url: string): void => void (wanted = url);
 
+/** Whether that is wanted for `url`. */
+export const isWantedAnew = (url: string): boolean => wanted === url;
+
 /** Whether that is wanted for `url`; only once. */
 export function takeAnew(url: string): boolean {
 	if (wanted !== url) return false;

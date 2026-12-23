@@ -9,6 +9,7 @@
 	import RankList from '#lib/games/RankList.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepListed } from '#lib/games/statistics-rows.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -73,6 +74,8 @@
 		}, draft)(input);
 	};
 </script>
+
+<LeaveGuard unsaved={selected.length > 0} onItsWay={() => sender.busy} onlyAnew />
 
 <svelte:head><title>{t.common.pageTitle({ page: t.stats.title, app: appName })}</title></svelte:head>
 

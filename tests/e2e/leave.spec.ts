@@ -548,6 +548,59 @@ test('entries that failed late do not come back over what was saved after them',
 	await expect(note).toHaveValue('Newer');
 });
 
+test('older entries are not offered while something newer is being sent', async ({ page }) => {
+	const { path, note, sending } = await sendTwice(page);
+	await sending.release(0, true);
+	await expect(lost(page)).toBeVisible();
+	await expect(openAgain(page)).toHaveCount(0);
+	await follow(page, path);
+	await expect(note).toHaveValue('');
+	await sending.release(1);
+});
+
+test('following the message on the same page asks before it replaces what was typed since', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/games/${game.id}/edit`;
+	const note = page.getByLabel('Note');
+	await openWithin(page, path);
+	const sending = await holdEach(page);
+	await note.fill('Sent');
+	await save(page).click();
+	await sending.sent(1);
+	await cancelLink(page).click();
+	await expect(page).not.toHaveURL(path);
+	await follow(page, path);
+	await note.fill('Typed since');
+	await sending.release(0, true);
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Keep editing' }).click();
+	await expect(note).toHaveValue('Typed since');
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Discard' }).click();
+	await expect(note).toHaveValue('Sent');
+	await expect(openAgain(page)).toHaveCount(0);
+});
+
+test('the same for a name, whose form asks nothing on the way to another page', async ({ page }) => {
+	await account(page);
+	const name = page.getByLabel('New location');
+	await openWithin(page, '/more/locations');
+	const sending = await holdEach(page);
+	await name.fill('Attic');
+	await page.getByRole('button', { name: 'Add location' }).click();
+	await sending.sent(1);
+	await follow(page, '/more');
+	await follow(page, '/more/locations');
+	await name.fill('Cellar');
+	await sending.release(0, true);
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Discard' }).click();
+	await expect(name).toHaveValue('Attic');
+	await name.fill('Shed');
+	await follow(page, '/more');
+});
+
 test('following the message stops nothing that is being sent, and keeps the other messages', async ({ page }) => {
 	const key = await account(page);
 	const location = await newLocation(key);

@@ -289,11 +289,13 @@
 		}
 		draft.save();
 		pictureDraft.save();
+		const answered = [draft.sending(), pictureDraft.sending()];
 		// Read now: by the time the answer arrives, the form may already be a different one.
 		const wish = { file: fileInput?.files?.[0] ?? null, remove: removing };
 		last = { values: sent, ...wish };
 		return async ({ result, update }) => {
 			await arrived();
+			for (const done of answered) done();
 			if (draft.left && (result.type === 'error' || result.type === 'failure')) {
 				reportUnsaved(t, result, draft, pictureDraft);
 				return;

@@ -38,9 +38,11 @@ export class Sender {
 			this.problem = null;
 			// Already now: if the response is lost, the inputs also survive a reload.
 			draft?.save();
+			const answered = draft?.sending();
 			return async ({ result, formElement }) => {
 				try {
 					if (draft) await arrived();
+					answered?.();
 					if (draft?.left && (result.type === 'error' || result.type === 'failure')) {
 						reportUnsaved(this.#t, result, draft);
 						return;
