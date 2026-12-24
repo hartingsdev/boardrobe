@@ -27,7 +27,7 @@
 					use:enhance={sender.send(() => finish(t.locations.nowMain(location.name)))}
 				>
 					<input type="hidden" name="id" value={location.id} />
-					<Button type="submit" disabled={sender.busy}>{t.locations.makeMain}</Button>
+					<Button type="submit" busy={sender.busy}>{t.locations.makeMain}</Button>
 				</form>
 			{/if}
 		{/snippet}

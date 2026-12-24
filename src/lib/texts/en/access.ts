@@ -35,6 +35,10 @@ export const access = {
 	newKey: (name: string) => `Your new key “${name}”`,
 	copyNow: 'Copy it now. It won’t be shown again.',
 	done: 'Done',
+	/** The question before the page is left while a new key is shown, with `copyNow` below it. */
+	leaveTitle: 'Leave without the key?',
+	stay: 'Stay here',
+	leave: 'Leave',
 	name: 'What is the key for?',
 	nameHint: 'For example the name of the program.',
 	readOnly: 'Read only',

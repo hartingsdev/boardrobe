@@ -378,6 +378,55 @@ test.describe('components', () => {
 		await expect(page.getByRole('status').filter({ hasText: 'Outside' })).toBeVisible();
 	});
 
+	test('a message read out on the page is not repeated when a sheet opens over it and closes again', async ({ page }) => {
+		await page.getByRole('button', { name: 'Notify', exact: true }).click();
+		const spoken = page.getByRole('status').filter({ hasText: 'Outside' });
+		await expect(spoken).toHaveCount(1);
+		await opener(page).click();
+		await expect(sheet(page).getByText('Outside')).toBeVisible();
+		await expect(spoken).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await expect(sheet(page)).toBeHidden();
+		await expect(page.getByText('Outside', { exact: true })).toBeVisible();
+		await expect(spoken).toHaveCount(0);
+	});
+
+	test('a message waits while it is pointed at or has the focus, and gives the focus back', async ({ page }) => {
+		await page.clock.install();
+		await page.goto(ui);
+		const notify = page.getByRole('button', { name: 'Notify', exact: true });
+		const message = page.getByText('Outside', { exact: true });
+		const dismiss = page.getByRole('button', { name: 'Dismiss message' });
+		await notify.press('Enter');
+		await message.hover();
+		await page.clock.runFor(30_000);
+		await expect(message).toBeVisible();
+		await page.mouse.move(0, 0);
+		await page.clock.runFor(6000);
+		await expect(message).toHaveCount(0);
+
+		await notify.press('Enter');
+		await dismiss.focus();
+		await page.clock.runFor(30_000);
+		await expect(message).toBeVisible();
+		await page.keyboard.press('Enter');
+		await expect(message).toHaveCount(0);
+		await expect(notify).toBeFocused();
+	});
+
+	test('a problem stays until it is dismissed or something else is to be said', async ({ page }) => {
+		await page.clock.install();
+		await page.goto(ui);
+		await page.getByRole('button', { name: 'Notify of a problem' }).click();
+		const problem = page.getByRole('status').filter({ hasText: 'Broken' });
+		await page.clock.runFor(60_000);
+		await expect(problem).toBeVisible();
+		await page.getByRole('button', { name: 'Notify', exact: true }).click();
+		await expect(problem).toHaveCount(0);
+		await page.clock.runFor(6000);
+		await expect(page.getByText('Outside', { exact: true })).toHaveCount(0);
+	});
+
 	test('autofocus in the content gets the focus on opening', async ({ page }) => {
 		await page.goto(`${ui}/?autofocus`);
 		await opener(page).click();

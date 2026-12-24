@@ -2,13 +2,15 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, refreshAll } from '$app/navigation';
 	import type { ExpansionFormValues } from '#lib/games/expansion-form.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Field from '#lib/ui/Field.svelte';
+	import Problem from '#lib/ui/Problem.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
 
 	const t = useTexts();
@@ -21,9 +23,11 @@
 		cancelHref: string;
 		/** Message after saving. */
 		done: (name: string) => string;
+		/** Whether this changes an expansion that exists. */
+		edits?: boolean;
 	}
 
-	let { values, action, submitLabel, cancelHref, done }: Props = $props();
+	let { values, action, submitLabel, cancelHref, done, edits = false }: Props = $props();
 
 	let current = $state(untrack(() => ({ ...values })));
 	let restored = $state(false);
@@ -33,15 +37,24 @@
 		(stored) => {
 			current = { ...current, ...stored };
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => edits) }
 	);
 	const sender = new Sender(t);
 	const general = $derived(
 		sender.problem && !sender.at(...Object.keys(values)) ? sender.problem.message : null
 	);
 
+	const differs = (from: ExpansionFormValues) =>
+		(Object.keys(from) as (keyof ExpansionFormValues)[]).some((name) => current[name].trim() !== from[name].trim());
+	const changed = $derived(differs(values));
+	/** What was sent last. */
+	let sent: ExpansionFormValues | null = null;
+
 	const submit = sender.send(async (result) => {
 		if (result.type !== 'redirect') return;
+		// Whoever has left stays where they are, and sees what is new there.
+		if (draft.left) return refreshAll();
 		const message = done(current.name.trim());
 		// Back should not lead into the form again.
 		await goto(result.location, { replace: true, refreshAll: true });
@@ -61,12 +74,13 @@
 <form
 	method="POST"
 	{action}
+	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
+		if (!sender.busy) sent = $state.snapshot(current);
 		return submit(input);
 	}}
 >
-	{#if general}<p class="general" role="alert">{general}</p>{/if}
 	{#if restored}<p role="status">{t.common.entriesKept}</p>{/if}
 
 	<Field label={t.common.name} hint={t.expansionForm.nameHint} error={sender.at('name')}>
@@ -90,21 +104,19 @@
 		{@render number('maxMinutes', t.gameForm.maxMinutes)}
 	</div>
 
+	<Problem text={general} />
 	<div class="buttons">
-		<Button type="submit" variant="primary" disabled={sender.busy}>{submitLabel}</Button>
+		<Button type="submit" variant="primary" busy={sender.busy}>{submitLabel}</Button>
 		<Button href={cancelHref}>{t.common.cancel}</Button>
 	</div>
 </form>
+<LeaveGuard unsaved={changed} onItsWay={() => sender.busy && sent !== null && !differs(sent)} />
 
 <style>
 	form {
 		display: grid;
 		gap: var(--s-field);
 		max-width: 36rem;
-	}
-	.general {
-		color: var(--danger);
-		font-weight: 600;
 	}
 	.pair {
 		display: grid;

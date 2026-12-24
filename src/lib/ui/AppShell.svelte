@@ -226,5 +226,9 @@
 		nav a[aria-current] {
 			text-decoration: underline;
 		}
+		/* The surface behind it is gone, and with it the contrast. */
+		nav a[aria-current] svg {
+			color: LinkText;
+		}
 	}
 </style>

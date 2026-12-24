@@ -1,5 +1,8 @@
 <!--
 	A button, or with `href` a link that looks the same. Without `type` it does not submit a form.
+
+	`busy`: what it does is under way. It looks and is announced as locked but keeps the focus, which `disabled` would
+	lose. It can still be pressed, so whoever handles that ignores it (`Sender` does).
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -8,17 +11,17 @@
 	type Common = { variant?: 'primary' | 'secondary' | 'danger'; children: Snippet };
 	type Props = Common &
 		(
-			| (Omit<HTMLButtonAttributes, 'class'> & { href?: undefined })
-			| (Omit<HTMLAnchorAttributes, 'class'> & { href: string })
+			| (Omit<HTMLButtonAttributes, 'class'> & { href?: undefined; busy?: boolean })
+			| (Omit<HTMLAnchorAttributes, 'class'> & { href: string; busy?: undefined })
 		);
 
-	let { variant = 'secondary', children, ...rest }: Props = $props();
+	let { variant = 'secondary', busy, children, ...rest }: Props = $props();
 </script>
 
 {#if rest.href !== undefined}
 	<a {...rest} class={['button', 'gives', variant]}>{@render children()}</a>
 {:else}
-	<button type="button" {...rest} class={['button', 'gives', variant]}>{@render children()}</button>
+	<button type="button" aria-disabled={busy || undefined} {...rest} class={['button', 'gives', variant]}>{@render children()}</button>
 {/if}
 
 <style>
@@ -45,7 +48,7 @@
 	.danger {
 		color: var(--danger);
 	}
-	.button:disabled {
+	.button:is(:disabled, [aria-disabled='true']) {
 		cursor: default;
 		opacity: 0.6;
 	}

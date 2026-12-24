@@ -11,13 +11,15 @@
 	let { data, form }: PageProps = $props();
 
 	const main = $derived(data.locations.find((location) => location.isMain) ?? data.locations[0]);
+	const blank = $derived({ ...submittedValues(), title: data.title, locationIds: [main.id] });
 </script>
 
 <svelte:head><title>{t.common.pageTitle({ page: t.gameForm.addTitle, app: appName })}</title></svelte:head>
 
 <PageBar title={t.gameForm.addTitle} back={{ href: '/games', label: t.games.title }} />
 <GameForm
-	values={form?.values ?? { ...submittedValues(), title: data.title, locationIds: [main.id] }}
+	values={form?.values ?? blank}
+	{blank}
 	locations={data.locations}
 	categories={data.categories}
 	tags={data.tags}

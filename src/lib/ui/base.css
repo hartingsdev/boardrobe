@@ -187,7 +187,7 @@ textarea {
 	.gives {
 		transition: scale 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
 	}
-	.gives:active:not(:disabled) {
+	.gives:active:not(:disabled, [aria-disabled='true']) {
 		scale: 0.96;
 	}
 	/* Wide areas move as many pixels with a smaller factor. */

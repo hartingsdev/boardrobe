@@ -17,6 +17,7 @@
 	import Button from '#lib/ui/Button.svelte';
 	import Confirm from '#lib/ui/Confirm.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
+	import { focusIfLost, neighbourOf } from '#lib/ui/focus.js';
 	import { showToast } from '#lib/ui/Toast.svelte';
 	import LinkedSheet from '../LinkedSheet.svelte';
 
@@ -46,8 +47,18 @@
 
 	const editing = $derived(items.find(({ id }) => String(id) === page.url.searchParams.get('edit')));
 	const sender = new Sender(t);
+	let list = $state<HTMLElement>();
+	/** The row to go on from if the one whose sheet was open is gone. */
+	let next: ReturnType<typeof neighbourOf> | undefined;
+	// The sheet closes and the list is loaded anew, and either may come last. Only then is the focus lost.
+	$effect(() => {
+		void [items, editing];
+		if (next) void tick().then(() => focusIfLost(next?.()));
+	});
 	/** The sheet holds a changed name that closing would lose. */
 	let renaming = $state(false);
+	/** That name is being sent, so that closing loses nothing. */
+	let renameOnItsWay = $state(false);
 
 	/**
 	 * Closes the sheet after an action. Saving and deleting mean to close the sheet; a changed name is then done
@@ -56,9 +67,9 @@
 	 */
 	async function finish(close: () => void, message: string, discards = true) {
 		if (discards) renaming = false;
+		next = neighbourOf(list?.querySelector(`a[href="?edit=${editing?.id}"]`));
 		close();
 		await refreshAll();
-		await tick();
 		showToast(message);
 	}
 </script>
@@ -74,10 +85,13 @@
 />
 
 {#if items.length}
-	<ul>
+	<ul bind:this={list}>
 		{#each items as item (item.id)}
 			<li>
-				<a href="?edit={item.id}" data-sveltekit-reset="false" onclick={() => (sender.problem = null)}>
+				<a href="?edit={item.id}" data-sveltekit-reset="false" onclick={() => {
+						sender.problem = null;
+						next = undefined;
+					}}>
 					<span class="name">
 						<b>{item.name}</b>
 						{#if facts}<small>{facts(item)}</small>{/if}
@@ -95,7 +109,7 @@
 
 {#if editing}
 	{#key editing.id}
-		<LinkedSheet title={editing.name} back={page.url.pathname} unsaved={renaming}>
+		<LinkedSheet title={editing.name} back={page.url.pathname} unsaved={renaming} onItsWay={renameOnItsWay}>
 			{#snippet children(close)}
 				{@const item = editing}
 				{#if item}
@@ -107,18 +121,24 @@
 							id={item.id}
 							value={item.name}
 							bind:changed={renaming}
-							done={() => finish(close, t.common.saved)}
+							bind:onItsWay={renameOnItsWay}
+							done={async (_, left) => {
+								if (!left) return finish(close, t.common.saved);
+								// Whoever has left may have another name open by now: that one stays as it is.
+								await refreshAll();
+								showToast(t.common.saved);
+							}}
 						/>
 						{@render extra?.(item, (message) => finish(close, message, false), sender)}
 						{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
-						<Confirm label={t.common.delete} question={words.deleteQuestion({ name: item.name, games: games?.(item) ?? 0 })}>
+						<Confirm label={t.common.delete} question={words.deleteQuestion({ name: item.name, games: games?.(item) ?? 0 })} busy={sender.busy}>
 							<form
 								method="POST"
 								action="?/delete"
 								use:enhance={sender.send(() => finish(close, t.common.deleted(item.name)))}
 							>
 								<input type="hidden" name="id" value={item.id} />
-								<Button type="submit" variant="danger" disabled={sender.busy}>{t.common.confirmDelete}</Button>
+								<Button type="submit" variant="danger" busy={sender.busy}>{t.common.confirmDelete}</Button>
 							</form>
 						</Confirm>
 					</div>

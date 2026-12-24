@@ -2,10 +2,13 @@
 // and drafts, shared by all forms.
 import { onMount } from 'svelte';
 import type { ActionResult } from '$app/forms';
-import { page } from '$app/state';
+import { navigating, page } from '$app/state';
+import { wantAnew } from '#lib/games/anew.js';
 import { dropDraft, readDraft, tabStorage, writeDraft } from '#lib/games/drafts.js';
+import { leaveFor } from '#lib/games/leaving.js';
 import { isOutdated, serverAnsweredIn } from '#lib/games/page-language.js';
 import type { Language, Texts } from '#lib/texts/index.js';
+import { showProblem, withdrawLink } from '#lib/ui/Toast.svelte';
 
 /**
  * Why sending failed: the app's message if the server gave a known answer (404 for example), otherwise
@@ -17,29 +20,155 @@ function problemText(result: Extract<ActionResult, { type: 'error' }>, otherwise
 }
 
 export interface Draft {
-	/** Stores the current inputs; `false` if the browser does not allow it. */
+	/** Stores the current inputs; `false` if the browser does not allow it. Belongs right before sending. */
 	save(): boolean;
 	/** After a response from the app: the draft is outdated. */
 	clear(): void;
+	/** What was sent last is saved: older entries that could not be saved from there are outdated too. */
+	saved(): void;
+	/**
+	 * What was saved last with `save` is being sent now; to be called once the answer is there. Until then older entries
+	 * from the same address are not kept: opened and saved, they could undo what is on its way.
+	 */
+	sending(): () => void;
+	/** The form is no longer there; an answer that comes now must not touch the page. */
+	readonly left: boolean;
+	/**
+	 * After leaving, if what was sent last could not be saved: the form gets it when it is opened again. The result is its
+	 * address, or `null` if the browser does not allow it.
+	 */
+	bringBack(): string | null;
 }
+
+/** Kept apart by address, so that another form of the same kind does not overwrite it in the meantime. */
+const leftDraft = (form: string, url: string) => `${form}:${url}`;
+
+/** Numbers what is sent, so that an older answer that comes late does not undo something newer. */
+let sends = 0;
+/** By `leftDraft`: the number of the newest that was saved, and of the one whose entries are kept. */
+const newestSaved = new Map<string, number>();
+const newestKept = new Map<string, number>();
+/** By `leftDraft`: the numbers of what is being sent. */
+const underWay = new Map<string, Set<number>>();
 
 /**
  * Draft for the form `form`, called while the component is set up. If there still is one at this address
  * and in this account, `restore` gets it. Leaving the form within the app, for example with “Cancel”,
- * discards it; on the way to the sign-in it stays, because that loads a new page.
+ * discards it; on the way to the sign-in it stays, because that loads a new page. If the form is left while its inputs are
+ * being sent and they are not saved, `reportUnsaved` brings them back.
+ *
+ * `edits`: the form changes something that exists, so that newer inputs from the same address replace older ones. A form
+ * that adds something does not: the next one added is another one. Entries of an older change are also dropped as soon as
+ * a newer one is sent, and not brought back while it is under way.
  */
-export function keepDraft<T>(form: string, values: () => T, restore: (values: T) => void): Draft {
+export function keepDraft<T>(form: string, values: () => T, restore: (values: T) => void, { edits = false } = {}): Draft {
 	// The account in which the form was opened, even if another one is signed in by now.
 	let account = 0;
 	const place = () => ({ account, url: page.url.pathname + page.url.search });
-	const clear = () => dropDraft(tabStorage(), form);
+	let left = false;
+	let sent: { at: ReturnType<typeof place>; values: T; number: number } | null = null;
+	const clear = () => {
+		// By now the draft may belong to another form of this kind.
+		if (!left) dropDraft(tabStorage(), form);
+	};
 	onMount(() => {
 		account = page.data.account ?? 0;
-		const stored = readDraft<T>(tabStorage(), form, place());
+		let stored = readDraft<T>(tabStorage(), form, place());
+		if (stored === null) {
+			const kept = leftDraft(form, place().url);
+			stored = readDraft<T>(tabStorage(), kept, place());
+			// From now on it is the draft of this form.
+			if (stored !== null && writeDraft(tabStorage(), form, place(), stored)) dropDraft(tabStorage(), kept);
+		}
 		if (stored !== null) restore(stored);
-		return clear;
+		return () => {
+			clear();
+			left = true;
+		};
 	});
-	return { save: () => writeDraft(tabStorage(), form, place(), values()), clear };
+	return {
+		save: () => {
+			sent = { at: place(), values: values(), number: ++sends };
+			return writeDraft(tabStorage(), form, sent.at, sent.values);
+		},
+		clear,
+		saved: () => {
+			if (!edits || !sent) return;
+			const kept = leftDraft(form, sent.at.url);
+			newestSaved.set(kept, Math.max(sent.number, newestSaved.get(kept) ?? 0));
+			// Without a number they are from before the page was loaded, so older.
+			if ((newestKept.get(kept) ?? 0) < sent.number) dropDraft(tabStorage(), kept);
+		},
+		sending: () => {
+			if (!edits || !sent) return () => {};
+			const kept = leftDraft(form, sent.at.url);
+			const { number } = sent;
+			const numbers = underWay.get(kept) ?? new Set();
+			underWay.set(kept, numbers.add(number));
+			// Kept from an older one that failed before this one was sent: the same holds for them.
+			const older = newestKept.get(kept);
+			if (older !== undefined && older < number) {
+				newestKept.delete(kept);
+				dropDraft(tabStorage(), kept);
+				withdrawLink(sent.at.url);
+			}
+			return () => void numbers.delete(number);
+		},
+		get left() {
+			return left;
+		},
+		bringBack: () => {
+			if (!sent) return null;
+			const kept = leftDraft(form, sent.at.url);
+			if (edits) {
+				// Something newer is saved by now: these entries must not come back over it.
+				if ((newestSaved.get(kept) ?? 0) > sent.number) return null;
+				// The same for something newer that is still on its way.
+				const { number } = sent;
+				if ([...(underWay.get(kept) ?? [])].some((other) => other > number)) return null;
+				if ((newestKept.get(kept) ?? 0) > sent.number) return sent.at.url;
+			}
+			if (!writeDraft(tabStorage(), kept, sent.at, sent.values)) return null;
+			newestKept.set(kept, sent.number);
+			return sent.at.url;
+		}
+	};
+}
+
+/**
+ * To be awaited as soon as an answer is there: somebody may be on the way to another page that is still loading. Only
+ * once they have arrived is it certain whether the form was left (`Draft.left`), and nothing calls them back.
+ */
+export async function arrived(): Promise<void> {
+	let last: Promise<void> | null = null;
+	while (navigating.complete && navigating.complete !== last) {
+		last = navigating.complete;
+		// Fails if another navigation takes over.
+		await last.catch(() => {});
+	}
+}
+
+/**
+ * Somebody left a form while its inputs were being sent, and they were not saved. A message says so wherever they are now,
+ * and leads back to the form with the inputs. The first draft is that of the form.
+ */
+export function reportUnsaved(
+	t: Texts,
+	result: Extract<ActionResult, { type: 'error' | 'failure' }>,
+	draft: Draft,
+	...others: Draft[]
+): void {
+	// The page they are on now stays, even if the server has changed to another language.
+	if (result.type === 'failure' && result.data?.language) serverAnsweredIn(result.data.language);
+	const reason = result.type === 'error' ? problemText(result, '') : (result.data?.message ?? '');
+	const url = draft.bringBack();
+	for (const other of others) other.bringBack();
+	showUnsaved(t, t.common.unsavedAfterLeaving(reason), url);
+}
+
+/** `text` with a link to the form at `url`. */
+export function showUnsaved(t: Texts, text: string, url: string | null): void {
+	showProblem(text, url === null ? undefined : { href: url, label: t.common.openFormAgain, onfollow: () => wantAnew(url) });
 }
 
 /**
@@ -50,7 +179,7 @@ export function keepDraft<T>(form: string, values: () => T, restore: (values: T)
 export function reloadedForLanguage(language: Language | undefined, ...drafts: (Draft | undefined)[]): boolean {
 	if (language) serverAnsweredIn(language);
 	if (!isOutdated() || !drafts.every((draft) => draft?.save())) return false;
-	location.reload();
+	leaveFor(null);
 	return true;
 }
 
@@ -91,6 +220,6 @@ export function handleProblem(
 	if (draft && !draft.save()) {
 		return t.common.signedOutElsewhere;
 	}
-	location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+	leaveFor(`/auth/login?next=${encodeURIComponent(location.pathname + location.search)}`);
 	return null;
 }

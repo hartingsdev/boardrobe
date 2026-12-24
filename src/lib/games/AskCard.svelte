@@ -13,7 +13,8 @@
 	const posters = $derived(featuredPosters(games).map((game) => ({ ...game, imageId: null })));
 </script>
 
-<button type="button" {onclick}>
+<!-- `data-return`: whoever left the suggestion for the form of a play comes back to here, see src/routes/(app)/+layout.svelte. -->
+<button type="button" data-return {onclick}>
 	<span class="text">
 		<b>{t.suggest.title}</b>
 		<span>{t.suggest.teaser}</span>

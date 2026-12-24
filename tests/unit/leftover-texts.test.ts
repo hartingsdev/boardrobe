@@ -29,7 +29,7 @@ const src = fileURLToPath(new URL('../../src/', import.meta.url));
 /** Attributes whose value people see or hear. Everything else in the markup is technical (`class`, `href`, `d` …). */
 const SHOWN = /^(?:label|title|text|hint|alt|placeholder|description|question|submitLabel|intro|noun|heading|aria-label|aria-placeholder|aria-description|aria-roledescription|aria-valuetext)$/;
 /** Functions that show what they are given. */
-const SAYS = /^(?:showToast|alert|confirm)$|\.join$/;
+const SAYS = /^(?:showToast|showProblem|alert|confirm)$|\.join$/;
 /** `<meta>` with these names is for the browser, any other is for people. */
 const FOR_BROWSER = /^(?:viewport|color-scheme|theme-color|robots|referrer)$/;
 /** Error of a programmer or a line in the log: in English for everybody. */

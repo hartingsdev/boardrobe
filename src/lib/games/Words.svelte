@@ -7,6 +7,10 @@
 	is therefore a box of its own. All others are in running text: the browser's text search stops at a box, and
 	screen readers get a space before and after it (“Mensch- ärgere-”). How much fits in a line is known to the
 	surrounding element: it needs `container-type: inline-size`, otherwise every word is a box.
+
+	The space between two words is there twice, but only one is ever drawn. Inside the word, for its name in running text:
+	Chromium leaves out a space that is an element's own piece of text between Svelte's comments, and screen readers would
+	say “DieSiedlervonCatan”. And after the word, for the eye: a box drops the space at its end.
 -->
 <script lang="ts">
 	/** `names`: the text contains a title or name the person entered, possibly in German. */
@@ -28,7 +32,7 @@
 	const rules = (part: string) => (names && /^\P{L}*\p{Lu}.{4}/u.test(part) ? 'de' : undefined);
 </script>
 
-{#each words as parts, n (n)}{n ? ' ' : ''}{#each parts as part, k (k)}<span class={size(part)} lang={rules(part)}>{part}</span>{/each}{/each}
+{#each words as parts, n (n)}{n ? ' ' : ''}{#each parts as part, k (k)}<span class={size(part)} lang={rules(part)}>{part}{k === parts.length - 1 && n < words.length - 1 ? ' ' : ''}</span>{/each}{/each}
 
 <style>
 	span {

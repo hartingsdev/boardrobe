@@ -783,3 +783,87 @@ test('the page works without JavaScript, too', async ({ browser }) => {
 	await expect(page.getByRole('main').locator('section b')).toHaveText(['Azul']);
 	await context.close();
 });
+
+test.describe('the page for sharing behaves like the other forms', () => {
+	const question = (page: Page) => page.getByRole('dialog', { name: 'Discard your entries?' });
+	const stats = (page: Page) => page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Stats' });
+	/** Holds back what is sent until the function returned is called, which lets it through or makes it fail. */
+	async function hold(page: Page) {
+		let decide!: (fail: boolean) => void;
+		const decision = new Promise<boolean>((resolve) => (decide = resolve));
+		await page.route(/\/more\/share\?/, async (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			await ((await decision) ? route.abort() : route.continue()).catch(() => {});
+		});
+		return async (fail: boolean) => {
+			decide(fail);
+			await page.waitForTimeout(100);
+			await page.unrouteAll({ behavior: 'wait' });
+		};
+	}
+
+	test('leaving asks with entries, but not while they are being sent or after they are saved', async ({ page }) => {
+		await owner(page);
+		await ready(page);
+		const note = page.getByLabel(/^Who is the link for/);
+		const create = page.getByRole('button', { name: 'Create link' });
+		await note.fill('Family');
+		await stats(page).click();
+		await question(page).getByRole('button', { name: 'Keep editing' }).click();
+		await expect(note).toHaveValue('Family');
+
+		// It does not work: the message is at the button, which keeps the focus.
+		const fail = await hold(page);
+		await create.press('Enter');
+		await expect(create).toBeDisabled();
+		await page.waitForTimeout(200);
+		await expect(create).toBeFocused();
+		await fail(true);
+		await expect(page.getByRole('alert')).toContainText('Your entries are still here.');
+		await expect(create).toBeFocused();
+
+		const finish = await hold(page);
+		await create.click();
+		await stats(page).click();
+		await expect(page).toHaveURL('/stats');
+		await expect(question(page)).toHaveCount(0);
+		await finish(false);
+		await page.waitForTimeout(300);
+		await expect(page).toHaveURL('/stats');
+		await page.goto('/more/share');
+		await ready(page);
+		await expect(entry(page, 'Family')).toHaveCount(1);
+		await stats(page).click();
+		await expect(page).toHaveURL('/stats');
+	});
+
+	test('the question before deleting stays while it is being sent, and a problem stands with its link', async ({ page }) => {
+		await owner(page);
+		await ready(page);
+		await page.getByRole('button', { name: 'Create link' }).click();
+		await expect(addresses(page)).toHaveCount(1);
+		const link = page.getByRole('main').getByRole('listitem');
+		const bin = link.getByRole('button', { name: /^Delete/ });
+		await bin.press('Enter');
+		const group = link.getByRole('group');
+		await expect(group).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(group).toHaveCount(0);
+		await expect(bin).toBeFocused();
+
+		await bin.press('Enter');
+		const release = await hold(page);
+		const confirm = group.getByRole('button').last();
+		await confirm.press('Enter');
+		await expect(confirm).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await page.waitForTimeout(200);
+		await expect(confirm).toBeFocused();
+		await release(true);
+		await expect(link.getByRole('alert')).toBeVisible();
+		await expect(confirm).toBeFocused();
+		await confirm.press('Enter');
+		await expect(addresses(page)).toHaveCount(0);
+		await expect(page.getByRole('heading', { level: 2 }).first()).toBeFocused();
+	});
+});

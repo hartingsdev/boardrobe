@@ -15,7 +15,7 @@
 	import type { Estimable, Game } from '#lib/shared/types.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
-	import { showToast } from '#lib/ui/Toast.svelte';
+	import { showProblem, showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 
 	const t = useTexts();
@@ -143,10 +143,10 @@
 			return async ({ result, update }) => {
 				try {
 					if (result.type === 'failure') {
-						showToast(result.data?.message ?? t.common.failed);
+						showProblem(result.data?.message ?? t.common.failed);
 					} else if (result.type === 'error') {
 						const message = handleProblem(t, result, t.common.failedTryAgain);
-						if (message) showToast(message);
+						if (message) showProblem(message);
 					} else {
 						// The game is gone: Back should no longer lead there.
 						if (result.type === 'redirect') {
@@ -171,7 +171,7 @@
 
 	/**
 	 * The confirmed button disappears: on to the next one, otherwise to the first action. If it did not work,
-	 * it is still there (and was locked while sending): the focus stays with it.
+	 * it is still there: the focus stays with it.
 	 */
 	const confirm =
 		(facts: string[]): SubmitFunction =>
@@ -204,7 +204,7 @@
 				<input type="hidden" name="field" value={field} />
 			{/each}
 			<span aria-hidden="true">{t.game.estimatedNote}</span>
-			<button class="confirm" aria-label={t.game.looksRightFacts(labels)} disabled={busy}>{t.game.looksRight}</button>
+			<button class="confirm" aria-label={t.game.looksRightFacts(labels)} aria-disabled={busy || undefined}>{t.game.looksRight}</button>
 		</form>
 	{/if}
 {/snippet}
@@ -439,6 +439,10 @@
 		background: none;
 		text-decoration: underline;
 		text-underline-offset: 3px;
+	}
+	.confirm[aria-disabled='true'] {
+		cursor: default;
+		opacity: 0.6;
 	}
 	.sections {
 		border-bottom: 1px solid var(--line);

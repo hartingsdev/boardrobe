@@ -283,6 +283,10 @@ export function keptEstimates(game: Game, input: Partial<GameInput>): Estimable[
 const comparable = (value: unknown) => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').trim() : canonical(value));
 const alike = (a: unknown, b: unknown) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b));
 
+/** Whether two states of the form hold the same, so that nothing would be lost. What `before` does not know is not compared. */
+export const sameValues = (before: Partial<GameFormValues>, now: GameFormValues): boolean =>
+	(Object.keys(before) as (keyof GameFormValues)[]).every((name) => alike(before[name], now[name]));
+
 /** The entries of a list for comparing: names in another spelling (“solo” and “Solo”) are the same. */
 const keysOf = (list: unknown[]) => new Set(list.map((entry) => key(String(entry))));
 

@@ -47,6 +47,10 @@
 	.icon:focus-visible {
 		outline-offset: -3px;
 	}
+	.icon:disabled {
+		cursor: default;
+		opacity: 0.6;
+	}
 	.danger {
 		color: var(--danger);
 	}
