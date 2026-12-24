@@ -13,7 +13,7 @@
 	import Button from './Button.svelte';
 	import IconButton from './IconButton.svelte';
 	import { useUiTexts } from './texts.js';
-	import { showToast } from './Toast.svelte';
+	import { showProblem, showToast } from './Toast.svelte';
 
 	interface Props {
 		value: string;
@@ -40,7 +40,7 @@
 			timer = setTimeout(() => (copied = false), CHECK_FOR);
 		} catch {
 			copied = false;
-			showToast(t.copyFailed);
+			showProblem(t.copyFailed);
 		}
 	}
 </script>

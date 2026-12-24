@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import type { SubmitFunction } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
@@ -9,9 +9,11 @@
 	import RankList from '#lib/games/RankList.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepListed } from '#lib/games/statistics-rows.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
+	import { focusIfLost } from '#lib/ui/focus.js';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import PageBar from '#lib/ui/PageBar.svelte';
 	import { showToast } from '#lib/ui/Toast.svelte';
@@ -45,26 +47,40 @@
 		if (kept !== untrack(() => selected)) selected = kept;
 	});
 	const sender = new Sender(t);
+	// Whoever selects something has read why nothing happened.
+	$effect(() => {
+		if (selected.length) untrack(() => (sender.problem = null));
+	});
 	const draft = keepDraft(
 		'selection',
 		() => $state.snapshot(selected),
 		(stored: number[]) => (selected = stored.filter((game) => data.open.some((row) => row.game.id === game)))
 	);
 
+	/** The selection that was sent last. */
+	let sent = $state<string | null>(null);
+	const inOrder = (games: number[]) => games.toSorted((a, b) => a - b).join();
+
 	const mark: SubmitFunction = (input) => {
 		if (selected.length === 0) {
-			showToast(t.stats.selectFirst);
+			sender.problem = { message: t.stats.selectFirst, field: null };
 			return input.cancel();
 		}
 		const count = selected.length;
+		if (!sender.busy) sent = inOrder(selected);
 		const played = input.formData.get('played') === 'yes';
 		return sender.send(async () => {
 			await refreshAll();
 			selected = [];
+			await tick();
+			// The list may have been the last thing here.
+			focusIfLost();
 			showToast(played ? t.stats.markedPlayed(count) : t.stats.markedNever(count));
 		}, draft)(input);
 	};
 </script>
+
+<LeaveGuard unsaved={selected.length > 0} onItsWay={() => sender.busy && inOrder(selected) === sent} onlyAnew />
 
 <svelte:head><title>{t.common.pageTitle({ page: t.stats.title, app: appName })}</title></svelte:head>
 
@@ -88,13 +104,13 @@
 {/snippet}
 
 {#snippet pick(limit?: number)}
-	{#if sender.problem}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 	<PickList
 		rows={data.open.slice(0, limit)}
 		bind:selected
 		action="?/mark"
 		submit={mark}
 		busy={sender.busy}
+		problem={sender.problem?.message}
 		all={limit === undefined}
 	/>
 {/snippet}
@@ -182,10 +198,6 @@
 		flex: none;
 		font-weight: 650;
 		font-variant-numeric: tabular-nums;
-	}
-	.problem {
-		color: var(--danger);
-		font-weight: 600;
 	}
 	@media (min-width: 720px) {
 		.lists {

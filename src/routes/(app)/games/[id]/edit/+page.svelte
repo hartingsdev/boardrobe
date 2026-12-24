@@ -63,16 +63,16 @@
 				action={action('archive')}
 				use:enhance={remove(t.gameForm.archived(data.game.title))}
 			>
-				<Button type="submit" disabled={removal.busy}>{t.gameForm.archive}</Button>
+				<Button type="submit" busy={removal.busy}>{t.gameForm.archive}</Button>
 			</form>
 		{:else}
-			<Confirm label={t.common.delete} question={t.common.deleteForGood(data.game.title)}>
+			<Confirm label={t.common.delete} question={t.common.deleteForGood(data.game.title)} busy={removal.busy}>
 				<form
 					method="POST"
 					action={action('delete')}
 					use:enhance={remove(t.common.deleted(data.game.title))}
 				>
-					<Button type="submit" variant="danger" disabled={removal.busy}>{t.common.confirmDelete}</Button>
+					<Button type="submit" variant="danger" busy={removal.busy}>{t.common.confirmDelete}</Button>
 				</form>
 			</Confirm>
 		{/if}

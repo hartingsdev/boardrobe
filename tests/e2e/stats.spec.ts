@@ -35,8 +35,8 @@ test('lists show five games, all on request, and a tap opens the details', async
 	const often = list(page, 'Most played');
 	const rows = often.getByRole('listitem');
 	await expect(rows).toHaveCount(5);
-	await expect(rows.first()).toContainText(/Rank 1.*Game 01.*9 plays/s);
-	await expect(rows.nth(4)).toContainText(/4\..*Game 05.*3 plays/s);
+	await expect(rows.first()).toContainText(/Rank 1.*Game\s+01.*9 plays/s);
+	await expect(rows.nth(4)).toContainText(/4\..*Game\s+05.*3 plays/s);
 	const bar = rows.nth(3).getByTestId('bar');
 	// It grows to its length when the page opens.
 	const share = () =>
@@ -45,12 +45,12 @@ test('lists show five games, all on request, and a tap opens the details', async
 	expect(await share()).toBeLessThan(0.343);
 
 	const ago = list(page, 'Not played for a while');
-	await expect(ago.getByRole('listitem').first()).toContainText(new RegExp(`1\\..*Game 16.*\\b${25 + daysBetween(start, day)} days ago`, 's'));
+	await expect(ago.getByRole('listitem').first()).toContainText(new RegExp(`1\\..*Game\\s+16.*\\b${25 + daysBetween(start, day)} days ago`, 's'));
 
 	await often.getByRole('link', { name: 'Show all 16 games' }).click();
 	const sheet = page.getByRole('dialog', { name: 'Most played' });
 	await expect(sheet.getByRole('listitem')).toHaveCount(16);
-	await expect(sheet.getByRole('listitem').first()).toContainText(/1\..*Game 01.*9 plays/s);
+	await expect(sheet.getByRole('listitem').first()).toContainText(/1\..*Game\s+01.*9 plays/s);
 	await sheet.getByRole('link', { name: /Game 03/ }).click();
 	await expect(page).toHaveURL(`/games/${games[2].id}`);
 	await expect(page.getByRole('dialog')).toContainText('6 plays, rank 3 of 16');
@@ -169,13 +169,13 @@ test('marking several games without a play together', async ({ page }) => {
 	const open = list(page, 'No play logged yet');
 	await expect(open.getByRole('listitem')).toHaveCount(5);
 	await open.getByRole('button', { name: 'Played before' }).click();
-	await expect(toast(page, 'Select some games first.')).toBeVisible();
+	await expect(open.getByRole('alert')).toHaveText('Select some games first.');
 
 	await open.getByRole('checkbox', { name: 'New 1' }).check();
 	await open.getByRole('checkbox', { name: 'New 2' }).check();
 	await open.getByRole('button', { name: 'Never played' }).click();
 	await expect(toast(page, '2 games: never played')).toBeVisible();
-	await expect(list(page, 'Never played').getByRole('listitem')).toHaveText([/New 1/, /New 2/]);
+	await expect(list(page, 'Never played').getByRole('listitem')).toHaveText([/New\s+1/, /New\s+2/]);
 	await expect(open.getByRole('checkbox', { name: 'New 1' })).toHaveCount(0);
 
 	// In the sheet the selection from the list still applies.

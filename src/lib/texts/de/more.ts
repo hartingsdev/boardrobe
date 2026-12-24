@@ -67,6 +67,9 @@ export const players: Texts['players'] = {
 const merge = {
 	into: 'Zusammenlegen mit',
 	merge: 'Zusammenlegen',
+	mergeQuestion: ({ name, into }: { name: string; into: string }) =>
+		`„${name}“ mit „${into}“ zusammenlegen? Das lässt sich nicht rückgängig machen.`,
+	confirmMerge: 'Ja, zusammenlegen',
 	merged: ({ name, into }: { name: string; into: string }) => `„${name}“ wurde mit „${into}“ zusammengelegt.`
 };
 /** The start of the sentence for one game and for several. */

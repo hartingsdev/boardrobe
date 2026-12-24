@@ -351,8 +351,9 @@ test('the form for games survives an expired sign-in as well', async ({ page }) 
 	await expect(page.getByText('Your entries are still here.')).toBeVisible();
 	await expect(page.getByLabel('Title')).toHaveValue('Cascadia');
 	await expect(page.getByLabel('Note')).toHaveValue('Borrowed');
-	// Cancel discards the draft.
+	// Cancel discards the draft, but asks first.
 	await page.getByRole('link', { name: 'Cancel' }).click();
+	await page.getByRole('dialog', { name: 'Discard your entries?' }).getByRole('button', { name: 'Discard' }).click();
 	await expect(page).toHaveURL('/games');
 	await page.goto('/games/new');
 	await expect(page.getByLabel('Title')).toHaveValue('');

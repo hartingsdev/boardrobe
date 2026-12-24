@@ -2,6 +2,7 @@
 	import { onMount, tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { refreshAll } from '$app/navigation';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import Poster from '#lib/games/Poster.svelte';
 	import { samplePoster } from '#lib/games/poster.js';
 	import { Sender } from '#lib/games/sender.svelte.js';
@@ -20,9 +21,10 @@
 	import CopyButton from '#lib/ui/CopyButton.svelte';
 	import EmptyState from '#lib/ui/EmptyState.svelte';
 	import Field from '#lib/ui/Field.svelte';
-	import Segmented from '#lib/ui/Segmented.svelte';
 	import IconButton from '#lib/ui/IconButton.svelte';
-	import { showToast } from '#lib/ui/Toast.svelte';
+	import Problem from '#lib/ui/Problem.svelte';
+	import Segmented from '#lib/ui/Segmented.svelte';
+	import { showProblem, showToast } from '#lib/ui/Toast.svelte';
 	import { SHARE_ICON } from '../../../nav.js';
 	import SubPage from '../SubPage.svelte';
 	import type { PageProps } from './$types';
@@ -60,6 +62,11 @@
 		}
 	);
 
+	const differs = (from: typeof blank) =>
+		values.note.trim() !== from.note.trim() || values.shownName.trim() !== from.shownName.trim() || values.lifetime !== from.lifetime;
+	/** What was sent last. */
+	let sent: typeof blank | null = null;
+
 	/** The entries again; a time that is not offered becomes the suggested one. */
 	function known({ note, shownName, lifetime }: Record<keyof typeof blank, string>): typeof blank {
 		return { note, shownName, lifetime: LINK_LIFETIMES.find((value) => value === lifetime) ?? blank.lifetime };
@@ -70,7 +77,7 @@
 			await navigator.share({ url, title: t.shared.heading(shownName) });
 		} catch (problem) {
 			// Closing the choice of apps is not a failure.
-			if ((problem as Error).name !== 'AbortError') showToast(t.share.sendFailed);
+			if ((problem as Error).name !== 'AbortError') showProblem(t.share.sendFailed);
 		}
 	}
 
@@ -93,10 +100,14 @@
 		<form
 			method="POST"
 			action="?/create"
+			{@attach creating.corrections}
 			use:enhance={(input) => {
 				restored = false;
+				if (!creating.busy) sent = $state.snapshot(values);
 				return creating.send(async (result) => {
 					if (result.type !== 'success' || !result.data) return;
+					// Whoever has left stays where they are.
+					if (draft.left) return refreshAll();
 					values = { ...blank };
 					await show(result.data.id);
 				}, draft)(input);
@@ -135,13 +146,12 @@
 					/>
 				{/snippet}
 			</Field>
-			{#if creating.problem && !creating.problem.field}<p class="problem" role="alert">{creating.problem.message}</p>{/if}
-			<Button type="submit" variant="primary" disabled={creating.busy}>{t.share.create}</Button>
+			<Problem text={creating.problem?.field ? null : creating.problem?.message} />
+			<Button type="submit" variant="primary" busy={creating.busy}>{t.share.create}</Button>
 		</form>
 
 		<section class="links" aria-labelledby="links">
 			<h2 id="links" tabindex="-1" bind:this={list}>{t.share.links}</h2>
-			{#if deleting.problem}<p class="problem" role="alert">{deleting.problem.message}</p>{/if}
 			{#if data.links.length}
 				<ul>
 					{#each data.links as { id, url, note, shownName, created, time, expiresOn } (id)}
@@ -168,6 +178,7 @@
 								</span>
 							</p>
 							<code>{url}</code>
+							{#if asked === id}<Problem text={deleting.problem?.message} />{/if}
 							<div class="buttons">
 								{#if asked !== id}
 									<div class="pass-on">
@@ -196,7 +207,11 @@
 									label={t.share.delete}
 									description={t.share.deleteNamed(link)}
 									question={t.share.deleteQuestion}
-									bind:asking={() => asked === id, (open) => (asked = open ? id : null)}
+									busy={deleting.busy}
+									bind:asking={() => asked === id, (open) => {
+										asked = open ? id : null;
+										deleting.problem = null;
+									}}
 								>
 									<form
 										method="POST"
@@ -208,7 +223,7 @@
 										})}
 									>
 										<input type="hidden" name="id" value={id} />
-										<Button type="submit" variant="danger" disabled={deleting.busy}>{t.share.confirmDelete}</Button>
+										<Button type="submit" variant="danger" busy={deleting.busy}>{t.share.confirmDelete}</Button>
 									</form>
 								</Confirm>
 							</div>
@@ -223,6 +238,7 @@
 		</section>
 	</div>
 </SubPage>
+<LeaveGuard unsaved={differs(blank)} onItsWay={() => creating.busy && sent !== null && !differs(sent)} />
 
 <style>
 	.intro {

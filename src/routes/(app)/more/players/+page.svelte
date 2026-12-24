@@ -29,7 +29,7 @@
 			>
 				<input type="hidden" name="id" value={player.id} />
 				<p>{t.players.retireText}</p>
-				<Button type="submit" disabled={sender.busy}>{t.players.retire}</Button>
+				<Button type="submit" busy={sender.busy}>{t.players.retire}</Button>
 			</form>
 		{/snippet}
 	</NamedList>
@@ -53,7 +53,7 @@
 							})}
 						>
 							<input type="hidden" name="id" value={id} />
-							<Button type="submit" aria-label={t.players.restoreNamed(name)} disabled={restoring.busy}>{t.players.restore}</Button>
+							<Button type="submit" aria-label={t.players.restoreNamed(name)} busy={restoring.busy}>{t.players.restore}</Button>
 						</form>
 					</li>
 				{/each}

@@ -4,7 +4,8 @@
 	entry goes along under `name`, and so does text still in the field.
 
 	Keyboard: arrow keys move through the suggestions, Enter or a comma takes one, Escape closes the list,
-	Backspace in the empty field removes the last entry. Enter never submits the form.
+	Backspace in the empty field removes the last entry. Enter never submits the form. Leaving the field takes in what was
+	typed; only with Tab, after moving to a suggestion with the arrow keys, that suggestion.
 
 	Before the page is ready, the script in src/app.html collects confirmed names in `data-early-names`, which shows
 	them above the field; `releaseEarlySubmits` then hands them over like a typed list.
@@ -42,6 +43,8 @@
 		creations?: Creation[];
 		/** A word about a chosen entry, shown in its chip. */
 		note?: (entry: string) => string | undefined;
+		/** What to announce when an entry was added; otherwise only that it was. */
+		added?: (entry: string) => string | undefined;
 		/** Field and value under which a chosen entry goes along, if not `name` and the entry itself. */
 		sentAs?: (entry: string) => { name: string; value: string | number };
 		/** The list stays open after a tap on a suggestion, to choose several in a row. */
@@ -61,6 +64,7 @@
 		maxlength,
 		creations = [{ label: t.create }],
 		note,
+		added: said,
 		sentAs = (entry) => ({ name, value: entry }),
 		several = false
 	}: Props = $props();
@@ -69,6 +73,8 @@
 	let open = $state(false);
 	/** Position of the highlighted suggestion; -1: none. */
 	let active = $state(-1);
+	/** The arrow keys led to the highlighted suggestion; otherwise it is only the best match for the text. */
+	let moved = false;
 	let announcement = $state('');
 	let root: HTMLElement;
 	let input: HTMLInputElement;
@@ -93,6 +99,7 @@
 	function close() {
 		open = false;
 		active = -1;
+		moved = false;
 	}
 	function add(...added: string[]) {
 		const next = adopt(options, value, added);
@@ -100,7 +107,15 @@
 		value = next;
 		text = '';
 		active = -1;
-		announcement = fresh.length > 0 ? t.added(fresh) : t.alreadyChosen;
+		moved = false;
+		void announce(fresh);
+	}
+	async function announce(fresh: string[]) {
+		// Only then is it known what became of them, see `Creation.chosen`.
+		await tick();
+		if (fresh.length === 0) announcement = t.alreadyChosen;
+		else if (fresh.some((entry) => said?.(entry))) announcement = fresh.map((entry) => said?.(entry) ?? t.added([entry])).join(' ');
+		else announcement = t.added(fresh);
 	}
 	function take(suggestion: (typeof entries)[number]) {
 		add(suggestion.entry);
@@ -120,12 +135,36 @@
 			await show();
 			active = step > 0 ? 0 : last;
 		} else active = active + step > last ? 0 : active + step < 0 ? last : active + step;
+		moved = true;
 		await tick();
 		root.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
 	}
 
+	/** A mouse button or finger is down. */
+	let pressing = false;
+	/**
+	 * The new chip moves everything below it. Whoever left the field by pressing a button would then let go beside it,
+	 * so the text is only taken in once the press is over. A form sent with it takes the text along by itself.
+	 */
+	function left() {
+		close();
+		if (!text.trim()) return;
+		const settle = () =>
+			setTimeout(() => {
+				if (input?.isConnected && document.activeElement !== input && text.trim()) add(text);
+			});
+		if (pressing) window.addEventListener('pointerup', settle, { once: true });
+		else settle();
+	}
+
 	function onkeydown(event: KeyboardEvent) {
 		if (event.isComposing) return;
+		// Already now: what the new entry adds to the form, such as the question for the winner, comes before the next stop.
+		if (event.key === 'Tab') {
+			const suggestion = expanded && moved ? entries[active] : undefined;
+			if (suggestion) take(suggestion);
+			else if (text.trim()) add(text);
+		}
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			void move(event.key === 'ArrowDown' ? 1 : -1);
@@ -162,11 +201,15 @@
 		if (document.activeElement !== event.currentTarget) return;
 		// The best match is highlighted, so that Enter takes it.
 		active = text.trim() ? 0 : -1;
+		moved = false;
 		void show();
 	}
 </script>
 
 <svelte:window
+	onpointerdowncapture={() => (pressing = true)}
+	onpointerupcapture={() => (pressing = false)}
+	onpointercancelcapture={() => (pressing = false)}
 	onpointerdown={({ target }) => {
 		// A tap beside the field does not take the focus away on every phone.
 		if (open && !(target instanceof Node && root.contains(target))) close();
@@ -210,7 +253,7 @@
 					{onkeydown}
 					{oninput}
 					onclick={show}
-					onblur={close}
+					onblur={left}
 					{...control}
 				/>
 				<!-- The focus stays in the field; the keyboard works there. -->

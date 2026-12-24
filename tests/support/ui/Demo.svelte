@@ -8,7 +8,7 @@
 	import Sheet from '#lib/ui/Sheet.svelte';
 	import { ui } from '#lib/texts/en/common.js';
 	import { setUiTexts } from '#lib/ui/texts.js';
-	import { showToast } from '#lib/ui/Toast.svelte';
+	import { showProblem, showToast } from '#lib/ui/Toast.svelte';
 	import Toggle from '#lib/ui/Toggle.svelte';
 
 	setUiTexts(ui);
@@ -72,7 +72,10 @@
 	<output data-testid="values">{JSON.stringify([count, time, only])}</output>
 	<output data-testid="sent">{sent}</output>
 	<EmptyState title="Nothing here yet" text="Create the first entry.">
-		{#snippet action()}<Button onclick={() => showToast('Outside')}>Notify</Button>{/snippet}
+		{#snippet action()}
+			<Button onclick={() => showToast('Outside')}>Notify</Button>
+			<Button onclick={() => showProblem('Broken')}>Notify of a problem</Button>
+		{/snippet}
 	</EmptyState>
 	<div style="height: 1200px"></div>
 </AppShell>

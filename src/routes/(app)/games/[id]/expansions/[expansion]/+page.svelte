@@ -35,6 +35,7 @@
 <p class="game">{t.expansionForm.forGame(data.game.title)}</p>
 {#key data.expansion.id}
 	<ExpansionForm
+		edits
 		values={expansionValues(data.expansion)}
 		action={action('save')}
 		submitLabel={t.common.save}
@@ -44,9 +45,9 @@
 {/key}
 <div class="remove">
 	{#if removal.problem}<p role="alert">{removal.problem.message}</p>{/if}
-	<Confirm label={t.common.delete} question={t.expansionForm.deleteQuestion}>
+	<Confirm label={t.common.delete} question={t.expansionForm.deleteQuestion} busy={removal.busy}>
 		<form method="POST" action={action('delete')} use:enhance={remove}>
-			<Button type="submit" variant="danger" disabled={removal.busy}>{t.common.confirmDelete}</Button>
+			<Button type="submit" variant="danger" busy={removal.busy}>{t.common.confirmDelete}</Button>
 		</form>
 	</Confirm>
 </div>

@@ -24,24 +24,36 @@
 
 	let { id, name, lifetime, today, asking = $bindable(), onrotated }: Props = $props();
 
+	const uid = $props.id();
 	let root: HTMLElement;
 	let values = $state(untrack(() => ({ lifetime, until: '' })));
 	const sender = new Sender(t);
 
 	async function ask(value: boolean) {
+		// What was confirmed is under way.
+		if (sender.busy) return;
 		asking = value;
 		sender.problem = null;
 		values = { lifetime, until: '' };
 		await tick();
 		root.querySelector<HTMLElement>('select, button')?.focus();
 	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !asking) return;
+		event.preventDefault();
+		void ask(false);
+	}
 </script>
 
-<div bind:this={root} class:asking>
+<!-- As in `Confirm`: the question names the group, and Escape takes it back. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div bind:this={root} class:asking role={asking ? 'group' : undefined} aria-labelledby={asking ? uid : undefined} {onkeydown}>
 	{#if asking}
 		<form
 			method="POST"
 			action="?/rotate"
+			{@attach sender.corrections}
 			use:enhance={sender.send(async (result) => {
 				if (result.type !== 'success' || !result.data) return;
 				const { name, secret } = result.data as { name: string; secret: string };
@@ -49,13 +61,13 @@
 				await onrotated({ name, secret });
 			})}
 		>
-			<p><b>{t.access.rotateQuestion(name)}</b> {t.access.rotateText}</p>
+			<p id={uid}><b>{t.access.rotateQuestion(name)}</b> {t.access.rotateText}</p>
 			<input type="hidden" name="id" value={id} />
 			<KeyLife bind:lifetime={values.lifetime} bind:until={values.until} {today} {sender} />
 			{#if sender.problem && !sender.problem.field}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 			<div class="choice">
-				<Button onclick={() => ask(false)}>{t.common.cancel}</Button>
-				<Button type="submit" variant="primary" disabled={sender.busy}>{t.access.confirmRotate}</Button>
+				<Button busy={sender.busy} onclick={() => ask(false)}>{t.common.cancel}</Button>
+				<Button type="submit" variant="primary" busy={sender.busy}>{t.access.confirmRotate}</Button>
 			</div>
 		</form>
 	{:else}

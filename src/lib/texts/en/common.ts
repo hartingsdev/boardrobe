@@ -52,6 +52,9 @@ export const common = {
 	failedTryAgain: 'That didn’t work. Try again.',
 	failedLater: 'That didn’t work. Try again in a moment.',
 	failedKept: 'That didn’t work. Your entries are still here. Try again in a moment.',
+	/** `reason` is a sentence, or empty if it is not known. */
+	unsavedAfterLeaving: (reason: string) => `What you entered wasn’t saved.${reason && ` ${reason}`}`,
+	openFormAgain: 'Open the form again',
 	signedOutElsewhere: 'You are no longer signed in. Sign in in a new tab and save here again.',
 
 	notFoundTitle: 'This page doesn’t exist',

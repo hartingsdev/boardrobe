@@ -84,6 +84,8 @@ export const playForm = {
 	deleted: 'Play deleted.',
 	savedBeforeRestored:
 		'This play was already saved. These are your new details. They only count once you choose “Save”.',
+	/** The same after the form was left. */
+	savedBeforeLeft: 'This play was already saved, but without your last change.',
 	savedBefore: 'This play was already saved, but without your last change. Add it here.',
 	game: 'Game',
 	chooseGame: 'Choose a game',
@@ -99,6 +101,9 @@ export const playForm = {
 	addPlayer: (name: string) => `Add “${name}” to People`,
 	newPlayer: 'new',
 	guest: 'guest',
+	/** Only read out. */
+	guestAdded: (name: string) => `${name} added as a guest.`,
+	playerAdded: (name: string) => `${name} will be added to People.`,
 	askTogether: 'Did you win?',
 	askWinners: 'Who won?',
 	askOutcome: 'How was it today?',

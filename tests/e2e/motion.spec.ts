@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs } from '../support/api';
+import { visit } from '../support/ready';
 
 // Motion is decoration: whatever it does, the app has to work the same way with it, without it and in the middle of it.
 
@@ -89,7 +90,7 @@ test('whoever wants less motion gets none', async ({ page }) => {
 	await restOk(key, 'POST', '/plays', { gameId: azul.id, newPlayers: ['Anna'] }, 201);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await watch(page);
-	await page.goto('/games');
+	await visit(page, '/games');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await expect(game(page, 'Azul')).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -103,7 +104,7 @@ test('whoever wants less motion gets none', async ({ page }) => {
 test('without support in the browser the pages simply change', async ({ page }) => {
 	const { azul } = await shelf(page);
 	await page.addInitScript(() => void delete (Document.prototype as Partial<Document>).startViewTransition);
-	await page.goto('/games');
+	await visit(page, '/games');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await expect(page).toHaveURL(`/games/${azul.id}`);
 	await expect(game(page, 'Azul')).toBeVisible();

@@ -5,7 +5,7 @@
 	before the page was ready.
 -->
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { IMAGE_ACCEPT } from '#lib/shared/picture.js';
 	import { chosenProblem } from '#lib/games/picture-upload.js';
 	import { useTexts } from '#lib/texts/context.js';
@@ -19,16 +19,19 @@
 		current: string | null;
 		/** The input field from which the form reads the chosen file. */
 		input: HTMLInputElement | undefined;
+		/** A file is chosen. */
+		picked: boolean;
 		/** The current picture is removed on saving. */
 		removing: boolean;
 		/** Error from sending the picture; a new choice clears it. */
 		error: string | null;
 	}
 
-	let { current, input = $bindable(), removing = $bindable(), error = $bindable() }: Props = $props();
+	let { current, input = $bindable(), picked = $bindable(), removing = $bindable(), error = $bindable() }: Props = $props();
 
 	/** The chosen file. */
 	let chosen = $state<File | null>(null);
+	$effect(() => void (picked = chosen !== null));
 	/** Message about the choice, for example too large. */
 	let problem = $state<string | null>(null);
 	/** Address of the preview of the chosen file. */
@@ -81,6 +84,14 @@
 		unviewable = false;
 		input?.focus();
 	}
+
+	let actions = $state<HTMLElement>();
+	async function setRemoving(value: boolean) {
+		removing = value;
+		await tick();
+		// The other button has taken the place of the pressed one.
+		actions?.querySelector('button')?.focus();
+	}
 </script>
 
 <div class="picture">
@@ -113,17 +124,17 @@
 	{/if}
 
 	{#if chosen}
-		<div class="actions">
+		<div class="actions" bind:this={actions}>
 			<Button onclick={discard}>{t.pictures.discard}</Button>
 		</div>
 	{:else if current && removing}
 		<p role="status">{t.pictures.willBeRemoved}</p>
-		<div class="actions">
-			<Button onclick={() => (removing = false)}>{t.pictures.keep}</Button>
+		<div class="actions" bind:this={actions}>
+			<Button onclick={() => setRemoving(false)}>{t.pictures.keep}</Button>
 		</div>
 	{:else if current}
-		<div class="actions">
-			<Button onclick={() => (removing = true)}>{t.pictures.remove}</Button>
+		<div class="actions" bind:this={actions}>
+			<Button onclick={() => setRemoving(true)}>{t.pictures.remove}</Button>
 		</div>
 	{/if}
 </div>

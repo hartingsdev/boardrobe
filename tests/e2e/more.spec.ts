@@ -181,6 +181,8 @@ test('locations: add, rename, main location, delete with a reason', async ({ pag
 	};
 	await remove('Home');
 	await expect(page.getByRole('alert')).toHaveText('There are still games at this location. Move them first.');
+	// Once for the question, once for the sheet.
+	await page.keyboard.press('Escape');
 	await page.keyboard.press('Escape');
 	await expect(page).toHaveURL('/more/locations');
 	await remove('Cabin');
@@ -634,6 +636,7 @@ test('categories: added, renamed, merged and deleted, without losing a game', as
 	await expect(sheet.getByRole('button', { name: 'Merge' })).toBeDisabled();
 	await sheet.getByLabel('Merge into').selectOption('Co-op');
 	await sheet.getByRole('button', { name: 'Merge' }).click();
+	await sheet.getByRole('button', { name: 'Yes, merge' }).click();
 	await expect(toast(page, '“Koop” has been merged into “Co-op”.')).toBeVisible();
 	await expect(link('Koop')).toHaveCount(0);
 	await expect(link('Co-op')).toContainText('2 games');

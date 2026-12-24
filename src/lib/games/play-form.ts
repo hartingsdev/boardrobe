@@ -172,6 +172,13 @@ export function seat(names: string[], before: Seat[], players: { id: number; nam
 	return [...seats.values()];
 }
 
+/** The inputs with the name still in the field at the table, as the server takes them. */
+export function seatPending(values: PlayFormValues, players: { id: number; name: string }[]): PlayFormValues {
+	if (!values.pending.trim()) return values;
+	const names = [...values.company.map(({ name }) => name), values.pending];
+	return { ...values, company: seat(names, values.company, players), pending: '' };
+}
+
 /** The same people with what is known now: a player who was renamed or deleted since, or a guest who is on the list by now. */
 export function reseat(company: Seat[], players: { id: number; name: string }[]): Seat[] {
 	const current = company.flatMap((one) => {
