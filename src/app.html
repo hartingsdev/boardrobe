@@ -15,12 +15,16 @@
 			//    It is remembered too, with or without submitting.
 			//  - Enter in a field for several names (`TokenField`) would submit the form instead of taking the name.
 			//    The name is remembered and shown, and the field is free for the next one.
+			//  - Typed text would stay without effect (a search finds nothing, a list of suggestions stays closed),
+			//    and a field that only shows a value of the page would be emptied.
+			//  - A tap on any other button would do nothing.
 			// `releaseEarlySubmits` (src/lib/ui/early-submit.ts) replays everything as soon as the page is ready.
 			// If it never becomes ready (file cannot be loaded, connection hangs), after a load error or a few
 			// seconds things go off just as they would without JavaScript. Giving up does not mean the page is
 			// dead: if it does become ready after all, it gets back the choices of lists and checkboxes. Buttons with
 			// two states return to their state on giving up and are no longer remembered, because without JavaScript
-			// they do nothing and should not pretend otherwise.
+			// they do nothing and should not pretend otherwise. Taps on other buttons are no longer remembered either: long
+			// afterwards nobody expects them to do something.
 			window.earlySubmits = [];
 			window.earlyChoices = [];
 
@@ -45,7 +49,7 @@
 						choice.element.setAttribute('aria-pressed', String(choice.element.getAttribute('aria-pressed') !== 'true'));
 					}
 				}
-				window.earlyChoices = choices.filter((choice) => choice.kind !== 'toggle');
+				window.earlyChoices = choices.filter(({ kind }) => kind !== 'toggle' && kind !== 'press');
 				for (const { form, submitter } of queue) {
 					try {
 						form.removeAttribute('aria-busy');
@@ -86,15 +90,16 @@
 				true
 			);
 
-			// A button with two states does nothing before the page is ready; the press is counted and made
-			// visible right away.
+			// A button does nothing before the page is ready. One with two states: the presses are counted and made visible
+			// right away. Any other one counts as pressed once, however often somebody taps because nothing happens.
 			document.addEventListener(
 				'click',
 				({ target }) => {
 					// Only while the page is still waiting: after giving up, the press would stay without effect and visible for no reason.
 					const button =
-						window.earlySubmits && window.earlyChoices && target instanceof Element && target.closest('button[aria-pressed][type="button"]');
+						window.earlySubmits && window.earlyChoices && target instanceof Element && target.closest('button[type="button"]');
 					if (!button) return;
+					if (!button.hasAttribute('aria-pressed')) return remember({ kind: 'press', element: button });
 					const before = window.earlyChoices.find((choice) => choice.element === button);
 					remember({ kind: 'toggle', element: button, clicks: (before ? before.clicks : 0) + 1 });
 					button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
@@ -147,11 +152,29 @@
 			document.addEventListener(
 				'input',
 				({ target }) => {
+					if (!window.earlyChoices) return;
 					const box = nameBox(target);
-					if (box && target.value.includes(',')) collectNames(target, box, false);
+					if (box) {
+						if (target.value.includes(',')) collectNames(target, box, false);
+						// Also without a finished name: what is being typed gets its suggestions later.
+						keepNames(target, box, namesOf(target));
+					} else if (
+						target instanceof HTMLTextAreaElement ||
+						(target instanceof HTMLInputElement && !['checkbox', 'radio', 'file'].includes(target.type))
+					) {
+						remember({ kind: 'text', element: target, value: target.value, served: target.defaultValue });
+					}
 				},
 				true
 			);
+
+			// Back and Forward between pages of the app only change the address, showing the other page is up to the app. Right
+			// after a reload nobody does that yet, and the old page would stay under the new address.
+			const served = location.pathname + location.search;
+			window.addEventListener('popstate', () => {
+				if (window.earlyChoices && location.pathname + location.search !== served) location.reload();
+			});
+
 			document.addEventListener('formdata', ({ target: form, formData }) => {
 				for (const { kind, element, names } of window.earlyChoices ?? []) {
 					if (kind === 'names' && element.form === form) for (const name of names) formData.append(element.name, name);

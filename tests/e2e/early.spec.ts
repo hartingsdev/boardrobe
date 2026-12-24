@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../support/test';
-import { keyFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
+import { keyFor, linkFor, newGame, newLocation, provider, restOk, signInAs, unique, withDb } from '../support/api';
 
 // A form submitted before the page is ready (slow network, cold start) must neither lose its inputs
 // nor lead nowhere. For that the tests hold back the JavaScript, tap and type, and then release it.
@@ -10,15 +10,18 @@ async function account(page: Page) {
 	return { key: keyFor(user), user };
 }
 
-/** Opens the page without its JavaScript running; `release` releases it and waits until the page is ready. */
-async function openWithoutScripts(page: Page, path: string) {
+/**
+ * Opens the page, or reloads it without a `path`, without its JavaScript running; `release` releases it and waits until
+ * the page is ready.
+ */
+async function openWithoutScripts(page: Page, path?: string) {
 	let open!: () => void;
 	const gate = new Promise<void>((resolve) => (open = resolve));
 	await page.route('**/_app/**/*.js', async (route) => {
 		await gate;
 		await route.continue();
 	});
-	await page.goto(path, { waitUntil: 'commit' });
+	await (path === undefined ? page.reload({ waitUntil: 'commit' }) : page.goto(path, { waitUntil: 'commit' }));
 	// Marker: it would be gone after a reload of the page.
 	await page.waitForLoadState('domcontentloaded');
 	await page.evaluate(() => ((window as unknown as { sameDocument: boolean }).sameDocument = true));
@@ -359,6 +362,126 @@ test('“Who played?”: a name entered early is kept and does not submit the fo
 	await expect(page).toHaveURL(/\/diary\/new$/);
 });
 
+test('a search typed early finds the games and is in the address', async ({ page }) => {
+	const { key } = await account(page);
+	const home = await newLocation(key, 'Home');
+	for (const title of ['Azul', 'Wingspan']) await newGame(key, home, { title });
+	const { release } = await openWithoutScripts(page, '/games');
+	const search = page.getByRole('searchbox', { name: 'Search games' });
+	await search.pressSequentially('Win');
+	await release();
+	await expect(page.getByRole('link', { name: /^Azul/ })).toHaveCount(0);
+	await expect(search).toHaveValue('Win');
+	await expect(search).toBeFocused();
+	await expect(page).toHaveURL('/games?q=Win');
+	await search.pressSequentially('gs');
+	await expect(page).toHaveURL('/games?q=Wings');
+	await expect(page.getByRole('link', { name: /^Wingspan/ })).toBeVisible();
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('a visitor’s early search behind a link to a shelf finds the games as well', async ({ page }) => {
+	const user = unique('early-shelf').replace(' ', '-');
+	const key = keyFor(user);
+	const home = await newLocation(key, 'Home');
+	for (const title of ['Azul', 'Wingspan']) await newGame(key, home, { title });
+	const path = linkFor(user);
+	const { release } = await openWithoutScripts(page, path);
+	await page.getByRole('searchbox', { name: 'Search' }).pressSequentially('Win');
+	await release();
+	await expect(page.getByRole('main').locator('section b')).toHaveText(['Wingspan']);
+	await expect(page).toHaveURL(`${path}?q=Win`);
+	expect(await sameDocument(page)).toBe(true);
+});
+
+test('an early change of the search in the address counts, also when it is emptied', async ({ page }) => {
+	const { key } = await account(page);
+	const home = await newLocation(key, 'Home');
+	for (const title of ['Azul', 'Wingspan']) await newGame(key, home, { title });
+	const { release } = await openWithoutScripts(page, '/games?q=Wing');
+	const search = page.getByRole('searchbox', { name: 'Search games' });
+	await search.fill('');
+	await release();
+	await expect(page.getByRole('link', { name: /^Azul/ })).toBeVisible();
+	await expect(search).toHaveValue('');
+	await expect(page).toHaveURL('/games');
+});
+
+test('the suggestions for text typed early open as soon as the page is ready', async ({ page }) => {
+	const { key } = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul', tags: ['Party'] });
+	const { release } = await openWithoutScripts(page, '/games/new');
+	const tags = page.getByRole('combobox', { name: 'Tags' });
+	await tags.pressSequentially('par');
+	await release();
+	await expect(page.getByRole('listbox', { name: /^Suggestions/ }).getByRole('option')).toHaveText(['Party', 'Create “par”']);
+	await tags.press('Enter');
+	await expect(page.getByRole('button', { name: 'Remove Party' })).toBeVisible();
+});
+
+test('an early tap on “What shall we play?” opens the sheet, with the choices made before', async ({ page }) => {
+	const { key } = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul', minPlayers: 2, maxPlayers: 4 });
+	const { release } = await openWithoutScripts(page, '/games');
+	await page.getByRole('radio', { name: '7' }).check();
+	const ask = page.getByRole('button', { name: 'What shall we play?' });
+	await ask.click();
+	await ask.click();
+	await release();
+	const sheet = page.getByRole('dialog', { name: 'What shall we play?' });
+	await expect(sheet.getByText('None of your games is for seven players.')).toBeVisible();
+	await sheet.getByRole('button', { name: 'Close' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('an early tap on a button that asks first only asks', async ({ page }) => {
+	const { key } = await account(page);
+	const { release } = await openWithoutScripts(page, '/more/access');
+	await page.getByRole('button', { name: /^Revoke: / }).click();
+	await release();
+	await expect(page.getByRole('button', { name: 'Yes, revoke' })).toBeVisible();
+	await restOk(key, 'GET', '/games');
+});
+
+test('going back before the reloaded page is ready shows the page of that address', async ({ page }) => {
+	const { key } = await account(page);
+	await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	await page.goto('/games');
+	await page.waitForFunction(() => window.earlySubmits === undefined);
+	// Inside the app, so that both addresses belong to one document: going back then loads nothing by itself.
+	await page.getByRole('navigation').getByRole('link', { name: 'Diary' }).filter({ visible: true }).first().click();
+	const heading = page.getByRole('heading', { level: 1 });
+	await expect(heading).toHaveText('Diary');
+	const { release } = await openWithoutScripts(page);
+	await expect(heading).toHaveText('Diary');
+	await page.goBack({ waitUntil: 'commit' });
+	await expect(page).toHaveURL('/games');
+	await expect(heading).toHaveText('Games');
+	await release();
+	await expect(heading).toHaveText('Games');
+	await page.goForward();
+	await expect(page).toHaveURL('/diary');
+	await expect(heading).toHaveText('Diary');
+});
+
+test('text typed early does not replace the other text of a restored draft', async ({ page }) => {
+	const { key } = await account(page);
+	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+	const url = `/games/${game.id}/edit`;
+	await page.goto(url);
+	const title = page.getByLabel('Title');
+	await title.fill('Azul Mini');
+	await page.route(/\/games\/\d+\/edit/, (route) => (route.request().method() === 'POST' ? route.abort() : route.fallback()));
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByText('That didn’t work.')).toBeVisible();
+
+	const { release } = await openWithoutScripts(page, url);
+	await title.pressSequentially('X');
+	await release();
+	await expect(page.getByText('Your entries are still here.')).toBeVisible();
+	await expect(title).toHaveValue('Azul Mini');
+});
+
 test('text selected early stays selected, so that typing replaces it', async ({ page }) => {
 	const { key } = await account(page);
 	const game = await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
@@ -580,6 +703,23 @@ test.describe('when the JavaScript never becomes ready', () => {
 		await expect(page).toHaveURL(/\/games\/\d+$/);
 		expect(gameRow(title)?.playedBefore).toBe(1);
 		expect(withDb((db) => db.prepare('SELECT best_players FROM games WHERE title = ?').pluck().get(title))).toBe('[3]');
+	});
+
+	test('a loading error after which the page becomes ready after all keeps an early search, but a tap does nothing any more', async ({ page }) => {
+		const { key } = await account(page);
+		await newGame(key, await newLocation(key, 'Home'), { title: 'Azul' });
+		const { release } = await openWithoutScripts(page, '/games');
+		await page.getByRole('searchbox', { name: 'Search games' }).fill('Wingspan');
+		await page.getByRole('button', { name: 'What shall we play?' }).click();
+		await page.evaluate(() => {
+			const script = document.createElement('script');
+			script.src = '/does-not-exist.js';
+			document.head.append(script);
+		});
+		await expect.poll(() => page.evaluate(() => !window.earlySubmits)).toBe(true);
+		await release();
+		await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
 	});
 
 	test('the form for keys stays locked', async ({ page }) => {

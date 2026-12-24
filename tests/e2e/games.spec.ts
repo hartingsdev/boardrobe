@@ -25,8 +25,6 @@ const detail = (page: Page) => page.getByRole('dialog');
 const part = (page: Page, title: string) => detail(page).getByRole('heading', { level: 3, name: title }).click();
 const toEdit = (page: Page) => detail(page).getByRole('link', { name: 'Edit', exact: true }).click();
 const close = (page: Page) => detail(page).getByRole('link', { name: 'Back', exact: true }).click();
-/** Before the page is ready, it forgets what was typed into the search. */
-const ready = (page: Page) => page.waitForFunction(() => window.earlySubmits === undefined);
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 test('empty collection: first a location, then the first game', async ({ page }) => {
@@ -142,6 +140,9 @@ test('5 players and 1 hr show exactly the matching games, ordered by recommendat
 		'Puzzle',
 		'Zenith'
 	]);
+	// The page still fetches its language and parts of SvelteKit after loading; they are not what this is about.
+	await page.waitForFunction(() => window.earlySubmits === undefined);
+	await page.waitForLoadState('networkidle');
 	const requests: string[] = [];
 	page.on('request', (request) => requests.push(request.url()));
 	await choose(page, 'How many players?', '5');
@@ -172,7 +173,6 @@ test('a search without a match offers to add the searched title', async ({ page 
 	await expect(page.getByRole('button', { name: 'Reset filters' })).toBeVisible();
 
 	await page.goto('/games');
-	await ready(page);
 	await page.getByRole('searchbox', { name: 'Search games' }).fill('  Wingspan  ');
 	await expect(page.getByRole('heading', { name: 'No game fits' })).toBeVisible();
 	await page.getByRole('link', { name: 'Add “Wingspan”' }).click();
@@ -185,7 +185,6 @@ test('a search without a match offers to add the searched title', async ({ page 
 	// Characters with a meaning in an address arrive unchanged.
 	const odd = 'Ticket & Ride #2 + “Europe” 100%?';
 	await page.goto('/games');
-	await ready(page);
 	await page.getByRole('searchbox', { name: 'Search games' }).fill(odd);
 	await page.getByRole('link', { name: `Add “${odd}”` }).click();
 	await expect(page.getByLabel('Title')).toHaveValue(odd);
@@ -206,7 +205,6 @@ test('a search that only finds similar titles says so and still offers to add th
 	await newGame(key, home, { title: 'Orléans', minPlayers: 2, maxPlayers: 4, maxMinutes: 90 });
 	await page.setViewportSize(phone);
 	await page.goto('/games');
-	await ready(page);
 	const search = page.getByRole('searchbox', { name: 'Search games' });
 	const note = page.getByText('No exact match for “Wingpsan”.');
 
