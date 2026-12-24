@@ -5,6 +5,13 @@ export const whatsNew: Texts['whatsNew'] = {
 	version: (version) => `Version ${version}`,
 	unread: 'Neu',
 	notes: {
+		'1.3.0': [
+			'Zeig anderen deine Spiele: Unter „Meins“ kannst du einen Link zu deinem Regal erstellen. Zum Öffnen braucht niemand ein Konto.',
+			'Die Suche findet Spiele auch mit Tippfehlern und ohne Akzente.',
+			'Boardrobe fragt nach, bevor du ein Formular mit ungespeicherten Änderungen verlässt.',
+			'Wenn etwas nicht klappt, steht die Meldung direkt dort, wo du gerade bist, und verschwindet nicht nach ein paar Sekunden.',
+			'Leichter zu bedienen mit Tastatur oder Vorlese-Programm.'
+		],
 		'1.2.1': ['Die Seite springt nicht mehr, wenn du die Sprache umstellst.'],
 		'1.2.0': [
 			'Boardrobe spricht jetzt Deutsch. Die Sprache stellst du unter „Meins“ um.',
