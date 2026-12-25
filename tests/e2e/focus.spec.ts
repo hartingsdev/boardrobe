@@ -508,3 +508,22 @@ test('back to a page that was scrolled leaves it where it was', async ({ page })
 	await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
 	await expect(heading).not.toBeFocused();
 });
+
+test('the current section pressed again and a page that is missing start at their heading', async ({ page }) => {
+	await account(page);
+	const heading = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+	const stats = page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Stats' });
+	await visit(page, '/stats');
+	await stats.focus();
+	await page.keyboard.press('Enter');
+	await expect(heading('Stats')).toBeFocused();
+
+	// A link to a game that is gone, followed within the app.
+	await page.getByRole('main').evaluate((main) => {
+		const link = Object.assign(document.createElement('a'), { href: '/games/999999' });
+		main.append(link);
+		link.click();
+	});
+	// By name: until it is there, the heading of the page before still has the focus.
+	await expect(heading('This page doesn’t exist')).toBeFocused();
+});

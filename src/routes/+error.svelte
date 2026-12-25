@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import Poster from '#lib/games/Poster.svelte';
 	import { samplePoster } from '#lib/games/poster.js';
@@ -15,6 +16,11 @@
 	const wordless: Record<string, string> = { 'Not Found': t.common.notFoundText, 'Internal Error': t.common.unexpectedText };
 	const message = $derived(page.error?.message ?? '');
 	const title = $derived(missing ? t.common.notFoundTitle : t.common.errorTitle);
+
+	// Reached from another page: on from the heading, as on every new page. A page loaded as a whole starts at the top.
+	afterNavigate(({ from }) => {
+		if (from) document.querySelector<HTMLElement>('#content h1')?.focus({ preventScroll: true });
+	});
 </script>
 
 <svelte:head><title>{t.common.pageTitle({ page: title, app: appName })}</title></svelte:head>
