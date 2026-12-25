@@ -57,8 +57,11 @@
 	 */
 	const followed = new Map<string, { target: string; nth: number; inSheet: boolean } | null>();
 	// Before, not after: somebody may turn back while the page is still opening.
+	/** The navigation was started with one of the links to the sections. */
+	let bySections = false;
 	beforeNavigate((navigation) => {
 		const { type, from, to } = navigation;
+		bySections = type === 'link' && navigation.event.target instanceof Element && !!navigation.event.target.closest('#sections');
 		if (type !== 'link' || !from?.url || !to?.url) return;
 		const pressed = navigation.event.target;
 		const link = pressed instanceof Element ? pressed.closest('a') : null;
@@ -91,7 +94,8 @@
 	// A new page takes the focus to its heading. Otherwise it is nowhere: Tab would start at the top of the window again,
 	// and a screen reader would not say where somebody is. Registered after the way back, which comes first.
 	afterNavigate(({ type, from, to }) => {
-		if (!from?.url || !to?.url || pageOf(from.url) === pageOf(to.url)) return;
+		// The section one is already in, pressed again, starts anew as well. Filters that change the address do not.
+		if (!from?.url || !to?.url || (pageOf(from.url) === pageOf(to.url) && !bySections)) return;
 		// Back to where somebody had scrolled to: the heading is out of sight there, and the next Tab would jump to it.
 		if (type === 'popstate' && window.scrollY > 0) return;
 		// A game is a sheet above the collection, which looks after the focus itself on closing. From a game on to a

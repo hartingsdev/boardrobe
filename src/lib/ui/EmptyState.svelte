@@ -18,7 +18,7 @@
 <div class="empty">
 	{#if picture}<div class="picture" aria-hidden="true">{@render picture()}</div>{/if}
 	<div class="text">
-		<svelte:element this={page ? 'h1' : 'h2'}>{title}</svelte:element>
+		<svelte:element this={page ? 'h1' : 'h2'} tabindex={page ? -1 : undefined}>{title}</svelte:element>
 		<p>{text}</p>
 		{#if action}<div class="action">{@render action()}</div>{/if}
 	</div>
