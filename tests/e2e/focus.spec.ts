@@ -446,3 +446,65 @@ test.describe('on the way back', () => {
 		await expectFocus(ask);
 	});
 });
+
+test('a new page starts at its heading', async ({ page }) => {
+	test.slow();
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const heading = (name: string) => page.getByRole('heading', { level: 1, name, exact: true });
+	const section = (name: string) => page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name });
+	const follow = async (link: Locator, title: string) => {
+		await link.focus();
+		await page.keyboard.press('Enter');
+		await expect(heading(title), title).toBeFocused();
+	};
+	await visit(page, '/games');
+	for (const name of ['Diary', 'Stats', 'My stuff']) await follow(section(name), name);
+
+	for (const [path, title] of [
+		['/more/locations', 'Where your games are'],
+		['/more/players', 'People'],
+		['/more/categories', 'Categories'],
+		['/more/tags', 'Tags'],
+		['/more/archive', 'Archive'],
+		['/more/share', 'Share your shelf'],
+		['/more/access', 'Connect agent'],
+		['/more/export', 'Save a copy'],
+		['/more/about', 'About and licences']
+	]) {
+		await follow(main(page).locator(`a[href="${path}"]`), title);
+		// The way back ends on the link that was used.
+		await page.goBack();
+		await expect(main(page).locator(`a[href="${path}"]`), path).toBeFocused();
+	}
+
+	await follow(section('Games'), 'Games');
+	await follow(main(page).getByRole('link', { name: 'Add game' }).first(), 'Add game');
+	await visit(page, `/games/${game.id}`);
+	const sheet = dialog(page);
+	for (const [link, title] of [
+		[sheet.locator(`a[href="/games/${game.id}/edit"]`), 'Edit game'],
+		[sheet.locator(`a[href="/games/${game.id}/expansions/new"]`), 'Add expansion']
+	] as const) {
+		if (title === 'Add expansion') await sheet.getByText('Expansions', { exact: true }).click();
+		await follow(link, title);
+		await page.goBack();
+		await expect(sheet).toBeVisible();
+	}
+});
+
+test('back to a page that was scrolled leaves it where it was', async ({ page }) => {
+	await account(page);
+	await page.setViewportSize({ width: 390, height: 400 });
+	await visit(page, '/more');
+	const heading = page.getByRole('heading', { level: 1, name: 'My stuff', exact: true });
+	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+	const position = await page.evaluate(() => window.scrollY);
+	expect(position).toBeGreaterThan(0);
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Diary' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Diary' })).toBeFocused();
+	await page.goBack();
+	await expect(heading).toBeVisible();
+	await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
+	await expect(heading).not.toBeFocused();
+});
