@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs } from '../support/api';
-import { todayInBerlin } from '../../src/lib/shared/dates';
-import { addDays } from '../../src/lib/shared/key-life';
+import { daysAgo } from '../support/days';
 
 // The rules are covered by tests/unit/suggest.test.ts; here it is about the sheet. Where the order matters, the
 // recommendation for the number of players fixes it, so that no test depends on chance.
@@ -20,9 +19,6 @@ const suggested = (page: Page) => sheet(page).getByRole('heading', { level: 3 })
 const another = (page: Page) => sheet(page).getByRole('button', { name: 'Another one' });
 const play = (page: Page) => sheet(page).getByRole('link', { name: 'Let’s play this' });
 
-/** The calendar day this many days ago, counted from today in Berlin like in the app. */
-const daysAgo = (days: number) => addDays(todayInBerlin(new Date()), -days);
-
 const four = { minPlayers: 2, maxPlayers: 4, maxMinutes: 45 };
 
 test('two answers lead to exactly one game with its poster and the reason, and on to the form for the play', async ({ page }) => {
@@ -31,10 +27,12 @@ test('two answers lead to exactly one game with its poster and the reason, and o
 	const azul = await newGame(key, home, { title: 'Azul', ...four });
 	await newGame(key, home, { title: 'Long', ...four, maxMinutes: 150 });
 	await newGame(key, home, { title: 'For two', minPlayers: 2, maxPlayers: 2, maxMinutes: 30 });
-	await restOk(key, 'POST', '/plays', { gameId: azul.id, playedOn: daysAgo(20) }, 201);
+	// In the middle of the third week: still two weeks if midnight falls into the test.
+	await restOk(key, 'POST', '/plays', { gameId: azul.id, playedOn: daysAgo(17) }, 201);
 	await page.setViewportSize({ width: 390, height: 800 });
 	await page.goto('/games');
-	// SvelteKit fetches its own parts a little later; they are not what this is about.
+	// The page still fetches its language and parts of SvelteKit after loading; they are not what this is about.
+	await page.waitForFunction(() => window.earlySubmits === undefined);
 	await page.waitForLoadState('networkidle');
 	const requests: string[] = [];
 	page.on('request', (request) => requests.push(request.url()));
