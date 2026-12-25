@@ -492,3 +492,19 @@ test('a new page starts at its heading', async ({ page }) => {
 		await expect(sheet).toBeVisible();
 	}
 });
+
+test('back to a page that was scrolled leaves it where it was', async ({ page }) => {
+	await account(page);
+	await page.setViewportSize({ width: 390, height: 400 });
+	await visit(page, '/more');
+	const heading = page.getByRole('heading', { level: 1, name: 'My stuff', exact: true });
+	await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+	const position = await page.evaluate(() => window.scrollY);
+	expect(position).toBeGreaterThan(0);
+	await page.getByRole('navigation', { name: 'Sections' }).getByRole('link', { name: 'Diary' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Diary' })).toBeFocused();
+	await page.goBack();
+	await expect(heading).toBeVisible();
+	await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(position);
+	await expect(heading).not.toBeFocused();
+});

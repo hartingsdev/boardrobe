@@ -90,8 +90,10 @@
 
 	// A new page takes the focus to its heading. Otherwise it is nowhere: Tab would start at the top of the window again,
 	// and a screen reader would not say where somebody is. Registered after the way back, which comes first.
-	afterNavigate(({ from, to }) => {
+	afterNavigate(({ type, from, to }) => {
 		if (!from?.url || !to?.url || pageOf(from.url) === pageOf(to.url)) return;
+		// Back to where somebody had scrolled to: the heading is out of sight there, and the next Tab would jump to it.
+		if (type === 'popstate' && window.scrollY > 0) return;
 		// A game is a sheet above the collection, which looks after the focus itself on closing. From a game on to a
 		// form is a new page like any other.
 		const game = '/(app)/games/(list)/[id]';
