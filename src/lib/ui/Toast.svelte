@@ -15,13 +15,11 @@
 <script module lang="ts">
 	const DURATION = 5000;
 
-	/**
-	 * Leads to the page a message is about and loads it anew: the same form may be open, for this or for something else,
-	 * and only a new one takes the inputs that were kept.
-	 */
+	/** Leads to the page a message is about. `onfollow` runs as the link is followed in this tab. */
 	export interface MessageLink {
 		href: string;
 		label: string;
+		onfollow?: () => void;
 	}
 	interface Message {
 		id: number;
@@ -60,6 +58,13 @@
 	export function arrivedAt(address: string): void {
 		covered = covered.filter(({ link }) => link?.href !== address);
 		if (message?.link?.href === address) dismiss();
+	}
+
+	/** What this address leads to is outdated: its messages stay, without a link, like any other problem. */
+	export function withdrawLink(address: string): void {
+		const without = (one: Message): Message => (one.link?.href === address ? { ...one, link: undefined } : one);
+		covered = covered.map(without);
+		if (message) message = without(message);
 	}
 
 	function show(next: Omit<Message, 'id'>) {
@@ -150,7 +155,12 @@
 		{#if shown}
 			{#if repeated}<p>{shown.text}</p>{/if}
 			{#if shown.link}
-				<a href={shown.link.href} data-sveltekit-reload>{shown.link.label}</a>
+				<a
+					href={shown.link.href}
+					onclick={({ ctrlKey, metaKey, shiftKey }) => {
+						if (!ctrlKey && !metaKey && !shiftKey) shown.link?.onfollow?.();
+					}}>{shown.link.label}</a
+				>
 			{/if}
 			<button type="button" aria-label={t.dismissMessage} onclick={close}>
 				<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">

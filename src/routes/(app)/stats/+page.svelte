@@ -9,6 +9,7 @@
 	import RankList from '#lib/games/RankList.svelte';
 	import { Sender } from '#lib/games/sender.svelte.js';
 	import { keepListed } from '#lib/games/statistics-rows.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -56,12 +57,17 @@
 		(stored: number[]) => (selected = stored.filter((game) => data.open.some((row) => row.game.id === game)))
 	);
 
+	/** The selection that was sent last. */
+	let sent = $state<string | null>(null);
+	const inOrder = (games: number[]) => games.toSorted((a, b) => a - b).join();
+
 	const mark: SubmitFunction = (input) => {
 		if (selected.length === 0) {
 			sender.problem = { message: t.stats.selectFirst, field: null };
 			return input.cancel();
 		}
 		const count = selected.length;
+		if (!sender.busy) sent = inOrder(selected);
 		const played = input.formData.get('played') === 'yes';
 		return sender.send(async () => {
 			await refreshAll();
@@ -73,6 +79,8 @@
 		}, draft)(input);
 	};
 </script>
+
+<LeaveGuard unsaved={selected.length > 0} onItsWay={() => sender.busy && inOrder(selected) === sent} onlyAnew />
 
 <svelte:head><title>{t.common.pageTitle({ page: t.stats.title, app: appName })}</title></svelte:head>
 

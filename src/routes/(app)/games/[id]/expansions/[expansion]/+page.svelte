@@ -35,6 +35,7 @@
 <p class="game">{t.expansionForm.forGame(data.game.title)}</p>
 {#key data.expansion.id}
 	<ExpansionForm
+		edits
 		values={expansionValues(data.expansion)}
 		action={action('save')}
 		submitLabel={t.common.save}

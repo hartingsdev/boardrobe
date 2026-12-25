@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -45,7 +46,8 @@
 		(stored: string) => {
 			name = stored;
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => id !== undefined) }
 	);
 </script>
 
@@ -80,6 +82,8 @@
 		<Button type="submit" variant="primary" busy={sender.busy}>{submitLabel}</Button>
 	</div>
 </form>
+
+<LeaveGuard unsaved={name.trim() !== value.trim()} onItsWay={() => sender.busy && name.trim() === sent} onlyAnew />
 
 <style>
 	form {
