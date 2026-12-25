@@ -48,7 +48,8 @@
 		created = key;
 		await tick();
 		panel?.focus();
-		await refreshAll();
+		// Not waited for: the key can be read, so nothing is on its way any more.
+		void refreshAll();
 	}
 	async function finish() {
 		created = null;
@@ -73,8 +74,13 @@
 	let guard = $state<LeaveGuard>();
 	// It failed while the question was open: there is nothing left to ask about.
 	$effect(() => {
-		if (!making && created === null) guard?.close();
+		if (!making && created === null && untrack(() => guard?.close())) void toError();
 	});
+	/** The question covered the field with the error when that wanted the focus. */
+	async function toError() {
+		await tick();
+		document.querySelector<HTMLElement>('.keys [aria-invalid=true]')?.focus();
+	}
 	const draft = keepDraft(
 		'key',
 		() => $state.snapshot(values),
@@ -197,6 +203,8 @@
 					action="?/create"
 					{@attach creating.corrections}
 					use:enhance={(input) => {
+						// One key at a time: a second one would take the place of the first, which nobody has seen yet.
+						if (making) return input.cancel();
 						restored = false;
 						return creating.send(async (result) => {
 							if (result.type !== 'success' || !result.data) return;
@@ -214,7 +222,7 @@
 					<KeyLife bind:lifetime={values.lifetime} bind:until={values.until} today={data.today} sender={creating} />
 					<label><input type="checkbox" name="readOnly" bind:checked={values.readOnly} /> {t.access.readOnly}</label>
 					{#if creating.problem && !creating.problem.field}<p class="problem" role="alert">{creating.problem.message}</p>{/if}
-					<Button type="submit" variant="primary" disabled={!ready} busy={creating.busy}>{t.access.create}</Button>
+					<Button type="submit" variant="primary" disabled={!ready} busy={making}>{t.access.create}</Button>
 				</form>
 			{/if}
 
@@ -238,6 +246,7 @@
 										{lifetime}
 										today={data.today}
 										bind:asking={() => isAsked(id, 'rotate'), (open) => (asked = open ? { id, what: 'rotate' } : null)}
+										locked={making}
 										onsent={sentRotation}
 										onrotated={show}
 									/>
@@ -279,6 +288,7 @@
 	text={created ? t.access.copyNow : rotating ? t.access.leaveRotating : t.access.leaveCreating}
 	stay={t.access.stay}
 	leave={t.access.leave}
+	onstay={() => panel?.focus()}
 />
 
 <style>
