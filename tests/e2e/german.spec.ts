@@ -4,6 +4,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Browser, type Page } from '../support/test';
 import { app, freshUser, keyFor, provider, rest, restOk, signInAs } from '../support/api';
 import { germanUser, layoutFaults, notGerman, seedGerman, TITLES, type GermanData } from '../support/german';
+import { visit } from '../support/ready';
 
 // The interface in German: every page, sheet, form, empty state and many messages, each with a German browser and no
 // choice in the account. On every one of them: no word that is not German (tests/support/german.ts), and the layout at
@@ -220,7 +221,8 @@ test.describe('Every page', () => {
 				test(area.name, async ({ page }) => {
 					await signInAs(page.context(), area.user?.() ?? fx.user);
 					await page.setViewportSize({ width: 390, height: WIDTHS[390] });
-					await page.goto(area.path());
+					// Ready before it is used: what a step fills in or presses must not fall into the start of the page.
+					await visit(page, area.path());
 					await area.prepare?.(page);
 					await expect(page.getByText(area.shows).filter({ visible: true }).first()).toBeVisible();
 					await page.evaluate(() => document.fonts.ready);
