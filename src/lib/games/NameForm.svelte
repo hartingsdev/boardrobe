@@ -3,6 +3,7 @@
 	import { untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { Sender } from '#lib/games/sender.svelte.js';
+	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { keepDraft } from '#lib/games/submit.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -18,12 +19,15 @@
 		/** Number of what is being renamed. */
 		id?: number;
 		value?: string;
-		done: (name: string) => void | Promise<void>;
+		/** `left`: the form has been left while the name was being sent. */
+		done: (name: string, left: boolean) => void | Promise<void>;
 		/** Whether the name differs from the initial value, so that the field holds something closing would lose. */
 		changed?: boolean;
+		/** Whether exactly this name is being sent. */
+		onItsWay?: boolean;
 	}
 
-	let { action, label, submitLabel, id, value = '', done, changed = $bindable(false) }: Props = $props();
+	let { action, label, submitLabel, id, value = '', done, changed = $bindable(false), onItsWay = $bindable(false) }: Props = $props();
 
 	let name = $state(untrack(() => value));
 	let restored = $state(false);
@@ -31,13 +35,19 @@
 	$effect(() => {
 		changed = name.trim() !== value.trim();
 	});
+	/** What was sent last. */
+	let sent = $state<string | null>(null);
+	$effect(() => {
+		onItsWay = sender.busy && name.trim() === sent;
+	});
 	const draft = keepDraft(
 		untrack(() => `name-${action}`),
 		() => name,
 		(stored: string) => {
 			name = stored;
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => id !== undefined) }
 	);
 </script>
 
@@ -47,12 +57,16 @@
 	{@attach sender.corrections}
 	use:enhance={(input) => {
 		restored = false;
+		if (!sender.busy) sent = name.trim();
 		return sender.send(async () => {
 			const saved = name.trim();
-			name = value;
-			// Right away, not only on the next run: `done` may already close a sheet that would otherwise still ask.
-			changed = false;
-			await done(saved);
+			// Once left, `changed` may already stand for another name.
+			if (!draft.left) {
+				name = value;
+				// Right away, not only on the next run: `done` may already close a sheet that would otherwise still ask.
+				changed = false;
+			}
+			await done(saved, draft.left);
 		}, draft)(input);
 	}}
 >
@@ -68,6 +82,8 @@
 		<Button type="submit" variant="primary" busy={sender.busy}>{submitLabel}</Button>
 	</div>
 </form>
+
+<LeaveGuard unsaved={name.trim() !== value.trim()} onItsWay={() => sender.busy && name.trim() === sent} onlyAnew />
 
 <style>
 	form {

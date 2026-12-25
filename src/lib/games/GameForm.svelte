@@ -131,7 +131,8 @@
 			// It was stored just before sending, and the answer never arrived here.
 			unanswered = $state.snapshot(current);
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => before !== undefined) }
 	);
 
 	// The picture does not go with the form but afterwards as a request of its own. It cannot be kept in a
@@ -155,7 +156,8 @@
 		(stored) => {
 			pictureLost = stored.chosen;
 			removing = stored.removing;
-		}
+		},
+		{ edits: untrack(() => before !== undefined) }
 	);
 
 	/** A picture on its way is not lost by leaving: it goes on, and a message says how it went. */
@@ -287,11 +289,13 @@
 		}
 		draft.save();
 		pictureDraft.save();
+		const answered = [draft.sending(), pictureDraft.sending()];
 		// Read now: by the time the answer arrives, the form may already be a different one.
 		const wish = { file: fileInput?.files?.[0] ?? null, remove: removing };
 		last = { values: sent, ...wish };
 		return async ({ result, update }) => {
 			await arrived();
+			for (const done of answered) done();
 			if (draft.left && (result.type === 'error' || result.type === 'failure')) {
 				reportUnsaved(t, result, draft, pictureDraft);
 				return;
@@ -307,6 +311,8 @@
 				// that would create a second game).
 				draft.clear();
 				pictureDraft.clear();
+				draft.saved();
+				pictureDraft.saved();
 				// If the form stays open, what was just saved is the new starting point. It need not contain what others
 				// have changed: saving again finds that by itself, because this form did not touch it.
 				if (basis !== undefined) basis = JSON.stringify(sent);

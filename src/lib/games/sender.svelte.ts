@@ -38,9 +38,11 @@ export class Sender {
 			this.problem = null;
 			// Already now: if the response is lost, the inputs also survive a reload.
 			draft?.save();
+			const answered = draft?.sending();
 			return async ({ result, formElement }) => {
 				try {
 					if (draft) await arrived();
+					answered?.();
 					if (draft?.left && (result.type === 'error' || result.type === 'failure')) {
 						reportUnsaved(this.#t, result, draft);
 						return;
@@ -53,6 +55,7 @@ export class Sender {
 					}
 					if (result.type === 'failure' && reloadedForLanguage(result.data?.language, draft)) return;
 					draft?.clear();
+					if (result.type !== 'failure') draft?.saved();
 					if (result.type === 'failure') {
 						const { message = this.#t.common.failed, field = null } = result.data ?? {};
 						this.problem = { message, field };

@@ -130,7 +130,8 @@
 			};
 			placeChosen = own;
 			restored = true;
-		}
+		},
+		{ edits: untrack(() => !!play) }
 	);
 	onMount(() => {
 		// After `keepDraft`: a draft brings its own id. `randomUUID` only exists over https.
