@@ -18,20 +18,30 @@
 		today: string;
 		/** Whether it is asking right now. */
 		asking: boolean;
+		/** A key is on its way: no other one can be asked for. */
+		locked: boolean;
+		/** The request is on its way; the result is called once it has been answered. */
+		onsent: () => () => void;
 		/** Gets the new key, which exists only here. */
 		onrotated: (key: { name: string; secret: string }) => Promise<void>;
 	}
 
-	let { id, name, lifetime, today, asking = $bindable(), onrotated }: Props = $props();
+	let { id, name, lifetime, today, asking = $bindable(), locked, onsent, onrotated }: Props = $props();
 
 	const uid = $props.id();
 	let root: HTMLElement;
 	let values = $state(untrack(() => ({ lifetime, until: '' })));
 	const sender = new Sender(t);
+	const send = sender.send(async (result) => {
+		if (result.type !== 'success' || !result.data) return;
+		const { name, secret } = result.data as { name: string; secret: string };
+		asking = false;
+		await onrotated({ name, secret });
+	});
 
 	async function ask(value: boolean) {
 		// What was confirmed is under way.
-		if (sender.busy) return;
+		if (sender.busy || (value && locked)) return;
 		asking = value;
 		sender.problem = null;
 		values = { lifetime, until: '' };
@@ -54,12 +64,19 @@
 			method="POST"
 			action="?/rotate"
 			{@attach sender.corrections}
-			use:enhance={sender.send(async (result) => {
-				if (result.type !== 'success' || !result.data) return;
-				const { name, secret } = result.data as { name: string; secret: string };
-				asking = false;
-				await onrotated({ name, secret });
-			})}
+			use:enhance={async (input) => {
+				if (locked) return input.cancel();
+				const answer = await send(input);
+				if (!answer) return;
+				const answered = onsent();
+				return async (output) => {
+					try {
+						await answer(output);
+					} finally {
+						answered();
+					}
+				};
+			}}
 		>
 			<p id={uid}><b>{t.access.rotateQuestion(name)}</b> {t.access.rotateText}</p>
 			<input type="hidden" name="id" value={id} />
@@ -67,11 +84,11 @@
 			{#if sender.problem && !sender.problem.field}<p class="problem" role="alert">{sender.problem.message}</p>{/if}
 			<div class="choice">
 				<Button busy={sender.busy} onclick={() => ask(false)}>{t.common.cancel}</Button>
-				<Button type="submit" variant="primary" busy={sender.busy}>{t.access.confirmRotate}</Button>
+				<Button type="submit" variant="primary" busy={locked}>{t.access.confirmRotate}</Button>
 			</div>
 		</form>
 	{:else}
-		<Button aria-label={t.access.rotateNamed(name)} onclick={() => ask(true)}>{t.access.rotate}</Button>
+		<Button aria-label={t.access.rotateNamed(name)} busy={locked} onclick={() => ask(true)}>{t.access.rotate}</Button>
 	{/if}
 </div>
 

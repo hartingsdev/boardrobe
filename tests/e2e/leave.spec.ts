@@ -1,3 +1,4 @@
+import type { Request } from '@playwright/test';
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs, unique } from '../support/api';
 import { visit } from '../support/ready';
@@ -285,12 +286,126 @@ async function holdSending(page: Page) {
 		decide,
 		sent: () => expect.poll(() => sent).toBe(true),
 		release: async (fail = false) => {
+			const posted = { predicate: (request: Request) => request.method() === 'POST' };
+			const over = fail ? page.waitForEvent('requestfailed', posted) : page.waitForEvent('requestfinished', posted);
 			decide(fail);
-			await page.waitForTimeout(100);
+			await over;
 			await page.unrouteAll({ behavior: 'wait' });
 		}
 	};
 }
+
+test('leaving asks while a key is being created or rotated, since its secret would never be seen', async ({ page }) => {
+	await account(page);
+	await page.setViewportSize(phone);
+	// From within the app, so that the browser's Back stays in it.
+	await visit(page, '/more');
+	await page.getByRole('link', { name: /Connect agent/ }).click();
+	const early = page.getByRole('dialog', { name: 'Leave before you see the key?' });
+	const shown = page.getByRole('heading', { name: 'Your new key “Kitchen”' });
+	const name = page.getByLabel('What is the key for?');
+	const create = page.getByRole('button', { name: 'Create key', exact: true });
+
+	// It fails while the question is open: the question goes, the entries are still there.
+	let held = await holdSending(page);
+	await name.fill('Kitchen');
+	await create.click();
+	await held.sent();
+	await section(page, 'Games').click();
+	await expect(early).toContainText('It is being created right now.');
+	await held.release(true);
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(name).toHaveValue('Kitchen');
+
+	// The answer comes while the question is open: it is now about the key that can be read.
+	held = await holdSending(page);
+	await create.click();
+	await held.sent();
+	await back(page);
+	await expect(early).toBeVisible();
+	await held.release();
+	const leaving = page.getByRole('dialog', { name: 'Leave without the key?' });
+	await leaving.getByRole('button', { name: 'Stay here' }).click();
+	await expect(page.getByRole('group', { name: 'Your new key “Kitchen”' })).toBeFocused();
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	held = await holdSending(page);
+	await page.getByRole('button', { name: 'Rotate: Kitchen' }).click();
+	await page.getByRole('button', { name: 'Yes, rotate' }).click();
+	await held.sent();
+	await page.getByRole('link', { name: 'Back: My stuff' }).click();
+	await expect(early).toContainText('The old key is being replaced right now.');
+	await early.getByRole('button', { name: 'Stay here' }).click();
+	await held.release();
+	await expect(shown).toBeVisible();
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	// Whoever wants to go anyway gets there.
+	held = await holdSending(page);
+	await name.fill('Script');
+	await create.click();
+	await held.sent();
+	await section(page, 'Games').click();
+	await early.getByRole('button', { name: 'Leave' }).click();
+	await expect(page).toHaveURL('/games');
+	await held.release();
+});
+
+test('no second key can be asked for while one is on its way', async ({ page }) => {
+	const key = await account(page);
+	await visit(page, '/more/access');
+	const name = page.getByLabel('What is the key for?');
+	const create = page.getByRole('button', { name: 'Create key', exact: true });
+	await name.fill('One');
+	await create.click();
+	await page.getByRole('button', { name: 'Done' }).click();
+
+	const held = await holdSending(page);
+	await name.fill('Two');
+	await create.click();
+	await held.sent();
+	const rotate = page.getByRole('button', { name: 'Rotate: One' });
+	await expect(rotate).toHaveAttribute('aria-disabled', 'true');
+	// `force`: a locked button can still be pressed.
+	await rotate.click({ force: true });
+	await expect(page.getByRole('button', { name: 'Yes, rotate' })).toHaveCount(0);
+	await held.release();
+	await expect(page.getByRole('heading', { name: 'Your new key “Two”' })).toBeVisible();
+	await restOk(key, 'GET', '/games');
+});
+
+test('a key that has been seen is not asked about while the list is still loading', async ({ page }) => {
+	await account(page);
+	await page.setViewportSize(phone);
+	await visit(page, '/more/access');
+	let open!: () => void;
+	const gate = new Promise<void>((resolve) => (open = resolve));
+	await page.route(/\/more\/access\/__data\.json/, async (route) => {
+		await gate;
+		await route.continue().catch(() => {});
+	});
+	await page.getByLabel('What is the key for?').fill('Kitchen');
+	await page.getByRole('button', { name: 'Create key', exact: true }).click();
+	await page.getByRole('button', { name: 'Done' }).click();
+	await section(page, 'Games').click();
+	await expect(page).toHaveURL('/games');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	open();
+});
+
+test('an error that arrives while the question is open gets the focus', async ({ page }) => {
+	await account(page);
+	await page.setViewportSize(phone);
+	await visit(page, '/more/access');
+	const held = await holdSending(page);
+	await page.getByRole('button', { name: 'Create key', exact: true }).click();
+	await held.sent();
+	await section(page, 'Games').click();
+	await expect(page.getByRole('dialog', { name: 'Leave before you see the key?' })).toBeVisible();
+	await held.release();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page.getByLabel('What is the key for?')).toBeFocused();
+});
 
 /** In the live region only where it was read out first; after a change of page it stands beside it. */
 const lost = (page: Page) => page.getByText('What you entered wasn’t saved');

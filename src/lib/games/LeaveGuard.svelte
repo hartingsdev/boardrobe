@@ -29,6 +29,8 @@
 		text?: string;
 		stay?: string;
 		leave?: string;
+		/** Runs once they have decided to stay and the question is gone. */
+		onstay?: () => void;
 	}
 
 	let {
@@ -38,7 +40,8 @@
 		title = t.common.discardTitle,
 		text,
 		stay = t.common.keepEditing,
-		leave = t.common.discard
+		leave = t.common.discard,
+		onstay
 	}: Props = $props();
 
 	let asking = $state(false);
@@ -53,6 +56,20 @@
 		asking = false;
 		await tick();
 		asking = true;
+	}
+
+	/** Takes the question back, for when there is nothing left to lose; says whether it was open. */
+	export function close(): boolean {
+		const open = asking;
+		asking = false;
+		return open;
+	}
+
+	async function keep() {
+		asking = false;
+		// Only now has the focus gone back to where it was.
+		await tick();
+		onstay?.();
 	}
 
 	function discard() {
@@ -92,10 +109,10 @@
 	afterNavigate(() => void (passing = false));
 </script>
 
-<Sheet bind:open={asking} {title}>
+<Sheet bind:open={() => asking, (open) => (open ? (asking = true) : void keep())} {title}>
 	{#if text}<p>{text}</p>{/if}
 	<div class="choice">
-		<Button autofocus onclick={() => (asking = false)}>{stay}</Button>
+		<Button autofocus onclick={keep}>{stay}</Button>
 		<Button variant="danger" onclick={discard}>{leave}</Button>
 	</div>
 </Sheet>
