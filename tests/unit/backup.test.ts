@@ -141,17 +141,21 @@ describe('runBackup', () => {
 
 	it('keeps the last 14 backups: the 15th removes the oldest', async () => {
 		seed(w.db);
-		const days = Array.from({ length: 14 }, (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`);
-		for (const day of days) await runBackup(w.db, w.config, noon(day));
-		expect((await listBackups(w.backupDir)).length).toBe(14);
+		const days = Array.from({ length: 15 }, (_, index) => `2026-12-${String(index + 1).padStart(2, '0')}`);
+		// Every run waits for the disk several times. Real ones are the first, which has to go in the end, and the two at
+		// the limit; what lies between only has to be there.
+		await runBackup(w.db, w.config, noon(days[0]));
+		for (const day of days.slice(1, 13)) {
+			mkdirSync(join(w.backupDir, day, 'images'), { recursive: true });
+			writeFileSync(join(w.backupDir, day, 'app.db'), day);
+		}
 
-		await runBackup(w.db, w.config, noon('2026-12-15'));
+		await runBackup(w.db, w.config, noon(days[13]));
+		expect(await listBackups(w.backupDir)).toEqual(days.slice(0, 14).reverse());
 
-		const kept = await listBackups(w.backupDir);
-		expect(kept.length).toBe(14);
-		expect(kept[0]).toBe('2026-12-15');
-		expect(kept.at(-1)).toBe('2026-12-02');
-		expect(existsSync(join(w.backupDir, '2026-12-01'))).toBe(false);
+		await runBackup(w.db, w.config, noon(days[14]));
+		expect(await listBackups(w.backupDir)).toEqual(days.slice(1).reverse());
+		expect(readdirSync(w.backupDir).sort()).toEqual(days.slice(1));
 	});
 
 	it('deletes only folders whose name is a calendar day', async () => {

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { freshUser, keyFor, newGame, newLocation, restOk, signInAs } from '../support/api';
+import { visit } from '../support/ready';
 
 // Motion is decoration: whatever it does, the app has to work the same way with it, without it and in the middle of it.
 
@@ -66,8 +67,10 @@ test('a poster grows into its game and back, by arrow, Escape and history', asyn
 
 test('a tap in the middle of the motion counts', async ({ page }) => {
 	const { catan } = await shelf(page);
-	await page.goto('/games');
 	for (let round = 0; round < 3; round += 1) {
+		await page.goto('/games');
+		// Before the page is ready, the link loads the game as a page of its own, without any motion.
+		await page.waitForFunction(() => window.earlySubmits === undefined);
 		await page.getByRole('link', { name: /Azul/ }).click();
 		// The game is there, but its poster is still growing.
 		await page.waitForFunction(() => document.querySelector('dialog[open] .poster') !== null);
@@ -79,7 +82,6 @@ test('a tap in the middle of the motion counts', async ({ page }) => {
 		await expect(page).toHaveURL(`/games/${catan.id}`);
 		await game(page, 'Catan').getByRole('link', { name: 'Log a play' }).click();
 		await expect(page).toHaveURL(/\/diary\/new\?game=/);
-		await page.goto('/games');
 	}
 });
 
@@ -88,7 +90,7 @@ test('whoever wants less motion gets none', async ({ page }) => {
 	await restOk(key, 'POST', '/plays', { gameId: azul.id, newPlayers: ['Anna'] }, 201);
 	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await watch(page);
-	await page.goto('/games');
+	await visit(page, '/games');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await expect(game(page, 'Azul')).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -102,7 +104,7 @@ test('whoever wants less motion gets none', async ({ page }) => {
 test('without support in the browser the pages simply change', async ({ page }) => {
 	const { azul } = await shelf(page);
 	await page.addInitScript(() => void delete (Document.prototype as Partial<Document>).startViewTransition);
-	await page.goto('/games');
+	await visit(page, '/games');
 	await page.getByRole('link', { name: /Azul/ }).click();
 	await expect(page).toHaveURL(`/games/${azul.id}`);
 	await expect(game(page, 'Azul')).toBeVisible();

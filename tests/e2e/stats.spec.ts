@@ -1,8 +1,7 @@
 import { expect, test, type Page } from '../support/test';
 import { brokenWords, extraLines, lineOnHover, underlines } from '../support/words';
 import { app, keyFor, newGame, newLocation, restOk, signInAs, unique, withDb } from '../support/api';
-import { todayInBerlin } from '../../src/lib/shared/dates';
-import { addDays } from '../../src/lib/shared/key-life';
+import { addDays, daysAgo, daysBetween, onOneDay, today } from '../support/days';
 
 async function account(page: Page) {
 	const user = unique('stats').replace(' ', '-');
@@ -12,28 +11,27 @@ async function account(page: Page) {
 
 const list = (page: Page, name: string) => page.getByRole('region', { name });
 const toast = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
-/** The calendar day this many days ago, counted from today in Berlin like in the app. */
-const daysAgo = (days: number) => addDays(todayInBerlin(new Date()), -days);
 
 /** Games `Game 01` to `Game n`; the first with 9 plays, then 8, 6, after that 3 and fewer. */
 async function collection(key: string, n: number) {
 	const home = await newLocation(key, 'Home');
 	const counts = [9, 8, 6, 3, 3, ...Array(Math.max(n - 5, 0)).fill(1)];
 	const games = [];
+	const start = today();
 	for (let i = 0; i < n; i++) {
 		const game = await newGame(key, home, { title: `Game ${String(i + 1).padStart(2, '0')}` });
 		for (let k = 0; k < counts[i]; k++) {
-			await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: daysAgo(10 + i + k) }, 201);
+			await restOk(key, 'POST', '/plays', { gameId: game.id, playedOn: addDays(start, -(10 + i + k)) }, 201);
 		}
 		games.push(game);
 	}
-	return { home, games };
+	return { home, games, start };
 }
 
 test('lists show five games, all on request, and a tap opens the details', async ({ page }) => {
 	const key = await account(page);
-	const { games } = await collection(key, 16);
-	await page.goto('/stats');
+	const { games, start } = await collection(key, 16);
+	const day = await onOneDay(() => page.goto('/stats'));
 	const often = list(page, 'Most played');
 	const rows = often.getByRole('listitem');
 	await expect(rows).toHaveCount(5);
@@ -47,7 +45,7 @@ test('lists show five games, all on request, and a tap opens the details', async
 	expect(await share()).toBeLessThan(0.343);
 
 	const ago = list(page, 'Not played for a while');
-	await expect(ago.getByRole('listitem').first()).toContainText(/1\..*Game\s+16.*25 days ago/s);
+	await expect(ago.getByRole('listitem').first()).toContainText(new RegExp(`1\\..*Game\\s+16.*\\b${25 + daysBetween(start, day)} days ago`, 's'));
 
 	await often.getByRole('link', { name: 'Show all 16 games' }).click();
 	const sheet = page.getByRole('dialog', { name: 'Most played' });
