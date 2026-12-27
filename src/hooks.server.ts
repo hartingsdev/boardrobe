@@ -1,7 +1,7 @@
 import { building, dev } from '$app/env';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
-import { isConfirmed } from '#lib/server/auth/confirm.js';
+import { isConfirmed, startAccountChecks } from '#lib/server/auth/confirm.js';
 import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
@@ -47,6 +47,7 @@ export const init: ServerInit = async () => {
 	cleanUpLinks(runtime.db);
 	startBackups(runtime);
 	cleanUpImages(runtime);
+	startAccountChecks(runtime.db, runtime.config);
 	// If the limit of the Node server is too low for pictures, nobody would notice until they upload one.
 	const problem = bodyLimitProblem(process.env.BODY_SIZE_LIMIT);
 	if (problem) console.error(problem);

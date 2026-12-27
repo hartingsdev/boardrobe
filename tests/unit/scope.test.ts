@@ -119,6 +119,8 @@ export function accepted(owner: Owner, reader: GrantedReader): void {
  * people, statistics or keys.
  */
 const FOR_READERS: string[] = [
+	// Hands on what `readerForLink` made, after asking whether the account may still be used.
+	'lib/server/auth/confirm.ts: openShelf',
 	// The one place that makes them, and what it returns.
 	'lib/server/auth/links.ts: SharedShelf',
 	'lib/server/auth/links.ts: readerForLink',

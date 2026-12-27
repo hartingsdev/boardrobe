@@ -1,5 +1,5 @@
 import { error } from '@sveltejs/kit';
-import { readerForLink } from '#lib/server/auth/links.js';
+import { openShelf } from '#lib/server/auth/confirm.js';
 import { sharedGames } from '#lib/server/domain/shared-games.js';
 import { say } from '#lib/server/language.js';
 import { getRuntime } from '#lib/server/runtime.js';
@@ -16,9 +16,9 @@ export const trailingSlash = 'ignore';
 //
 // The rest parameter catches whatever became of a link on its way, slashes included, so that every link that does not
 // work gives one and the same answer. Nothing but the token is read from the address: filtering happens in the browser.
-export const load: PageServerLoad = ({ params, locals }) => {
-	const { db } = getRuntime();
-	const shelf = readerForLink(db, tokenIn(params.token), new Date());
+export const load: PageServerLoad = async ({ params, locals }) => {
+	const { db, config } = getRuntime();
+	const shelf = await openShelf(db, config, tokenIn(params.token), new Date());
 	if (!shelf) error(404, say(locals, problem('linkUnavailable')));
 	return { name: shelf.shownName, games: sharedGames(db, shelf.reader) };
 };
