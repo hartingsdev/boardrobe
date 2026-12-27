@@ -2,10 +2,11 @@
 // be used. With the refresh token of the last sign-in this works with any provider: one that disables an account refuses
 // its refresh tokens.
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { readerForLink, type SharedShelf } from '#lib/server/auth/links.js';
 import { refreshAccess } from '#lib/server/auth/oidc.js';
 import type { Config } from '#lib/server/config.js';
 import type { Database } from '#lib/server/db.js';
-import { accountOf, type Owner } from '../scope.js';
+import { accountOf, sharedAccountOf, type Owner } from '../scope.js';
 
 /** How long an answer of the provider counts. */
 export const CHECK_INTERVAL_MS = 15 * 60 * 1000;
@@ -65,12 +66,46 @@ function mapFor<V>(store: WeakMap<Database, Map<number, V>>, db: Database): Map<
 	return map;
 }
 
+/** How often the accounts are asked about that nobody is using at the moment, so that their tokens do not expire. */
+export const KEEP_ALIVE_MS = 24 * 60 * 60 * 1000;
+
 /**
  * May this account still be used? Asks the provider if its last answer is older than `CHECK_INTERVAL_MS`. A refusal
  * ends all sessions and stops the keys until the next sign-in. If the provider does not answer, access stays.
  */
-export async function isConfirmed(db: Database, config: Config, owner: Owner, now: Date): Promise<boolean> {
-	const id = accountOf(owner);
+export function isConfirmed(db: Database, config: Config, owner: Owner, now: Date): Promise<boolean> {
+	return confirmed(db, config, accountOf(owner), now);
+}
+
+/** The shelf that a link opens, or `null` if the link does not work or the account of its owner may not be used. */
+export async function openShelf(db: Database, config: Config, token: string, now: Date): Promise<SharedShelf | null> {
+	const shelf = readerForLink(db, token, now);
+	return shelf && (await confirmed(db, config, sharedAccountOf(shelf.reader), now)) ? shelf : null;
+}
+
+/**
+ * Asks about every account that has not been asked about for `KEEP_ALIVE_MS`. A provider lets a refresh token expire
+ * that is not used, and then the keys and links of somebody who was merely away would stop.
+ */
+export async function confirmAll(db: Database, config: Config, now: Date): Promise<void> {
+	const before = new Date(now.getTime() - KEEP_ALIVE_MS).toISOString();
+	const ids = db
+		.prepare('SELECT id FROM accounts WHERE refresh_token IS NOT NULL AND checked_at <= ?')
+		.pluck()
+		.all(before) as number[];
+	// One after the other: nobody is waiting, and the provider need not answer all at once.
+	for (const id of ids) await confirmed(db, config, id, now);
+}
+
+/** Runs `confirmAll` when the server starts and then every hour; each account is due once a day. */
+export function startAccountChecks(db: Database, config: Config): void {
+	const run = () =>
+		void confirmAll(db, config, new Date()).catch((error: Error) => console.error('Checking the accounts failed:', error.name));
+	run();
+	setInterval(run, 60 * 60 * 1000).unref();
+}
+
+async function confirmed(db: Database, config: Config, id: number, now: Date): Promise<boolean> {
 	const state = db.prepare('SELECT refresh_token, checked_at, sign_in_needed FROM accounts WHERE id = ?').get(id) as
 		| State
 		| undefined;

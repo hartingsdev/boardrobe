@@ -1,4 +1,4 @@
-import { readerForLink } from '#lib/server/auth/links.js';
+import { openShelf } from '#lib/server/auth/confirm.js';
 import { DomainError } from '#lib/server/domain/errors.js';
 import { readSharedImage } from '#lib/server/images.js';
 import { say } from '#lib/server/language.js';
@@ -15,7 +15,7 @@ const missing = (locals: App.Locals) => new Response(say(locals, problem('pictur
  */
 export const GET: RequestHandler = async ({ params, locals }) => {
 	const { db, config } = getRuntime();
-	const shelf = readerForLink(db, params.token, new Date());
+	const shelf = await openShelf(db, config, params.token, new Date());
 	if (!shelf) return missing(locals);
 	try {
 		const picture = await readSharedImage(db, config, shelf.reader, params.image);

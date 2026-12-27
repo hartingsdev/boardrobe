@@ -33,6 +33,7 @@ export interface TestOidc {
 	issuer: string;
 	/** From now on the account of `user` is disabled here. */
 	disable(user: string): void;
+	enable(user: string): void;
 	stop(): Promise<void>;
 }
 
@@ -193,6 +194,7 @@ export async function startOidc(
 	return {
 		issuer,
 		disable: (user) => void disabled.add(user),
+		enable: (user) => void disabled.delete(user),
 		stop: () =>
 			new Promise<void>((resolve) => {
 				server.close(() => resolve());

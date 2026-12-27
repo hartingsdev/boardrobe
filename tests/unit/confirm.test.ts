@@ -1,7 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authenticateBearer } from '#lib/server/auth/bearer.js';
-import { CHECK_INTERVAL_MS, isConfirmed, rememberSignIn } from '#lib/server/auth/confirm.js';
+import { CHECK_INTERVAL_MS, confirmAll, isConfirmed, KEEP_ALIVE_MS, openShelf, rememberSignIn } from '#lib/server/auth/confirm.js';
 import { createKey, KeyUnconfirmedError } from '#lib/server/auth/keys.js';
+import { createLink } from '#lib/server/auth/links.js';
 import { finishLogin, startLogin } from '#lib/server/auth/oidc.js';
 import { accountFor, accountForSession, createSession } from '#lib/server/auth/session.js';
 import { loadConfig, type Config } from '#lib/server/config.js';
@@ -73,6 +74,32 @@ describe('access ends with the account at the provider', () => {
 		await expect(authenticateBearer(db, config, `Bearer ${secret}`)).rejects.toThrow(KeyUnconfirmedError);
 		rememberSignIn(db, config, owner, null, later(1));
 		expect(await authenticateBearer(db, config, `Bearer ${secret}`)).toMatchObject({ readOnly: false });
+	});
+
+	it('closes links to the shelf of a disabled account, until the next sign-in', async () => {
+		oidc.enable('ben');
+		const { db, owner } = await signedIn('ben');
+		const { token } = createLink(db, owner, { note: '', shownName: '', lifetime: 'none' }, now);
+		expect(await openShelf(db, config, token, later(1))).not.toBeNull();
+		oidc.disable('ben');
+		expect(await openShelf(db, config, token, later(2))).toBeNull();
+		rememberSignIn(db, config, owner, null, later(2));
+		expect(await openShelf(db, config, token, later(2))).not.toBeNull();
+	});
+
+	it('asks about accounts that nobody uses once a day, and ends the disabled ones', async () => {
+		oidc.enable('ben');
+		const { db, owner, stored } = await signedIn('ben');
+		const first = stored();
+		const day = (count: number) => new Date(now.getTime() + count * KEEP_ALIVE_MS);
+		await confirmAll(db, config, day(0.5));
+		expect(stored()).toBe(first);
+		await confirmAll(db, config, day(1));
+		expect(stored()).not.toBe(first);
+		oidc.disable('ben');
+		await confirmAll(db, config, day(2));
+		expect(stored()).toBeNull();
+		expect(await isConfirmed(db, config, owner, day(2))).toBe(false);
 	});
 
 	it('stays while the provider does not answer', async () => {

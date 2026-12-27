@@ -309,10 +309,10 @@ A session lasts 30 days and a key may have no end. So that neither outlives the 
 
 - **The provider refuses** (`invalid_grant`): the sessions end and the keys stop until the person signs in again. A disabled account cannot.
 - **The provider does not answer:** access stays, and the app asks again after a minute.
-- **A refresh token that expires** (in the example below after about 30 days without use) has the same effect as a refusal: one sign-in, and the keys work again.
+- **A refresh token that expires**, for example after the app was off for longer than it lasts, has the same effect as a refusal: one sign-in, and keys and links work again.
 - **No refresh token at sign-in:** access does not end with the account. The log warns at every such sign-in.
 
-Removing somebody from the people who may use the app is not the same as disabling the account: whether the refresh token is refused then depends on the provider. Links to a shelf are not sessions and stay until they are deleted or expire. After an update from a version without this check, everybody signs in once, and keys stop until then.
+Removing somebody from the people who may use the app is not the same as disabling the account: whether the refresh token is refused then depends on the provider. A link to a shelf does not work while the account of its owner is refused; opening it asks like a session does. So that a refresh token does not expire while somebody is away, the app also asks about every account once a day. After an update from a version without this check, everybody signs in once, and keys stop until then.
 
 ## Example: authentik
 
