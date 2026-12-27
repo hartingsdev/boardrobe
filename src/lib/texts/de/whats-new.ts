@@ -10,7 +10,8 @@ export const whatsNew: Texts['whatsNew'] = {
 			'Die Suche findet Spiele auch mit Tippfehlern und ohne Akzente.',
 			'Boardrobe fragt nach, bevor du ein Formular mit ungespeicherten Änderungen verlässt.',
 			'Wenn etwas nicht klappt, steht die Meldung direkt dort, wo du gerade bist, und verschwindet nicht nach ein paar Sekunden.',
-			'Leichter zu bedienen mit Tastatur oder Vorlese-Programm.'
+			'Leichter zu bedienen mit Tastatur oder Vorlese-Programm.',
+			'Nach diesem Update meldest du dich einmal neu an. Wird ein Konto gesperrt, endet jetzt auch sein Zugriff.'
 		],
 		'1.2.1': ['Die Seite springt nicht mehr, wenn du die Sprache umstellst.'],
 		'1.2.0': [

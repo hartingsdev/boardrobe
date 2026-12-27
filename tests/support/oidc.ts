@@ -31,6 +31,8 @@ export interface TestOidcOptions {
 
 export interface TestOidc {
 	issuer: string;
+	/** From now on the account of `user` is disabled here. */
+	disable(user: string): void;
 	stop(): Promise<void>;
 }
 
@@ -48,7 +50,8 @@ function createProvider(
 	clientId: string,
 	clientSecret: string | null,
 	redirectUris: string[],
-	accessTokenAudience: string
+	accessTokenAudience: string,
+	disabled: Set<string>
 ): Provider {
 	// On creation the provider warns that storage and keys are fit only for development. That is exactly
 	// what is wanted here; the warnings would only fill the output of the tests.
@@ -62,7 +65,7 @@ function createProvider(
 					...(clientSecret === null ? {} : { client_secret: clientSecret }),
 					redirect_uris: redirectUris,
 					response_types: ['code'],
-					grant_types: ['authorization_code'],
+					grant_types: ['authorization_code', 'refresh_token'],
 					token_endpoint_auth_method: clientSecret === null ? 'none' : 'client_secret_basic'
 				}
 			],
@@ -82,11 +85,12 @@ function createProvider(
 				}
 			},
 			pkce: { required: () => true },
+			// Like the providers in use: a refresh token that outlasts the session at the provider, refused for a disabled account.
+			issueRefreshToken: async () => true,
+			expiresWithSession: async () => false,
 			cookies: { keys: ['for-tests-only-not-secret'] },
-			findAccount: async (_ctx: unknown, id: string) => ({
-				accountId: id,
-				claims: async () => ({ sub: id })
-			}),
+			findAccount: async (_ctx: unknown, id: string) =>
+				disabled.has(id) ? undefined : { accountId: id, claims: async () => ({ sub: id }) },
 			interactions: {
 				url: (_ctx: unknown, interaction: { uid: string }) => `/interaction/${interaction.uid}`
 			},
@@ -141,12 +145,14 @@ export async function startOidc(
 	});
 	const issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
+	const disabled = new Set<string>();
 	const provider = createProvider(
 		issuer,
 		clientId,
 		clientSecret,
 		redirectUris,
-		options.accessTokenAudience ?? clientId
+		options.accessTokenAudience ?? clientId,
+		disabled
 	);
 	const providerHandler = provider.callback();
 
@@ -186,6 +192,7 @@ export async function startOidc(
 
 	return {
 		issuer,
+		disable: (user) => void disabled.add(user),
 		stop: () =>
 			new Promise<void>((resolve) => {
 				server.close(() => resolve());

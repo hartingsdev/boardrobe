@@ -127,14 +127,14 @@ describe('Signing in against the test service', () => {
 		return { ...attempt, callback };
 	}
 
-	it('builds a request with code flow, PKCE (S256), state, nonce and scope openid', async () => {
+	it('builds a request with code flow, PKCE (S256), state, nonce and scope openid offline_access', async () => {
 		const { url } = await startLogin(config, '/games', { forceLogin: false }, now);
 		expect(url.origin).toBe(new URL(oidc.issuer).origin);
 		expect(url.searchParams.get('response_type')).toBe('code');
 		expect(url.searchParams.get('client_id')).toBe(testClient.clientId);
 		expect(url.searchParams.get('redirect_uri')).toBe(redirectUri(config).href);
 		expect(url.searchParams.get('redirect_uri')).toBe(`${app}/auth/callback`);
-		expect(url.searchParams.get('scope')).toBe('openid');
+		expect(url.searchParams.get('scope')).toBe('openid offline_access');
 		expect(url.searchParams.get('code_challenge_method')).toBe('S256');
 		expect(url.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
 		expect(url.searchParams.get('state')).toMatch(/^[A-Za-z0-9_-]{20,}$/);
@@ -159,7 +159,7 @@ describe('Signing in against the test service', () => {
 	it('returns issuer, sub and destination after a successful sign-in', async () => {
 		const { cookie, callback } = await attemptLogin('anna', '/games?x=1');
 		const result = await finishLogin(config, callback, cookie, minutes(1));
-		expect(result).toEqual({ issuer: oidc.issuer, sub: 'anna', next: '/games?x=1' });
+		expect(result).toEqual({ issuer: oidc.issuer, sub: 'anna', next: '/games?x=1', refreshToken: expect.any(String) });
 	});
 
 	it('checks the destination from the cookie once more', async () => {
@@ -379,7 +379,8 @@ describe('Answers of the token endpoint', () => {
 		await expect(finishLogin(config, callback, cookie, new Date())).resolves.toEqual({
 			issuer: fake.issuer,
 			sub: 'zora',
-			next: '/games'
+			next: '/games',
+			refreshToken: null
 		});
 	});
 

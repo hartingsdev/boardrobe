@@ -26,9 +26,17 @@ export interface ApiKey {
 
 /** The key was right once, but has expired or been replaced. Only whoever has the secret learns this. */
 export class KeyExpiredError extends Error {
-	constructor() {
-		super('This key has expired or been replaced. Rotate it or create a new one under “My stuff” → “Connect agent”.');
+	constructor(message = 'This key has expired or been replaced. Rotate it or create a new one under “My stuff” → “Connect agent”.') {
+		super(message);
 		this.name = 'KeyExpiredError';
+	}
+}
+
+/** The key is right, but the sign-in service has to confirm its account again. */
+export class KeyUnconfirmedError extends KeyExpiredError {
+	constructor() {
+		super('This key is paused. Sign in to Boardrobe in the browser once, then it works again.');
+		this.name = 'KeyUnconfirmedError';
 	}
 }
 

@@ -304,7 +304,8 @@ export async function startLogin(
 	};
 	const parameters: Record<string, string> = {
 		redirect_uri: redirectUri(config).href,
-		scope: 'openid',
+		// offline_access: a refresh token, to ask later whether the account may still be used (confirm.ts).
+		scope: 'openid offline_access',
 		code_challenge: await client.calculatePKCECodeChallenge(attempt.verifier),
 		code_challenge_method: 'S256',
 		state: attempt.state,
@@ -330,7 +331,7 @@ export async function finishLogin(
 	callback: URL,
 	cookie: string | undefined,
 	now: Date
-): Promise<{ issuer: string; sub: string; next: string }> {
+): Promise<{ issuer: string; sub: string; next: string; refreshToken: string | null }> {
 	const attempt = openLoginAttempt(config, cookie, now);
 	if (!attempt) throw new LoginError('Login state is missing, invalid or expired');
 
@@ -349,6 +350,7 @@ export async function finishLogin(
 	current.search = callback.search;
 
 	let claims;
+	let refreshToken;
 	try {
 		const tokens = await client.authorizationCodeGrant(oidc, current, {
 			pkceCodeVerifier: attempt.verifier,
@@ -357,6 +359,7 @@ export async function finishLogin(
 			idTokenExpected: true
 		});
 		claims = tokens.claims();
+		refreshToken = tokens.refresh_token ?? null;
 	} catch (error) {
 		if (isProviderProblem(error)) {
 			throw new ProviderError(`Provider gives no usable answer: ${describe(error)}`);
@@ -366,5 +369,23 @@ export async function finishLogin(
 	if (!claims || typeof claims.sub !== 'string' || claims.sub === '' || typeof claims.iss !== 'string') {
 		throw new LoginError('ID token without issuer or sub');
 	}
-	return { issuer: claims.iss, sub: claims.sub, next: safeNext(attempt.next) };
+	return { issuer: claims.iss, sub: claims.sub, next: safeNext(attempt.next), refreshToken };
+}
+
+/**
+ * Asks the provider with a refresh token. `refused`: it says that this token is no longer valid. Everything else that
+ * goes wrong is `unanswered`: nothing is known about the account then.
+ */
+export async function refreshAccess(
+	config: Config,
+	refreshToken: string
+): Promise<{ refreshToken: string | null } | 'refused' | 'unanswered'> {
+	try {
+		const tokens = await client.refreshTokenGrant(await getOidcConfiguration(config, 'anybody'), refreshToken);
+		return { refreshToken: tokens.refresh_token ?? null };
+	} catch (error) {
+		if (error instanceof client.ResponseBodyError && error.error === 'invalid_grant') return 'refused';
+		console.error('The sign-in service could not be asked about an account:', describe(error));
+		return 'unanswered';
+	}
 }

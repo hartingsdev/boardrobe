@@ -9,7 +9,8 @@ export const notes = {
 		'The search finds games despite typos and missing accents.',
 		'Boardrobe asks before you leave a form with changes you have not saved.',
 		'If something goes wrong, the message appears right where you are and does not vanish after a few seconds.',
-		'Easier to use with a keyboard or a screen reader.'
+		'Easier to use with a keyboard or a screen reader.',
+		'After this update you sign in once again. If an account is disabled, its access now ends too.'
 	],
 	'1.2.1': ['The page no longer jumps when you change the language.'],
 	'1.2.0': [
