@@ -120,21 +120,6 @@
 			[pendingExplainer]
 		)
 	});
-	const draft = keepDraft(
-		'game',
-		// After a reload, what was still in the field is a chip like the others.
-		() => ({ ...entered(), before: basis }),
-		({ before, ...values }) => {
-			// A draft from an older version may not know all fields.
-			current = { ...current, ...values };
-			basis = before;
-			// It was stored just before sending, and the answer never arrived here.
-			unanswered = $state.snapshot(current);
-			restored = true;
-		},
-		{ edits: untrack(() => before !== undefined) }
-	);
-
 	// The picture does not go with the form but afterwards as a request of its own. It cannot be kept in a
 	// draft; the draft only remembers that one was chosen, so that the message can say so.
 	let fileInput = $state<HTMLInputElement>();
@@ -142,6 +127,29 @@
 	let removing = $state(false);
 	let pictureError = $state<string | null>(null);
 	let pictureLost = $state(false);
+	/** What the draft holds: the inputs, and what was wanted for the picture. */
+	type Stored = GameFormValues & { before?: string; picture?: { chosen: boolean; removing: boolean } };
+	const draft = keepDraft(
+		'game',
+		// After a reload, what was still in the field is a chip like the others.
+		(): Stored => ({ ...entered(), before: basis, picture: { chosen: (fileInput?.files?.length ?? 0) > 0, removing } }),
+		({ before, picture: wanted, ...values }: Stored) => {
+			pictureLost = wanted?.chosen ?? false;
+			removing = wanted?.removing ?? false;
+			// A draft from an older version may not know all fields.
+			current = { ...current, ...values };
+			basis = before;
+			// It was stored just before sending, and the answer never arrived here.
+			unanswered = $state.snapshot(current);
+			restored = true;
+		},
+		{
+			edits: untrack(() => before !== undefined),
+			// Only the details make it the same game.
+			same: ({ before: _, picture: __, ...one }: Stored, { before: ___, picture: ____, ...other }: Stored) => sameValues(one, other)
+		}
+	);
+
 	/** What is being sent while the picture is on its way. */
 	let sending = $state<'send' | 'remove' | null>(null);
 	/**
@@ -150,15 +158,6 @@
 	 */
 	let notice = $state<string | null>(null);
 	const pictureNotice = keepNotice('game-picture-notice', (text) => (notice = text));
-	const pictureDraft = keepDraft(
-		'game-picture',
-		() => ({ chosen: (fileInput?.files?.length ?? 0) > 0, removing }),
-		(stored) => {
-			pictureLost = stored.chosen;
-			removing = stored.removing;
-		},
-		{ edits: untrack(() => before !== undefined) }
-	);
 
 	/** A picture on its way is not lost by leaving: it goes on, and a message says how it went. */
 	const unsaved = $derived(
@@ -288,16 +287,15 @@
 			unanswered = sent;
 		}
 		draft.save();
-		pictureDraft.save();
-		const answered = [draft.sending(), pictureDraft.sending()];
+		const answered = draft.sending();
 		// Read now: by the time the answer arrives, the form may already be a different one.
 		const wish = { file: fileInput?.files?.[0] ?? null, remove: removing };
 		last = { values: sent, ...wish };
 		return async ({ result, update }) => {
 			await arrived();
-			for (const done of answered) done();
+			answered();
 			if (draft.left && (result.type === 'error' || result.type === 'failure')) {
-				reportUnsaved(t, result, draft, pictureDraft);
+				reportUnsaved(t, result, draft);
 				return;
 			}
 			if (result.type === 'error') {
@@ -310,9 +308,7 @@
 				// whoever reloads the page in the meantime should not be offered to save everything again (when adding,
 				// that would create a second game).
 				draft.clear();
-				pictureDraft.clear();
 				draft.saved();
-				pictureDraft.saved();
 				// If the form stays open, what was just saved is the new starting point. It need not contain what others
 				// have changed: saving again finds that by itself, because this form did not touch it.
 				if (basis !== undefined) basis = JSON.stringify(sent);
@@ -368,9 +364,8 @@
 			}
 			busy = false;
 			// A chosen picture would be lost: then rather a message in the other language.
-			if (result.type === 'failure' && !wish.file && reloadedForLanguage(result.data?.language, draft, pictureDraft)) return;
+			if (result.type === 'failure' && !wish.file && reloadedForLanguage(result.data?.language, draft)) return;
 			draft.clear();
-			pictureDraft.clear();
 			unanswered = null;
 			await update({ reset: false });
 			// Rejected: the message is about these values, which also contain what others have changed.

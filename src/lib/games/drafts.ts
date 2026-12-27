@@ -37,6 +37,26 @@ export function readDraft<T>(storage: Storage | null, form: string, place: Place
 	return entry?.account === place.account && entry.url === place.url ? (entry.values as T) : null;
 }
 
+/** An addition that could not be saved, with the number it was sent as. */
+export interface Kept<T> {
+	number: number;
+	values: T;
+}
+
+/**
+ * The additions kept under `name`, the one that failed last at the end. Each one is another game, play or name, so
+ * they are all kept, not only the newest.
+ */
+export const readKept = <T>(storage: Storage | null, name: string, place: Place): Kept<T>[] =>
+	readDraft<Kept<T>[]>(storage, name, place) ?? [];
+
+/** Stores them, or removes the entry if none is left; `false` if the browser does not allow it. */
+export function writeKept<T>(storage: Storage | null, name: string, place: Place, kept: Kept<T>[]): boolean {
+	if (kept.length) return writeDraft(storage, name, place, kept);
+	dropDraft(storage, name);
+	return true;
+}
+
 export function dropDraft(storage: Storage | null, form: string): void {
 	storage?.removeItem(PREFIX + form);
 }

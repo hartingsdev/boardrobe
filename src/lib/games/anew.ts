@@ -16,3 +16,16 @@ export function takeAnew(url: string): boolean {
 	wanted = null;
 	return true;
 }
+
+const asked = new WeakSet<object>();
+
+/**
+ * A page can have several guards, for example a form and the sheet around it. The first one that stops a navigation
+ * asks about it, for all of them: `false` for the others. A second question would navigate without setting the page
+ * up anew.
+ */
+export function firstToAsk(navigation: object): boolean {
+	if (asked.has(navigation)) return false;
+	asked.add(navigation);
+	return true;
+}

@@ -10,7 +10,8 @@
 	something about it. If there is a place for it next to the button that was pressed, `Problem` is better.
 
 	With a link the message is about a page somebody has already left. It stays on every page until it is dismissed or the
-	link has been followed (`arrivedAt`), and comes back after a message that came in between.
+	link has been followed (`arrivedAt`), and comes back after a message that came in between. A link with an `id` is about
+	one of possibly several things that wait at its address: only `withdrawMessage` takes it away.
 -->
 <script module lang="ts">
 	const DURATION = 5000;
@@ -20,6 +21,7 @@
 		href: string;
 		label: string;
 		onfollow?: () => void;
+		id?: number;
 	}
 	interface Message {
 		id: number;
@@ -56,8 +58,15 @@
 
 	/** The page at this address (path and search) is open: a message that leads there has done its work. */
 	export function arrivedAt(address: string): void {
-		covered = covered.filter(({ link }) => link?.href !== address);
-		if (message?.link?.href === address) dismiss();
+		const done = ({ link }: Message) => link?.href === address && link.id === undefined;
+		covered = covered.filter((one) => !done(one));
+		if (message && done(message)) dismiss();
+	}
+
+	/** What the message with this link `id` is about has been taken care of. */
+	export function withdrawMessage(id: number): void {
+		covered = covered.filter(({ link }) => link?.id !== id);
+		if (message?.link?.id === id) dismiss();
 	}
 
 	/** What this address leads to is outdated: its messages stay, without a link, like any other problem. */

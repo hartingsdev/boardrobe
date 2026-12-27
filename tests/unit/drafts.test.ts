@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clearDrafts, dropDraft, dropForeignDrafts, readDraft, writeDraft } from '#lib/games/drafts.js';
+import { clearDrafts, dropDraft, dropForeignDrafts, readDraft, readKept, writeDraft, writeKept } from '#lib/games/drafts.js';
 
 function memory(entries: Record<string, string> = {}): Storage {
 	const map = new Map(Object.entries(entries));
@@ -57,5 +57,16 @@ describe('drafts', () => {
 		expect(writeDraft(null, 'play', place, 'a')).toBe(false);
 		expect(readDraft(null, 'play', place)).toBeNull();
 		clearDrafts(null);
+	});
+
+	it('keep several additions for one address, and nothing once none is left', () => {
+		const storage = memory();
+		const both = [{ number: 1, values: 'a' }, { number: 2, values: 'b' }];
+		expect(writeKept(storage, 'play', place, both)).toBe(true);
+		expect(readKept(storage, 'play', place)).toEqual(both);
+		expect(readKept(storage, 'play', { ...place, account: 2 })).toEqual([]);
+		expect(writeKept(storage, 'play', place, [])).toBe(true);
+		expect(storage.length).toBe(0);
+		expect(readKept(null, 'play', place)).toEqual([]);
 	});
 });
