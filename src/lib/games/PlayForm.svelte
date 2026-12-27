@@ -131,7 +131,11 @@
 			placeChosen = own;
 			restored = true;
 		},
-		{ edits: untrack(() => !!play) }
+		{
+			edits: untrack(() => !!play),
+			// The id of the request and how the location was chosen are not part of the play.
+			same: (one: PlayDraft, other: PlayDraft) => isUnchanged(seatPending(one, players), seatPending(other, players))
+		}
 	);
 	onMount(() => {
 		// After `keepDraft`: a draft brings its own id. `randomUUID` only exists over https.

@@ -1012,3 +1012,141 @@ test('a play that was saved without the last change: whoever has left learns abo
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect.poll(async () => (await restOk(key, 'GET', '/plays')).plays.map(({ note }: { note: string }) => note)).toEqual(['Second']);
 });
+
+/** A new play of one game, the form opened so that nothing is loaded as a whole afterwards. */
+async function newPlay(page: Page) {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	const path = `/diary/new?game=${game.id}`;
+	const sending = await holdEach(page);
+	await openWithin(page, path);
+	const notes = async () => (await restOk(key, 'GET', '/plays')).plays.map(({ note }: { note: string }) => note).sort();
+	return { path, sending, notes, note: page.getByLabel('Note'), log: page.getByRole('button', { name: 'Log a play' }) };
+}
+const cancelPlay = (page: Page) => page.getByRole('button', { name: 'Cancel' }).click();
+/** What is kept in this tab. */
+const kept = (page: Page) => page.evaluate(() => JSON.stringify(Object.entries(sessionStorage).filter(([key]) => key.startsWith('draft:'))));
+
+test('two additions from the same address that could not be saved both come back', async ({ page }) => {
+	const { path, sending, notes, note, log } = await newPlay(page);
+	for (const [index, text] of ['First', 'Second'].entries()) {
+		if (index) await follow(page, path);
+		await note.fill(text);
+		await log.click();
+		await sending.sent(index + 1);
+		await cancelPlay(page);
+		await expect(page).not.toHaveURL(path);
+	}
+	await sending.release(0, true);
+	await expect(lost(page)).toBeVisible();
+	await sending.release(1, true);
+	await expect.poll(() => kept(page)).toContain('Second');
+
+	await openAgain(page).click();
+	await expect(note).toHaveValue('Second');
+	// The message about the other one stays.
+	await expect(openAgain(page)).toBeVisible();
+	await log.click();
+	await sending.sent(3);
+	await sending.release(2);
+	await expect(page).not.toHaveURL(path);
+
+	await openAgain(page).click();
+	await expect(note).toHaveValue('First');
+	await expect(openAgain(page)).toHaveCount(0);
+	await log.click();
+	await sending.sent(4);
+	await sending.release(3);
+	await expect(page).not.toHaveURL(path);
+	await expect.poll(notes).toEqual(['First', 'Second']);
+});
+
+for (const order of ['after', 'before'] as const) {
+	test(`the same addition typed and saved again is not kept for a second time: sent ${order} the first one failed`, async ({ page }) => {
+		const { path, sending, notes, note, log } = await newPlay(page);
+		await note.fill('Once');
+		await log.click();
+		await sending.sent(1);
+		await cancelPlay(page);
+		await expect(page).not.toHaveURL(path);
+		// A blank form while the first one is still on its way.
+		await follow(page, path);
+		await expect(note).toHaveValue('');
+		if (order === 'after') {
+			await sending.release(0, true);
+			await expect(lost(page)).toBeVisible();
+		}
+		await note.fill('Once');
+		await log.click();
+		await sending.sent(2);
+		if (order === 'before') {
+			await sending.release(0, true);
+			await expect(lost(page)).toBeVisible();
+		}
+		await sending.release(1);
+		await expect(page).not.toHaveURL(path);
+		await expect(openAgain(page)).toHaveCount(0);
+		await follow(page, path);
+		await expect(note).toHaveValue('');
+		await expect.poll(notes).toEqual(['Once']);
+	});
+}
+
+test('following the message with a rename sheet open brings the new name back right away', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key, 'Basement');
+	const name = page.getByLabel('New location');
+	await openWithin(page, '/more/locations');
+	const sending = await holdEach(page);
+	await name.fill('Attic');
+	await page.getByRole('button', { name: 'Add location' }).click();
+	await sending.sent(1);
+	await follow(page, '/more');
+	await follow(page, '/more/locations');
+	await page.getByRole('main').getByRole('link', { name: /Basement/ }).click();
+	const sheet = page.getByRole('dialog', { name: 'Basement' });
+	await sheet.getByLabel('Name').fill('Cabin');
+	await sending.release(0, true);
+
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Keep editing' }).click();
+	await expect(question(page)).toHaveCount(0);
+	await expect(sheet.getByLabel('Name')).toHaveValue('Cabin');
+	await openAgain(page).click();
+	await question(page).getByRole('button', { name: 'Discard' }).click();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await expect(page).toHaveURL('/more/locations');
+	await expect(name).toHaveValue('Attic');
+	await expect(openAgain(page)).toHaveCount(0);
+});
+
+test('a game typed and added again is not kept for a second time, another one still is', async ({ page }) => {
+	const key = await account(page);
+	await newLocation(key);
+	const title = page.getByLabel('Title', { exact: true });
+	const add = page.getByRole('button', { name: 'Add game', exact: true });
+	const sending = await holdEach(page);
+	await openWithin(page, '/games/new');
+	for (const [index, text] of ['Azul', 'Carcassonne'].entries()) {
+		if (index) await follow(page, '/games/new');
+		await title.fill(text);
+		await add.click();
+		await sending.sent(index + 1);
+		await cancelLink(page).click();
+		await expect(page).not.toHaveURL('/games/new');
+	}
+	await follow(page, '/games/new');
+	await sending.release(0, true);
+	await expect(lost(page)).toBeVisible();
+	await sending.release(1, true);
+	await expect.poll(() => kept(page)).toContain('Carcassonne');
+	await title.fill('Azul');
+	await add.click();
+	await sending.sent(3);
+	await sending.release(2);
+	await expect(page).not.toHaveURL('/games/new');
+	await expect.poll(() => kept(page)).not.toContain('Azul');
+	await openAgain(page).click();
+	await expect(title).toHaveValue('Carcassonne');
+	await expect(openAgain(page)).toHaveCount(0);
+});

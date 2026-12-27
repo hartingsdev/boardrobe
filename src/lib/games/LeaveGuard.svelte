@@ -9,7 +9,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
-	import { isWantedAnew, takeAnew, wantAnew } from '#lib/games/anew.js';
+	import { firstToAsk, isWantedAnew, takeAnew, wantAnew } from '#lib/games/anew.js';
 	import { isLeavingIntended } from '#lib/games/leaving.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
@@ -94,6 +94,7 @@
 		if (onlyAnew && !(anew && from?.url.pathname === to.url.pathname)) return;
 		// `willUnload`: loading another document could stop it.
 		if (onItsWay() && !navigation.willUnload) return;
+		if (!firstToAsk(navigation)) return;
 		navigation.cancel();
 		// Not wanted any more, unless they decide to go on.
 		if (anew) takeAnew(url);
