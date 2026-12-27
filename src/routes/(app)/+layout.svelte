@@ -28,7 +28,7 @@
 		dropForeignDrafts(tabStorage(), account);
 	});
 	onMount(() =>
-		stayWhenOffline(() => {
+		stayWhenOffline(() => page.url, () => {
 			showProblem(t.common.offline);
 			// SvelteKit still takes itself to be on the way, and then nobody is asked before the next change of page,
 			// for example about unsaved entries. A change to this very page, which needs nothing from the server, ends that.

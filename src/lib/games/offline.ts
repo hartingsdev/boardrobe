@@ -16,14 +16,19 @@ export function noteArrival(): void {
 
 /**
  * Keeps a page from being loaded as a whole while there is no connection, and calls `stayed` instead. Returns the
- * function that stops this. Browsers without the Navigation API behave as before, and so does their way back.
+ * function that stops this. `shown` is the address of the page that is there. Browsers without the Navigation API
+ * behave as before, and so does the way back in all of them.
  */
-export function stayWhenOffline(stayed: () => void): () => void {
+export function stayWhenOffline(shown: () => { pathname: string; search: string }, stayed: () => void): () => void {
 	if (!('navigation' in window)) return () => {};
 	const keep = (event: NavigateEvent) => {
 		// Only what would replace the whole page with another one can fail this way.
 		if (event.destination.sameDocument || event.navigationType === 'reload' || event.navigationType === 'traverse') return;
 		if (!event.cancelable || (navigator.onLine && !unreachable)) return;
+		// On the way back the address has changed already, and the page is still the one left. Staying would mean
+		// fetching the page at the address again and again.
+		const { pathname, search } = shown();
+		if (location.pathname !== pathname || location.search !== search) return;
 		event.preventDefault();
 		stayed();
 	};
