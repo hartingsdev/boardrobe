@@ -26,3 +26,14 @@ updates:
     groups:
       actions:
         patterns: ['*']
+
+  # The base image is pinned by digest; this brings its updates. The Node version is changed by hand.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: 'chore'
+    ignore:
+      - dependency-name: node
+        update-types: ['version-update:semver-major']

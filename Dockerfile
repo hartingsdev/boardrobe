@@ -7,7 +7,8 @@
 # @img/sharp-libvips-linux-x64, the -arm64 packages on arm64). Both have to match the libc and
 # architecture of the runtime environment. Bookworm has glibc; a musl base (Alpine) would need
 # different files from the ones installed here (npm picks them by the `libc` field of the packages).
-FROM node:24-bookworm-slim AS base
+# Pinned by digest: the same commit always builds on the same base. Dependabot proposes newer ones.
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 WORKDIR /app
 
 # Only the packages needed at runtime. Install scripts stay off: none of the packages needs them, and
