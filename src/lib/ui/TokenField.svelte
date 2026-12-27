@@ -38,6 +38,8 @@
 		text?: string;
 		hint?: string;
 		error?: string;
+		/** As at `Field`: the fields the error can belong to. */
+		field?: string[];
 		maxlength?: number;
 		/** What is offered for a new entry; Enter takes the first one. */
 		creations?: Creation[];
@@ -61,6 +63,7 @@
 		text = $bindable(''),
 		hint,
 		error,
+		field,
 		maxlength,
 		creations = [{ label: t.create }],
 		note,
@@ -217,7 +220,7 @@
 />
 
 <div class="tokens" bind:this={root}>
-	<Field {label} {hint} {error}>
+	<Field {label} {hint} {error} {field}>
 		{#snippet children(control)}
 			{#if value.length}
 				<ul aria-label={label}>

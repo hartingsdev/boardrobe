@@ -18,7 +18,7 @@
 		sameValues,
 		weightComplexity
 	} from '#lib/games/form.js';
-	import { onCorrection } from '#lib/games/corrections.js';
+	import { fieldErrors, onCorrection, without, type Rejection } from '#lib/games/corrections.js';
 	import LeaveGuard from '#lib/games/LeaveGuard.svelte';
 	import { leaveFor } from '#lib/games/leaving.js';
 	import PictureField from '#lib/games/PictureField.svelte';
@@ -61,7 +61,7 @@
 		/** The day the saved BoardGameGeek rating was looked up. */
 		ratedOn?: string | null;
 		estimated?: Estimable[];
-		error: { message: string; field: string | null } | null;
+		error: Rejection | null;
 		submitLabel: string;
 		cancelHref: string;
 		/** Message after saving. */
@@ -87,9 +87,12 @@
 		picture
 	}: Props = $props();
 
-	/** The rejection whose field has been changed since. */
-	let corrected = $state.raw<Props['error']>(null);
-	const error = $derived(rejected === corrected ? null : rejected);
+	/** The fields of a rejection that have been changed since. */
+	let corrected = $state.raw<{ of: Props['error']; fields: string[] }>({ of: null, fields: [] });
+	const error = $derived(
+		rejected && corrected.of === rejected && rejected.field ? without(rejected, corrected.fields) : rejected
+	);
+	const errors = $derived(error ? fieldErrors(error) : {});
 
 	const id = $props.id();
 	let current = $state(untrack(() => ({ ...values })));
@@ -206,16 +209,16 @@
 	};
 	let open = $state<Record<Group, boolean>>(
 		untrack(() => ({
-			style: holds('style', error?.field) || opened('style'),
-			start: holds('start', error?.field) || opened('start'),
-			about: holds('about', error?.field) || opened('about'),
-			picture: holds('picture', error?.field) || opened('picture')
+			style: Object.keys(errors).some((field) => holds('style', field)) || opened('style'),
+			start: Object.keys(errors).some((field) => holds('start', field)) || opened('start'),
+			about: Object.keys(errors).some((field) => holds('about', field)) || opened('about'),
+			picture: Object.keys(errors).some((field) => holds('picture', field)) || opened('picture')
 		}))
 	);
 	// A rejected detail must be visible, and only then can it take the focus.
 	$effect.pre(() => {
 		if (pictureError) open.picture = true;
-		for (const group of Object.keys(groups) as Group[]) if (holds(group, error?.field)) open[group] = true;
+		for (const group of Object.keys(groups) as Group[]) if (Object.keys(errors).some((field) => holds(group, field))) open[group] = true;
 	});
 	type TextField =
 		| 'setupMinutes'
@@ -227,10 +230,13 @@
 		| 'bggUrl'
 		| 'rulesUrl';
 	const filled = (group: Group) => groups[group].filter((field) => current[field].length > 0).length;
-	const errorAt = (field: string) => (error?.field === field ? error.message : undefined);
+	const errorAt = (field: string): string | undefined => errors[field];
+	/** Is there a place in the form for the message of this field? */
+	const placed = (field: string) =>
+		fields.includes(field) || (Object.keys(groups) as Group[]).some((group) => holds(group, field));
 	const general = $derived(
 		problem ??
-			(error && !fields.includes(error.field ?? '') && !(Object.keys(groups) as Group[]).some((group) => holds(group, error.field)) ? error.message : null)
+			(error && !error.field ? error.message : (Object.entries(errors).find(([field]) => !placed(field))?.[1] ?? null))
 	);
 	/** Entries from earlier can consist of characters nobody can see; the chip has to say so. */
 	const unseen = (entry: string) => (isVisible(entry) ? undefined : t.gameForm.unseen);
@@ -383,7 +389,10 @@
 	};
 </script>
 
-<form method="POST" use:enhance={submit} {@attach onCorrection(() => (corrected = rejected))}>
+<form method="POST" use:enhance={submit} {@attach onCorrection((changed) => {
+	const before = corrected.of === rejected ? corrected.fields : [];
+	corrected = { of: rejected, fields: [...before, ...changed] };
+})}>
 	{#if restored}<p role="status">{pictureLost ? t.pictures.notKept : t.common.entriesKept}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if basis !== undefined}<input type="hidden" name="before" value={basis} />{/if}
@@ -398,7 +407,7 @@
 		<fieldset
 			class="counts"
 			tabindex="-1"
-			data-invalid={errorAt('locationIds') ? '' : undefined}
+			data-invalid={errorAt('locationIds') ? 'locationIds' : undefined}
 			aria-describedby={errorAt('locationIds') ? `${id}-locations-error` : undefined}
 		>
 			<legend>{t.gameForm.locations(locations.length)}</legend>
@@ -443,7 +452,7 @@
 			<fieldset
 				class="counts"
 				tabindex="-1"
-				data-invalid={errorAt(name) ? '' : undefined}
+				data-invalid={errorAt(name) ? name : undefined}
 				aria-describedby={[hint(name) && `${id}-${name}-hint`, errorAt(name) && `${id}-${name}-error`]
 					.filter(Boolean)
 					.join(' ') || undefined}
@@ -513,6 +522,7 @@
 		maxlength={40}
 		hint={hint('categories', t.gameForm.categoriesHint)}
 		error={errorAtList('categories', values.categories)}
+		field={['categories']}
 		note={unseen}
 		bind:value={current.categories}
 		bind:text={pendingCategory}
@@ -525,6 +535,7 @@
 		maxlength={40}
 		hint={hint('tags', t.gameForm.tagsHint)}
 		error={errorAtList('tags', values.tags)}
+		field={['tags']}
 		note={unseen}
 		bind:value={current.tags}
 		bind:text={pendingTag}
@@ -561,7 +572,7 @@
 				<fieldset
 					class="counts"
 					tabindex="-1"
-					data-invalid={errorAt('feel') ? '' : undefined}
+					data-invalid={errorAt('feel') ? 'feel' : undefined}
 					aria-describedby={[hint('feel') && `${id}-feel-hint`, errorAt('feel') && `${id}-feel-error`]
 						.filter(Boolean)
 						.join(' ') || undefined}
@@ -598,6 +609,7 @@
 					maxlength={200}
 					hint={t.gameForm.explainersHint}
 					error={errorAtList('newExplainers', values.explainers)}
+					field={['newExplainers', 'explainerIds']}
 					note={unseen}
 					bind:value={current.explainers}
 					bind:text={pendingExplainer}

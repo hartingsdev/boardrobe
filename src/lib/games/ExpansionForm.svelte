@@ -41,9 +41,7 @@
 		{ edits: untrack(() => edits) }
 	);
 	const sender = new Sender(t);
-	const general = $derived(
-		sender.problem && !sender.at(...Object.keys(values)) ? sender.problem.message : null
-	);
+	const general = $derived(sender.elsewhere(...Object.keys(values)));
 
 	const differs = (from: ExpansionFormValues) =>
 		(Object.keys(from) as (keyof ExpansionFormValues)[]).some((name) => current[name].trim() !== from[name].trim());

@@ -338,6 +338,9 @@ export const playInputSchema: z.ZodType<PlayInput> = playObject;
 /** The object schema behind `playInputSchema`, so that other schemas can extend it (MCP tools). */
 export const playObjectSchema = playObject;
 
+/** Like `playInputSchema`, but with all fields optional: what is left of an input with mistakes. */
+export const playInputPartialSchema: z.ZodType<Partial<PlayInput>> = playObject.partial();
+
 /** Like `playInputSchema`, but with all fields optional and without `requestId`. */
 export const playInputPatchSchema: z.ZodType<PlayPatch> = playObject
 	.omit({ requestId: true })

@@ -167,7 +167,7 @@
 	const fields = ['gameId', 'playedOn', 'locationId', 'locationName', 'playerIds', 'newPlayers', 'guests', 'outcome', 'outcomeReasons', 'note'];
 	/** Only while their question is there; otherwise the message stands above the buttons. */
 	const asked = $derived([...(expansions.length ? ['expansionIds'] : []), ...(asksResult ? ['winners', 'won'] : [])]);
-	const general = $derived(sender.problem && !sender.at(...fields, ...asked) ? sender.problem.message : null);
+	const general = $derived(sender.elsewhere(...fields, ...asked));
 
 	// Every chip asks for its person; with hundreds of them, searching the table each time is noticeable.
 	const companions = $derived(new Map(current.company.map((one) => [one.name, one])));
@@ -212,7 +212,7 @@
 	</Field>
 
 	{#if expansions.length}
-		<fieldset data-invalid={sender.at('expansionIds') ? '' : undefined} aria-describedby={sender.at('expansionIds') ? `${uid}-expansions-error` : undefined}>
+		<fieldset data-invalid={sender.at('expansionIds') ? 'expansionIds' : undefined} aria-describedby={sender.at('expansionIds') ? `${uid}-expansions-error` : undefined}>
 			<legend>{t.playForm.expansions} <span>{t.common.optional}</span></legend>
 			<div class="chips">
 				{#each expansions as { id, name } (id)}
@@ -274,6 +274,7 @@
 
 	<TokenField
 		label={t.playForm.company}
+		field={['playerIds', 'newPlayers', 'guests']}
 		name="guests"
 		options={players.map(({ name }) => name)}
 		maxlength={200}
@@ -309,7 +310,7 @@
 	/>
 
 	{#if asksResult}
-		<fieldset data-invalid={resultError ? '' : undefined} aria-describedby={resultError ? `${uid}-result-error` : undefined}>
+		<fieldset data-invalid={resultError ? ['winners', 'won'].join(' ') : undefined} aria-describedby={resultError ? `${uid}-result-error` : undefined}>
 			<legend>{together ? t.playForm.askTogether : t.playForm.askWinners} <span>{t.common.optional}</span></legend>
 			<div class="chips">
 				{#if together}
@@ -331,7 +332,7 @@
 		</fieldset>
 	{/if}
 
-	<fieldset data-invalid={outcomeError ? '' : undefined} aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
+	<fieldset data-invalid={outcomeError ? ['outcome', 'outcomeReasons'].join(' ') : undefined} aria-describedby={outcomeError ? `${uid}-outcome-error` : undefined}>
 		<legend>{t.playForm.askOutcome} <span>{t.common.optional}</span></legend>
 		<div class="chips">
 			{#each OUTCOMES as outcome (outcome)}

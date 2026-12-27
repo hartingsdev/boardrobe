@@ -18,10 +18,12 @@
 		label: string;
 		hint?: string;
 		error?: string;
+		/** The fields the error can belong to, if the controls inside do not carry their names. */
+		field?: string[];
 		children: Snippet<[Control]>;
 	}
 
-	let { label, hint, error, children }: Props = $props();
+	let { label, hint, error, field = [], children }: Props = $props();
 
 	const id = $props.id();
 	const describedBy = $derived(
@@ -29,7 +31,7 @@
 	);
 </script>
 
-<div class="field" data-invalid={error ? '' : undefined}>
+<div class="field" data-invalid={error ? field.join(' ') : undefined}>
 	<label for={id}>{label}</label>
 	{#if hint}<p class="hint" id="{id}-hint">{hint}</p>{/if}
 	{@render children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
