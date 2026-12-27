@@ -51,6 +51,7 @@ export const common = {
 	failed: 'That didn’t work.',
 	failedTryAgain: 'That didn’t work. Try again.',
 	failedLater: 'That didn’t work. Try again in a moment.',
+	offline: 'No connection. Try again later.',
 	failedKept: 'That didn’t work. Your entries are still here. Try again in a moment.',
 	/** `reason` is a sentence, or empty if it is not known. */
 	unsavedAfterLeaving: (reason: string) => `What you entered wasn’t saved.${reason && ` ${reason}`}`,
