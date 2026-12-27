@@ -18,6 +18,10 @@ const checks = [...dockerfile.matchAll(/^RUN node -e "(.*)"$/gm)].map((match) =>
 const checkFor = (library: string) => checks.find((code) => code.includes(`require('${library}')`))!;
 
 describe('Dockerfile', () => {
+	it('pins the base image by digest', () => {
+		expect(dockerfile).toMatch(/^FROM node:24-bookworm-slim@sha256:[0-9a-f]+ AS base$/m);
+	});
+
 	it('checks the native files of better-sqlite3 and sharp during the build', () => {
 		expect(checkFor('better-sqlite3')).toBeTruthy();
 		expect(checkFor('sharp')).toBeTruthy();
