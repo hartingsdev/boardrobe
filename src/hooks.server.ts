@@ -1,6 +1,7 @@
 import { building, dev } from '$app/env';
 import type { RequestEvent } from '@sveltejs/kit';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
+import { isConfirmed } from '#lib/server/auth/confirm.js';
 import { cleanUpLinks } from '#lib/server/auth/links.js';
 import { accountForSession, sessionCookieName } from '#lib/server/auth/session.js';
 import { startBackups } from '#lib/server/backup-schedule.js';
@@ -66,7 +67,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const runtime = tryRuntime();
 	const shared = isShared(event);
 	const token = runtime && !shared && event.cookies.get(sessionCookieName(runtime.config));
-	if (runtime && token) event.locals.owner = accountForSession(runtime.db, token, new Date());
+	if (runtime && token) {
+		const now = new Date();
+		const signedIn = accountForSession(runtime.db, token, now);
+		if (signedIn && (await isConfirmed(runtime.db, runtime.config, signedIn, now))) event.locals.owner = signedIn;
+	}
 	const { owner } = event.locals;
 	// If reading the session or the choice fails, there is no language yet, and the error page is in English as a whole:
 	// SvelteKit answers an error in this function with src/error.html, which nobody translates then.

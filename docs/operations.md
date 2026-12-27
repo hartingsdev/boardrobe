@@ -279,7 +279,7 @@ The app knows no particular provider. Any service that meets these points will d
    - `<ORIGIN>/auth/callback` for sign-in in the browser
    - `https://claude.ai/api/mcp/auth_callback` for Claude
 5. **Authorization code flow with PKCE (S256)**, `state` and `nonce`.
-6. **Scopes `openid` and `offline_access`.** `offline_access` gives Claude a refresh token, so that the connection does not break off after a short time.
+6. **Scopes `openid` and `offline_access`.** `offline_access` gives a refresh token: Claude needs it so that the connection does not break off after a short time, and the app needs it to end access together with the account (see “When an account is disabled”).
 7. **Access tokens as JWT.** The app checks signature, issuer, recipient and expiry itself using the `jwks_uri`; it does not ask the provider on every request. It cannot check opaque tokens. The token contains `iss` (exactly as in the discovery document), `sub`, `aud` and `exp`.
 8. **Signature with RS256** (or another asymmetric method such as ES256 or EdDSA). The app rejects `none` and HMAC methods such as HS256, because someone without the provider's key could also produce them.
 9. **The same `sub` in ID token and access token.** Otherwise one person ends up with two accounts.
@@ -302,6 +302,17 @@ With a single client, everyone who sets up the connector in Claude needs the sec
 - **Scripts:** the rules for access tokens also apply to the REST interface. Personal keys (`brb_…`) are not affected.
 
 For an installation that is already connected to Claude: first start the app with `MCP_ACCEPT_WEB_CLIENT=true`, then remove the connector in Claude and add it again with the new client ID. Once `check_connection` works, remove the variable, remove Claude's redirect address from the first client and renew its secret (at the provider and in `OIDC_CLIENT_SECRET`). There is no database migration, and existing accounts stay as they are.
+
+## When an account is disabled
+
+A session lasts 30 days and a key may have no end. So that neither outlives the account, the app keeps the refresh token of the last sign-in, encrypted with a key from `SESSION_SECRET`, and asks the provider with it when a session or a key is used and the last answer is older than 15 minutes.
+
+- **The provider refuses** (`invalid_grant`): the sessions end and the keys stop until the person signs in again. A disabled account cannot.
+- **The provider does not answer:** access stays, and the app asks again after a minute.
+- **A refresh token that expires** (in the example below after about 30 days without use) has the same effect as a refusal: one sign-in, and the keys work again.
+- **No refresh token at sign-in:** access does not end with the account. The log warns at every such sign-in.
+
+Removing somebody from the people who may use the app is not the same as disabling the account: whether the refresh token is refused then depends on the provider. Links to a shelf are not sessions and stay until they are deleted or expire. After an update from a version without this check, everybody signs in once, and keys stop until then.
 
 ## Example: authentik
 

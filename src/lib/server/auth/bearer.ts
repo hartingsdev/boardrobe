@@ -8,7 +8,8 @@ import {
 	type JWTVerifyGetKey
 } from 'jose';
 import type { Configuration } from 'openid-client';
-import { callerForKey, isKey, type Caller } from '#lib/server/auth/keys.js';
+import { isConfirmed } from '#lib/server/auth/confirm.js';
+import { callerForKey, isKey, KeyUnconfirmedError, type Caller } from '#lib/server/auth/keys.js';
 import { getMcpOidcConfiguration, getOidcConfiguration, ProviderError } from '#lib/server/auth/oidc.js';
 import { accountFor } from '#lib/server/auth/session.js';
 import { allowsInsecureRequests, type Config } from '#lib/server/config.js';
@@ -45,7 +46,12 @@ export async function authenticateBearer(
 ): Promise<Caller | null> {
 	const token = /^Bearer +(\S+)$/i.exec(header?.trim() ?? '')?.[1];
 	if (!token) return null;
-	if (isKey(token)) return callerForKey(db, token, new Date());
+	if (isKey(token)) {
+		const now = new Date();
+		const caller = callerForKey(db, token, now);
+		if (caller && !(await isConfirmed(db, config, caller.owner, now))) throw new KeyUnconfirmedError();
+		return caller;
+	}
 
 	const type = jwtType(token);
 	if (type === null) return null;

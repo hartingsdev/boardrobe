@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { rememberSignIn } from '#lib/server/auth/confirm.js';
 import { finishLogin, loginCookieName, LoginError, RELOGIN_COOKIE } from '#lib/server/auth/oidc.js';
 import {
 	accountFor,
@@ -36,6 +37,8 @@ export const GET: RequestHandler = async ({ url, cookies, locals, request }) => 
 	// Not the language of the request: that can be the one of another account still signed in in this browser.
 	const language = languageFor(request.headers.get('accept-language'));
 	const owner = accountFor(db, identity.issuer, identity.sub, language);
+
+	rememberSignIn(db, config, owner, identity.refreshToken, new Date());
 
 	// Every sign-in gets a new token; an earlier session of this browser ends.
 	const cookieName = sessionCookieName(config);
