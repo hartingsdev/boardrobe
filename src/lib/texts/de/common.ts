@@ -48,6 +48,7 @@ export const common: Texts['common'] = {
 	failed: 'Das hat nicht geklappt.',
 	failedTryAgain: 'Das hat nicht geklappt. Versuch es noch einmal.',
 	failedLater: 'Das hat nicht geklappt. Versuch es gleich noch einmal.',
+	offline: 'Keine Verbindung. Versuch es später noch einmal.',
 	failedKept: 'Das hat nicht geklappt. Deine Eingaben sind noch da. Versuch es gleich noch einmal.',
 	unsavedAfterLeaving: (reason) => `Deine Eingaben sind nicht gespeichert.${reason && ` ${reason}`}`,
 	openFormAgain: 'Formular wieder öffnen',
