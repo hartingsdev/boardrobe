@@ -113,7 +113,7 @@
 	{#if open}
 		<div class="scroll">
 			<div class="bar" class:passed bind:this={bar}>
-				<a href={back} aria-label={t.back} bind:this={closer} onclick={follow}>
+				<a href={back} data-closes aria-label={t.back} bind:this={closer} onclick={follow}>
 					<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
 				</a>
 				<!-- Only a reminder for the eye: the heading itself is in the content. -->

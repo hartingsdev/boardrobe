@@ -30,7 +30,9 @@
 	/** A link in the app led here, so the page before it in the history is the way back. */
 	let opened = false;
 
-	afterNavigate(({ type, from }) => {
+	afterNavigate(({ type, from, to }) => {
+		// A change to this very page, as after staying without a connection, leaves the history as it was.
+		if (type === 'goto' && from?.url.href === to?.url.href) return;
 		opened = type === 'link' && !!from?.url;
 	});
 

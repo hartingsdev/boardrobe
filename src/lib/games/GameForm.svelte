@@ -3,6 +3,7 @@
 	import { tick, untrack } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { goto, invalidateAll, refreshAll } from '$app/navigation';
+	import { askedFor } from '#lib/games/offline.js';
 	import { page } from '$app/state';
 	import type { SubmitFunction } from '$app/forms';
 	import {
@@ -340,6 +341,7 @@
 				if (outcome.ok) {
 					const message = done(current.title.trim());
 					// Back should not lead into the form again.
+					askedFor(null);
 					await goto(result.location, { replace: true, refreshAll: true });
 					// Only there: the new page lies over everything as a dialog and has to read out the message itself.
 					showToast(message);
@@ -364,6 +366,7 @@
 				// form, and the notice comes along. If the browser cannot store it, a toast says it
 				// there.
 				const left = pictureNotice.leave(editUrl, text);
+				askedFor(null);
 				await goto(editUrl, { replace: true, refreshAll: true });
 				if (!left) showProblem(text);
 				return;
