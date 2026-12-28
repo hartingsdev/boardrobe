@@ -3,7 +3,7 @@ import { textKey, type Expansion, type ExpansionInput } from '#lib/shared/types.
 import { compareNames } from '#lib/texts/formats.js';
 import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
-import { DomainError, parseInput } from '#lib/server/domain/errors.js';
+import { checkAll, DomainError, parseInput } from '#lib/server/domain/errors.js';
 import { checkRanges } from '#lib/server/domain/ranges.js';
 import { accountOf, type Owner } from '#lib/server/scope.js';
 
@@ -43,6 +43,29 @@ function assertNameFree(db: Database, owner: Owner, gameId: number, name: string
 	}
 }
 
+/** The rules of an expansion, for what is left of an input with mistakes. */
+function checkRest(
+	db: Database,
+	owner: Owner,
+	gameId: number,
+	name: string | undefined,
+	exceptId: number,
+	{ minPlayers, maxPlayers, minMinutes, maxMinutes }: Partial<ExpansionInput>
+): void {
+	checkAll(
+		() => {
+			if (name !== undefined) assertNameFree(db, owner, gameId, name, exceptId, 'name');
+		},
+		() =>
+			checkRanges({
+				minPlayers: minPlayers ?? null,
+				maxPlayers: maxPlayers ?? null,
+				minMinutes: minMinutes ?? null,
+				maxMinutes: maxMinutes ?? null
+			})
+	);
+}
+
 /**
  * Adds a checked expansion to a game of the account, inside the transaction of the caller. `listField`
  * names the list the expansion comes from; errors then name that field.
@@ -60,13 +83,17 @@ export function insertExpansion(
 		minMinutes: data.minMinutes ?? null,
 		maxMinutes: data.maxMinutes ?? null
 	};
-	assertNameFree(db, owner, gameId, data.name, 0, listField ?? 'name');
-	try {
-		checkRanges(expansion);
-	} catch (error) {
-		if (!(error instanceof DomainError) || !error.problem || listField === undefined) throw error;
-		throw new DomainError(error.code, problem('inExpansion', { name: data.name, problem: error.problem }), listField);
-	}
+	checkAll(
+		() => assertNameFree(db, owner, gameId, data.name, 0, listField ?? 'name'),
+		() => {
+			try {
+				checkRanges(expansion);
+			} catch (error) {
+				if (!(error instanceof DomainError) || !error.problem || listField === undefined) throw error;
+				throw new DomainError(error.code, problem('inExpansion', { name: data.name, problem: error.problem }), listField);
+			}
+		}
+	);
 	return Number(
 		db
 			.prepare(
@@ -101,7 +128,10 @@ export function createExpansion(
 			if (!db.prepare('SELECT 1 FROM games WHERE id = ? AND account_id = ?').get(gameId, accountOf(owner))) {
 				throw new DomainError('not_found', problem('gameMissing'));
 			}
-			const data = parseInput(expansionInputSchema, input);
+			const data = parseInput(expansionInputSchema, input, undefined, {
+				partial: expansionInputPatchSchema,
+				check: (valid) => checkRest(db, owner, gameId, valid.name, 0, valid)
+			});
 			return getExpansion(db, owner, insertExpansion(db, owner, gameId, data));
 		})
 		.immediate();
@@ -118,11 +148,21 @@ export function updateExpansion(
 		.transaction(() => {
 			const current = getExpansion(db, owner, id);
 			const changes = Object.fromEntries(
-				Object.entries(parseInput(expansionInputPatchSchema, patch)).filter(([, value]) => value !== undefined)
+				Object.entries(
+					parseInput(expansionInputPatchSchema, patch, undefined, {
+						partial: expansionInputPatchSchema,
+						check: (valid, wrong) => {
+							const unread = Object.fromEntries([...wrong].map((field) => [field, null]));
+							checkRest(db, owner, current.gameId, valid.name, id, { ...current, ...valid, ...unread });
+						}
+					})
+				).filter(([, value]) => value !== undefined)
 			) as Partial<ExpansionInput>;
 			const next = { ...current, ...changes };
-			assertNameFree(db, owner, current.gameId, next.name, id, 'name');
-			checkRanges(next);
+			checkAll(
+				() => assertNameFree(db, owner, current.gameId, next.name, id, 'name'),
+				() => checkRanges(next)
+			);
 			db.prepare(
 				`UPDATE expansions SET name = ?, name_key = ?, year = ?, rules_url = ?, min_players = ?,
 				   max_players = ?, min_minutes = ?, max_minutes = ?

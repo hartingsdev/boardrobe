@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { todayInBerlin } from '#lib/shared/dates.js';
-import { TOO_MANY_PLAYERS, dateSchema, playInputPatchSchema, playInputSchema } from '#lib/shared/schemas.js';
+import { TOO_MANY_PLAYERS, dateSchema, playInputPartialSchema,
+	playInputPatchSchema, playInputSchema } from '#lib/shared/schemas.js';
 import {
 	MAX_PLAYERS_PER_PLAY,
 	textKey,
@@ -356,7 +357,12 @@ function setResult(db: Database, owner: Owner, playId: number, { winners, won }:
  * something fails, no new player is left behind either.
  */
 export function createPlay(db: Database, owner: Owner, input: PlayInput, now: Date): Play {
-	const data = parseInput(playInputSchema, input);
+	const data = parseInput(playInputSchema, input, undefined, {
+		partial: playInputPartialSchema,
+		check: (valid) => {
+			if (valid.playedOn !== undefined) assertNotFuture(valid.playedOn, now);
+		}
+	});
 	return db
 		.transaction(() => {
 			if (data.requestId !== undefined) {
@@ -538,7 +544,12 @@ export function updatePlay(
 				.prepare('SELECT location_id AS locationId, game_id AS gameId, outcome FROM plays WHERE id = ? AND account_id = ?')
 				.get(id, accountOf(owner)) as Pick<PlayRow, 'locationId' | 'gameId' | 'outcome'> | undefined;
 			if (!current) throw new DomainError('not_found', problem('playMissing'));
-			const data = parseInput(playInputPatchSchema, patch);
+			const data = parseInput(playInputPatchSchema, patch, undefined, {
+				partial: playInputPatchSchema,
+				check: (valid) => {
+					if (valid.playedOn !== undefined) assertNotFuture(valid.playedOn, now);
+				}
+			});
 
 			const set: string[] = [];
 			const params: (string | number | null)[] = [];

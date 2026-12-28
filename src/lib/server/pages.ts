@@ -39,7 +39,18 @@ export function failed<T extends Record<string, unknown>>(locals: App.Locals, pr
 	const { code, field } = problem;
 	const message = say(locals, problem);
 	if (code === 'not_found' && !field) error(404, message);
-	return fail(code === 'conflict' ? 409 : 400, { ...extra, message, field: field ?? null, language: locals.language });
+	// The first message of every field.
+	const errors: Record<string, string> = {};
+	for (const one of [problem, ...problem.others]) {
+		if (one.field !== undefined) errors[one.field] ??= say(locals, one);
+	}
+	return fail(code === 'conflict' ? 409 : 400, {
+		...extra,
+		message,
+		field: field ?? null,
+		errors,
+		language: locals.language
+	});
 }
 
 interface FormContext {

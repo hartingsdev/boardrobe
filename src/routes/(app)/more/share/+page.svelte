@@ -51,7 +51,7 @@
 	onMount(() => void (canSend = typeof navigator.share === 'function'));
 
 	const creating = new Sender(t);
-	if (rejected?.message) creating.problem = { message: rejected.message, field: rejected.field ?? null };
+	if (rejected?.message) creating.problem = { message: rejected.message, field: rejected.field ?? null, errors: rejected.errors };
 	const deleting = new Sender(t);
 	const draft = keepDraft(
 		'link',

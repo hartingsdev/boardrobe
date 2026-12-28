@@ -24,7 +24,7 @@ import { compareNames } from '#lib/texts/formats.js';
 import { problem } from '#lib/texts/problem.js';
 import type { Database } from '#lib/server/db.js';
 import { CATEGORIES, TAGS, namesJson, setGameLabels } from '#lib/server/domain/labels.js';
-import { DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
+import { checkAll, DomainError, parseInput, strict, strictFilters } from '#lib/server/domain/errors.js';
 import { EXPANSIONS_JSON, insertExpansion, sortExpansions } from '#lib/server/domain/expansions.js';
 import { requireLocation } from '#lib/server/domain/locations.js';
 import { resolvePlayers } from '#lib/server/domain/players.js';
@@ -189,7 +189,7 @@ type PlayerFields = Pick<Game, 'minPlayers' | 'maxPlayers' | 'bestPlayers' | 'po
  */
 function checkPlayerLists(game: PlayerFields, changed: ReadonlySet<keyof PlayerFields>): void {
 	const { minPlayers, maxPlayers } = game;
-	for (const field of ['bestPlayers', 'poorPlayers'] as const) {
+	const limits = (['bestPlayers', 'poorPlayers'] as const).map((field) => () => {
 		const tooHigh = maxPlayers === null ? [] : game[field].filter((count) => count > maxPlayers);
 		const tooLow = minPlayers === null ? [] : game[field].filter((count) => count < minPlayers);
 		const listChanged = changed.has(field);
@@ -205,15 +205,33 @@ function checkPlayerLists(game: PlayerFields, changed: ReadonlySet<keyof PlayerF
 				? new DomainError('invalid', problem('countsBelowMinimum', values), field)
 				: new DomainError('invalid', problem('minimumAboveCounts', values), 'minPlayers');
 		}
-	}
-	const both = game.bestPlayers.filter((count) => game.poorPlayers.includes(count));
-	if (both.length > 0) {
-		throw new DomainError(
-			'invalid',
-			problem('countsInBothLists', both),
-			changed.has('poorPlayers') ? 'poorPlayers' : 'bestPlayers'
-		);
-	}
+	});
+	checkAll(...limits, () => {
+		const both = game.bestPlayers.filter((count) => game.poorPlayers.includes(count));
+		if (both.length > 0) {
+			throw new DomainError(
+				'invalid',
+				problem('countsInBothLists', both),
+				changed.has('poorPlayers') ? 'poorPlayers' : 'bestPlayers'
+			);
+		}
+	});
+}
+
+/** The rules between the numbers of a game, for what is left of an input with mistakes. */
+function checkNumbers(game: Partial<Pick<Game, 'minMinutes' | 'maxMinutes'> & PlayerFields>): void {
+	const all = {
+		minPlayers: game.minPlayers ?? null,
+		maxPlayers: game.maxPlayers ?? null,
+		bestPlayers: game.bestPlayers ?? [],
+		poorPlayers: game.poorPlayers ?? [],
+		minMinutes: game.minMinutes ?? null,
+		maxMinutes: game.maxMinutes ?? null
+	};
+	checkAll(
+		() => checkRanges(all),
+		() => checkPlayerLists(all, new Set(['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']))
+	);
 }
 
 /**
@@ -274,7 +292,7 @@ export function createGame(
 	input: NewGameInput,
 	now: Date = new Date()
 ): Game {
-	const data = parseInput(gameInputSchema, input);
+	const data = parseInput(gameInputSchema, input, undefined, { partial: gameInputPatchSchema, check: checkNumbers });
 	return db
 		.transaction(() => {
 			const locationIds = chosenLocations(db, owner, data, null);
@@ -312,8 +330,7 @@ export function createGame(
 				motif: data.motif ?? null,
 				playedBefore: data.playedBefore ?? null
 			};
-			checkRanges(game);
-			checkPlayerLists(game, new Set(['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers']));
+			checkNumbers(game);
 			const estimated = markEstimated(data.estimated ?? [], game);
 			const row = details({ ...game, estimated });
 			const names = Object.keys(row);
@@ -460,7 +477,14 @@ export function updateGame(
 	return db
 		.transaction(() => {
 			const current = getGame(db, owner, id);
-			const data = parseInput(gameInputPatchSchema, patch);
+			const data = parseInput(gameInputPatchSchema, patch, undefined, {
+				partial: gameInputPatchSchema,
+				// A field that could not be read counts as unknown, not as what was stored before.
+				check: (valid, wrong) => {
+					const unread = [...wrong].map((field) => [field, field === 'bestPlayers' || field === 'poorPlayers' ? [] : null]);
+					checkNumbers({ ...current, ...valid, ...Object.fromEntries(unread) });
+				}
+			});
 			const changes = Object.fromEntries(
 				Object.entries(data).filter(([, value]) => value !== undefined)
 			) as Partial<GameInput>;
@@ -485,12 +509,16 @@ export function updateGame(
 				const day = fields.bggRatedOn ?? (next.bggRating === current.bggRating ? current.bggRatedOn : null);
 				next.bggRatedOn = ratedOn(next.bggRating, day, now);
 			}
-			if (['minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes'].some((key) => key in fields)) {
-				checkRanges(next);
-			}
-			if (['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers'].some((key) => key in fields)) {
-				checkPlayerLists(next, new Set(Object.keys(fields) as (keyof PlayerFields)[]));
-			}
+			checkAll(
+				() => {
+					if (['minPlayers', 'maxPlayers', 'minMinutes', 'maxMinutes'].some((key) => key in fields)) checkRanges(next);
+				},
+				() => {
+					if (['minPlayers', 'maxPlayers', 'bestPlayers', 'poorPlayers'].some((key) => key in fields)) {
+						checkPlayerLists(next, new Set(Object.keys(fields) as (keyof PlayerFields)[]));
+					}
+				}
+			);
 			const patched = ESTIMABLE.filter((field) => field in fields);
 			next.estimated = markEstimated(
 				patched.length === 0

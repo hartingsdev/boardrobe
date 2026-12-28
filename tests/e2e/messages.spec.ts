@@ -314,6 +314,22 @@ test('a message at a field goes as soon as the field is corrected, and no sooner
 	await expect(page.getByText('Enter a name.')).toHaveCount(0);
 });
 
+test('one attempt reports every mistake, and correcting one field takes away only its message', async ({ page }) => {
+	const key = await account(page);
+	const game = await newGame(key, await newLocation(key), { title: 'Azul' });
+	await visit(page, `/games/${game.id}/edit`);
+	await page.getByRole('textbox', { name: 'Title' }).fill('');
+	await page.getByRole('textbox', { name: 'Minimum players' }).fill('4');
+	await page.getByRole('textbox', { name: 'Maximum players' }).fill('2');
+	await page.getByRole('textbox', { name: 'Maximum minutes' }).fill('abc');
+	await page.getByRole('button', { name: 'Save' }).click();
+	const invalid = page.locator('form [aria-invalid=true]');
+	await expect(invalid).toHaveCount(3);
+	await expect(page.getByRole('textbox', { name: 'Title' })).toBeFocused();
+	await page.getByRole('textbox', { name: 'Title' }).fill('Azul');
+	await expect(invalid).toHaveCount(2);
+});
+
 test('the place that announces the complexity is there before it has something to say', async ({ page }) => {
 	const key = await account(page);
 	const game = await newGame(key, await newLocation(key), { title: 'Azul' });

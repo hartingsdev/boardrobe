@@ -1,6 +1,6 @@
 import { tick } from 'svelte';
 import type { ActionResult, SubmitFunction } from '$app/forms';
-import { onCorrection } from '#lib/games/corrections.js';
+import { fieldErrors, onCorrection, without, type Rejection } from '#lib/games/corrections.js';
 import { arrived, handleProblem, reloadedForLanguage, reportUnsaved, type Draft } from '#lib/games/submit.js';
 import type { Texts } from '#lib/texts/index.js';
 
@@ -10,7 +10,7 @@ type Done = (result: Extract<ActionResult, { type: 'success' | 'redirect' }>) =>
 export class Sender {
 	busy = $state(false);
 	/** Why it did not work and, if known, at which field. */
-	problem = $state.raw<{ message: string; field: string | null } | null>(null);
+	problem = $state.raw<Rejection | null>(null);
 
 	readonly #t: Texts;
 	constructor(t: Texts) {
@@ -18,13 +18,21 @@ export class Sender {
 	}
 
 	/** For `{@attach …}` at the form: the message at a field goes as soon as the field is changed. */
-	readonly corrections = onCorrection(() => {
-		if (this.problem?.field) this.problem = null;
+	readonly corrections = onCorrection((fields) => {
+		if (this.problem?.field) this.problem = without(this.problem, fields);
 	});
 
 	/** The message for one of these fields, otherwise nothing. */
 	at(...fields: string[]): string | undefined {
-		return this.problem?.field && fields.includes(this.problem.field) ? this.problem.message : undefined;
+		if (!this.problem) return undefined;
+		const errors = fieldErrors(this.problem);
+		return errors[fields.find((field) => field in errors) ?? ''];
+	}
+
+	/** A message that has no place among `fields`, to show for the form as a whole. */
+	elsewhere(...fields: string[]): string | null {
+		if (!this.problem?.field) return this.problem?.message ?? null;
+		return Object.entries(fieldErrors(this.problem)).find(([field]) => !fields.includes(field))?.[1] ?? null;
 	}
 
 	/**
@@ -57,10 +65,10 @@ export class Sender {
 					draft?.clear();
 					if (result.type !== 'failure') draft?.saved();
 					if (result.type === 'failure') {
-						const { message = this.#t.common.failed, field = null } = result.data ?? {};
-						this.problem = { message, field };
+						const { message = this.#t.common.failed, field = null, errors } = result.data ?? {};
+						this.problem = { message, field, errors };
 						await tick();
-						formElement.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+						formElement.querySelector<HTMLElement>('[aria-invalid=true], fieldset[data-invalid]')?.focus();
 						return;
 					}
 					await done(result);
