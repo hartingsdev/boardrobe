@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import { afterNavigate, beforeNavigate, goto, refreshAll } from '$app/navigation';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { takeAnew } from '#lib/games/anew.js';
 	import { dropForeignDrafts, tabStorage } from '#lib/games/drafts.js';
 	import { noteArrival, stayWhenOffline } from '#lib/games/offline.js';
@@ -28,11 +28,13 @@
 		dropForeignDrafts(tabStorage(), account);
 	});
 	onMount(() =>
-		stayWhenOffline(() => page.url, () => {
+		stayWhenOffline(() => !!navigating.to, () => {
 			showProblem(t.common.offline);
 			// SvelteKit still takes itself to be on the way, and then nobody is asked before the next change of page,
 			// for example about unsaved entries. A change to this very page, which needs nothing from the server, ends that.
-			setTimeout(() => void goto(address(location) + location.hash, { replace: true, reset: false }));
+			return new Promise<void>((done) =>
+				setTimeout(() => void goto(address(location) + location.hash, { replace: true, reset: false }).finally(done))
+			);
 		})
 	);
 	afterNavigate(noteArrival);

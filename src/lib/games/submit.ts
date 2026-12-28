@@ -1,5 +1,6 @@
 // Runs in the browser: forms that are submitted in the background. Messages, expired sign-in
 // and drafts, shared by all forms.
+import { stayedPut } from '#lib/games/offline.js';
 import { onMount } from 'svelte';
 import type { ActionResult } from '$app/forms';
 import { navigating, page } from '$app/state';
@@ -196,8 +197,8 @@ export async function arrived(): Promise<void> {
 	let last: Promise<void> | null = null;
 	while (navigating.complete && navigating.complete !== last) {
 		last = navigating.complete;
-		// Fails if another navigation takes over.
-		await last.catch(() => {});
+		// Fails if another navigation takes over, and never ends if it was stopped for want of a connection.
+		await Promise.race([last.catch(() => {}), stayedPut()]);
 	}
 }
 

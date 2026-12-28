@@ -11,6 +11,7 @@
 	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { firstToAsk, isWantedAnew, takeAnew, wantAnew } from '#lib/games/anew.js';
 	import { isLeavingIntended } from '#lib/games/leaving.js';
+	import { askedFor } from '#lib/games/offline.js';
 	import { useTexts } from '#lib/texts/context.js';
 	import Button from '#lib/ui/Button.svelte';
 	import Sheet from '#lib/ui/Sheet.svelte';
@@ -100,11 +101,15 @@
 		if (anew) takeAnew(url);
 		const { href } = to.url;
 		const steps = navigation.type === 'popstate' ? navigation.delta : 0;
+		const link = navigation.type === 'link';
 		void ask(() => {
 			if (anew) wantAnew(url);
 			if (steps) history.go(steps);
 			else if (navigation.willUnload) location.assign(href);
-			else void goto(href, { replace: here });
+			else {
+				if (link) askedFor(href);
+				void goto(href, { replace: here });
+			}
 		});
 	});
 	afterNavigate(() => void (passing = false));

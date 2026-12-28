@@ -1,3 +1,4 @@
+import { askedFor } from '#lib/games/offline.js';
 import { tick } from 'svelte';
 import type { ActionResult, SubmitFunction } from '$app/forms';
 import { fieldErrors, onCorrection, without, type Rejection } from '#lib/games/corrections.js';
@@ -71,6 +72,8 @@ export class Sender {
 						formElement.querySelector<HTMLElement>('[aria-invalid=true], fieldset[data-invalid]')?.focus();
 						return;
 					}
+					// What the app does next is its own doing, even if it leads where a link was pressed meanwhile.
+					askedFor(null);
 					await done(result);
 				} finally {
 					this.busy = false;

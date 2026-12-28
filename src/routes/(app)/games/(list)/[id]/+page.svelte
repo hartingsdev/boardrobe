@@ -35,6 +35,8 @@
 
 	afterNavigate((navigation) => {
 		const { from, to, type } = navigation;
+		// A change to this very page, as after staying without a connection, leaves the history as it was.
+		if (type === 'goto' && from?.url.href === to?.url?.href) return;
 		const game = to?.params?.id ?? '';
 		const list = from?.route.id === '/(app)/games/(list)';
 		const opened = type === 'link' || (type === 'popstate' && navigation.delta > 0);
