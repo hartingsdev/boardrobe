@@ -1,57 +1,79 @@
-# Handover: finishing Boardrobe 1.3.0
+# Handover: releasing Boardrobe 1.3.0
 
-State of 22 December 2026, 15:50. This branch only carries this file and material that is not in `main`. **Never merge it; delete it when the drafts in it are no longer needed.**
+State of 1 January 2027. This branch only carries this file and material that is not in `main`. **Never merge it; delete it when the drafts in it are no longer needed.**
 
 ## Where things stand
 
-| What | Where | State |
-|---|---|---|
-| #62 forgiving search, #67 lost tag, #42 share by link | `main` (6a0fea0) | merged |
-| #75 accessibility, part 1 | #78, `fix/75-accessibility` | all checks green, second review missing |
-| #76 unreliable tests | #80, `test/76-unreliable-tests` | all checks green, measurements and review missing |
-| “What’s new” for 1.3.0 | #81, `docs/notes-1.3.0` | all checks green, merge last |
-| #79 low windows, very large text, required fields | `drafts-79/` here | planned for 1.3.1, not part of 1.3.0 |
-
-Live is 1.2.1. Nothing has been released or rolled out for 1.3.0. The pull requests are drafts on purpose: green checks alone are not enough.
+- Everything built for 1.3.0 is in `main` (5ddd24d, #99). CI and the image build of that commit passed.
+- Latest release is 1.2.1. There is no `release/1.3` yet; nothing has been released or rolled out since.
+- The “What’s new” notes for 1.3.0 are on `main`.
+- No work is left only on the old computer. Its local branches and worktrees are all merged and can stay behind.
 
 ## Setting up another computer
 
-1. Clone with a Git that knows SHA-256 repositories, use Node as in `package.json`, then `npm ci` and `npx playwright install chromium`.
-2. Sign in with `gh auth login`. Commits are signed: the SSH signing key must be available, and Git set to sign with it.
+1. Clone with a Git that knows SHA-256 repositories, use Node as in `package.json`, then `npm ci` and `npx playwright install chromium`. Without a compiler, `npm ci --ignore-scripts` works too.
+2. Sign in with `gh auth login`. Commits are signed: the SSH signing key must be available in the agent, and Git set to sign with it. Never create a key or switch signing off; if signing fails, stop.
 3. Read `AGENTS.md` and `CONTRIBUTING.md`. `npm run dev:all` starts the app with a test sign-in; browser tests take other ports with `E2E_PORT_BASE`.
+4. This file: `git fetch && git show origin/handover/1.3.0:handover/HANDOVER.md`.
 
-## Steps
+The browser tests can also run in the Playwright image, from the root of the repository (about 10 to 13 minutes; take the tag that matches the Playwright version):
 
-The complete list with the findings to check is the comment [“To finish 1.3.0” on #78](https://github.com/hartingsdev/boardrobe/pull/78#issuecomment-7955230869). In short:
+```sh
+docker run --rm --ipc=host --user $(id -u):$(id -g) -e HOME=/tmp -e CI=1 -v "$PWD":"$PWD" -w "$PWD" \
+  mcr.microsoft.com/playwright:v1.66.1-noble bash -c 'npm run build && npx playwright test --workers=4 --reporter=dot'
+```
 
-1. **#78:** let somebody fresh review everything after 99b5c78, fix what is found, mark as ready, merge.
-2. **#80:** merge `main` into it. Conflict in `tests/e2e/stats.spec.ts` (“25 days ago”): keep the version of #80, with `Game\\s+16` in the pattern. Repeat the changed tests under load, review, mark as ready, merge.
-3. **#81:** merge.
-4. **Release:** create `release/1.3` from `main`:
+Last local run, before #99 was merged: `npm run check` 0 errors and 49 warnings, 2644 unit tests and 1302 browser tests passed (Chromium only).
+
+## Open before the release of 1.3.0
+
+1. **Decide the number.** `CONTRIBUTING.md` says 2.0.0 if whoever runs the app has to do something, for example for a changed sign-in. #88 asks for the scope `offline_access`. If the provider has to be changed for it, that is the case; otherwise 1.3.0. For 2.0.0 the notes in `whats-new.ts` need the new number too.
+2. **#75** is still open in milestone 1.3.0. What is left is the check with a real screen reader (`review-75/geraete-check.md`, in German). The lead said it is not that important. Close it or move it.
+3. **Not independently read:** the last change of #99, in `arrived()` in `src/lib/games/submit.ts` (it no longer waits for a navigation that was stopped without a connection). Tests cover it.
+
+## Release and rollout
+
+Only on the word of the lead, each step.
+
+1. Create the release branch:
 
    ```sh
    git fetch origin
    git push origin origin/main:refs/heads/release/1.3
    ```
 
-   Tag, image and draft follow by themselves. Fill in “For the rollout” from the comment on #78, show the draft to the lead, publish only after their OK.
-5. **Rollout:** only on the word of the lead. Backup first (database 13 becomes 14). Keep `/s/…` out of the logs of the reverse proxy before the first link is created.
+   Tag, image and draft follow by themselves. Fill in “For the rollout” (below), show the draft to the lead, publish only after their OK.
+2. Rollout:
+   - Back up first. Migrations 14 (share links) and 15 (provider check) run; the comment on #78 only names 14. Going back needs the backup.
+   - The sign-in provider has to grant `offline_access` (#88). Everybody signs in once after the update; keys stop until then. Check that the log does not warn about a missing refresh token.
+   - #88 has **not been tried against a real provider**.
+   - Keep `/s/…` out of the logs of the reverse proxy before the first share link is created.
+
+## Small things left over
+
+- From the review of #96 (all errors of a form at once), not fixed, no release blockers:
+  - With best and maximum player counts, an error can move from one field to another between two attempts.
+  - The fieldsets in `PlayForm` have no `tabindex`, so the focus may go nowhere.
+- #98: a flaky browser test in `tests/e2e/leave.spec.ts`.
+- Dependabot opened #100 (`oidc-provider`), #101 and #102 (both fonts, new major versions) today. Not looked at.
 
 ## Rules that are easy to miss
 
-- Only the lead decides on creating the release branch, publishing and rolling out, each time.
-- Changes with a migration, sign-in or privacy need the lead's approval before the merge. None of the three pull requests has any.
+- Only the lead decides on creating the release branch, publishing and rolling out.
+- Nothing is pushed to `main` or merged unless the lead said so.
+- Changes with a migration, sign-in or privacy need the lead's approval before the merge.
 - No automatic retries and no fixed waits in tests.
 - Visible changes: clickable variants first.
+- Never use the live app or its connector for tests.
 
-## Afterwards
+## Later versions
 
-- **#79 (1.3.1):** `drafts-79/accessibility-75.html` has the first drafts, open it in a browser. They are **unfinished and unchecked**: go through all variants before anybody chooses from them. The scripts beside it run from the root of the repository; `sheet.mjs` and `check.mjs` need `npx playwright install chromium`.
-- **#75:** what is left is the check with a real screen reader, by a person: `review-75/geraete-check.md` (in German). All findings: `review-75/findings.md`. M5 (only one error per attempt) and M17 (offline ends on the browser's error page) still need issues of their own; M16 waits for the screen reader check.
-- **Later versions:** `drafts-later/` has the clickable drafts (in German) from which the lead has already chosen. Build these variants, no new round of drafts:
-  - #29 calendar in the diary (1.4.0): `calendar-29.html`, variant **A**
-  - #41 game night (1.5.0): `game-night-41.html`, variant **A**
-  - #40 insights (1.6.0): `insights-40.html`, variant **A** for now
+The milestones have moved by one since the feedback button (#85) became 1.4.0.
+
+- **#79 (1.3.1):** `drafts-79/accessibility-75.html` has first drafts. They are **unfinished and unchecked**: go through all variants before anybody chooses. The scripts beside it run from the root of the repository; `sheet.mjs` and `check.mjs` need `npx playwright install chromium`.
+- `drafts-later/` has clickable drafts (in German) from which the lead has already chosen. Build these variants, no new round of drafts:
+  - #29 calendar in the diary (1.5.0): `calendar-29.html`, variant **A**
+  - #41 game night (1.6.0): `game-night-41.html`, variant **A**
+  - #40 insights (1.7.0): `insights-40.html`, variant **A** for now
   - #30, #59 and #70 still need variants to choose from.
   - `word-list-de.md` is the approved list of German words for the interface.
-- Delete the merged branches and this one, once the drafts are no longer needed.
